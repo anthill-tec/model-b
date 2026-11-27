@@ -1339,6 +1339,12 @@ Konnect KiCad for a PCB project — because laying the board out through them is
 pi-add-dir's and pi-studio's tools are not added. pi-mcp-extension is no longer used: it replaced Pi's
 built-in MCP support.
 
+**AMENDED 2026-11-27 (user rulings, CR-MDB-095's spec pre-review): the `no_mistakes_output` verdict is
+reported only where it applies, and it counts toward release readiness.** Where no-mistakes is absent or runs
+with an agent other than `pi`, the verdict's row is skipped entirely: no recorded verdict, no capability
+contract line, no `init` note. Where it applies, `modelb-axi release-check` reports it as a `local` item, and
+a missing one makes the check exit 1, because a gate run under that policy cannot finish.
+
 **AMENDED 2026-11-27 (user ruling): the policy also lets the workflow read the folders its tools read outside
 the project, never write there.** The extension's path check asks for every access outside the project folder
 that the user's global policy does not allow, and Model B's policy said nothing about paths: in Crucible's

@@ -6,7 +6,8 @@ Pre-review: ran — it touches another project's surface (Pi's `trust.json`), an
 the user's rulings; its findings F1–F11 folded in 2026-10-30. Widened 2026-11-11 by the user (SoL-Pi #1597,
 §D27's 2026-11-11 ruling): §S1.5–§S1.6, §S3.6 and AC7 added, re-scored 8 → 13; those additions are
 re-measured at the CR's start, and the pre-review is due for them. Re-measured 2026-11-27 (§ Re-measured at
-the CR's start); the pre-review for the additions runs before `plan-file`.
+the CR's start); the pre-review for the additions ran 2026-11-27 (`CR-MDB-095-SPEC-REVIEW`), its findings
+G1–G6 and notes folded the same day with the user's two rulings (§S1.6).
 **Type:** feature (permission policy, requirements, project trust)
 **Priority:** P1 — release 1.0.0, wave 2 (board-authoritative: read `queue`).
 **Depends on:** nothing on the board.
@@ -82,10 +83,9 @@ Measured 2026-10-30:
   name (`pi`), an ordered list, or `auto`. The probe reads that key line-wise (no YAML parser): no-mistakes
   is "with agent `pi`" when the file exists and the key names `pi` or lists it, or is `auto` with `pi` on
   `PATH`. The binary's refusal text is `pi missing output tool` (§S3.6).
-- **The verdict's row** (§S1.6), decided: a requirement row `no-mistakes-output` (provider `no-mistakes`,
-  policy `recommended`, probe `global-policy`, no tools), reported only when no-mistakes is present with agent
-  `pi`; its remediation is the one-line policy entry. The user's global policy already allows the tool, so this
-  machine's verdict is `present`.
+- **The verdict's row** (§S1.6), decided: a requirement row `no-mistakes-output`, field by field in §S1.6.
+  The user's global policy already allows the tool (`"no_mistakes_output": "allow"` under `"*": "ask"`),
+  so this machine's verdict is `detected`.
 - **Crucible 0.4.0** is installed: every agent run in an active cycle passes `--cycle` (the client refuses an
   unattributed one), and the client counts passing subtests, so the suite's count differs from the baseline
   below; VERIFY's full run records the new count.
@@ -113,13 +113,34 @@ modules.
 5. **`no_mistakes_output` is allowed** in the generated policy (SoL-Pi #1597; §D27, 2026-11-11), so a
    tracked or trusted project policy carries it. no-mistakes' pipeline steps must end with that call and
    have no UI to answer `ask`.
-6. **A verdict on the global policy, read-only.** Where no-mistakes is installed with agent `pi`, and the
-   user's global policy (`~/.pi/agent/extensions/pi-permission-system/config.json`, under
-   `PI_CODING_AGENT_DIR` when set) has a default that is not `allow` and no `no_mistakes_output` entry,
-   the installer's verdicts and `modelb-axi release-check` report it `missing`, with the one-line remedy
-   (`"no_mistakes_output": "allow"` in its `permission` block). Model B never writes that file (Non-goals).
-   The probe and the row are as re-measured (2026-11-27): `~/.no-mistakes/config.yaml`'s `agent:` key, and
-   the `no-mistakes-output` row.
+6. **A verdict on the global policy, read-only** (SoL-Pi #1597; §D27, 2026-11-11; the user's rulings of
+   2026-11-27 on the pre-review's G2 and G3). Model B never writes that file (Non-goals).
+   - **The row,** appended to `REQUIREMENTS` after `web-search`: `id` `no-mistakes-output`, `tier` 2,
+     `provider` `no-mistakes`, `policy` `recommended`, `scope` `no-mistakes-pi` (a new scope value: the row is
+     probed only where no-mistakes runs with agent `pi`), `probe` `global-policy` (a new probe kind),
+     `asset_families` `("the no-mistakes gate",)`, `remediation` `add "no_mistakes_output": "allow" to the
+     permission block of ~/.pi/agent/extensions/pi-permission-system/config.json`, and no `tools` key.
+   - **"no-mistakes runs with agent `pi`":** `$NM_HOME/config.yaml`, else `~/.no-mistakes/config.yaml`,
+     exists and its top-level `agent:` key (read line-wise, never matching `agent_config:`) names `pi`, lists
+     it, or is `auto` with `pi` on `PATH`.
+   - **The probe** reads the global policy (`<agent-dir>/extensions/pi-permission-system/config.json`,
+     `<agent-dir>` being `PI_CODING_AGENT_DIR` when set, else `~/.pi/agent`), `//` comment lines stripped as
+     the package's loader strips them. Verdict `detected` when the `permission` block has an entry
+     `no_mistakes_output` that is `allow`, or has no such entry and a `"*"` of `allow`; `absent` otherwise
+     (an `ask` or `deny` entry included); `unknown` when the file is missing, unreadable or not JSON. A
+     wildcard entry other than `"*"` is not interpreted.
+   - **When no-mistakes is absent, or runs with another agent** (user, 2026-11-27): the row is skipped
+     entirely — the installer records no verdict for it, the scaffolded capability contract has no line for
+     it, and `init` notes nothing about it. The always-scoped machinery (`read_tool_verdicts`,
+     `_tool_key_states`, the contract renderer) lists it only when `install.toml` records a verdict.
+   - **Where it is reported:** the installer's verdicts (`detected` / `absent` / `unknown` under
+     `[capabilities]`); `init`'s tool report and the scaffolded contract line (present or absent, the
+     remediation with `absent`); and `modelb-axi release-check`, as an item in its `local` area, `ready` for
+     `detected`, `missing` for `absent`, `unknown` for `unknown` — a `missing` one makes it exit 1, as any
+     missing item does (user, 2026-11-27: a gate under that policy cannot finish, so the release is not
+     ready).
+   - **This narrows CR-MDB-038 §S3** ("the installer does not read or report your global policy"): the
+     installer reads it for this one verdict only.
 
 ### §S2 — `init` and `agents` trust the project root on Pi
 
@@ -175,7 +196,12 @@ modules.
    `~/.pi/agent/trust.json` unless Pi already trusts it; a saved `false` for that exact root is left, and
    reported, unless `--force-managed`; a locked or unreadable `trust.json` is left, with a warning; the
    summary reports `trust` and `trust_write`; `/trust` remains the remedy for the cases left alone. The
-   sentence "Model B never changes `trust.json`" goes.
+   sentence "Model B never changes `trust.json`" goes. In the same guide and its mirror: the sentence "The
+   installer does not read or report your global policy, and Model B never writes it" (and
+   `permission_policy.py`'s module docstring) says the installer reads it only for the `no_mistakes_output`
+   verdict, where no-mistakes runs with agent `pi`, and never writes it; the Prerequisites section names the
+   `code-intelligence` and `no-mistakes-output` rows and the Warnings section has a line for each, as
+   `tests/test_install_guide.py`'s `check_prerequisites` and `check_warnings` require.
 2. **The scaffolded `AGENTS.md` capability contract's "project trust (Pi)" line:** `init` and
    `modelb-axi agents` record the project root as trusted unless a saved `false` stands; otherwise run
    `/trust` in Pi from the project root.
@@ -189,15 +215,19 @@ modules.
 5. **The pi-lens tools** are named only through the requirement row; no skill or template text changes.
 6. **The crucible skill's gate guidance** (`skills-src/crucible/SKILL.md`, at `gate-run`) names the
    symptom: a run stuck in `review`, whose step log (`~/.no-mistakes/logs/<run>/review.log`) says "pi
-   missing output tool", is the refused `no_mistakes_output` call. The orchestrator aborts the run, applies
-   §S1.6's remedy and starts it again, rather than reattaching (SoL-Pi #1597).
+   missing output tool", is the refused `no_mistakes_output` call. The orchestrator cancels the run with
+   `no-mistakes axi abort` (never the Crucible client's `abort`, which aborts the open CR plan), applies
+   §S1.6's remedy and starts the run again, rather than reattaching (SoL-Pi #1597). The general rule to
+   reattach after an elapsed wait stays, with this as its exception.
 
 ### §S4 — The gates this change moves (named migrations)
 
 1. `tests/test_project_permission_policy.py`: the allow-set gains the two worktree tools and the ten
    read-only pi-lens tools; the ask-set gains the three write-capable ones; the declared rows include
    `code-intelligence`.
-2. `tests/test_harness_capability_contract.py`: the `code-intelligence` row's fields.
+2. `tests/test_harness_capability_contract.py`: the `code-intelligence` and `no-mistakes-output` rows'
+   fields, their places in `_ROW_ORDER`, `_OTHER_ROW_DIGESTS` and `_TABLE`, and the new scope value and probe
+   kind wherever the module checks them.
 3. `tests/test_project_trust.py`:
    - MIGRATED "§S4: Model B never edits trust.json" to the writer's outcomes;
    - the resolver keeps unit tests calling `resolve_trust` directly;
@@ -214,7 +244,12 @@ modules.
 6. `tests/test_project_tools_setup.py`: the `code-intelligence` row in the unrecorded-rows list and its
    capability-contract line (as CR-MDB-089 did for its rows).
 7. `tests/test_install_guide.py`, `tests/test_project_setup_section.py`, `tests/test_hooks_compiler.py`:
-   the §S3 texts.
+   the §S3 texts (the guide's Prerequisites and Warnings lines for both new rows included).
+8. `tests/test_release_check.py`: the new `local` item and its tally (`assert_tally`).
+9. `tests/test_project_permission_policy.py` `InstallerGlobalPolicyRetiredTest`: the global config is read
+   for the one verdict only, never written.
+10. `tests/test_crucible_verb_surface.py` and `tests/test_skill_bundle_guards.py`: §S3.6's text beside the
+    reattach rule.
 
 No test module is added. No skip is added. No floor is lowered. Every test sandboxes
 `PI_CODING_AGENT_DIR`; none reads or writes the real `~/.pi/agent/trust.json`.
@@ -248,6 +283,7 @@ No test module is added. No skip is added. No floor is lowered. Every test sandb
         exception, no lock left behind;
       - `dry_run` → `planned`, no file and no lock created;
       - a `null` entry and unrelated entries survive a `written` step unchanged;
+      - a `trust.json` with a leading byte-order mark → `written` or `unchanged` as its content decides;
       - a target reached through a symlink is keyed by its resolved path;
       - a root whose path holds a non-ASCII character is written as is (no `\u` escape);
       - a `trust.json` that is a symbolic link stays a link after `written`, and its target holds the entry;
@@ -267,11 +303,15 @@ No test module is added. No skip is added. No floor is lowered. Every test sandb
       empty.
 
 - [ ] **AC7 — no-mistakes' output tool (§S1.5, §S1.6, §S3.6).** The rendered policy allows
-      `no_mistakes_output`. In a sandboxed agent dir, a global policy with default `ask` and no
-      `no_mistakes_output` entry yields `missing` with the remedy when no-mistakes is present with agent
-      `pi`; a policy that allows it, or a default of `allow`, yields `present`; no-mistakes absent yields no
-      such verdict; the global file is byte-identical afterwards. The crucible skill's `gate-run` text names
-      the symptom and the remedy.
+      `no_mistakes_output`. In a sandboxed agent dir and a sandboxed `NM_HOME` with agent `pi`: a global
+      policy with `"*": "ask"` and no entry → `absent` with the remediation; an `ask` or `deny` entry →
+      `absent`; an `allow` entry, or `"*": "allow"` → `detected`; a missing or non-JSON file → `unknown`;
+      `release-check` reports the `local` item `missing` (exit 1) for `absent` and `ready` for `detected`.
+      With no-mistakes absent, or with agent `codex`: no verdict is recorded, the scaffolded capability
+      contract has no `no-mistakes-output` line, and `init` notes nothing about it. The global file is
+      byte-identical afterwards. The crucible skill's `gate-run` text names the symptom and `no-mistakes axi
+      abort`. The verdict tests live in `tests/test_project_permission_policy.py` and
+      `tests/test_release_check.py`.
 
 ## Non-goals
 
@@ -312,7 +352,8 @@ the cycle's report.
    - **Modules:** the docs gates, plus `tests.test_project_permission_policy`,
      `tests.test_harness_capability_contract`, `tests.test_modelb_pi_worktree_capability`,
      `tests.test_init_tool_verdicts`, `tests.test_installer_sandesh_requirements`,
-     `tests.test_agents_verb_permission_policy`, `tests.test_project_tools_setup`.
+     `tests.test_agents_verb_permission_policy`, `tests.test_project_tools_setup`, `tests.test_release_check`,
+     `tests.test_install_guide`.
 2. **The trust writer** (§S2, §S4.3). Red-green.
    - **RED:** AC3, AC4. **GREEN:** `project_trust.py`, `scaffold.py` (`init`, `agents`).
    - **RED** also makes §S4.3–§S4.5's migrations.
@@ -323,7 +364,8 @@ the cycle's report.
    - **RED:** AC5, AC7's skill text. **GREEN:** the guide's region, its mirror, the scaffolded line, the
      hooks note (`modelb_axi/hooks.py`), the docstring, the comment, and the crucible skill's `gate-run` text.
    - **Modules:** the docs gates, plus `tests.test_install_guide`, `tests.test_project_setup_section`,
-     `tests.test_project_tools_setup`, `tests.test_pi_package`, `tests.test_hooks_compiler`.
+     `tests.test_project_tools_setup`, `tests.test_pi_package`, `tests.test_hooks_compiler`,
+     `tests.test_crucible_verb_surface`, `tests.test_skill_bundle_guards`.
 4. **Verify.** VERIFY runs the full suite once, without coverage, through the client, with a real `HOME`
    and an empty one, and reads every AC. The orchestrator then runs the pre-merge gate and records the
    `AGENTS.md` baselines at close-out.
