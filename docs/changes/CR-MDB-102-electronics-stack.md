@@ -10,8 +10,11 @@ Every EDA agent, skill and piece of installation support goes into release 1.1.0
 none of it into 1.0.0 (user 2026-11-10). Gap analysis may split this CR into several in that release.
 **Depends on:** off the board, Crucible's electronics test client `eda-crucible.py` (#1571), released —
 Crucible release 0.5.0, wave 9: CR-CRU-242 (a pytest tier filed), CR-CRU-243 (the fleet installs, declares
-and counts the client), CR-CRU-244 (gate scripts through `crucible-gate`) and CR-CRU-246 (the Perfboard
-capture and its gate) (#1589). The stack's tests run through it; this CR
+and counts the client), CR-CRU-244 (the `crucible-gate` package, with the fleet) and CR-CRU-276 (the eda client
+runs declared gate scripts; split out of 244 on 2026-11-27, Crucible's #1712), and CR-CRU-246 (the Perfboard
+capture and its gate) (#1589). 241–243 are on Crucible's develop (#1711): the declaration schema reaches
+version 4 (`stacks.eda`, `eda-pytest`) and, with 276, version 5 (`eda-gate`, `script`, `stream`); a gate script
+runs with its own directory as the working directory. The stack's tests run through it; this CR
 starts only once it ships (user 2026-11-10).
 **Labels:** stacks, electronics, generator
 **Design reference:** PRD D7 (the electronics exclusion, lifted 2026-11-10) and D6 (generated per-stack
