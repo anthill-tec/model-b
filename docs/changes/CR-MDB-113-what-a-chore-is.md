@@ -1,9 +1,9 @@
 # CR-MDB-113 — What a chore is: a fix to what is not the system under test, on develop, with no branch
 
 **Status:** PENDING — **SEED, not the finished spec** (filed 2026-11-27 by the user's rulings, on Crucible's #1697;
-split out of CR-MDB-054's item 12). Gap analysis and the spec happen in order when this CR starts.
+split out of CR-MDB-054's item 12; widened the same day by the user, with Crucible's #1699). Gap analysis and the spec happen in order when this CR starts.
 Pre-review: due (the user's rulings were needed).
-**Type:** workflow (skills and orchestration rules)
+**Type:** workflow (skills, orchestration rules, the generated red and verify agents)
 **Priority:** P1 — release 1.0.0, wave 2, after CR-MDB-109 (board-authoritative: read `queue`).
 **Depends on:** none.
 **Labels:** workflow, chore, git-workflow, orchestration
@@ -30,13 +30,32 @@ skills carry the older definition only in part, and one rule contradicts it.
 3. **The surfaces:** the `model-b` skill and `orchestration-common` (the workflow, the two-phase rule, the
    close-out's lapsed `Status` flip as a chore), `git-workflow` (the commit-type table and the branch rules: a
    chore is the one develop commit that is code), `cr-authoring` (CR versus chore).
-4. **The contradiction removed:** `orchestration-common`'s "Never skip RED — even for chores/lint" is reworded:
+4. **How a chore runs (#1699):** no plan or cycle; the orchestrator's runs under its own id, project-scoped;
+   an agent registers `--role report` with no cycle as `chore-<YYYYMMDD>-<slug>-<ROLE>`, runs through the
+   client under that id and unregisters last; the board links a chore run only by its id and commit time.
+5. **Who does which chore:** the orchestrator itself for a few lines of a test helper, a doc fix, or
+   non-shipped CI and infrastructure scripts (the stated exception to "the orchestrator never authors code",
+   which still binds every CR phase); the stack's red agent, with a chore brief, for refactoring existing
+   tests; for a cull, a read-only verify-agent survey, the user's approval of the list, then the red agent
+   deletes exactly that list, in slices when large.
+6. **The chore brief** and the red agent's chore mode beside RED (and the verify agent's survey mode), in
+   `generator/templates/` and the sub-agent procedure: identity and `register --role report`; an explicit file
+   allowlist with nothing shipped; the invariants (passing tests still pass, no weakened assertion, only
+   approved deletions, the cardinal test rule and the pyramid in full); before-and-after runs of the affected
+   tiers with the count change accounted for; a commit on develop with the chore scope, never a push, branch
+   or stash; one agent at a time.
+7. **After the agent:** the orchestrator re-runs the affected tiers (the full regression for a large change),
+   pushes once no CI run is in progress, watches CI, and cleans the chore's scratch and `test-reports/<agent>`;
+   no VERIFY, gate or `cr-close` unless the user asks for a review of a large cull.
+8. **Test refactors, by context:** a standalone refactor of existing tests is a chore; inside a CR's plan it
+   is CR-MDB-109's refactor cycle without RED, on the user's grant.
+9. **The contradiction removed:** `orchestration-common`'s "Never skip RED — even for chores/lint" is reworded:
    RED binds every CR cycle, and a chore has none.
-5. **The guards move with the text,** each named at gap analysis.
+10. **The guards move with the text,** each named at gap analysis; the generated definitions are re-rendered.
 
 ## To measure at gap analysis
 
 - Every shipped line that defines, names or scopes a chore (`git grep -i chore` over `skills-src/`,
   `generator/`), and CR-MDB-054's item 1 (CI and release work), which item 12 qualified.
 - Whether the git flow hook (CR-MDB-100) needs to know a chore commit on develop is allowed.
-- The score (3 points filed) and the behaviour units.
+- The score (8 points, re-scored 2026-11-27 from 3 for #1699) and the behaviour units.
