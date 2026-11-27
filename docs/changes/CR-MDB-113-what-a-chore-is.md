@@ -1,7 +1,8 @@
 # CR-MDB-113 — What a chore is: a fix to what is not the system under test, on develop, with no branch
 
 **Status:** PENDING — **SEED, not the finished spec** (filed 2026-11-27 by the user's rulings, on Crucible's #1697;
-split out of CR-MDB-054's item 12; widened the same day by the user, with Crucible's #1699). Gap analysis and the spec happen in order when this CR starts.
+split out of CR-MDB-054's item 12; widened the same day by the user, with Crucible's #1699 and
+its correction #1700). Gap analysis and the spec happen in order when this CR starts.
 Pre-review: due (the user's rulings were needed).
 **Type:** workflow (skills, orchestration rules, the generated red and verify agents)
 **Priority:** P1 — release 1.0.0, wave 2, after CR-MDB-109 (board-authoritative: read `queue`).
@@ -37,13 +38,15 @@ skills carry the older definition only in part, and one rule contradicts it.
    non-shipped CI and infrastructure scripts (the stated exception to "the orchestrator never authors code",
    which still binds every CR phase); the stack's red agent, with a chore brief, for refactoring existing
    tests; for a cull, a read-only verify-agent survey, the user's approval of the list, then the red agent
-   deletes exactly that list, in slices when large.
+   deletes exactly that list, in slices when large. A read-only agent (the stack's verify agent) verifies or
+   reviews work and never changes anything: in a chore, the survey before a cull or a review the user asks
+   for; it never edits, deletes or commits (#1700).
 6. **The chore brief** and the red agent's chore mode beside RED (and the verify agent's survey mode), in
    `generator/templates/` and the sub-agent procedure: identity and `register --role report`; an explicit file
    allowlist with nothing shipped; the invariants (passing tests still pass, no weakened assertion, only
    approved deletions, the cardinal test rule and the pyramid in full); before-and-after runs of the affected
    tiers with the count change accounted for; a commit on develop with the chore scope, never a push, branch
-   or stash; one agent at a time.
+   or stash; agents that change files run one at a time.
 7. **After the agent:** the orchestrator re-runs the affected tiers (the full regression for a large change),
    pushes once no CI run is in progress, watches CI, and cleans the chore's scratch and `test-reports/<agent>`;
    no VERIFY, gate or `cr-close` unless the user asks for a review of a large cull.
