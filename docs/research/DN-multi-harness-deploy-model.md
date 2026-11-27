@@ -1217,12 +1217,15 @@ until the user approves the rule once Crucible's side is specified; CR-MDB-115 c
   2026-11-27), so a CR runs the whole suite only at a full regression.
 - **The full regression runs** at wave close, before a release, and on a cadence set by the project's
   visibility: for a public project, CI's full suite on every develop push; for a private project, a local
-  full regression after every N scoped merges (N = 3 to start), counted on the board.
+  full regression after every N scoped merges (N = 3 to start). **When to run a full regression is the
+  project orchestrator's decision, and it keeps the count of N itself; the board keeps no count and never
+  warns or refuses** (user, 2026-11-27, Crucible #1706, correcting #1704).
 - **Coverage moves to the full regressions** (user, 2026-11-27): measured, and checked against the
   baseline, at wave close, before a release and at the cadence run; a scoped gate measures no coverage.
 - **Develop may go red briefly; it is fixed forward.** A test-only break is a chore, a production break a new
   CR, and nothing merges while develop is red.
-- **Visibility is recorded at `init`,** in the project's registry and in its `crucible.toml`. A public
+- **Visibility is recorded at `init`, in Model B's project configuration only** (never `crucible.toml`;
+  only the orchestrator uses it, to choose the cadence; Crucible #1706). A public
   project's rendered workflow gains a test job on every develop push; a private project keeps the release
   workflow, whose test job runs on release, hotfix and master pushes, and uses the local cadence (user,
   2026-11-27). Bootstrap compares the recorded value with the repository and stops on a mismatch.

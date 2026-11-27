@@ -1,8 +1,8 @@
 # CR-MDB-115 — A scoped gate and VERIFY per CR, the full regression on a cadence, and project visibility at init
 
 **Status:** PENDING — **SEED, not the finished spec** (filed 2026-11-27 by the user's rulings, on Crucible's
-request #1704). Held for Crucible's side (the path-to-suite map, the `visibility` key, the board's every-N
-count), which is not yet specified; the rule is in force only once the user approves it. Gap analysis and
+request #1704, corrected by #1706 the same day). Held for Crucible's side (the path-to-suite map and the
+scoped gate's envelope), which is not yet specified; the rule is in force only once the user approves it. Gap analysis and
 the spec happen in order when this CR starts. Pre-review: due (13 points; it changes the rendered workflow
 and the gate every project runs, and the user's rulings were needed).
 **Type:** feature (`init`, `agents`, `migrate`, the registry, `workflows-src/`, skills and orchestration rules)
@@ -30,14 +30,14 @@ run on a cadence, set by whether the project is public or private.
 2. **VERIFY runs the same scoped set** (user, 2026-11-27), the whole suite only for shared code; CR-MDB-083's
    ladder follows.
 3. **The full regression** at wave close, before a release, and on the cadence: CI on every develop push for
-   a public project; a local full regression every N scoped merges (N = 3 to start), counted on the board,
-   for a private one.
+   a public project; a local full regression every N scoped merges (N = 3 to start) for a private one. **The
+   orchestrator decides when, and keeps the count itself;** the board keeps none (#1706).
 4. **Coverage and its baseline check move to the full regressions** (user, 2026-11-27); a scoped gate measures
    none. Model B's own pre-merge gate procedure and `AGENTS.md`'s coverage baseline follow.
 5. **Develop red is fixed forward:** a test-only break is a chore (CR-MDB-113), a production break a new CR;
    no merge while develop is red.
-6. **Visibility at `init`:** public or private, recorded in the project's registry and in its
-   `crucible.toml`; `migrate` and `agents` write it for a project that lacks it.
+6. **Visibility at `init`:** public or private, recorded in the project's registry only, never in
+   `crucible.toml` (#1706); `migrate` and `agents` write it for a project that lacks it.
 7. **The rendered workflow by visibility** (user, 2026-11-27): a public project's gains a test job on every
    develop push; a private project's keeps its test job on release, hotfix and master pushes only. Model B is
    public, so its own workflow gains the develop-push job.
@@ -49,8 +49,10 @@ run on a cadence, set by whether the project is public or private.
 
 ## To measure at gap analysis
 
-- Crucible's scoped-gate CR as specified: the map's key names, the `visibility` key, the verbs and envelope
-  fields, the every-N warning or refusal.
+- Crucible's scoped-gate CR as specified: the path-to-suite map's keys in `crucible.toml` (segmented per
+  stack), the `--suites` and full-gate overrides, and the envelope's scoped-or-full and chosen-suites fields.
+- Where the orchestrator keeps the count of scoped merges since the last full regression, so it survives a
+  session ending (a registry value, a knowledge fact or the board's history).
 - How visibility is read from the repository without a network call where none is available, and the
   `--yes` default at `init`.
 - Model B's own path-to-suite map, given that most of its tests are structural gates over shared files.
