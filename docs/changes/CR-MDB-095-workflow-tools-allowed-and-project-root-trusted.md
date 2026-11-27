@@ -5,7 +5,8 @@
 Pre-review: ran — it touches another project's surface (Pi's `trust.json`), and the gap analysis needed
 the user's rulings; its findings F1–F11 folded in 2026-10-30. Widened 2026-11-11 by the user (SoL-Pi #1597,
 §D27's 2026-11-11 ruling): §S1.5–§S1.6, §S3.6 and AC7 added, re-scored 8 → 13; those additions are
-re-measured at the CR's start, and the pre-review is due for them.
+re-measured at the CR's start, and the pre-review is due for them. Re-measured 2026-11-27 (§ Re-measured at
+the CR's start); the pre-review for the additions runs before `plan-file`.
 **Type:** feature (permission policy, requirements, project trust)
 **Priority:** P1 — release 1.0.0, wave 2 (board-authoritative: read `queue`).
 **Depends on:** nothing on the board.
@@ -66,6 +67,29 @@ Measured 2026-10-30:
   the mirror), `tests/test_project_setup_section.py` and `tests/test_project_tools_setup.py` (the
   scaffolded `AGENTS.md`).
 
+**Re-measured at the CR's start (2026-11-27):**
+
+- **Pi 1.6.1** (was 1.4.0): `trust-manager.js` keeps the store, the key (`canonicalizePath`, a `realpath`,
+  as `Path.resolve()`), the lock (proper-lockfile on `<agent-dir>/trust.json.lock`, 10 attempts 20 ms apart,
+  stale after its default 10 s) and the written form (keys sorted, two-space indent, trailing newline,
+  non-ASCII as is). Two changes: its read strips a leading byte-order mark before parsing, so Model B's read
+  does too (§S2.4); and its `set` first deletes every key naming the same path (`pathsEqual`, case-insensitive
+  only on Windows), a no-op on Linux. A project needs trust only when it has trust-requiring resources
+  (`.pi/settings.json`, `mcp.json`, `extensions`, `skills`, … or a project `.agents/skills`), which every
+  Model B project has (`.pi/extensions/`).
+- **pi-lens 4.5.2** (was 4.4.7): the same 13 Pi tools; its new `project_scan` is MCP-only (no Pi name).
+- **no-mistakes v1.106.1:** its global configuration is `~/.no-mistakes/config.yaml`; its `agent:` key is a
+  name (`pi`), an ordered list, or `auto`. The probe reads that key line-wise (no YAML parser): no-mistakes
+  is "with agent `pi`" when the file exists and the key names `pi` or lists it, or is `auto` with `pi` on
+  `PATH`. The binary's refusal text is `pi missing output tool` (§S3.6).
+- **The verdict's row** (§S1.6), decided: a requirement row `no-mistakes-output` (provider `no-mistakes`,
+  policy `recommended`, probe `global-policy`, no tools), reported only when no-mistakes is present with agent
+  `pi`; its remediation is the one-line policy entry. The user's global policy already allows the tool, so this
+  machine's verdict is `present`.
+- **Crucible 0.4.0** is installed: every agent run in an active cycle passes `--cycle` (the client refuses an
+  unattributed one), and the client counts passing subtests, so the suite's count differs from the baseline
+  below; VERIFY's full run records the new count.
+
 **Baseline:** CR-MDB-096's pre-merge gate, 2026-10-30 (develop since moved only by docs: CR-MDB-096's
 status flip and this spec, their doc gates passing): 4808 tests, 4807 passed, 0 failed, 1 skip; 114
 modules.
@@ -94,8 +118,8 @@ modules.
    `PI_CODING_AGENT_DIR` when set) has a default that is not `allow` and no `no_mistakes_output` entry,
    the installer's verdicts and `modelb-axi release-check` report it `missing`, with the one-line remedy
    (`"no_mistakes_output": "allow"` in its `permission` block). Model B never writes that file (Non-goals).
-   Where the probe reads no-mistakes' agent, and which row carries the verdict, is measured at the CR's
-   start.
+   The probe and the row are as re-measured (2026-11-27): `~/.no-mistakes/config.yaml`'s `agent:` key, and
+   the `no-mistakes-output` row.
 
 ### §S2 — `init` and `agents` trust the project root on Pi
 
@@ -121,7 +145,8 @@ modules.
 3. **The lock** is Pi's own: `os.mkdir(<agent-dir>/trust.json.lock)`, with 10 attempts 20 ms apart while
    it exists; released by `os.rmdir` in a `finally`. A lock directory Model B did not create is never
    removed. `<agent-dir>` is created when absent (as Pi's `mkdirSync(..., {recursive: true})`).
-4. **The write**, under the lock, from the read that decided the outcome (absent file → `{}`): set the
+4. **The write**, under the lock, from the read that decided the outcome (absent file → `{}`; a leading
+   byte-order mark stripped before parsing, as Pi 1.6.1 does): set the
    key, and write the object with its keys sorted, `json.dumps(..., indent=2, ensure_ascii=False)` and a
    trailing newline (Pi's form, non-ASCII written as is), through a temporary file and `os.replace` — the
    project's atomic-write convention. When `trust.json` is a symbolic link, the write goes to its resolved
