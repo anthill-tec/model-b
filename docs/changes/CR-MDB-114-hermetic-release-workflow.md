@@ -7,7 +7,8 @@ user has upgraded the local install. Gap analysis and the spec happen in
 order when this CR starts. Pre-review: due (it changes the rendered workflow other projects run, and the
 user's ruling was needed).
 **Type:** feature (`workflows-src/`, the rendered release workflow)
-**Priority:** P2 — release 1.0.0, wave 3 (user 2026-11-27; board-authoritative: read `queue`).
+**Priority:** P2 — release 1.0.0, wave 2, before CR-MDB-052 (user 2026-11-27: in 1.0.0; wave 3 belongs to
+1.1.0; board-authoritative: read `queue`).
 **Depends on:** off the board, Crucible 0.5.0 released and installed (CR-CRU-270, the hermetic CLI).
 **Labels:** workflows, release, ci, crucible, testing
 **Design reference:** PRD-model-b-rationalization D6 (2026-11-21: requests read in time order); Crucible's
