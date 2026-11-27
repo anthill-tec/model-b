@@ -1,7 +1,8 @@
 # CR-MDB-105 — The policy allows SoL-Pi's tools, codemode and Pi's own MCP tools
 
 **Status:** PENDING — **SEED, not the finished spec** (filed 2026-11-11 by the user's rulings,
-DN-multi-harness-deploy-model §D27, the second 2026-11-11 ruling). Gap analysis and the spec happen in order
+DN-multi-harness-deploy-model §D27, the second 2026-11-11 ruling; widened 2026-11-27 by the user: reads
+outside the project folder). Gap analysis and the spec happen in order
 when this CR starts. Pre-review: due (the user's rulings were needed).
 **Type:** feature (the generated permission policy)
 **Priority:** P1 — release 1.0.0, wave 2, right after CR-MDB-095 (user 2026-11-11; board-authoritative: read
@@ -42,7 +43,11 @@ Tools that every Model B session now uses are missing from it, so they prompt:
 4. **A server's own tools (`mcp__<server>__*`) stay on ask** — no entry. An eda project's own servers are
    CR-MDB-102's (§D27, 2026-11-11).
 5. **CR-MDB-098 item 3 points here;** its `edit`/`write` statement stays there.
-6. **The guards that pin the policy move with it** (`tests/test_project_permission_policy.py`, the agents
+6. **Reads outside the project folder** (user, 2026-11-27; §D27 amended): the policy allows reading
+   `~/.crucible`, `~/.pi-lens` and `~/.agents`, the folders Model B's tools read; writing outside the project
+   stays on ask. lean-ctx's read tools are extension tools, checked in both directions, so the read direction
+   alone does not silence them: the means is measured at gap analysis, and no tool is let write there.
+7. **The guards that pin the policy move with it** (`tests/test_project_permission_policy.py`, the agents
    verb's policy test, Model B's own rendered policy).
 
 ## Non-goals
@@ -54,4 +59,8 @@ Tools that every Model B session now uses are missing from it, so they prompt:
 
 - Whether pi-permission-system checks codemode's nested calls, and how a refusal surfaces in a script.
 - How `codemode` and `tool_search` are named in the gate (a built-in, not an extension tool).
-- The re-score (5 points filed) and the behaviour units.
+- How the extension's path surfaces (`external_directory_read`, per-tool path patterns,
+  `piInfrastructureReadPaths`) let lean-ctx's read-only tools read those folders without letting
+  `ctx_edit`, `ctx_patch`, `ctx_shell` or any other tool write there; and which other folders the workflow's
+  tools read (the prompts in the extension's review log are the evidence).
+- The re-score (5 points filed, before the 2026-11-27 widening) and the behaviour units.

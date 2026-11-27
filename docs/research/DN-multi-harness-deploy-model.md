@@ -1339,6 +1339,15 @@ Konnect KiCad for a PCB project — because laying the board out through them is
 pi-add-dir's and pi-studio's tools are not added. pi-mcp-extension is no longer used: it replaced Pi's
 built-in MCP support.
 
+**AMENDED 2026-11-27 (user ruling): the policy also lets the workflow read the folders its tools read outside
+the project, never write there.** The extension's path check asks for every access outside the project folder
+that the user's global policy does not allow, and Model B's policy said nothing about paths: in Crucible's
+sessions, reads of the installed clients (`~/.crucible/clients/`) and of pi-lens's cache (`~/.pi-lens/`)
+prompted. The project policy allows reading `~/.crucible`, `~/.pi-lens` and `~/.agents`; writing outside the
+project stays on ask. lean-ctx's read tools (`ctx_read`, `ctx_grep`, …) are extension tools, which the
+extension checks in both directions, so allowing the read direction alone does not silence them: how they are
+let read there without letting any tool write there is measured at gap analysis. CR-MDB-105 carries it.
+
 ### D28 — SoL-Pi is a Model B prerequisite, reached through its installed entry point
 
 **User rulings 2026-11-04.** SoL-Pi (Pi's context and tool-efficiency extensions; upstream NVlabs/SoL-Pi,
