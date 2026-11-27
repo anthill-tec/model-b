@@ -97,7 +97,8 @@ before the spec derives from them.
     beside "One cycle per coherent behaviour unit" and at the setup-ordering step that files the plan;
     `gap-analysis` (the analysis lists the tests each section breaks). Source: Crucible CR-CRU-229,
     plan 232, where one section's tests were left red for a later cycle.
-12. **What a chore is** (Crucible #1544, user rulings 2026-11-05; PRD D6 amendment of 2026-11-08). A
+12. **Moved to CR-MDB-113 (user, 2026-11-27),** whose rule (Crucible #1697) supersedes this item where they
+    differ; the text below is history. **What a chore is** (Crucible #1544, user rulings 2026-11-05; PRD D6 amendment of 2026-11-08). A
     chore is design-time work on the project's state or metadata, never a change to what the code does
     or what a test pins: no CR, plan, cycles or VERIFY; the orchestrator does it itself, as a `chore(…)`
     commit on develop or locally for an untracked artefact. Most documentation work is a chore, and a
