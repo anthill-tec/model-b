@@ -50,6 +50,9 @@ with no coverage. Each `pre-merge-gate` still measures coverage. The final flag 
      never a whole crate, module or package.
    - VERIFY runs the whole suite without coverage (`regression`, no `--coverage`), in branch
      verification only; its spec pre-review runs nothing.
+   - *Superseded where they differ by DN §D26's amendment of 2026-11-27 (CR-MDB-115): VERIFY runs the
+     CR's scoped set, the whole suite only for shared code. The ladder's wording follows the amendment,
+     whichever of the two CRs lands first.*
    - The orchestrator's pre-merge gate is the only coverage run.
 2. **The templates' wording** (`generator/templates/{red,green,fix,verify}.md.tmpl`): "affected" becomes
    the ladder's defined term; FIX's "targeted regression" goes, since `regression` names a tier;

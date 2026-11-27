@@ -1205,6 +1205,28 @@ workflow.
   agent's run, the stack file says so as a client gap and the agent runs the narrowest selection there
   is; Crucible owns closing the gap.
 
+**AMENDED 2026-11-27 (user rulings, relayed by Crucible #1704; superseding this section where they
+differ): the gate and VERIFY are scoped per CR, and the full regression runs on a cadence.** Not in force
+until the user approves the rule once Crucible's side is specified; CR-MDB-115 carries it.
+
+- **The per-CR gate is scoped:** it always runs the type check, lint and unit-check, plus the suites the
+  project's path-to-suite map selects from the CR's changed paths. A CR that touches shared code (core
+  modules, shared client modules, test harnesses, dependency manifests and lockfiles, CI, project
+  configuration) gets the full gate instead.
+- **VERIFY runs the same scoped set** the gate would, the whole suite only for shared code (user,
+  2026-11-27), so a CR runs the whole suite only at a full regression.
+- **The full regression runs** at wave close, before a release, and on a cadence set by the project's
+  visibility: for a public project, CI's full suite on every develop push; for a private project, a local
+  full regression after every N scoped merges (N = 3 to start), counted on the board.
+- **Coverage moves to the full regressions** (user, 2026-11-27): measured, and checked against the
+  baseline, at wave close, before a release and at the cadence run; a scoped gate measures no coverage.
+- **Develop may go red briefly; it is fixed forward.** A test-only break is a chore, a production break a new
+  CR, and nothing merges while develop is red.
+- **Visibility is recorded at `init`,** in the project's registry and in its `crucible.toml`. A public
+  project's rendered workflow gains a test job on every develop push; a private project keeps the release
+  workflow, whose test job runs on release, hotfix and master pushes, and uses the local cadence (user,
+  2026-11-27). Bootstrap compares the recorded value with the repository and stops on a mismatch.
+
 ## Consequences per CR
 
 | CR | What this DN changes |
@@ -1228,6 +1250,7 @@ workflow.
 | **NEW — CR-MDB-079** | §D25: `bun.toml` general to every Bun project. |
 | **NEW — CR-MDB-080** | §D25: the `go` generated stack, after Crucible's `go-crucible.py`. |
 | **NEW — CR-MDB-083** | §D26: the test-scope ladder in the sub-agent procedure, the generated definitions, the stack files, the `crucible` skill and the brief rules; each stack's verbs from its Crucible client. |
+| **NEW — CR-MDB-115** | §D26 amended 2026-11-27: the scoped gate and VERIFY, the regression cadence by visibility, coverage at the full regressions, visibility recorded at `init`, CI on develop pushes for a public project. |
 
 ## Open, deliberately not decided here
 
