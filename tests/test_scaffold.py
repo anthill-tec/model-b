@@ -1635,7 +1635,13 @@ class ScaffoldCapabilityContractMultiStackTest(unittest.TestCase):
 class ScaffoldCapabilityContractRemediationOnlyTest(unittest.TestCase):
     """CR-MDB-036 cycle-91 finding 11 -- the scaffolded AGENTS.md states the
     remediation only: no installer-only wording (e.g. "named, never run by
-    modelb-axi") in its capability contract, for every stack."""
+    modelb-axi") in its capability contract, for every stack.
+
+    MIGRATED (CR-MDB-095 \u00a7S3.2, orchestrator ruling): the bare string
+    ``modelb-axi`` is no longer forbidden -- a project verb such as
+    ``modelb-axi agents`` may be named (the "project trust (Pi)" line names
+    it). What stays forbidden is the installer-only phrasing: "by
+    modelb-axi", "never run", "named,"."""
 
     @classmethod
     def setUpClass(cls):
@@ -1654,7 +1660,7 @@ class ScaffoldCapabilityContractRemediationOnlyTest(unittest.TestCase):
         self.assertNotEqual(start, -1, f"precondition: contract present; {self._content!r}")
         end = self._content.find("\n## ", start + 1)
         section = self._content[start:end if end != -1 else None]
-        for phrase in ("modelb-axi", "never run", "named,"):
+        for phrase in ("by modelb-axi", "never run", "named,"):
             with self.subTest(phrase=phrase):
                 self.assertNotIn(
                     phrase, section,
