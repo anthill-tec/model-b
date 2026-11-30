@@ -32,7 +32,8 @@ new CR, filed at the release notes.
    - B8 no tests that test the tests;
    - B9 demoting a live-board test (the fake answers in the server's own shapes; the server half pinned first);
    - B10 bun route tests reach a board in process; a socket only where the test needs one.
-2. **Orchestrator rules** — `orchestration-common`, and the bootstrap and shutdown skills where they apply:
+2. **Orchestrator rules** — in `orchestration-common` only (user, 2026-11-30, Crucible #1763): no skill an
+   orchestrator runs (bootstrap, shutdown or any other) restates or points to them:
    - C11 one sub-agent at a time, never idle beside a background process; "Parallel agents in one tree"
      stays, as the exception the user grants explicitly (user, 2026-11-21; PRD D6);
    - C12 scratch never holds copies of test files inside the repository tree;
