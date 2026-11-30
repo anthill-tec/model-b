@@ -1977,17 +1977,14 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
         print(f"modelb-axi: warning: {warning}", file=sys.stderr)
         plan_warnings.append(warning)
 
-    # CR-MDB-037 §S4: report Pi's saved trust decision whenever this run
-    # wrote under .pi/extensions/ (read-only; never edits trust.json).
+    # CR-MDB-095 §S2.5: with Pi among the harnesses, the trust step runs
+    # after emission (the target exists), dry run included (`planned`).
     trust_fields: dict = {}
-    extensions_prefix = f"{Path('.pi') / 'extensions'}/"
-    if any(rel.startswith(extensions_prefix) for rel in emitted):
-        trust = project_trust.resolve_trust(target, resolve_agent_dir())
-        trust_fields["trust"] = trust
-        if trust in (project_trust.UNTRUSTED, project_trust.ASK):
-            warning = project_trust.UNTRUSTED_WARNING.format(state=trust)
-            print(f"modelb-axi: warning: {warning}", file=sys.stderr)
-            plan_warnings.append(warning)
+    if "pi" in harnesses:
+        trust_fields = _trust_step(
+            target, force_managed=bool(getattr(args, "force_managed", False)),
+            dry_run=dry_run, warnings=plan_warnings,
+        )
 
     # CR-MDB-043 §S2: a captured key init leaves empty (the Crucible
     # project key) is reported, dry run or not — it is a setup step, not
@@ -2158,6 +2155,13 @@ def run_agents(args: argparse.Namespace, home: Path, project_root: Path | None =
             f"(harnesses: {', '.join(harnesses)})"
         )
     warnings += _ownership_warnings(report["skipped"], report["unmanaged"])
+    # CR-MDB-095 §S2.6: the trust step, when Pi is among the harnesses; its
+    # outcome never changes `ok` or the exit code. Its warning is printed
+    # with the others below.
+    trust_fields: dict = {}
+    if "pi" in harnesses:
+        trust_fields = _trust_step(root, force_managed=force_managed,
+                                   dry_run=False, warnings=warnings, echo=False)
     for stack in report["no_definitions"]:
         warnings.append(f"stack {stack!r} has no agent definitions; none rendered")
     # CR-MDB-068 §S6: a new stack set does not re-render a managed release
@@ -2178,8 +2182,26 @@ def run_agents(args: argparse.Namespace, home: Path, project_root: Path | None =
         harness_source=harness_source,
         force_managed=force_managed,
         **report,
+        **trust_fields,
     ))
     return 0
+
+
+def _trust_step(root: Path, *, force_managed: bool, dry_run: bool,
+                warnings: list[str], echo: bool = True) -> dict:
+    """Run :func:`project_trust.trust_root` for ``root`` against Pi's agent
+    dir (CR-MDB-095 §S2.5/§S2.6) and return the envelope's ``trust`` and
+    ``trust_write``. The run's one ``/trust`` warning (§S2.7), if any, is
+    appended to ``warnings`` and, when ``echo``, printed to stderr."""
+    result = project_trust.trust_root(
+        root, resolve_agent_dir(), force_managed=force_managed, dry_run=dry_run,
+    )
+    warning = project_trust.outcome_warning(result)
+    if warning is not None:
+        if echo:
+            print(f"modelb-axi: warning: {warning}", file=sys.stderr)
+        warnings.append(warning)
+    return {"trust": result["trust"], "trust_write": result["trust_write"]}
 
 
 def _release_registry(root: Path, requested: str | None,
