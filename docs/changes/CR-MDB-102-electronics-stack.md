@@ -17,7 +17,9 @@ version 4 (`stacks.eda`, `eda-pytest`) and, with 276, version 5 (`eda-gate`, `sc
 runs with its own directory as the working directory. For a KiCad project, CR-CRU-248 (Crucible's #1745): `drc` runs
 `kicad-cli` DRC and ERC on the `.kicad_pcb`/`.kicad_sch` files declared in `[eda] kicad_pcb`/`kicad_sch`
 (schema version 8), the gate runs it on every run with `--skip-drc` to bypass it, and nothing declared warns
-`drc-checked-nothing`. The stack's tests run through it; this CR
+`drc-checked-nothing`. An EDA project's tools are **traits** in its `crucible.toml` (user 2026-11-30, Crucible #1750; PRD D7):
+capabilities (`netlist`, `layout`, `drc`, `sim`) each mapped to a tool, written by the declaration step at
+`init`, `migrate` and `agents`; the eda client runs only the steps its traits name and refuses an unknown one. The stack's tests run through it; this CR
 starts only once it ships (user 2026-11-10).
 **Labels:** stacks, electronics, generator
 **Design reference:** PRD D7 (the electronics exclusion, lifted 2026-11-10) and D6 (generated per-stack
