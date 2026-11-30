@@ -238,7 +238,9 @@ class RequirementsDeclarationTest(unittest.TestCase):
         "code-intelligence": {
             "id": "code-intelligence", "tier": 1, "provider": "pi-lens",
             "policy": "recommended", "scope": "always", "probe": "pi-package",
-            "asset_families": ("orchestrator sessions' code navigation",),
+            # CR-MDB-095 §S1.2 (354d88a): "agent sessions'" — the install guide's
+            # vocabulary check refuses "orchestrator".
+            "asset_families": ("agent sessions' code navigation",),
             "remediation": "pi install npm:pi-lens",
         },
         "no-mistakes-output": {
@@ -994,7 +996,7 @@ class CodeIntelligencePreflightTest(_SandboxedInstallerCase):
     ``detected``. ``HOME`` and ``PI_CODING_AGENT_DIR`` are sandbox temp dirs."""
 
     _ID, _PACKAGE = "code-intelligence", "pi-lens"
-    _FAMILY = "orchestrator sessions' code navigation"
+    _FAMILY = "agent sessions' code navigation"  # CR-MDB-095 §S1.2 (354d88a)
 
     def setUp(self):
         super().setUp()
@@ -1321,7 +1323,10 @@ class PreflightReportLinesTest(_SandboxedInstallerCase):
             # MIGRATED at CR-MDB-089 (§S1): the processes and web-search rows join the line.
             {"dispatch": "detected", "lean-ctx": "detected", "permissions": "detected",
              "worktree": "detected", "sandesh-pi": "detected",
-             "processes": "detected", "web-search": "detected"},
+             "processes": "detected", "web-search": "detected",
+             # MIGRATED at CR-MDB-095 (§S1.2, AC2): the code-intelligence row joins the
+             # line; pi-lens is provisioned in the sandbox, so detected.
+             "code-intelligence": "detected"},
             result.stderr,
         )
         self.assertIn("deps: uv=detected sandesh=detected crucible=detected", result.stderr)
@@ -1428,7 +1433,10 @@ class InstallTomlCapabilitiesRecordTest(_SandboxedInstallerCase):
             # MIGRATED at CR-MDB-089 (§S1): [capabilities] records the two new rows.
             {"dispatch": "detected", "lean-ctx": "detected", "permissions": "absent",
              "worktree": "detected", "sandesh-pi": "detected",
-             "processes": "detected", "web-search": "detected"},
+             "processes": "detected", "web-search": "detected",
+             # MIGRATED at CR-MDB-095 (§S1.2, AC2): [capabilities] records the
+             # code-intelligence row; pi-lens is provisioned in the sandbox, so detected.
+             "code-intelligence": "detected"},
         )
         self.assertEqual(caps.get("uv"), "detected")
         self.assertEqual(caps.get("crucible"), "absent")
