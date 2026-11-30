@@ -1,6 +1,10 @@
 # CR-MDB-095 — Every workflow tool is allowed by default, and Model B trusts the project root
 
-**Status:** PENDING — spec drafted 2026-10-30 from the gap analysis and the user's rulings
+**Status:** COMPLETED (plan 267, cycles 328–332; VERIFY required one fix (V1) and noted V2, both fixed in the
+`VERIFY findings (V1, V2)` cycle; pre-merge gate 12,179 results, 3 failed (the installed Crucible 0.4.0
+clients' drift in `test_skill_bundle_guards`, CR-MDB-108's, accepted by the user at sign-off), 1 skip; empty
+`HOME` 12,157/0/12; clean runner 12,018/0/26; coverage 6337/6856, 92.4%, a drop the user approved). Spec
+drafted 2026-10-30 from the gap analysis and the user's rulings
 (DN-multi-harness-deploy-model §D27, amended 2026-10-30, with the rulings of CR-MDB-095's gap analysis).
 Pre-review: ran — it touches another project's surface (Pi's `trust.json`), and the gap analysis needed
 the user's rulings; its findings F1–F11 folded in 2026-10-30. Widened 2026-11-11 by the user (SoL-Pi #1597,
