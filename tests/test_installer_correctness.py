@@ -1163,7 +1163,10 @@ class MidEmissionFailureHonestPartialEmissionTest(unittest.TestCase):
 
         args = _init_args(self._tmp_target, dry_run=False)
         out = io.StringIO()
+        # MIGRATED (CR-MDB-095 §S4): init now writes Pi's trust.json, so every run pins
+        # PI_CODING_AGENT_DIR to a sandbox; the real ~/.pi is never read or written.
         with (
+            mock.patch.dict(os.environ, with_agent_dir(None)),
             mock.patch(
                 "modelb_axi.scaffold._render_agents_md",
                 side_effect=OSError("CR-MDB-033 C2 injected mid-emission failure"),
@@ -1217,6 +1220,7 @@ class MidEmissionFailureHonestPartialEmissionTest(unittest.TestCase):
         # exists to pin).
         dry_args = _init_args(self._tmp_dry_target, dry_run=True)
         with (
+            mock.patch.dict(os.environ, with_agent_dir(None)),
             mock.patch(
                 "modelb_axi.scaffold._render_agents_md",
                 side_effect=OSError("CR-MDB-033 C2 injected mid-emission failure"),

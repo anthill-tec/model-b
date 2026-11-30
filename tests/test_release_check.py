@@ -72,7 +72,7 @@ from unittest import mock
 
 from modelb_axi import cli, scaffold, workflows
 from tests._helpers import decode_axi, write_executable
-from tests.pi_capability_sandbox import AGENT_DIR_ENV
+from tests.pi_capability_sandbox import AGENT_DIR_ENV, NM_HOME_ENV
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VERB = "release-check"
@@ -259,9 +259,13 @@ class _CheckCase(unittest.TestCase):
         self.modelb_home = self.root / "modelb-home"
         self.xdg = self.root / "xdg"
         self.agent_dir = self.root / "pi-agent"
+        # CR-MDB-095 §S1.6: no-mistakes' home, empty (no-mistakes absent) unless a test writes
+        # its config.yaml — never the real ~/.no-mistakes.
+        self.nm_home = self.root / "nm-home"
         self.stub = self.root / "stub"
         self.bin = self.stub / "bin"
-        for directory in (self.home, self.modelb_home, self.xdg, self.agent_dir, self.bin):
+        for directory in (self.home, self.modelb_home, self.xdg, self.agent_dir, self.nm_home,
+                          self.bin):
             directory.mkdir(parents=True)
         real_git = shutil.which("git")
         self.assertIsNotNone(real_git, "git runs the origin fixture")
@@ -278,8 +282,9 @@ class _CheckCase(unittest.TestCase):
     def env(self) -> dict:
         env = {"PATH": str(self.bin), "HOME": str(self.home),
                "MODELB_HOME": str(self.modelb_home), "XDG_DATA_HOME": str(self.xdg),
-               AGENT_DIR_ENV: str(self.agent_dir), "GIT_CONFIG_NOSYSTEM": "1"}
-        for name in ("HOME", "MODELB_HOME", "XDG_DATA_HOME", AGENT_DIR_ENV):
+               AGENT_DIR_ENV: str(self.agent_dir), NM_HOME_ENV: str(self.nm_home),
+               "GIT_CONFIG_NOSYSTEM": "1"}
+        for name in ("HOME", "MODELB_HOME", "XDG_DATA_HOME", AGENT_DIR_ENV, NM_HOME_ENV):
             self.assertTrue(env[name].startswith(str(self.root)), f"sandbox guard: {name}")
         return env
 
@@ -543,6 +548,99 @@ class ReleaseCheckEnvelopeTest(_CheckCase):
         run = self.check()
         self.assert_only_missing(run, "CHANGELOG.md")
         self.assert_tally(run)
+
+
+# ------------------------------------------------- the no-mistakes output tool (CR-MDB-095) ----
+
+#: CR-MDB-095 §S1.6 — the row whose verdict release-check reports as a ``local`` item.
+NO_MISTAKES_ROW = "no-mistakes-output"
+GLOBAL_POLICY_REL = Path("extensions") / "pi-permission-system" / "config.json"
+
+
+class ReleaseCheckNoMistakesOutputTest(_CheckCase):
+    """CR-MDB-095 §S1.6 (AC7, §S4.8): where no-mistakes runs with agent ``pi``,
+    release-check reports one ``local`` item for the ``no-mistakes-output`` verdict —
+    ``ready`` for ``detected``, ``missing`` for ``absent`` (exit 1), ``unknown`` for
+    ``unknown`` — with counts that tally (:meth:`assert_tally`); where no-mistakes is absent
+    or runs with another agent, no such item. The verdict's two sources agree in every case —
+    the sandboxed ``NM_HOME`` and global policy under ``PI_CODING_AGENT_DIR`` the probe reads,
+    and the verdict ``install.toml`` records — so the spec's report holds whichever the verb
+    reads. The global policy is byte-identical afterwards."""
+
+    assert_tally = ReleaseCheckEnvelopeTest.assert_tally
+
+    def _arrange(self, agent: str | None, policy: dict | None, recorded: str | None) -> bytes | None:
+        """no-mistakes' config naming ``agent`` (``None``: no config), the global policy's
+        ``permission`` block (``None``: no file) and ``install.toml``'s recorded verdict
+        (``None``: none). Returns the global policy's bytes."""
+        config = self.nm_home / "config.yaml"
+        config.unlink(missing_ok=True)
+        if agent is not None:
+            config.write_text(f"log_level: info\nagent: {agent}\n", encoding="utf-8")
+        policy_path = self.agent_dir / GLOBAL_POLICY_REL
+        policy_path.unlink(missing_ok=True)
+        before = None
+        if policy is not None:
+            policy_path.parent.mkdir(parents=True, exist_ok=True)
+            policy_path.write_text(
+                "// the user's own policy\n" + json.dumps({"permission": policy}, indent=2) + "\n",
+                encoding="utf-8")
+            before = policy_path.read_bytes()
+        capabilities = "" if recorded is None else (
+            f'\n[capabilities]\n"{NO_MISTAKES_ROW}" = "{recorded}"\n')
+        (self.modelb_home / "install.toml").write_text(
+            '[install]\nversion = "0.1.0"\nharnesses = ["pi"]\n' + capabilities,
+            encoding="utf-8")
+        return before
+
+    def _nm_items(self, run: Run) -> list:
+        return [i for i in self.items(run)
+                if NO_MISTAKES_ROW in str(i.get("item", ""))
+                or "no_mistakes_output" in str(i.get("item", ""))]
+
+    def _assert_policy_unchanged(self, before: bytes | None) -> None:
+        policy_path = self.agent_dir / GLOBAL_POLICY_REL
+        if before is None:
+            self.assertFalse(policy_path.exists(), "never creates the global policy")
+        else:
+            self.assertEqual(policy_path.read_bytes(), before, "§S1.6: byte-identical")
+
+    def test_the_local_item_follows_the_verdict(self):
+        allow = {"*": "ask", "no_mistakes_output": "allow"}
+        cases = (
+            ("detected", allow, "detected", "ready", 0),
+            ("absent", {"*": "ask"}, "absent", "missing", 1),
+            ("unknown", None, "unknown", "unknown", 0),
+        )
+        for label, policy, recorded, state, rc in cases:
+            with self.subTest(case=label):
+                self.make_project()
+                before = self._arrange("pi", policy, recorded)
+                run = self.check()
+                self.assert_ran(run, rc)
+                items = self._nm_items(run)
+                self.assertEqual([(i.get("area"), i.get("state")) for i in items],
+                                 [("local", state)],
+                                 f"§S1.6: one local item, {state}; items={self.items(run)!r}")
+                self.assert_tally(run)
+                if state == "missing":
+                    self.assertEqual(run.axi.get("missing"), 1, "the only missing item")
+                self._assert_policy_unchanged(before)
+
+    def test_no_item_when_no_mistakes_is_absent_or_runs_with_another_agent(self):
+        for label, agent in (("no-mistakes-absent", None), ("agent-codex", "codex")):
+            with self.subTest(case=label):
+                self.make_project()
+                before = self._arrange(agent, {"*": "ask"}, None)
+                run = self.check()
+                self.assert_ready(run)
+                self.assertEqual(self._nm_items(run), [], "§S1.6: skipped entirely")
+                self.assert_tally(run)
+                self._assert_policy_unchanged(before)
+        # Bites: the same project, no-mistakes now running with agent `pi`, gains the item.
+        self._arrange("pi", {"*": "ask"}, "absent")
+        self.assertEqual(len(self._nm_items(self.check())), 1,
+                         "§S1.6: the item appears once no-mistakes runs with agent pi")
 
 # ------------------------------------------------------------------ the local items ----
 

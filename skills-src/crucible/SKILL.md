@@ -286,6 +286,12 @@ skill does not show.
   recorded even when the wait elapses. It has no `--release`.
 - **After a wait that elapsed while a step was still running,** check `status` and reattach
   with `gate-run --intent <goal> --agent <id>` (Crucible #1432).
+- **A gate run stuck in `review`** is the exception to that reattach rule. When its step log
+  (`~/.no-mistakes/logs/<run>/review.log`) says "pi missing output tool", the global policy
+  refused the `no_mistakes_output` call. Cancel the run with `no-mistakes axi abort` (never the
+  Crucible client's `abort`, which aborts the open CR plan), apply the `no-mistakes-output`
+  remedy (allow `no_mistakes_output` in the global policy) and start a new run, rather than
+  reattaching (SoL-Pi #1597).
 - **Client output goes to a file:** a client run's output, both streams, goes to a file under
   `/tmp` through a redirect; `--log <path>`, where the verb takes it, keeps a runner log beside it
   and does not take the output off the console; the client's envelope, in the file or on stdout,

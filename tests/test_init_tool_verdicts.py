@@ -60,12 +60,14 @@ from tests._helpers import (
 )
 from tests.pi_capability_sandbox import (
     AGENT_DIR_ENV,
+    NM_HOME_ENV,
     fake_sandesh,
     make_agent_dir,
     make_home,
     make_provisioned_agent_dir,
     npm_spec,
     parse_group_line,
+    shared_empty_nm_home,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -83,8 +85,12 @@ PRESENT, ABSENT, UNKNOWN = "present", "absent", "unknown"
 #: ``watcher`` row is ``worktree``, and ``direnv`` is a tier-2 PATH tool.
 #: MIGRATED at CR-MDB-089 (§S1): the processes and web-search rows follow sandesh-pi;
 #: ``EXPECTED_TOOL_IDS``, built from this tuple, gains both keys with it.
+#: MIGRATED at CR-MDB-095 (§S1.2): the always-scoped code-intelligence row (pi-lens) joins them.
 TIER1_IDS = ("dispatch", "lean-ctx", "permissions", "worktree", SANDESH_PI_ID,
-             "processes", "web-search")
+             "processes", "web-search", "code-intelligence")
+#: CR-MDB-095 §S1.6: the global-policy verdict's row — scope ``no-mistakes-pi``, so the
+#: ``tools`` map lists it only when ``install.toml`` records a verdict for it.
+NO_MISTAKES_ROW = "no-mistakes-output"
 ALWAYS_TIER2_IDS = ("uv", "sandesh", "crucible", "python3", "bash", "gh", "jq", "direnv")
 #: The stack-scoped rows, judged for the project's own stacks.
 STACK_ROW_IDS = ("crucible-client", "toolchain")
@@ -317,7 +323,8 @@ class _InitSandboxCase(unittest.TestCase):
         with (
             mock.patch.object(scaffold, "PROJECT_SCHEMA_PATH", schema),
             mock.patch.dict(os.environ, {"HOME": str(self.home),
-                                         AGENT_DIR_ENV: str(self.agent_dir)}),
+                                         AGENT_DIR_ENV: str(self.agent_dir),
+                                         NM_HOME_ENV: shared_empty_nm_home()}),
             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err),
         ):
             rc = scaffold.run_init(args, self.modelb_home)
@@ -342,7 +349,10 @@ class InitToolsEnvelopeTest(_InitSandboxCase):
         tools, _err = self.tools_of(self.root / "proj")
         self.assertEqual(frozenset(tools), EXPECTED_TOOL_IDS,
                          "§S2: one key per row id — no per-probe key such as python.client")
-        self.assertEqual(frozenset(tools), frozenset(r["id"] for r in REQUIREMENTS),
+        # MIGRATED at CR-MDB-095 (§S1.6): every declared row but no-mistakes-output, which is
+        # listed only when install.toml records a verdict for it (here it records none).
+        self.assertEqual(frozenset(tools),
+                         frozenset(r["id"] for r in REQUIREMENTS) - {NO_MISTAKES_ROW},
                          "every declared row — tier 1, tier 2 and the stack rows — is mapped")
 
     def test_detected_everywhere_maps_every_tool_to_present(self):
@@ -567,6 +577,53 @@ class InitProcessAndWebVerdictsTest(_InitSandboxCase):
         self.assertEqual({k: tools.get(k) for k in self.NEW_IDS},
                          dict.fromkeys(self.NEW_IDS, UNKNOWN), tools)
         self.assertEqual(tools.get("sandesh-pi"), PRESENT, "a recorded row keeps its verdict")
+
+
+class InitCr095RowsVerdictsTest(_InitSandboxCase):
+    """CR-MDB-095 §S1.2 (AC2) and §S1.6 (AC7): ``init`` reads the ``code-intelligence``
+    verdict like any always-scoped row — an ``install.toml`` recording none is reported
+    (``unknown`` and named in the one "records no verdict" note). ``no-mistakes-output`` is
+    listed only when a verdict is recorded: unrecorded (no-mistakes absent, or another
+    agent), ``init`` notes nothing about it."""
+
+    _unrecorded_in_note = staticmethod(InitProcessAndWebVerdictsTest._unrecorded_in_note)
+
+    def test_an_install_toml_without_code_intelligence_reports_it_unrecorded(self):
+        verdicts = {k: v for k, v in _complete_verdicts("detected").items()
+                    if k != "code-intelligence"}
+        self.write_install(verdicts)
+        tools, err = self.tools_of(self.root / "proj")
+        self.assertEqual(tools.get("code-intelligence"), UNKNOWN, tools)
+        self.assertEqual(self._unrecorded_in_note(err), [["code-intelligence"]],
+                         f"§S1.2: one note, naming exactly the row; err={err!r}")
+        self.assertRegex(err, RERUN_INSTALLER_RE)
+
+    def test_a_recorded_code_intelligence_verdict_is_reported(self):
+        verdicts = _complete_verdicts("detected")
+        verdicts["code-intelligence"] = "absent"
+        self.write_install(verdicts)
+        tools, err = self.tools_of(self.root / "proj")
+        self.assertEqual(tools.get("code-intelligence"), ABSENT, tools)
+        self.assertEqual(self._unrecorded_in_note(err), [], f"nothing unrecorded; err={err!r}")
+
+    def test_an_unrecorded_no_mistakes_output_is_not_listed_and_init_notes_nothing(self):
+        self.write_install(_complete_verdicts("detected"))
+        tools, err = self.tools_of(self.root / "proj")
+        self.assertNotIn(NO_MISTAKES_ROW, tools, "§S1.6: listed only when recorded")
+        self.assertNotIn("no-mistakes", err, f"§S1.6: init notes nothing; err={err!r}")
+        self.assertIsNone(RERUN_INSTALLER_RE.search(err), err)
+        # Bites: the code-intelligence row IS listed (so the map is the CR-MDB-095 one).
+        self.assertEqual(tools.get("code-intelligence"), PRESENT, tools)
+
+    def test_a_recorded_no_mistakes_output_verdict_is_listed_by_its_state(self):
+        for verdict, state in (("detected", PRESENT), ("absent", ABSENT), ("unknown", UNKNOWN)):
+            with self.subTest(verdict=verdict):
+                verdicts = _complete_verdicts("detected")
+                verdicts[NO_MISTAKES_ROW] = verdict
+                self.write_install(verdicts)
+                tools, err = self.tools_of(self.root / f"proj-{verdict}")
+                self.assertEqual(tools.get(NO_MISTAKES_ROW), state, tools)
+                self.assertEqual(self._unrecorded_in_note(err), [], err)
 
 
 # ---------------------------------------------------------------------------

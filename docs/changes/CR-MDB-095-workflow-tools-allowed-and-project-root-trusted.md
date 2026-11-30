@@ -1,6 +1,10 @@
 # CR-MDB-095 — Every workflow tool is allowed by default, and Model B trusts the project root
 
-**Status:** PENDING — spec drafted 2026-10-30 from the gap analysis and the user's rulings
+**Status:** COMPLETED (plan 267, cycles 328–332; VERIFY required one fix (V1) and noted V2, both fixed in the
+`VERIFY findings (V1, V2)` cycle; pre-merge gate 12,179 results, 3 failed (the installed Crucible 0.4.0
+clients' drift in `test_skill_bundle_guards`, CR-MDB-108's, accepted by the user at sign-off), 1 skip; empty
+`HOME` 12,157/0/12; clean runner 12,018/0/26; coverage 6337/6856, 92.4%, a drop the user approved). Spec
+drafted 2026-10-30 from the gap analysis and the user's rulings
 (DN-multi-harness-deploy-model §D27, amended 2026-10-30, with the rulings of CR-MDB-095's gap analysis).
 Pre-review: ran — it touches another project's surface (Pi's `trust.json`), and the gap analysis needed
 the user's rulings; its findings F1–F11 folded in 2026-10-30. Widened 2026-11-11 by the user (SoL-Pi #1597,
@@ -101,8 +105,9 @@ modules.
 1. **The `worktree` row joins `_TOOL_REQUIREMENTS`:** `modelb_worktree_enter` and `modelb_worktree_exit` are
    allowed.
 2. **A `code-intelligence` requirement row** in `modelb_axi/requirements.py`: tier 1, provider `pi-lens`,
-   policy `recommended`, scope `always`, probe `pi-package`, asset families `("orchestrator sessions' code
-   navigation",)`, remediation `pi install npm:pi-lens`, `tools` the 13 tools the package registers (the
+   policy `recommended`, scope `always`, probe `pi-package`, asset families `("agent sessions' code
+   navigation",)` ("orchestrator" is a word the install guide's vocabulary check refuses, and the guide's
+   Warnings line carries the family verbatim; reworded 2026-11-30 at cycle 328), remediation `pi install npm:pi-lens`, `tools` the 13 tools the package registers (the
    Context's list). Third-party: the installer names its remediation and never installs it (as the
    `processes` and `web-search` rows, CR-MDB-089).
 3. **`code-intelligence` joins `_TOOL_REQUIREMENTS`,** and **`ASK_TOOLS` gains the three write-capable
@@ -185,7 +190,9 @@ modules.
      re-run with `--force-managed`;
    - `refused`: `trust.json` was not written, with the reason; run `/trust` in Pi from the project root;
    - `UNTRUSTED_WARNING` keeps its text and is emitted when the final `trust` is `untrusted` or `ask` and
-     neither warning above was — exactly one warning names `/trust` per run.
+     neither warning above was — exactly one warning names `/trust` per run;
+   - a dry run (`planned`) emits no trust warning: the run it previews would write the trust, so the dry run's
+     envelope stays free of warnings, as it was before this CR (ruled 2026-11-30 at cycle 329).
 8. **Never touched:** any other key; the user's `settings.json`; the installer (`modelb-axi --yes`) trusts
    nothing.
 
@@ -290,7 +297,7 @@ No test module is added. No skip is added. No floor is lowered. Every test sandb
       - the written file is Pi's form: keys sorted, two-space indent, a trailing newline;
       - after `written`, `resolve_trust` returns `trusted` for the root.
 - [ ] **AC4 — `init` and `agents` (§S2.5–§S2.7).** With Pi among the harnesses, each envelope carries
-      `trust` and `trust_write`; `init --dry-run` reports `planned` and writes nothing; each warning of
+      `trust` and `trust_write`; `init --dry-run` reports `planned`, writes nothing and emits no trust warning; each warning of
       §S2.7 is emitted exactly when its outcome occurs, and exactly one warning names `/trust` in a run
       that emits any; a `refused` outcome leaves `ok` true and the exit code 0.
 - [ ] **AC5 — the texts (§S3).** The guide's region and its mirror state §S3.1 and no longer say

@@ -1342,6 +1342,10 @@ class BundleEndpointTierAndVerbTest(unittest.TestCase):
              [("rust", "regression", "--cycle")]),
             # Prose and non-verb spans are not invocations.
             ("- Pass `--release <label>` to `no-mistakes axi run --skip`.\n", []),
+            # CR-MDB-095 §S3.6 (§S4.10): no-mistakes' own `abort` is not the client's verb, so
+            # its flags are never checked against the client's `abort --help`.
+            ("- Cancel it with `no-mistakes axi abort --run <id>`, never the client's `abort`.\n",
+             []),
             # An indented fenced line opening with a flag continues the invocation.
             ("```\nregister --agent <id> --role <ROLE>\n         [--message <m>]\n```\n",
              [("arduino", "register", "--message")]),
@@ -1351,6 +1355,28 @@ class BundleEndpointTierAndVerbTest(unittest.TestCase):
                 found = _released_flag_findings(fixture, "fixture.md", help_)
                 got = sorted(tuple(f.split(": ", 1)[1].split(":", 1)[0].split(" ")) for f in found)
                 self.assertEqual(got, sorted(expected), found)
+
+    def test_the_stuck_gate_cancel_is_no_mistakes_abort_never_a_client_invocation(self):
+        """CR-MDB-095 §S3.6 (AC7; §S4.10): beside the reattach rule the crucible skill cancels a
+        gate run stuck in `review` with `no-mistakes axi abort`, in a code span, and no unit
+        naming it invokes a client's `abort` (which aborts the open CR plan)."""
+        text = _read(SKILLS_SRC / "crucible" / "SKILL.md")
+        naming = [u for u in _units(text) if "no-mistakes axi abort" in CODE_SPAN_RE.findall(u)]
+        self.assertTrue(naming, "§S3.6: the crucible skill names `no-mistakes axi abort` in a "
+                                "code span")
+        for unit in naming:
+            with self.subTest(unit=unit[:80]):
+                self.assertNotIn("abort", [verb for _, verb in _client_verbs(unit)],
+                                 "§S3.6: never the Crucible client's `abort` as the cancel")
+                self.assertRegex(unit, r"(?i)\breattach",
+                                 "§S3.6: the cancel is stated against the reattach rule")
+        # Both ways: a client invocation of `abort` beside it is found by the same scan.
+        bad = ("- Cancel it with `no-mistakes axi abort` or "
+               "`python3 python-crucible.py abort --user-approved`; "
+               "do not reattach.\n")
+        self.assertEqual([v for _, v in _client_verbs(bad)], ["abort"])
+        self.assertEqual([v for _, v in _client_verbs("- `no-mistakes axi abort`, not reattach.\n")],
+                         [])
 
     def test_each_cli_bundle_shows_at_least_one_real_client_invocation(self):
         silent = []

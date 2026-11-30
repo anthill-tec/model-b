@@ -1535,10 +1535,11 @@ class ScaffoldCapabilityContractTest(unittest.TestCase):
         # the fifth, ``sandesh-pi`` (MIGRATED at CR-MDB-045 C1 RED); CR-MDB-047
         # §S1 renames ``watcher`` to ``worktree`` (MIGRATED at CR-MDB-047 C1 RED).
         # MIGRATED at CR-MDB-089 (§S1): the processes and web-search rows join them.
+        # MIGRATED at CR-MDB-095 (§S1.2): the code-intelligence row (pi-lens) joins them.
         self.assertEqual(
             sorted(r["id"] for r in rows),
-            ["dispatch", "lean-ctx", "permissions", "processes", "sandesh-pi",
-             "web-search", "worktree"],
+            ["code-intelligence", "dispatch", "lean-ctx", "permissions", "processes",
+             "sandesh-pi", "web-search", "worktree"],
             f"requirements data drifted from \u00a7S1's tier-1 table: {rows!r}",
         )
         for row in rows:
@@ -1634,7 +1635,13 @@ class ScaffoldCapabilityContractMultiStackTest(unittest.TestCase):
 class ScaffoldCapabilityContractRemediationOnlyTest(unittest.TestCase):
     """CR-MDB-036 cycle-91 finding 11 -- the scaffolded AGENTS.md states the
     remediation only: no installer-only wording (e.g. "named, never run by
-    modelb-axi") in its capability contract, for every stack."""
+    modelb-axi") in its capability contract, for every stack.
+
+    MIGRATED (CR-MDB-095 \u00a7S3.2, orchestrator ruling): the bare string
+    ``modelb-axi`` is no longer forbidden -- a project verb such as
+    ``modelb-axi agents`` may be named (the "project trust (Pi)" line names
+    it). What stays forbidden is the installer-only phrasing: "by
+    modelb-axi", "never run", "named,"."""
 
     @classmethod
     def setUpClass(cls):
@@ -1653,7 +1660,7 @@ class ScaffoldCapabilityContractRemediationOnlyTest(unittest.TestCase):
         self.assertNotEqual(start, -1, f"precondition: contract present; {self._content!r}")
         end = self._content.find("\n## ", start + 1)
         section = self._content[start:end if end != -1 else None]
-        for phrase in ("modelb-axi", "never run", "named,"):
+        for phrase in ("by modelb-axi", "never run", "named,"):
             with self.subTest(phrase=phrase):
                 self.assertNotIn(
                     phrase, section,

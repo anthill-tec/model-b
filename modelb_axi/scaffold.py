@@ -50,7 +50,13 @@ from modelb_axi import (
 )
 from modelb_axi._fsutil import atomic_write
 from modelb_axi.axi import envelope
-from modelb_axi.capabilities import resolve_agent_dir
+from modelb_axi.capabilities import (
+    ABSENT,
+    DETECTED,
+    no_mistakes_runs_with_pi,
+    probe_global_policy,
+    resolve_agent_dir,
+)
 from modelb_axi.config import INSTALL_TOML_NAME, _toml_string, load_install_toml
 from modelb_axi.deploy import default_asset_root
 from modelb_axi.harness import (
@@ -122,7 +128,9 @@ def read_tool_verdicts(install: dict, stacks: list[str]) -> tuple[dict, list[str
     ``[deps]`` one (uv, sandesh, crucible). A stack-scoped row takes the
     worst state over the project's stacks and each stack's probes:
     ``<stack>.client`` for ``crucible-client``, ``<stack>.<probe>`` for
-    ``toolchain``. Returns ``(tools, unrecorded)``: ``unrecorded`` names
+    ``toolchain``. A ``no-mistakes-pi``-scoped row (CR-MDB-095 §S1.6) is
+    listed only when ``install.toml`` records a verdict for it, and is never
+    unrecorded. Returns ``(tools, unrecorded)``: ``unrecorded`` names
     each row with a verdict missing from ``install.toml``."""
     capabilities = install.get("capabilities")
     capabilities = capabilities if isinstance(capabilities, dict) else {}
@@ -132,6 +140,11 @@ def read_tool_verdicts(install: dict, stacks: list[str]) -> tuple[dict, list[str
     unrecorded: list[str] = []
     for row in requirements.REQUIREMENTS:
         rid = row["id"]
+        if row["scope"] == requirements.NO_MISTAKES_PI_SCOPE:
+            verdict = _recorded(capabilities, deps, rid)
+            if verdict is not None:
+                tools[rid] = _tool_state(verdict)
+            continue
         if row["scope"] == "always":
             keys = [rid]
         else:
@@ -153,13 +166,16 @@ def _tool_key_states(install: dict, stacks: list[str]) -> dict:
     """The state of every recorded key behind the project's tools map
     (CR-MDB-045 §S5): each always-scoped row by id, and for each of the
     project's stacks ``<stack>.client`` and ``<stack>.<probe>`` — the
-    per-stack detail the capability contract lists. Read the way
+    per-stack detail the capability contract lists; a ``no-mistakes-pi``-scoped
+    row only when its verdict is recorded (CR-MDB-095 §S1.6). Read the way
     :func:`read_tool_verdicts` reads them; never probed."""
     capabilities = install.get("capabilities")
     capabilities = capabilities if isinstance(capabilities, dict) else {}
     deps = install.get("deps")
     deps = deps if isinstance(deps, dict) else {}
-    keys = [r["id"] for r in requirements.REQUIREMENTS if r["scope"] == "always"]
+    keys = [r["id"] for r in requirements.REQUIREMENTS if r["scope"] == "always"
+            or (r["scope"] == requirements.NO_MISTAKES_PI_SCOPE
+                and _recorded(capabilities, deps, r["id"]) is not None)]
     for stack in stacks:
         keys.append(f"{stack}.client")
         keys += [f"{stack}.{p['name']}" for p in requirements.STACK_TOOLCHAINS.get(stack, ())]
@@ -909,6 +925,10 @@ def _render_capability_contract(
                        for s in merged[2]):
                     remediation = merged[1]["remediation"]
             line(row["id"], label, worst(found), remediation)
+        elif row["scope"] == requirements.NO_MISTAKES_PI_SCOPE:
+            # CR-MDB-095 §S1.6: a line only when a verdict is recorded.
+            if row["id"] in states:
+                line(row["id"], row["policy"], states[row["id"]], row["remediation"])
         elif row["id"] == "crucible-client":
             for stack in (s for s in stacks if s in row["scope"]):
                 line(row["id"], f"{stack} client, {row['policy']}",
@@ -919,11 +939,14 @@ def _render_capability_contract(
     if "pi" in harnesses:
         # CR-MDB-037 §S4: Pi loads .pi/extensions only in a trusted project.
         # CR-MDB-085 §S1.5: nor its stack skills under `.agents/skills/`.
+        # CR-MDB-095 §S3.2: `init` and `agents` record the root as trusted.
         lines.append(
             "- project trust (Pi): this project's hooks and permission "
             "policy under `.pi/extensions/`, and its stack skills under "
-            "`.agents/skills/`, load only once the project is "
-            "trusted: run `/trust` in Pi from the project root"
+            "`.agents/skills/`, load only in a trusted project; `init` and "
+            "`modelb-axi agents` record the project root as trusted unless "
+            "a saved `false` stands; otherwise run `/trust` in Pi from the "
+            "project root"
         )
     return (
         "## Harness capability contract (from the installation's recorded verdicts)\n"
@@ -1957,17 +1980,14 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
         print(f"modelb-axi: warning: {warning}", file=sys.stderr)
         plan_warnings.append(warning)
 
-    # CR-MDB-037 §S4: report Pi's saved trust decision whenever this run
-    # wrote under .pi/extensions/ (read-only; never edits trust.json).
+    # CR-MDB-095 §S2.5: with Pi among the harnesses, the trust step runs
+    # after emission (the target exists), dry run included (`planned`).
     trust_fields: dict = {}
-    extensions_prefix = f"{Path('.pi') / 'extensions'}/"
-    if any(rel.startswith(extensions_prefix) for rel in emitted):
-        trust = project_trust.resolve_trust(target, resolve_agent_dir())
-        trust_fields["trust"] = trust
-        if trust in (project_trust.UNTRUSTED, project_trust.ASK):
-            warning = project_trust.UNTRUSTED_WARNING.format(state=trust)
-            print(f"modelb-axi: warning: {warning}", file=sys.stderr)
-            plan_warnings.append(warning)
+    if "pi" in harnesses:
+        trust_fields = _trust_step(
+            target, force_managed=bool(getattr(args, "force_managed", False)),
+            dry_run=dry_run, warnings=plan_warnings,
+        )
 
     # CR-MDB-043 §S2: a captured key init leaves empty (the Crucible
     # project key) is reported, dry run or not — it is a setup step, not
@@ -2138,6 +2158,13 @@ def run_agents(args: argparse.Namespace, home: Path, project_root: Path | None =
             f"(harnesses: {', '.join(harnesses)})"
         )
     warnings += _ownership_warnings(report["skipped"], report["unmanaged"])
+    # CR-MDB-095 §S2.6: the trust step, when Pi is among the harnesses; its
+    # outcome never changes `ok` or the exit code. Its warning is printed
+    # with the others below.
+    trust_fields: dict = {}
+    if "pi" in harnesses:
+        trust_fields = _trust_step(root, force_managed=force_managed,
+                                   dry_run=False, warnings=warnings, echo=False)
     for stack in report["no_definitions"]:
         warnings.append(f"stack {stack!r} has no agent definitions; none rendered")
     # CR-MDB-068 §S6: a new stack set does not re-render a managed release
@@ -2158,8 +2185,26 @@ def run_agents(args: argparse.Namespace, home: Path, project_root: Path | None =
         harness_source=harness_source,
         force_managed=force_managed,
         **report,
+        **trust_fields,
     ))
     return 0
+
+
+def _trust_step(root: Path, *, force_managed: bool, dry_run: bool,
+                warnings: list[str], echo: bool = True) -> dict:
+    """Run :func:`project_trust.trust_root` for ``root`` against Pi's agent
+    dir (CR-MDB-095 §S2.5/§S2.6) and return the envelope's ``trust`` and
+    ``trust_write``. The run's one ``/trust`` warning (§S2.7), if any, is
+    appended to ``warnings`` and, when ``echo``, printed to stderr."""
+    result = project_trust.trust_root(
+        root, resolve_agent_dir(), force_managed=force_managed, dry_run=dry_run,
+    )
+    warning = project_trust.outcome_warning(result)
+    if warning is not None:
+        if echo:
+            print(f"modelb-axi: warning: {warning}", file=sys.stderr)
+        warnings.append(warning)
+    return {"trust": result["trust"], "trust_write": result["trust_write"]}
 
 
 def _release_registry(root: Path, requested: str | None,
@@ -2559,6 +2604,31 @@ def _prerequisite_items(root: Path, stacks: list[str], names: list[str]) -> list
     return items
 
 
+def _global_policy_items() -> list[dict]:
+    """CR-MDB-095 §S1.6: where no-mistakes runs with agent ``pi``, one ``local``
+    item per ``global-policy`` row, probed live (the installer's own probe, read-only):
+    ``ready`` for ``detected``, ``missing`` for ``absent`` (a gate under that policy
+    cannot finish), ``unknown`` otherwise. Elsewhere, no item."""
+    rows = [r for r in requirements.REQUIREMENTS if r.get("probe") == "global-policy"]
+    if not rows or not no_mistakes_runs_with_pi():
+        return []
+    verdict = probe_global_policy()
+    items = []
+    for row in rows:
+        if verdict == DETECTED:
+            items.append(_check_item(_AREA_LOCAL, row["id"], _READY,
+                                     "the global permission policy allows no_mistakes_output"))
+        elif verdict == ABSENT:
+            items.append(_check_item(_AREA_LOCAL, row["id"], _MISSING,
+                                     f"the global permission policy does not allow "
+                                     f"no_mistakes_output: {row['remediation']}"))
+        else:
+            items.append(_check_item(_AREA_LOCAL, row["id"], _UNKNOWN,
+                                     f"the global permission policy could not be judged; "
+                                     f"{row['remediation']}"))
+    return items
+
+
 def _local_check_items(root: Path, stacks: list[str], parsed: list[tuple[str, str]],
                        texts: dict[str, str]) -> list[dict]:
     """The rendered files, the versions, the prerequisites, the test jobs and the changelog."""
@@ -2567,6 +2637,7 @@ def _local_check_items(root: Path, stacks: list[str], parsed: list[tuple[str, st
     items += [_version_item(root, f"{name}:{directory}") for name, directory in parsed
               if name in workflows._VERSIONED]
     items += _prerequisite_items(root, stacks, names)
+    items += _global_policy_items()
     for name in names:
         builders = _TARGET_BUILDERS.get(name)
         if builders is None:

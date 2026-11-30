@@ -74,7 +74,13 @@ Install these in the order given; no step relies on one that comes after it.
      `direnv hook fish | source` in fish, or `eval "$(direnv hook bash)"` in bash. It loads a
      project's `.env` through the `.envrc` that `modelb-axi init` writes; run `direnv allow` in
      each directory with an `.envrc`. The installer checks only that `direnv` is on your `PATH`,
-     never the hook.
+     never the hook;
+   - `code-intelligence` — recommended, third-party: the pi-lens extension for Pi gives sessions
+     code navigation; install it with `pi install npm:pi-lens`;
+   - `no-mistakes-output` — recommended, checked only where no-mistakes runs with agent `pi`:
+     your global Pi permission policy must allow no-mistakes' output tool;
+     add "no_mistakes_output": "allow" to the permission block of
+     `~/.pi/agent/extensions/pi-permission-system/config.json`.
 
 ## Choosing stacks
 
@@ -181,6 +187,8 @@ provides it. By requirement:
 | `sandesh-pi` | the bootstrap and shutdown skills lose Sandesh's own Pi extension, the wake path: nothing wakes the session when a message arrives. Required — see [Missing capabilities](#missing-capabilities). |
 | `processes` | the orchestration skills' supervised long runs are lost: a long test or build run cannot be started and watched in the background. |
 | `web-search` | the research in gap analysis and spec review cannot search or fetch the web. |
+| `code-intelligence` | agent sessions' code navigation is lost: pi-lens's read-only tools (symbol search, outlines, diagnostics) are not there; `pi install npm:pi-lens`. |
+| `no-mistakes-output` | the no-mistakes gate cannot finish a pipeline step: your global Pi permission policy does not allow `no_mistakes_output`, and the step has no UI to answer `ask`; add "no_mistakes_output": "allow" to the permission block of ~/.pi/agent/extensions/pi-permission-system/config.json. Checked only where no-mistakes runs with agent `pi`. |
 | `uv` | the modelb-axi installer cannot be installed or updated and the Sandesh install cannot run; the pre-flight stops at once. |
 | `sandesh` | the bootstrap and shutdown skills cannot send or watch for messages. Required — see [Missing capabilities](#missing-capabilities). |
 | `crucible` | the crucible skills and the crucible-report-* skill bundles have no client to report test runs through. |
@@ -423,16 +431,28 @@ in `~/.pi/agent/trust.json`. A saved decision applies to a directory and everyth
 and the closest one wins: if you once declined trust for your home directory, every project
 under it is untrusted until you run `/trust` in that project.
 
-**What `init` tells you.** When `init` writes under `.pi/extensions`, it reads Pi's saved
-decision for the new project and reports it as `trust` in its summary: `trusted`,
-`untrusted`, `ask` (no saved decision, so Pi will ask) or `unknown` (Pi's files could not be
-read). For `untrusted` and `ask` it prints a warning naming `/trust`. This is Pi's saved
-decision only; starting Pi with `--approve`, or an extension, can decide differently for one
-session. Model B never changes `trust.json` — trusting a project is always your decision.
+**What `init` and `modelb-axi agents` do.** `init` and `modelb-axi agents` record the project
+root as trusted in `~/.pi/agent/trust.json` unless Pi already trusts it.
+
+A saved `false` for that exact root is left, and reported with a warning, unless you pass
+`--force-managed`.
+
+A locked or unreadable `trust.json` is left as it is, with a warning.
+
+**What the summary tells you.** The summary reports `trust` and `trust_write`. `trust` is Pi's
+saved decision for the project after the step: `trusted`, `untrusted`, `ask` (no saved
+decision, so Pi will ask) or `unknown` (Pi's files could not be read). `trust_write` is what
+the step did: `written`, `unchanged`, `left`, `refused`, or `planned` under `--dry-run`. This is
+Pi's saved decision only; starting Pi with `--approve`, or an extension, can decide differently
+for one session.
+
+For the cases left alone, run `/trust` in Pi from the project root.
 
 **Where workflow permissions come from.** Workflow permissions come from each project's policy,
-loaded once you run `/trust` in the project. The installer does not read or report your global
-policy, and Model B never writes it.
+loaded once the project is trusted, by `init`, `modelb-axi agents` or `/trust`.
+
+The installer reads your global policy only for the `no_mistakes_output` verdict, where
+no-mistakes runs with agent `pi`, and never writes it.
 
 **Updating an existing project's policy.** Run `modelb-axi agents` from the project's root to
 re-render its agent definitions and its policy, for example after upgrading Model B. A policy

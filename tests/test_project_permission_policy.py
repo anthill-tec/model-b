@@ -42,24 +42,34 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from modelb_axi import requirements as _requirements
 from tests._helpers import (
+    NO_MISTAKES_OUTPUT_REMEDIATION,
+    NO_MISTAKES_OUTPUT_TOOL,
+    PI_LENS_ALLOWED_TOOLS,
+    PI_LENS_ASK_TOOLS,
+    PI_LENS_TOOLS,
     SANDESH_ALLOWED_TOOLS,
     SANDESH_ASK_TOOLS,
     SANDESH_PI_TOOLS,
+    WORKTREE_TOOLS,
     decode_axi,
     deploy_hook_scripts,
+    retired_trust_claims,
     sha256_text,
     write_interpreter_fixture,
 )
 from tests.pi_capability_sandbox import (
     AGENT_DIR_ENV,
+    NM_HOME_ENV,
     make_home,
     make_provisioned_agent_dir,
+    write_nm_config,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -95,6 +105,9 @@ _SHA256_TAIL = re.compile(r"([0-9a-f]{64})\s*$")
 #: CR-MDB-089 §S2 — the process tool and the read-only web tools, as the spec names them: the
 #: ``processes`` row's ``process`` and the ``web-search`` row's ``web_fetch`` and ``web_search``.
 PROCESS_AND_WEB_TOOLS = ("process", "web_fetch", "web_search")
+#: CR-MDB-095 §S1.1, §S1.3, §S1.5 — the names the policy newly allows: the two worktree
+#: tools, the ten read-only pi-lens tools and no-mistakes' output tool.
+CR095_ALLOWED_TOOLS = (*WORKTREE_TOOLS, *PI_LENS_ALLOWED_TOOLS, NO_MISTAKES_OUTPUT_TOOL)
 
 
 def expected_allow_tools() -> set[str]:
@@ -108,6 +121,9 @@ def expected_allow_tools() -> set[str]:
     # MIGRATED at CR-MDB-089 (§S2): the process tool and the web tools join the allow-set,
     # named as the spec names them (§S1 pins the rows that carry them).
     tools |= set(PROCESS_AND_WEB_TOOLS)
+    # MIGRATED at CR-MDB-095 (§S4.1): the worktree tools, the ten read-only pi-lens tools and
+    # no_mistakes_output join it; the three write-capable pi-lens tools stay at ask.
+    tools |= set(CR095_ALLOWED_TOOLS)
     tools -= set(SANDESH_ASK_TOOLS)
     return tools | set(BUILTIN_FILE_TOOLS) | set(FIXED_WORKFLOW_TOOLS)
 
@@ -447,6 +463,9 @@ class SandeshToolsPolicyWithoutLeanCtxTest(_InitSandbox):
             | set(SANDESH_ALLOWED_TOOLS) | {"bash"}
             # MIGRATED at CR-MDB-089 (§S2): the process tool and the web tools, lean-ctx or not.
             | set(PROCESS_AND_WEB_TOOLS)
+            # MIGRATED at CR-MDB-095 (§S4.1): the worktree tools, the ten read-only pi-lens tools and
+            # no_mistakes_output.
+            | set(CR095_ALLOWED_TOOLS)
         )
         self.assertEqual(
             sorted(_allowed_tools(self.permission)), sorted(expected),
@@ -589,6 +608,9 @@ class PermissionPolicyReadsRequirementsDataTest(unittest.TestCase):
             | set(SANDESH_ALLOWED_TOOLS)
             # MIGRATED at CR-MDB-089 (§S2): the unpatched processes and web-search rows' tools.
             | set(PROCESS_AND_WEB_TOOLS)
+            # MIGRATED at CR-MDB-095 (§S4.1): the worktree tools, the ten read-only pi-lens tools and
+            # no_mistakes_output.
+            | set(CR095_ALLOWED_TOOLS)
         )
         self.assertEqual(
             sorted(allowed), sorted(expected),
@@ -613,6 +635,9 @@ class PermissionPolicyReadsRequirementsDataTest(unittest.TestCase):
             | {"sentinel_sandesh_tool_077", "sentinel_sandesh_second_077"}
             # MIGRATED at CR-MDB-089 (§S2): the unpatched processes and web-search rows' tools.
             | set(PROCESS_AND_WEB_TOOLS)
+            # MIGRATED at CR-MDB-095 (§S4.1): the worktree tools, the ten read-only pi-lens tools and
+            # no_mistakes_output.
+            | set(CR095_ALLOWED_TOOLS)
         )
         self.assertEqual(
             sorted(self._allowed(permission)), sorted(expected),
@@ -643,6 +668,9 @@ class PermissionPolicyReadsRequirementsDataTest(unittest.TestCase):
             | set(BUILTIN_FILE_TOOLS) | set(FIXED_WORKFLOW_TOOLS)
             # MIGRATED at CR-MDB-089 (§S2): the unpatched processes and web-search rows' tools.
             | set(PROCESS_AND_WEB_TOOLS)
+            # MIGRATED at CR-MDB-095 (§S4.1): the worktree tools, the ten read-only pi-lens tools and
+            # no_mistakes_output.
+            | set(CR095_ALLOWED_TOOLS)
         )
         self.assertEqual(
             sorted(self._allowed(permission)), sorted(expected),
@@ -657,6 +685,8 @@ class PermissionPolicyReadsRequirementsDataTest(unittest.TestCase):
         declared = [r["id"] for r in _requirements.REQUIREMENTS]
         self.assertTrue({"processes", "web-search"} <= set(declared),
                         f"CR-MDB-089 §S1: both rows are declared; ids={declared!r}")
+        # MIGRATED at CR-MDB-095 (§S4.1): the declared rows include code-intelligence.
+        self.assertIn("code-intelligence", declared, f"CR-MDB-095 §S1.2; ids={declared!r}")
         cases = {
             "processes": ({"processes": ("sentinel_process_tool_089",)},
                           {"sentinel_process_tool_089", "web_fetch", "web_search"}, {"process"}),
@@ -674,6 +704,9 @@ class PermissionPolicyReadsRequirementsDataTest(unittest.TestCase):
                     | set(_requirements.requirement("lean-ctx")["tools"])
                     | set(BUILTIN_FILE_TOOLS) | set(FIXED_WORKFLOW_TOOLS)
                     | set(SANDESH_ALLOWED_TOOLS) | expected_new
+                    # MIGRATED at CR-MDB-095 (§S4.1): the worktree tools, the ten read-only pi-lens tools and
+                    # no_mistakes_output.
+                    | set(CR095_ALLOWED_TOOLS)
                 )
                 self.assertEqual(
                     sorted(self._allowed(permission)), sorted(expected),
@@ -718,6 +751,74 @@ class ProcessAndWebToolsPolicyWithoutLeanCtxTest(_InitSandbox):
                          dict.fromkeys(PROCESS_AND_WEB_TOOLS, "allow"),
                          "CR-MDB-089 §S2: the three tools are allowed with lean-ctx absent")
         self.assertEqual(self.permission.get("bash"), "allow", "lean-ctx absent allows bash")
+
+
+# ---------------------------------------------------------------------------
+# CR-MDB-095 §S1 (AC1, AC7) — every workflow tool, and only pi-lens's read-only ones
+# ---------------------------------------------------------------------------
+
+class WorkflowToolsAllowSetTest(unittest.TestCase):
+    """CR-MDB-095 §S1.1/§S1.3/§S1.5 (AC1), on ``permission_policy.workflow_tools`` and
+    ``ASK_TOOLS`` directly: the worktree tools, the ten read-only pi-lens tools and
+    ``no_mistakes_output`` are in the allow-set; the three write-capable pi-lens tools and the
+    two Sandesh archive tools are not, and are the ask-set; ``bash`` is absent with lean-ctx."""
+
+    def setUp(self):
+        from modelb_axi import permission_policy
+        self.policy = permission_policy
+        self.tools = permission_policy.workflow_tools()
+
+    def test_the_worktree_and_read_only_pi_lens_tools_are_allowed(self):
+        for tool in (*WORKTREE_TOOLS, *PI_LENS_ALLOWED_TOOLS):
+            with self.subTest(tool=tool):
+                self.assertIn(tool, self.tools)
+        self.assertEqual(len(PI_LENS_ALLOWED_TOOLS), 10, "precondition: thirteen less three")
+
+    def test_no_mistakes_output_is_allowed(self):
+        self.assertIn(NO_MISTAKES_OUTPUT_TOOL, self.tools, "§S1.5")
+
+    def test_the_ask_set_is_the_two_archive_and_three_write_capable_tools(self):
+        self.assertEqual(sorted(self.policy.ASK_TOOLS),
+                         sorted((*SANDESH_ASK_TOOLS, *PI_LENS_ASK_TOOLS)), "§S1.3")
+
+    def test_the_pi_lens_names_in_the_allow_set_are_exactly_the_ten(self):
+        """NEGATIVE / bound: of the 13 pi-lens names, exactly the ten read-only ones — none of
+        ``ast_grep_replace``, ``lsp_navigation``, ``lens_diagnostic_mark`` — and neither archive
+        tool nor ``bash`` (lean-ctx present)."""
+        self.assertEqual(sorted(set(self.tools) & set(PI_LENS_TOOLS)), sorted(PI_LENS_ALLOWED_TOOLS))
+        self.assertEqual(sorted(set(self.tools) & {*SANDESH_ASK_TOOLS, "bash"}), [])
+
+    def test_lean_ctx_absent_keeps_the_new_names_and_adds_bash(self):
+        tools = self.policy.workflow_tools(lean_ctx=False)
+        self.assertEqual(sorted(set(CR095_ALLOWED_TOOLS) - set(tools)), [],
+                         "§S1: the new names are allowed whether lean-ctx is present or not")
+        self.assertIn("bash", tools)
+        self.assertEqual(sorted(set(tools) & set(PI_LENS_ASK_TOOLS)), [])
+
+
+class WorkflowToolsRenderedPolicyTest(_InitSandbox):
+    """CR-MDB-095 §S1.4 (AC1, AC7's policy half): the policy ``init`` renders for Pi maps the
+    two worktree tools, the ten read-only pi-lens tools and ``no_mistakes_output`` to
+    ``allow``, and maps each of the three write-capable pi-lens tools to nothing, so they
+    resolve to ``"*": "ask"``; ``bash`` is not in the map."""
+
+    def setUp(self):
+        super().setUp()
+        self.permission = _parsed_policy(self, self.render()[0])["permission"]
+
+    def test_the_new_workflow_tools_are_allowed_by_exact_name(self):
+        self.assertEqual({t: self.permission.get(t) for t in CR095_ALLOWED_TOOLS},
+                         dict.fromkeys(CR095_ALLOWED_TOOLS, "allow"))
+
+    def test_the_map_names_only_the_read_only_pi_lens_tools_so_the_other_three_ask(self):
+        self.assertEqual(sorted(k for k in self.permission if k in PI_LENS_TOOLS),
+                         sorted(PI_LENS_ALLOWED_TOOLS),
+                         "the three write-capable tools are absent from the map")
+        for tool in PI_LENS_ASK_TOOLS:
+            with self.subTest(tool=tool):
+                self.assertNotIn(tool, self.permission)
+        self.assertEqual(self.permission.get("*"), "ask")
+        self.assertNotIn("bash", self.permission)
 
 
 # ---------------------------------------------------------------------------
@@ -927,7 +1028,9 @@ def _hook(event, args):
     if event == "open" and args:
         target = args[0]
         if isinstance(target, (str, bytes, os.PathLike)):
-            _opened.append(os.fsdecode(target))
+            mode = args[1] if len(args) > 1 and isinstance(args[1], str) else None
+            flags = args[2] if len(args) > 2 and isinstance(args[2], int) else 0
+            _opened.append([os.fsdecode(target), mode, flags])
 sys.addaudithook(_hook)
 import atexit
 def _dump():
@@ -962,11 +1065,23 @@ def _global_config_shapes() -> dict[str, str | None]:
     }
 
 
-class InstallerGlobalPolicyRetiredTest(unittest.TestCase):
-    """CR-MDB-038 §S3 — against a sandboxed ``PI_CODING_AGENT_DIR``, no
-    install outcome's envelope carries ``global_permission_policy`` or
-    ``global_permission_missing_tools``, the installer prints no global-policy
-    line, and a present global config is never opened (nor written)."""
+def _opened_entries(log_path: Path) -> list[tuple[str, str | None, int]]:
+    """The wrapper's log: ``(path, mode, flags)`` per ``open`` audit event."""
+    return [(p, m, f) for p, m, f in json.loads(log_path.read_text(encoding="utf-8"))]
+
+
+def _opened_for_writing(mode: str | None, flags: int) -> bool:
+    """An ``open`` that can write: a writing ``mode`` (builtins/io) or writing ``flags``
+    (``os.open``)."""
+    if mode is not None and any(c in mode for c in "wax+"):
+        return True
+    return bool(flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND))
+
+
+class _InstallerSandbox(unittest.TestCase):
+    """A sandboxed installer run: ``HOME``, ``PATH``, ``XDG_DATA_HOME``, ``MODELB_HOME``,
+    ``PI_CODING_AGENT_DIR`` and (CR-MDB-095 §S1.6) ``NM_HOME`` — an empty one, no-mistakes
+    absent, unless a test writes its ``config.yaml``."""
 
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(prefix="modelb-cr038-global-")).resolve()
@@ -985,6 +1100,8 @@ class InstallerGlobalPolicyRetiredTest(unittest.TestCase):
         exe.write_text(_FAKE_SANDESH, encoding="utf-8")
         exe.chmod(0o755)
         self.global_policy = self.agent_dir / GLOBAL_POLICY_RELPATH
+        self.nm_home = self.root / "nm-home"
+        self.nm_home.mkdir(parents=True)
 
     def _seed_global(self, text: str | None) -> bytes | None:
         if self.global_policy.exists():
@@ -1013,6 +1130,7 @@ class InstallerGlobalPolicyRetiredTest(unittest.TestCase):
         env["XDG_DATA_HOME"] = str(self.xdg)
         env["MODELB_HOME"] = str(modelb_home)
         env[AGENT_DIR_ENV] = str(self.agent_dir)
+        env[NM_HOME_ENV] = str(self.nm_home)
         env.pop("MODELB_TARGET_ROOT", None)
         env.update(extra or {})
         return env
@@ -1036,6 +1154,44 @@ class InstallerGlobalPolicyRetiredTest(unittest.TestCase):
             f"{result.returncode} stdout={result.stdout!r} stderr={result.stderr!r}",
         )
         return axi, result
+
+    def _audited_install(self, label: str) -> tuple[Path, dict, list, subprocess.CompletedProcess]:
+        """An install through :data:`_OPEN_LOGGING_WRAPPER`: (target root, envelope, the
+        ``(path, mode, flags)`` of every ``open``, the run)."""
+        modelb_home, target_root = self._sandbox(label)
+        log_path = self.root / f"open-log-{label}.json"
+        result = subprocess.run(
+            [sys.executable, "-c", _OPEN_LOGGING_WRAPPER, *self._argv(modelb_home, target_root)],
+            capture_output=True, text=True, timeout=90, stdin=subprocess.DEVNULL,
+            env=self._env(modelb_home, {"MODELB_TEST_OPEN_LOG": str(log_path)}),
+        )
+        if not log_path.is_file():
+            self.fail(f"open log not written; exit={result.returncode} stderr={result.stderr!r}")
+        axi = decode_axi(result.stdout)
+        self.assertEqual(axi.get("outcome"), "installed",
+                         f"precondition: the install reaches `installed`; stderr={result.stderr!r}")
+        entries = _opened_entries(log_path)
+        self.assertTrue(
+            any(target_root in Path(p).resolve().parents for p, _m, _f in entries),
+            f"audit hook live: the deployed files must be seen opened; opened={entries!r}",
+        )
+        return target_root, axi, entries, result
+
+    def _global_opens(self, entries: list) -> list:
+        return [(p, m, f) for p, m, f in entries
+                if Path(p).resolve() == self.global_policy.resolve()]
+
+
+class InstallerGlobalPolicyRetiredTest(_InstallerSandbox):
+    """CR-MDB-038 §S3 — against a sandboxed ``PI_CODING_AGENT_DIR``, no
+    install outcome's envelope carries ``global_permission_policy`` or
+    ``global_permission_missing_tools``, the installer prints no global-policy
+    line, and a present global config is never written.
+
+    MIGRATED at CR-MDB-095 (§S4.9, narrowing CR-MDB-038 §S3): the installer reads the
+    global config for the ``no-mistakes-output`` verdict only — so with no-mistakes absent
+    (the sandbox's empty ``NM_HOME``) it is never opened, and with no-mistakes running with
+    agent ``pi`` it is opened for reading only, never for writing."""
 
     def _assert_no_global_report(self, axi: dict, stderr: str) -> None:
         for field in RETIRED_GLOBAL_FIELDS:
@@ -1076,32 +1232,200 @@ class InstallerGlobalPolicyRetiredTest(unittest.TestCase):
         """CR-MDB-038 \u00a7S3: with a global config present, an install that
         reaches ``installed`` leaves it UNREAD \u2014 no ``open`` audit event
         names it. The hook is proved live by the files the install writes
-        under the target root."""
+        under the target root.
+
+        MIGRATED at CR-MDB-095 (§S4.9): this holds while no-mistakes is absent (the
+        sandbox's empty ``NM_HOME``) — the one verdict that reads the file is skipped."""
         before = self._seed_global(_global_config_shapes()["ok"])
-        modelb_home, target_root = self._sandbox("audit")
-        log_path = self.root / "open-log.json"
-        result = subprocess.run(
-            [sys.executable, "-c", _OPEN_LOGGING_WRAPPER, *self._argv(modelb_home, target_root)],
-            capture_output=True, text=True, timeout=90, stdin=subprocess.DEVNULL,
-            env=self._env(modelb_home, {"MODELB_TEST_OPEN_LOG": str(log_path)}),
-        )
-        if not log_path.is_file():
-            self.fail(f"open log not written; exit={result.returncode} stderr={result.stderr!r}")
-        opened = json.loads(log_path.read_text(encoding="utf-8"))
-        axi = decode_axi(result.stdout)
-        self.assertEqual(axi.get("outcome"), "installed",
-                         f"precondition: the install reaches `installed`; stderr={result.stderr!r}")
-        resolved = {Path(p).resolve() for p in opened}
-        self.assertTrue(
-            any(target_root in p.parents for p in resolved),
-            f"audit hook live: the deployed files must be seen opened; opened={opened!r}",
-        )
-        global_reads = [p for p in opened if Path(p).resolve() == self.global_policy.resolve()]
+        _target, _axi, entries, _result = self._audited_install("audit")
         self.assertEqual(
-            global_reads, [],
+            self._global_opens(entries), [],
             "CR-MDB-038 \u00a7S3: the installer must not read the global permission config",
         )
         self.assertEqual(self.global_policy.read_bytes(), before, "global config untouched")
+
+    def test_installer_reads_the_global_config_for_the_verdict_and_never_writes_it(self):
+        """CR-MDB-095 §S1.6 / §S4.9: with no-mistakes running with agent ``pi``, the
+        installer opens the global config to judge ``no-mistakes-output`` — for reading
+        only — records the verdict, and leaves the file byte-identical."""
+        write_nm_config(self.nm_home, "agent: pi")
+        before = self._seed_global(_policy_text(
+            {"*": "ask", NO_MISTAKES_OUTPUT_TOOL: "allow"}, comment="user's own policy"))
+        _target, _axi, entries, result = self._audited_install("audit-verdict")
+        opens = self._global_opens(entries)
+        self.assertGreaterEqual(len(opens), 1,
+                                f"§S1.6: the probe reads the global policy; stderr={result.stderr!r}")
+        self.assertEqual([o for o in opens if _opened_for_writing(o[1], o[2])], [],
+                         "§S1.6: Model B never writes the global policy")
+        self.assertEqual(self.global_policy.read_bytes(), before, "global config byte-identical")
+        toml_text = (self.root / "audit-verdict" / "modelb-home" / "install.toml").read_text(
+            encoding="utf-8")
+        self.assertEqual(tomllib.loads(toml_text).get("capabilities", {}).get(NO_MISTAKES_ROW),
+                         "detected")
+
+
+class PermissionPolicyDocstringTest(unittest.TestCase):
+    """CR-MDB-095 §S3.1 (AC5) — ``permission_policy``'s module docstring says the installer
+    reads the global policy only for the ``no_mistakes_output`` verdict, where no-mistakes runs
+    with agent ``pi``, and never writes it; it no longer says the installer does not read or
+    report it. ("read-only" is not retired here: the docstring may describe pi-lens's read-only
+    tools, §S1.)"""
+
+    @staticmethod
+    def global_policy_findings(doc: str) -> list[str]:
+        """The retired global-policy claim, if made, then a fault when no paragraph states the
+        one read; on the docstring lower-cased, backticks dropped, whitespace collapsed."""
+        out = [c for c in retired_trust_claims(doc) if c != "read-only"]
+        paragraphs = [re.sub(r"\s+", " ", p.replace("`", "")).lower()
+                      for p in re.split(r"\n\s*\n", doc)]
+        if not any(re.search(r"\bglobal\b", p) and re.search(r"\binstaller\b", p)
+                   and re.search(r"\breads?\b", p) and re.search(r"\bonly\b", p)
+                   and NO_MISTAKES_OUTPUT_TOOL in p and re.search(r"\bagent pi\b", p)
+                   and re.search(r"\bnever writes?\b", p) for p in paragraphs):
+            out.append("no paragraph states the one read")
+        return out
+
+    def test_the_module_docstring_states_the_global_policys_one_read(self):
+        from modelb_axi import permission_policy
+        self.assertEqual(self.global_policy_findings(permission_policy.__doc__ or ""), [])
+
+    def test_the_detector_both_ways(self):
+        good = ("Renders the policy.\n\nThe installer reads the user's GLOBAL config only for "
+                "the ``no_mistakes_output`` verdict, where no-mistakes runs with agent ``pi``\n"
+                "(CR-MDB-095 §S1.6), and never writes it.\n\nStdlib only.\n")
+        self.assertEqual(self.global_policy_findings(good), [])
+        self.assertEqual(self.global_policy_findings(good + "The ten read-only pi-lens tools.\n"),
+                         [], "read-only is not a retired claim in this docstring")
+        old = ("Renders the policy.\n\nThe installer no longer reads or reports the user's GLOBAL "
+               "config\n(CR-MDB-038 §S3); Model B never writes it.\n\nStdlib only.\n")
+        self.assertEqual(self.global_policy_findings(old),
+                         ["does not read or report your global policy",
+                          "no paragraph states the one read"])
+        for cut, new in (("only ", ""), ("agent ``pi``", "agent ``codex``"),
+                         ("never writes", "writes"), ("``no_mistakes_output`` ", "")):
+            with self.subTest(cut=cut):
+                self.assertEqual(self.global_policy_findings(good.replace(cut, new, 1)),
+                                 ["no paragraph states the one read"])
+
+
+#: CR-MDB-095 §S1.6 — the requirement row the global-policy verdict is recorded under.
+NO_MISTAKES_ROW = "no-mistakes-output"
+
+
+class NoMistakesOutputVerdictTest(_InstallerSandbox):
+    """CR-MDB-095 §S1.6 (AC7): with no-mistakes running with agent ``pi`` (a sandboxed
+    ``NM_HOME`` whose ``config.yaml`` says so), the installer judges the global policy at
+    ``<PI_CODING_AGENT_DIR>/extensions/pi-permission-system/config.json`` and records
+    ``[capabilities] "no-mistakes-output"``: ``detected`` for an ``allow`` entry, or no entry
+    and ``"*": "allow"``; ``absent`` otherwise (an ``ask`` or ``deny`` entry included, a
+    wildcard other than ``"*"`` not interpreted), WARNing with the row's remediation;
+    ``unknown`` for a missing or non-JSON file. Every global file is byte-identical
+    afterwards."""
+
+    def _verdict_run(self, label: str, global_text: str | None) -> tuple[dict, dict, str]:
+        """Seed the global policy, install, assert it byte-identical (never created when
+        absent); return (the ``[capabilities]`` table, the envelope, stderr)."""
+        before = self._seed_global(global_text)
+        modelb_home, target_root = self._sandbox(label)
+        axi, result = self._install(modelb_home, target_root)
+        if before is None:
+            self.assertFalse(self.global_policy.exists(), "never creates the global policy")
+        else:
+            self.assertEqual(self.global_policy.read_bytes(), before,
+                             "§S1.6: the global policy is byte-identical afterwards")
+        with open(modelb_home / "install.toml", "rb") as fh:
+            capabilities = tomllib.load(fh).get("capabilities", {})
+        return capabilities, axi, result.stderr
+
+    def _row_warnings(self, axi: dict) -> list[str]:
+        return [w for w in axi.get("warnings", []) if NO_MISTAKES_ROW in w]
+
+    def test_absent_cases_record_absent_and_warn_with_the_remediation(self):
+        write_nm_config(self.nm_home, "agent: pi")
+        cases = {
+            "star-ask-no-entry": {"*": "ask"},
+            "entry-ask": {"*": "ask", NO_MISTAKES_OUTPUT_TOOL: "ask"},
+            "entry-deny": {"*": "ask", NO_MISTAKES_OUTPUT_TOOL: "deny"},
+            "entry-ask-beats-star-allow": {"*": "allow", NO_MISTAKES_OUTPUT_TOOL: "ask"},
+            "other-wildcard-not-interpreted": {"*": "ask", "no_mistakes_*": "allow"},
+        }
+        for label, permission in cases.items():
+            with self.subTest(case=label):
+                caps, axi, stderr = self._verdict_run(label, _policy_text(permission))
+                self.assertEqual(caps.get(NO_MISTAKES_ROW), "absent", f"stderr={stderr!r}")
+                hits = self._row_warnings(axi)
+                self.assertEqual(len(hits), 1, f"exactly one warning names the row; {axi!r}")
+                self.assertIn(NO_MISTAKES_OUTPUT_REMEDIATION, hits[0])
+                self.assertTrue(axi.get("ok"), "recommended: the install still succeeds")
+
+    def test_detected_cases_record_detected_and_draw_no_warning(self):
+        write_nm_config(self.nm_home, "agent: pi")
+        cases = {
+            "entry-allow": _policy_text({"*": "ask", NO_MISTAKES_OUTPUT_TOOL: "allow"}),
+            "star-allow-no-entry": _policy_text({"*": "allow"}),
+            "comment-line-stripped": _policy_text(
+                {"*": "ask", NO_MISTAKES_OUTPUT_TOOL: "allow"}, comment="user's own policy"),
+        }
+        for label, text in cases.items():
+            with self.subTest(case=label):
+                caps, axi, stderr = self._verdict_run(label, text)
+                self.assertEqual(caps.get(NO_MISTAKES_ROW), "detected", f"stderr={stderr!r}")
+                self.assertEqual(self._row_warnings(axi), [], "a detected verdict draws no warning")
+
+    def test_a_global_policy_with_a_leading_byte_order_mark_allowing_the_tool_is_detected(self):
+        """CR-MDB-095 §S1.6: the global policy is read as the trust reader reads it, a leading
+        UTF-8 byte-order mark stripped, so a policy that allows ``no_mistakes_output`` behind
+        one records ``detected`` — never ``unknown`` for the mark alone."""
+        write_nm_config(self.nm_home, "agent: pi")
+        text = "\ufeff" + _policy_text({"*": "ask", NO_MISTAKES_OUTPUT_TOOL: "allow"})
+        caps, axi, stderr = self._verdict_run("byte-order-mark", text)
+        self.assertTrue(self.global_policy.read_bytes().startswith(b"\xef\xbb\xbf"),
+                        "precondition: the seeded policy opens with the byte-order mark")
+        self.assertEqual(caps.get(NO_MISTAKES_ROW), "detected", f"stderr={stderr!r}")
+        self.assertEqual(self._row_warnings(axi), [], "a detected verdict draws no warning")
+        self.assertTrue(axi.get("ok"), f"stderr={stderr!r}")
+
+    def test_missing_or_non_json_global_policy_records_unknown(self):
+        write_nm_config(self.nm_home, "agent: pi")
+        for label, text in (("missing", None), ("non-json", '{ "permission": { "*": "ask", \n')):
+            with self.subTest(case=label):
+                caps, axi, stderr = self._verdict_run(label, text)
+                self.assertEqual(caps.get(NO_MISTAKES_ROW), "unknown", f"stderr={stderr!r}")
+                self.assertTrue(axi.get("ok"), f"never fatal; stderr={stderr!r}")
+                self.assertNotIn("Traceback", stderr)
+
+    def test_the_agent_key_decides_whether_the_row_is_probed(self):
+        """§S1.6 "no-mistakes runs with agent ``pi``": the top-level ``agent:`` key names
+        ``pi``, lists it, or is ``auto`` with ``pi`` on ``PATH``; never ``agent_config:``.
+        Probed or not, a global policy lacking the entry would be ``absent``."""
+        pi_shim = self.bin_dir / "pi"
+        cases = (
+            ("names-pi", "agent: pi", False, "absent"),
+            ("lists-pi", "agent: [codex, pi]", False, "absent"),
+            ("auto-with-pi-on-path", "agent: auto", True, "absent"),
+            ("auto-without-pi", "agent: auto", False, None),
+            ("codex", "agent: codex", False, None),
+            ("agent-config-only", "agent: codex\nagent_config:\n  pi:\n    model: x", False, None),
+            ("no-config", None, False, None),
+        )
+        for label, agent_text, pi_on_path, expected in cases:
+            with self.subTest(case=label):
+                config = self.nm_home / "config.yaml"
+                if config.exists():
+                    config.unlink()
+                write_nm_config(self.nm_home, agent_text)
+                if pi_on_path:
+                    pi_shim.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                    pi_shim.chmod(0o755)
+                elif pi_shim.exists():
+                    pi_shim.unlink()
+                caps, axi, stderr = self._verdict_run(label, _policy_text({"*": "ask"}))
+                self.assertEqual(caps.get(NO_MISTAKES_ROW), expected, f"stderr={stderr!r}")
+                if expected is None:
+                    self.assertNotIn(NO_MISTAKES_ROW, caps,
+                                     "§S1.6: skipped entirely — no verdict recorded")
+                    self.assertEqual(self._row_warnings(axi), [],
+                                     "§S1.6: skipped entirely — nothing said about it")
 
 
 if __name__ == "__main__":

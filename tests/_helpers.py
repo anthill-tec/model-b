@@ -813,6 +813,32 @@ SANDESH_ALLOWED_TOOLS: tuple[str, ...] = tuple(
     t for t in SANDESH_PI_TOOLS if t not in SANDESH_ASK_TOOLS
 )
 
+# ------------------------------------------------- CR-MDB-095 §S1 policy names ----
+
+#: The 13 Pi tools pi-lens registers, as CR-MDB-095's Context lists them: the
+#: ``code-intelligence`` row's ``tools`` (§S1.2). Restated, never read from ``REQUIREMENTS``.
+PI_LENS_TOOLS: tuple[str, ...] = (
+    "ast_grep_search", "ast_grep_replace", "ast_grep_outline", "lsp_navigation",
+    "lens_diagnostics", "lens_diagnostic_mark", "symbol_search", "module_report",
+    "project_report", "read_symbol", "read_enclosing", "effective_config",
+    "pi_lens_activate_tools",
+)
+#: CR-MDB-095 §S1.3: the three write-capable pi-lens tools join the ask-set.
+PI_LENS_ASK_TOOLS: tuple[str, ...] = ("ast_grep_replace", "lsp_navigation", "lens_diagnostic_mark")
+#: CR-MDB-095 §S1.3: the ten read-only pi-lens tools the policy allows.
+PI_LENS_ALLOWED_TOOLS: tuple[str, ...] = tuple(
+    t for t in PI_LENS_TOOLS if t not in PI_LENS_ASK_TOOLS
+)
+#: CR-MDB-095 §S1.1: the ``worktree`` row's tools join the allow-set.
+WORKTREE_TOOLS: tuple[str, ...] = ("modelb_worktree_enter", "modelb_worktree_exit")
+#: CR-MDB-095 §S1.5: no-mistakes' output tool, allowed in the generated policy.
+NO_MISTAKES_OUTPUT_TOOL = "no_mistakes_output"
+#: CR-MDB-095 §S1.6: the ``no-mistakes-output`` row's remediation, verbatim.
+NO_MISTAKES_OUTPUT_REMEDIATION = (
+    'add "no_mistakes_output": "allow" to the permission block of '
+    "~/.pi/agent/extensions/pi-permission-system/config.json"
+)
+
 
 # ------------------------------------------------------------------ register flag ----
 
@@ -1254,3 +1280,24 @@ def _find_pi_package_root(pi_binary_resolved: Path) -> Path | None:
         if (parent / "dist" / "core" / "extensions" / "loader.js").is_file():
             return parent
     return None
+
+
+#: CR-MDB-095 §S3.1/§S3.3 — the claims the trust writer retires from Model B's own texts (the
+#: module docstrings of ``project_trust`` and ``permission_policy``, ``scaffold``'s comments at
+#: the trust step), each ``(label, regex)`` matched on the text lower-cased, backticks dropped and
+#: whitespace collapsed.
+RETIRED_TRUST_CLAIMS = (
+    ("read-only", re.compile(r"(?<![\w-])read-only(?![\w-])")),
+    ("never edits trust.json",
+     re.compile(r"\bnever (?:edits|changes|writes|modifies) (?:<agent-dir>/|~/\.pi/agent/)?trust\.json\b")),
+    ("does not read or report your global policy",
+     re.compile(r"\b(?:does not|doesn't|never|no longer) reads?(?: or reports?)? "
+                r"(?:your |the user's |the )?global (?:pi )?(?:permission )?(?:policy|config)")),
+)
+
+
+def retired_trust_claims(text: str) -> list[str]:
+    """The labels of :data:`RETIRED_TRUST_CLAIMS` that ``text`` still makes (CR-MDB-095 §S3.3);
+    shared by ``test_project_trust`` and ``test_project_permission_policy``."""
+    flat = re.sub(r"\s+", " ", text.replace("`", "")).lower()
+    return [label for label, pattern in RETIRED_TRUST_CLAIMS if pattern.search(flat)]

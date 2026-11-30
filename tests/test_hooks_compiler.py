@@ -168,11 +168,25 @@ class PiExtensionEmitterTest(HooksCompilerTestCase):
         expected_cargo_path = str(SCRIPTS_ROOT / "block-direct-cargo-test")
         self.assertIn(expected_cargo_path, combined)
 
-        # Trust-gate re-confirm step (DN §4.5) must be documented, not silent.
-        self.assertTrue(
-            any("trust" in note.lower() for note in pi_report["notes"]),
-            f"expected a project-trust re-confirm note in pi report notes: {pi_report['notes']!r}",
-        )
+        # MIGRATED at CR-MDB-095 (§S4.7, §S3.4): the trust note says Pi loads the extensions
+        # only in a trusted project and that `init` and `modelb-axi agents` record the project
+        # root as trusted unless a saved `false` stands; the re-confirm clause is gone (Pi keys
+        # trust by path, with no content hash). Was: any note naming trust (the re-confirm step,
+        # DN §4.5).
+        trust_notes = [n for n in pi_report["notes"] if "trust" in n.lower()]
+        self.assertEqual(len(trust_notes), 1,
+                         f"§S3.4: exactly one trust note; notes={pi_report['notes']!r}")
+        note = " ".join(trust_notes[0].replace("`", "").split()).lower()
+        self.assertIn(".pi/extensions", note, f"§S3.4: the note names what Pi loads; {note!r}")
+        self.assertRegex(note, r"\btrusted\b", f"§S3.4: Pi loads them in a trusted project; {note!r}")
+        self.assertRegex(note, r"(?<![\w-])init\b", f"§S3.4: the note names init; {note!r}")
+        self.assertIn("modelb-axi agents", note, f"§S3.4: the note names modelb-axi agents; {note!r}")
+        self.assertRegex(note, r"\b(?:records?|writes?|marks?|saves?|sets?)\b.*\broot\b",
+                         f"§S3.4: init and agents record the project root; {note!r}")
+        self.assertRegex(note, r"\bunless\b.*\bfalse\b",
+                         f"§S3.4: unless a saved false stands; {note!r}")
+        self.assertNotRegex(note, r"re-?confirm|re-?trigger",
+                            f"§S3.4: the re-confirm clause goes; {note!r}")
 
     def test_closed_fail_direction_guard_is_emitted_for_pi_not_refused(self):
         """DN §2 roster addendum: pi's spawn shim blocks on spawn failure,
