@@ -27,6 +27,10 @@ Class map:
   text, both ways.
 - ``EmitPlanLayoutTest`` — ``_emit_plan`` keeps no double blank line where its ``label`` was
   removed; the blank-line detector proven on synthetic text.
+- ``ProjectTrustContractLineTest`` / ``ProjectTrustLineDetectorTest`` — CR-MDB-095 §S3.2 (AC5,
+  §S4.7): the scaffolded capability contract's "project trust (Pi)" line says ``init`` and
+  ``modelb-axi agents`` record the project root as trusted unless a saved ``false`` stands, and
+  otherwise names ``/trust`` in Pi from the project root; its detector proven both ways.
 
 Rules are checked phrase-level within ONE bullet, table row or paragraph (a "unit", as
 ``tests.test_board_holds_the_queue.units`` splits them), on normalised text; never line numbers.
@@ -823,6 +827,96 @@ def consecutive_blank_lines(source: str) -> list[int]:
     lines = source.splitlines()
     return [i + 1 for i in range(1, len(lines))
             if not lines[i].strip() and not lines[i - 1].strip()]
+
+
+# ------------------------------------------------------- project trust (Pi) line ----
+
+#: CR-MDB-095 §S3.2 — the capability contract's project-trust line, by its normalised label.
+_TRUST_LINE_RE = re.compile(r"^[-*]\s*project trust \(pi\)")
+TRUST_LINE_VERBS = "the project trust (Pi) line does not name `init` and `modelb-axi agents`"
+TRUST_LINE_RECORDS = "the project trust (Pi) line does not say the project root is recorded as trusted"
+TRUST_LINE_SAVED_FALSE = "the project trust (Pi) line does not say a saved `false` is the exception"
+TRUST_LINE_REMEDY = "the project trust (Pi) line does not name `/trust` from the project root"
+
+
+def project_trust_line_findings(section: str) -> list[str]:
+    """CR-MDB-095 §S3.2: exactly one unit of the capability-contract ``section`` is the
+    "project trust (Pi)" line, and it states, on normalised text, that ``init`` and
+    ``modelb-axi agents`` record the project root as trusted unless a saved ``false`` stands,
+    otherwise ``/trust`` in Pi from the project root."""
+    lines = [u for u in norm_units(section) if _TRUST_LINE_RE.match(u)]
+    if len(lines) != 1:
+        return [f"want exactly one project trust (Pi) line, got {len(lines)}"]
+    line = lines[0]
+    out = []
+    if not (re.search(r"(?<![\w-])init\b", line) and "modelb-axi agents" in line):
+        out.append(TRUST_LINE_VERBS)
+    if not (re.search(r"\b(?:records?|writes?|marks?|saves?|sets?)\b", line)
+            and re.search(r"\broot\b", line) and re.search(r"\btrusted\b", line)):
+        out.append(TRUST_LINE_RECORDS)
+    if not (re.search(r"\bunless\b", line) and re.search(r"\bsaved\b", line)
+            and re.search(r"\bfalse\b", line)):
+        out.append(TRUST_LINE_SAVED_FALSE)
+    if not ("/trust" in line and re.search(r"\bfrom the project root\b", line)):
+        out.append(TRUST_LINE_REMEDY)
+    return out
+
+
+class ProjectTrustContractLineTest(_Case):
+    """CR-MDB-095 §S3.2 (AC5) — a real in-process ``init`` with Pi among the harnesses writes the
+    capability contract's "project trust (Pi)" line stating the trust writer."""
+
+    def test_the_scaffolded_project_trust_line_states_the_trust_writer(self):
+        self.init_ok()
+        content = self.text("AGENTS.md")
+        section = md_section(content, "## Harness capability contract")
+        self.assertTrue(section, f"precondition: the capability contract is rendered; {content!r}")
+        self.assertEqual(project_trust_line_findings(section), [], section)
+
+
+class ProjectTrustLineDetectorTest(unittest.TestCase):
+    """The §S3.2 detector bites on each missing fact and passes a conforming line."""
+
+    GOOD = ("## Harness capability contract (from the installation's recorded verdicts)\n"
+            "- `uv`: present\n"
+            "- project trust (Pi): this project's hooks and permission policy load only in a "
+            "trusted project; `init` and `modelb-axi agents` record the project root as trusted "
+            "unless a saved `false` stands; otherwise run `/trust` in Pi from the project root\n")
+    #: The line as scaffolded before CR-MDB-095 ("run /trust" was the only route).
+    OLD = ("## Harness capability contract (from the installation's recorded verdicts)\n"
+           "- project trust (Pi): this project's hooks and permission policy under "
+           "`.pi/extensions/`, and its stack skills under `.agents/skills/`, load only once the "
+           "project is trusted: run `/trust` in Pi from the project root\n")
+
+    def test_a_conforming_line_passes(self):
+        self.assertEqual(project_trust_line_findings(self.GOOD), [])
+
+    def test_the_pre_cr_line_is_reported_on_every_writer_fact(self):
+        self.assertEqual(project_trust_line_findings(self.OLD),
+                         [TRUST_LINE_VERBS, TRUST_LINE_RECORDS, TRUST_LINE_SAVED_FALSE])
+
+    def test_each_missing_fact_bites_alone(self):
+        cases = {
+            "no agents verb": (("`init` and `modelb-axi agents` record", "`init` records"),
+                               TRUST_LINE_VERBS),
+            "not recorded": (("record the project root as trusted unless",
+                              "leave the project root unless"), TRUST_LINE_RECORDS),
+            "no saved false": (("unless a saved `false` stands", "always"),
+                               TRUST_LINE_SAVED_FALSE),
+            "no /trust": (("otherwise run `/trust` in Pi from the project root", "otherwise ask"),
+                          TRUST_LINE_REMEDY),
+        }
+        for label, ((old, new), fault) in cases.items():
+            with self.subTest(case=label):
+                self.assertIn(old, self.GOOD, "precondition: the fixture carries the phrase")
+                self.assertEqual(project_trust_line_findings(self.GOOD.replace(old, new)), [fault])
+
+    def test_exactly_one_line_is_wanted(self):
+        line = self.GOOD.splitlines()[-1] + "\n"
+        self.assertEqual(project_trust_line_findings(self.GOOD + line),
+                         ["want exactly one project trust (Pi) line, got 2"])
+        self.assertEqual(project_trust_line_findings(self.GOOD.replace(line, "")),
+                         ["want exactly one project trust (Pi) line, got 0"])
 
 
 class EmitPlanLayoutTest(unittest.TestCase):

@@ -1280,3 +1280,24 @@ def _find_pi_package_root(pi_binary_resolved: Path) -> Path | None:
         if (parent / "dist" / "core" / "extensions" / "loader.js").is_file():
             return parent
     return None
+
+
+#: CR-MDB-095 §S3.1/§S3.3 — the claims the trust writer retires from Model B's own texts (the
+#: module docstrings of ``project_trust`` and ``permission_policy``, ``scaffold``'s comments at
+#: the trust step), each ``(label, regex)`` matched on the text lower-cased, backticks dropped and
+#: whitespace collapsed.
+RETIRED_TRUST_CLAIMS = (
+    ("read-only", re.compile(r"(?<![\w-])read-only(?![\w-])")),
+    ("never edits trust.json",
+     re.compile(r"\bnever (?:edits|changes|writes|modifies) (?:<agent-dir>/|~/\.pi/agent/)?trust\.json\b")),
+    ("does not read or report your global policy",
+     re.compile(r"\b(?:does not|doesn't|never|no longer) reads?(?: or reports?)? "
+                r"(?:your |the user's |the )?global (?:pi )?(?:permission )?(?:policy|config)")),
+)
+
+
+def retired_trust_claims(text: str) -> list[str]:
+    """The labels of :data:`RETIRED_TRUST_CLAIMS` that ``text`` still makes (CR-MDB-095 §S3.3);
+    shared by ``test_project_trust`` and ``test_project_permission_policy``."""
+    flat = re.sub(r"\s+", " ", text.replace("`", "")).lower()
+    return [label for label, pattern in RETIRED_TRUST_CLAIMS if pattern.search(flat)]

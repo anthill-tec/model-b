@@ -60,6 +60,7 @@ from tests._helpers import (
     WORKTREE_TOOLS,
     decode_axi,
     deploy_hook_scripts,
+    retired_trust_claims,
     sha256_text,
     write_interpreter_fixture,
 )
@@ -1261,6 +1262,50 @@ class InstallerGlobalPolicyRetiredTest(_InstallerSandbox):
             encoding="utf-8")
         self.assertEqual(tomllib.loads(toml_text).get("capabilities", {}).get(NO_MISTAKES_ROW),
                          "detected")
+
+
+class PermissionPolicyDocstringTest(unittest.TestCase):
+    """CR-MDB-095 §S3.1 (AC5) — ``permission_policy``'s module docstring says the installer
+    reads the global policy only for the ``no_mistakes_output`` verdict, where no-mistakes runs
+    with agent ``pi``, and never writes it; it no longer says the installer does not read or
+    report it. ("read-only" is not retired here: the docstring may describe pi-lens's read-only
+    tools, §S1.)"""
+
+    @staticmethod
+    def global_policy_findings(doc: str) -> list[str]:
+        """The retired global-policy claim, if made, then a fault when no paragraph states the
+        one read; on the docstring lower-cased, backticks dropped, whitespace collapsed."""
+        out = [c for c in retired_trust_claims(doc) if c != "read-only"]
+        paragraphs = [re.sub(r"\s+", " ", p.replace("`", "")).lower()
+                      for p in re.split(r"\n\s*\n", doc)]
+        if not any(re.search(r"\bglobal\b", p) and re.search(r"\binstaller\b", p)
+                   and re.search(r"\breads?\b", p) and re.search(r"\bonly\b", p)
+                   and NO_MISTAKES_OUTPUT_TOOL in p and re.search(r"\bagent pi\b", p)
+                   and re.search(r"\bnever writes?\b", p) for p in paragraphs):
+            out.append("no paragraph states the one read")
+        return out
+
+    def test_the_module_docstring_states_the_global_policys_one_read(self):
+        from modelb_axi import permission_policy
+        self.assertEqual(self.global_policy_findings(permission_policy.__doc__ or ""), [])
+
+    def test_the_detector_both_ways(self):
+        good = ("Renders the policy.\n\nThe installer reads the user's GLOBAL config only for "
+                "the ``no_mistakes_output`` verdict, where no-mistakes runs with agent ``pi``\n"
+                "(CR-MDB-095 §S1.6), and never writes it.\n\nStdlib only.\n")
+        self.assertEqual(self.global_policy_findings(good), [])
+        self.assertEqual(self.global_policy_findings(good + "The ten read-only pi-lens tools.\n"),
+                         [], "read-only is not a retired claim in this docstring")
+        old = ("Renders the policy.\n\nThe installer no longer reads or reports the user's GLOBAL "
+               "config\n(CR-MDB-038 §S3); Model B never writes it.\n\nStdlib only.\n")
+        self.assertEqual(self.global_policy_findings(old),
+                         ["does not read or report your global policy",
+                          "no paragraph states the one read"])
+        for cut, new in (("only ", ""), ("agent ``pi``", "agent ``codex``"),
+                         ("never writes", "writes"), ("``no_mistakes_output`` ", "")):
+            with self.subTest(cut=cut):
+                self.assertEqual(self.global_policy_findings(good.replace(cut, new, 1)),
+                                 ["no paragraph states the one read"])
 
 
 #: CR-MDB-095 §S1.6 — the requirement row the global-policy verdict is recorded under.

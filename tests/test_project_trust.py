@@ -29,6 +29,7 @@ Stdlib only.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -40,7 +41,12 @@ from pathlib import Path
 from unittest import mock
 
 from modelb_axi import project_trust
-from tests._helpers import decode_axi, deploy_hook_scripts, md_section
+from tests._helpers import (
+    decode_axi,
+    deploy_hook_scripts,
+    md_section,
+    retired_trust_claims,
+)
 from tests.pi_capability_sandbox import (
     AGENT_DIR_ENV,
     NM_HOME_ENV,
@@ -824,6 +830,74 @@ class AgentsMdProjectTrustLineTest(_TrustSandbox):
         for needle in ("trust", "hook", "permission"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, line, f"§S4: the line names {needle!r}; got {lines[0]!r}")
+
+
+def trust_step_comments(source: str) -> list[str]:
+    """The comment block above each ``_trust_step(`` call in ``source`` (CR-MDB-095 §S3.3): the
+    contiguous ``#`` lines found walking up from the call over at most four code lines."""
+    lines = source.splitlines()
+    out = []
+    for i, line in enumerate(lines):
+        if "_trust_step(" not in line or line.lstrip().startswith("def "):
+            continue
+        j, code = i - 1, 0
+        while j >= 0 and not lines[j].lstrip().startswith("#") and code < 4:
+            j, code = j - 1, code + 1
+        block = []
+        while j >= 0 and lines[j].lstrip().startswith("#"):
+            block.insert(0, lines[j].strip())
+            j -= 1
+        out.append("\n".join(block))
+    return out
+
+
+class TrustTextsTest(unittest.TestCase):
+    """CR-MDB-095 §S3.3 (AC5) — ``project_trust``'s module docstring describes the writer and no
+    longer says "read-only" or "never edits trust.json"; ``scaffold``'s comment at each trust
+    step makes none of the retired claims. No sandbox is needed: nothing runs."""
+
+    #: The docstring's and the comment's pre-CR-MDB-095 wording, for the regression proofs.
+    OLD_DOC = ("Pi's SAVED project-trust decision for a directory (CR-MDB-037 §S4).\n\n"
+               "Read-only — Model B never edits ``trust.json``. Any unreadable or\n"
+               "unrecognised file gives ``unknown``, never an exception. Stdlib only.\n")
+    OLD_COMMENT = ("    # CR-MDB-037 §S4: report Pi's saved trust decision whenever this run\n"
+                   "    # wrote under .pi/extensions/ (read-only; never edits trust.json).\n"
+                   "    if \"pi\" in harnesses:\n"
+                   "        trust_fields = _trust_step(target)\n")
+
+    def test_the_module_docstring_makes_no_retired_claim(self):
+        self.assertEqual(retired_trust_claims(project_trust.__doc__ or ""), [])
+
+    def test_the_module_docstring_describes_the_writer(self):
+        doc = re.sub(r"\s+", " ", (project_trust.__doc__ or "").replace("`", ""))
+        self.assertIn("trust_root", doc, "§S3.3: the docstring names the writer")
+        self.assertRegex(doc.lower(), r"\b(?:writes?|records?)\b.{0,120}\btrust\.json\b|"
+                                      r"\btrust\.json\b.{0,120}\b(?:written|recorded)\b",
+                         "§S3.3: the docstring says the root is written to trust.json")
+
+    def test_the_comment_at_each_trust_step_makes_no_retired_claim(self):
+        source = (REPO_ROOT / "modelb_axi" / "scaffold.py").read_text(encoding="utf-8")
+        comments = trust_step_comments(source)
+        self.assertEqual(len(comments), 2, f"§S2.5/§S2.6: init and agents each call the step; "
+                                           f"{comments!r}")
+        for comment in comments:
+            with self.subTest(comment=comment):
+                self.assertRegex(comment.lower(), r"\btrust\b", "a comment names the trust step")
+                self.assertEqual(retired_trust_claims(comment), [])
+
+    def test_the_detectors_bite_on_the_pre_cr_wording(self):
+        """Regression proofs: the old docstring and comment are reported."""
+        self.assertEqual(retired_trust_claims(self.OLD_DOC),
+                         ["read-only", "never edits trust.json"])
+        self.assertEqual(trust_step_comments(self.OLD_COMMENT),
+                         ["# CR-MDB-037 §S4: report Pi's saved trust decision whenever this run\n"
+                          "# wrote under .pi/extensions/ (read-only; never edits trust.json)."])
+        self.assertEqual(retired_trust_claims(trust_step_comments(self.OLD_COMMENT)[0]),
+                         ["read-only", "never edits trust.json"])
+        self.assertEqual(retired_trust_claims("Model B never edits ``<agent-dir>/trust.json``."),
+                         ["never edits trust.json"])
+        self.assertEqual(retired_trust_claims("A read-onlyish word and readonly-x."), [],
+                         "only the whole token read-only counts")
 
 
 if __name__ == "__main__":

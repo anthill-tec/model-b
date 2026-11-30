@@ -144,8 +144,8 @@ from modelb_axi.requirements import (
 from modelb_axi.requirements import requirement as _requirement
 from modelb_axi.scaffold import KNOWN_STACKS
 from modelb_axi.scaffold import RELEASE_TARGETS as SUPPORTED_RELEASE_TARGETS
+from tests._helpers import NO_MISTAKES_OUTPUT_TOOL, write_interpreter_fixture
 from tests._helpers import requirements_rows as _requirements
-from tests._helpers import write_interpreter_fixture
 from tests.test_board_holds_the_queue import _CLAUSE_SPLIT, NEGATION, norm_units, units
 from tests.test_bootstrap_shutdown_registry import normalise
 
@@ -1844,6 +1844,104 @@ def check_trust_process_web_policy(text: str) -> list[str]:
             "allowed"]
 
 
+# CR-MDB-095 §S3.1 (AC5) — the ``project-trust`` region (and so its mirror) states the trust
+# writer: ``init`` and ``modelb-axi agents`` record the project root as trusted in
+# ``~/.pi/agent/trust.json`` unless Pi already trusts it; a saved ``false`` for that root is left,
+# and reported, unless ``--force-managed``; a locked or unreadable ``trust.json`` is left, with a
+# warning; the summary reports ``trust`` and ``trust_write``; ``/trust`` stays the remedy for the
+# cases left alone. "Model B never changes `trust.json`" goes. And the global-policy sentence: the
+# installer reads the global policy only for the ``no_mistakes_output`` verdict, where no-mistakes
+# runs with agent ``pi``, and never writes it. Facts are matched in ONE paragraph or list item
+# (the remedy in one sentence) of ``## Project trust``, on normalised text — meaning, not prose.
+
+#: The envelope field the trust step adds beside ``trust`` (CR-MDB-095 §S2.1).
+TRUST_WRITE_FIELD = "trust_write"
+#: Pi's trust store, as the guide names it in code (any form ending in ``trust.json``).
+TRUST_STORE = "trust.json"
+#: The retired claim: Model B never changes (edits, writes …) ``trust.json``.
+_NEVER_CHANGES_TRUST_RE = re.compile(
+    r"\bnever (?:changes|edits|writes|modifies|touches|alters) (?:~/\.pi/agent/)?trust\.json\b")
+#: The retired claim: the installer does not read (or report) the global policy.
+_DOES_NOT_READ_GLOBAL_RE = re.compile(
+    r"\b(?:does not|doesn't|never|no longer) reads?(?: or reports?)? (?:your |the user's |the |pi's )?"
+    r"global (?:pi )?(?:permission )?(?:policy|config)")
+
+TRUST_WRITER_RECORDS = (
+    f"{TRUST}: no paragraph says `init` and `{AGENTS_COMMAND}` record the project root as trusted "
+    "in `trust.json` unless Pi already trusts it")
+TRUST_WRITER_LEFT = (
+    f"{TRUST}: no paragraph says a saved `false` for the project root is left, and reported, "
+    "unless `--force-managed`")
+TRUST_WRITER_REFUSED = (
+    f"{TRUST}: no paragraph says a locked or unreadable `trust.json` is left, with a warning")
+TRUST_WRITER_SUMMARY = (
+    f"{TRUST}: no paragraph says the summary reports `trust` and `{TRUST_WRITE_FIELD}`")
+TRUST_WRITER_REMEDY = (
+    f"{TRUST}: no sentence names `/trust` as the remedy for the cases left alone")
+TRUST_WRITER_NEVER_CHANGES = "guide: still says Model B never changes `trust.json`"
+GLOBAL_POLICY_READ_STATED = (
+    f"{TRUST}: no paragraph says the installer reads your global policy only for the "
+    f"`{NO_MISTAKES_OUTPUT_TOOL}` verdict, where no-mistakes runs with agent `pi`, and never "
+    "writes it")
+GLOBAL_POLICY_NOT_READ_CLAIM = "guide: still says the installer does not read your global policy"
+
+
+def check_trust_writer(text: str) -> list[str]:
+    """CR-MDB-095 §S3.1: the ``Project trust`` section states the trust writer's five facts (each
+    in one paragraph or list item; the remedy in one sentence), and ``text`` nowhere says Model B
+    never changes ``trust.json``. One fault per fact missing, in the order of the constants."""
+    blocks = _prose_blocks(_section(text, TRUST))
+    pairs = [(b, normalise(b)) for b in blocks]
+    flag = subcommand_flag("agents", "--force-managed")
+    left_re = r"\bleft\b|\bleaves?\b"
+    out = []
+    if not any(has_code_token(b, "init") and has_code_token(b, AGENTS_COMMAND)
+               and has_code_token(b, TRUST_STORE)
+               and re.search(r"\b(?:records?|writes?|saves?|marks?|sets?)\b", n)
+               and re.search(r"\broot\b", n) and re.search(r"\btrusted\b", n)
+               and re.search(r"\balready\s+trust", n)
+               for b, n in pairs):
+        out.append(TRUST_WRITER_RECORDS)
+    if not any("false" in code_texts(b) and _token_re(flag).search(b)
+               and re.search(r"\broot\b", n) and re.search(left_re, n)
+               and re.search(r"\breport|\bwarn", n)
+               for b, n in pairs):
+        out.append(TRUST_WRITER_LEFT)
+    if not any(re.search(r"\block(?:ed|s)?\b", n)
+               and re.search(r"\bunreadable\b|\bcannot be read\b|\bcan't be read\b|\bnot readable\b", n)
+               and re.search(r"trust\.json", n) and re.search(r"\bwarn", n)
+               and re.search(left_re + r"|\bnot (?:written|changed)\b", n)
+               for _b, n in pairs):
+        out.append(TRUST_WRITER_REFUSED)
+    if not any("trust" in code_texts(b) and has_code_token(b, TRUST_WRITE_FIELD)
+               and re.search(r"\breports?\b|\bsummary\b", n)
+               for b, n in pairs):
+        out.append(TRUST_WRITER_SUMMARY)
+    if not any("/trust" in s and re.search(left_re + r"|\balone\b|\botherwise\b|\bcases\b", s)
+               for b in blocks for s in _sentences(b)):
+        out.append(TRUST_WRITER_REMEDY)
+    if _NEVER_CHANGES_TRUST_RE.search(normalise(text)):
+        out.append(TRUST_WRITER_NEVER_CHANGES)
+    return out
+
+
+def check_global_policy_read(text: str) -> list[str]:
+    """CR-MDB-095 §S3.1: one paragraph of ``Project trust`` says the installer reads your global
+    policy only for the ``no_mistakes_output`` verdict, where no-mistakes runs with agent ``pi``,
+    and never writes it; ``text`` nowhere says the installer does not read the global policy."""
+    out = []
+    if not any(has_code_token(b, NO_MISTAKES_OUTPUT_TOOL) and "pi" in code_texts(b)
+               and re.search(r"\bglobal\b", n) and re.search(r"\bpolicy\b|\bconfig\b", n)
+               and re.search(r"\binstaller\b", n) and re.search(r"\breads?\b", n)
+               and re.search(r"\bonly\b", n) and re.search(r"\bno-mistakes\b", n)
+               and re.search(r"\bagent pi\b", n) and re.search(r"\bnever writes?\b", n)
+               for b, n in ((b, normalise(b)) for b in _prose_blocks(_section(text, TRUST)))):
+        out.append(GLOBAL_POLICY_READ_STATED)
+    if _DOES_NOT_READ_GLOBAL_RE.search(normalise(text)):
+        out.append(GLOBAL_POLICY_NOT_READ_CLAIM)
+    return out
+
+
 #: CR-MDB-077 §S4 — the git-workflow skill's post-release maintenance step, by its label.
 POST_RELEASE_MAINTENANCE = "**Post-release maintenance**"
 POST_RELEASE_WHERE = "## Releases: post-release maintenance"
@@ -2969,6 +3067,152 @@ class InstallGuideProjectTrustProcessAndWebToolsTest(unittest.TestCase):
             with self.subTest(clean=clean):
                 self.assertEqual(
                     check_no_process_web_tool_names(self.guide + "\n" + clean + "\n"), [])
+
+
+#: CR-MDB-095 §S3.1 — the conforming trust-writer paragraphs (one fact each, so each gate bites
+#: alone) and global-policy sentence.
+CONFORMING_TRUST_WRITER = (
+    "`init` and `modelb-axi agents` record the project root as trusted in "
+    "`~/.pi/agent/trust.json` unless Pi already trusts it.\n\n"
+    "A saved `false` for that exact root is left, and reported, unless you pass "
+    "`--force-managed`.\n\n"
+    "A locked or unreadable `trust.json` is left as it is, with a warning.\n\n"
+    "The summary reports `trust` and `trust_write`.\n\n"
+    "For the cases left alone, run `/trust` in Pi from the project root.")
+CONFORMING_GLOBAL_POLICY_READ = (
+    "The installer reads your global policy only for the `no_mistakes_output` verdict, where "
+    "no-mistakes runs with agent `pi`, and never writes it.")
+#: The two retired sentences, as the guide carried them before CR-MDB-095.
+RETIRED_NEVER_CHANGES = (
+    "Model B never changes `trust.json` — trusting a project is always your decision.")
+RETIRED_GLOBAL_NOT_READ = (
+    "The installer does not read or report your global policy, and Model B never writes it.")
+
+
+def trust_writer_guide() -> str:
+    """The conforming guide with §S3.1's paragraph and sentence after its lean-ctx paragraph,
+    inside ``## Project trust``."""
+    guide = conforming_guide()
+    assert guide.count(CONFORMING_LEAN_CTX_CONFIG) == 1, "precondition: one lean-ctx paragraph"
+    return guide.replace(CONFORMING_LEAN_CTX_CONFIG, CONFORMING_LEAN_CTX_CONFIG + "\n\n"
+                         + CONFORMING_TRUST_WRITER + "\n\n" + CONFORMING_GLOBAL_POLICY_READ)
+
+
+class InstallGuideProjectTrustWriterTest(unittest.TestCase):
+    """CR-MDB-095 §S3.1 (AC5; §S4.7) — the guide's ``project-trust`` region and its mirror in
+    ``pi-package/README.md`` state that ``init`` and ``modelb-axi agents`` record the project root
+    as trusted unless Pi already trusts it, the saved-``false`` and locked/unreadable cases left
+    (with ``--force-managed`` and a warning), the summary's ``trust`` and ``trust_write``, and
+    ``/trust`` as the remedy; neither says Model B never changes ``trust.json``. The
+    global-policy sentence says the installer reads it only for the ``no_mistakes_output``
+    verdict, where no-mistakes runs with agent ``pi``, and never writes it. The real files, then
+    each gate proved both ways on the conforming fixture."""
+
+    def setUp(self):
+        self.guide = trust_writer_guide()
+
+    # ------------------------------------------------------- the real guide and mirror ----
+
+    def test_the_guides_project_trust_region_states_the_trust_writer(self):
+        self.assertEqual(check_trust_writer(_read(GUIDE)), [])
+
+    def test_the_mirror_states_the_trust_writer(self):
+        self.assertEqual(check_trust_writer(_read(PI_PACKAGE_README)), [])
+
+    def test_the_guide_says_the_installer_reads_the_global_policy_for_one_verdict_only(self):
+        self.assertEqual(check_global_policy_read(_read(GUIDE)), [])
+
+    def test_the_mirror_says_the_installer_reads_the_global_policy_for_one_verdict_only(self):
+        self.assertEqual(check_global_policy_read(_read(PI_PACKAGE_README)), [])
+
+    # -------------------------------------------------------------- proved both ways ----
+
+    def test_the_trust_writer_checker_both_ways(self):
+        self.assertEqual(check_trust_writer(self.guide), [])
+        cases = {
+            "Pi's own trust not excepted": (
+                ("unless Pi already trusts it", "always"), [TRUST_WRITER_RECORDS]),
+            "the agents verb unnamed": (
+                ("`init` and `modelb-axi agents` record", "`init` records"),
+                [TRUST_WRITER_RECORDS]),
+            "no saved `false`": (("A saved `false`", "A saved decision"), [TRUST_WRITER_LEFT]),
+            "no `--force-managed`": (
+                (", unless you pass `--force-managed`", ""), [TRUST_WRITER_LEFT]),
+            "not reported": (("is left, and reported,", "is left,"), [TRUST_WRITER_LEFT]),
+            "no locked or unreadable case": (
+                ("A locked or unreadable `trust.json`", "A missing `settings.json`"),
+                [TRUST_WRITER_REFUSED]),
+            "no warning on refusal": (
+                ("is left as it is, with a warning", "is left as it is"),
+                [TRUST_WRITER_REFUSED]),
+            "no `trust_write`": (
+                ("reports `trust` and `trust_write`", "reports `trust`"),
+                [TRUST_WRITER_SUMMARY]),
+            "no remedy for the cases left": (
+                ("For the cases left alone, run `/trust`", "Run `/trust`"),
+                [TRUST_WRITER_REMEDY]),
+        }
+        for label, ((old, new), expected) in cases.items():
+            with self.subTest(case=label):
+                self.assertIn(old, self.guide, "precondition: the fixture carries the phrase")
+                self.assertEqual(check_trust_writer(self.guide.replace(old, new, 1)), expected)
+        retired = self.guide + "\n" + RETIRED_NEVER_CHANGES + "\n"
+        self.assertEqual(check_trust_writer(retired), [TRUST_WRITER_NEVER_CHANGES],
+                         "§S3.1: the sentence 'Model B never changes `trust.json`' goes")
+        self.assertEqual(
+            check_trust_writer(self.guide + "\nModel B never edits `~/.pi/agent/trust.json`.\n"),
+            [TRUST_WRITER_NEVER_CHANGES])
+        outside = self.guide.replace(CONFORMING_TRUST_WRITER, "").replace(
+            f"## {WIDENING}\n", f"## {WIDENING}\n\n{CONFORMING_TRUST_WRITER}\n")
+        self.assertEqual(check_trust_writer(outside),
+                         [TRUST_WRITER_RECORDS, TRUST_WRITER_LEFT, TRUST_WRITER_REFUSED,
+                          TRUST_WRITER_SUMMARY, TRUST_WRITER_REMEDY],
+                         "the facts count only inside ## Project trust")
+        wrapped = self.guide.replace("unless Pi already trusts it", "unless Pi\nalready trusts it")
+        self.assertEqual(check_trust_writer(wrapped), [], "a fact wrapped across lines counts")
+
+    def test_todays_trust_paragraph_fails_the_trust_writer_checker(self):
+        """Regression proof: the pre-CR-MDB-095 Project trust section (no writer, the
+        never-changes sentence) is reported on every fact."""
+        old = conforming_guide() + "\n" + RETIRED_NEVER_CHANGES + "\n"
+        self.assertEqual(check_trust_writer(old),
+                         [TRUST_WRITER_RECORDS, TRUST_WRITER_LEFT, TRUST_WRITER_REFUSED,
+                          TRUST_WRITER_SUMMARY, TRUST_WRITER_REMEDY, TRUST_WRITER_NEVER_CHANGES])
+
+    def test_the_global_policy_checker_both_ways(self):
+        self.assertEqual(check_global_policy_read(self.guide), [])
+        cases = {
+            "not only": (("global policy only for", "global policy for"),),
+            "another agent": (("agent `pi`", "agent `codex`"),),
+            "no verdict tool": (("the `no_mistakes_output` verdict", "a verdict"),),
+            "writes it": (("and never writes it", "and writes it"),),
+            "not the installer": (("The installer reads", "Pi reads"),),
+        }
+        for label, ((old, new),) in cases.items():
+            with self.subTest(case=label):
+                self.assertIn(old, self.guide, "precondition: the fixture carries the phrase")
+                self.assertEqual(check_global_policy_read(self.guide.replace(old, new, 1)),
+                                 [GLOBAL_POLICY_READ_STATED])
+        self.assertEqual(
+            check_global_policy_read(self.guide + "\n" + RETIRED_GLOBAL_NOT_READ + "\n"),
+            [GLOBAL_POLICY_NOT_READ_CLAIM],
+            "§S3.1: 'The installer does not read or report your global policy' goes")
+        outside = self.guide.replace(CONFORMING_GLOBAL_POLICY_READ, "").replace(
+            f"## {WIDENING}\n", f"## {WIDENING}\n\n{CONFORMING_GLOBAL_POLICY_READ}\n")
+        self.assertEqual(check_global_policy_read(outside), [GLOBAL_POLICY_READ_STATED],
+                         "the sentence counts only inside ## Project trust")
+        self.assertEqual(
+            check_global_policy_read(self.guide + "\nOnly your global policy applies then.\n"), [],
+            "naming Pi's global policy is not the retired claim")
+
+    def test_the_writer_paragraphs_leave_the_other_trust_gates_clean(self):
+        """The §S3.1 fixture still passes the region's standing gates, so GREEN's text can
+        satisfy them together."""
+        for checker in (check_trust, check_permission_source, check_trust_sandesh_policy,
+                        check_trust_policy_rerender, check_no_sandesh_tool,
+                        check_trust_process_web_policy, check_no_process_web_tool_names):
+            with self.subTest(checker=checker.__name__):
+                self.assertEqual(checker(self.guide), [])
 
 
 class InstallGuidePypiSurfaceTest(unittest.TestCase):

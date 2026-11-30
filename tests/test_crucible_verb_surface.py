@@ -257,5 +257,107 @@ class GitWorkflowReleaseRunsTest(unittest.TestCase):
                          "the statement counts only inside § Releases")
 
 
+# ------------------------------------------------- a gate run stuck in review (CR-MDB-095 §S3.6) ----
+
+#: CR-MDB-095 §S3.6 (AC7) — the symptom, on normalised text: a run stuck in ``review`` whose step
+#: log, ``review.log``, says "pi missing output tool". All in ONE unit.
+STUCK_REVIEW_SYMPTOM = (r"\bstuck\b", r"\breview\b", r"review\.log\b", r"pi missing output tool")
+#: What the symptom's unit tells the orchestrator to do, each ``(fault, regexes)``.
+STUCK_REVIEW_ACTIONS = (
+    ("the stuck-review unit does not cancel the run with `no-mistakes axi abort`",
+     (r"no-mistakes axi abort\b",)),
+    ("the stuck-review unit does not say never the Crucible client's `abort`",
+     (r"\b(?:never|not)\b[^.;]{0,40}\bclient'?s? abort\b",)),
+    ("the stuck-review unit does not apply the remedy (allowing `no_mistakes_output`)",
+     (r"\bremed(?:y|iation)\b|\ballow\b",)),
+    ("the stuck-review unit does not start the run again rather than reattaching",
+     (r"\bagain\b|\brestart|\bre-?runs?\b|\bnew run\b",
+      r"\b(?:rather than|instead of|not|never|no)\b[^.;]{0,20}\breattach")),
+)
+STUCK_REVIEW_NO_SYMPTOM = ("the skill does not name a gate run stuck in `review` whose review.log "
+                           "says \"pi missing output tool\"")
+STUCK_REVIEW_NO_EXCEPTION = "no unit makes the stuck-review run the reattach rule's exception"
+
+
+def stuck_review_findings(text: str) -> list[str]:
+    """CR-MDB-095 §S3.6: one unit of ``text`` (the ``crucible`` skill) names the stuck-review
+    symptom and, in it, ``no-mistakes axi abort`` (never the client's ``abort``), the
+    ``no_mistakes_output`` remedy and a new run rather than reattaching; some unit makes it the
+    reattach rule's exception. The general reattach rule is :data:`VERB_SURFACE_STATEMENTS`'."""
+    found = norm_units(text)
+    symptom = [u for u in found if all(re.search(rx, u) for rx in STUCK_REVIEW_SYMPTOM)]
+    out = []
+    if not symptom:
+        out.append(STUCK_REVIEW_NO_SYMPTOM)
+    else:
+        out += [fault for fault, rxs in STUCK_REVIEW_ACTIONS
+                if not any(all(re.search(rx, u) for rx in rxs) for u in symptom)]
+    if not any(re.search(r"\breattach", u) and re.search(r"\bexcept|\bexception\b|\bunless\b", u)
+               for u in found):
+        out.append(STUCK_REVIEW_NO_EXCEPTION)
+    return out
+
+
+#: The passing shape: the general rule, with the stuck-review run as its exception.
+GOOD_STUCK_REVIEW = (
+    "- After a wait that elapsed mid-step, check `status` and reattach with "
+    "`gate-run --intent <goal>`, except for a run stuck in `review` (below).\n"
+    "- A run stuck in `review`, whose step log (`~/.no-mistakes/logs/<run>/review.log`) says "
+    "\"pi missing output tool\", is the refused `no_mistakes_output` call: cancel it with "
+    "`no-mistakes axi abort` (never the Crucible client's `abort`, which aborts the open CR "
+    "plan), apply the `no-mistakes-output` remedy and start the run again, rather than "
+    "reattaching.\n")
+
+
+class CrucibleSkillStuckReviewGateTest(unittest.TestCase):
+    """CR-MDB-095 §S3.6 (AC7's skill text; §S4.10) — at ``gate-run`` the ``crucible`` skill names
+    the stuck-review symptom and ``no-mistakes axi abort``, never the client's ``abort``; the
+    general reattach rule stays, with this as its exception."""
+
+    def test_the_crucible_skill_names_the_stuck_review_symptom_and_its_cancel(self):
+        self.assertEqual(stuck_review_findings(CRUCIBLE_SKILL.read_text(encoding="utf-8")), [])
+
+    def test_the_general_reattach_rule_stays_beside_it(self):
+        """Guards text already true: the reattach statement is still made."""
+        found = verb_surface_findings(CRUCIBLE_SKILL.read_text(encoding="utf-8"))
+        self.assertNotIn("the skill does not state that after an elapsed wait, check status and "
+                         "reattach with gate-run --intent <goal>", found)
+
+    def test_the_detector_passes_the_good_shape(self):
+        self.assertEqual(stuck_review_findings(GOOD_STUCK_REVIEW), [])
+        self.assertEqual(verb_surface_findings(GOOD_SKILL), [],
+                         "the general reattach statement is GOOD_SKILL's")
+
+    def test_the_detector_bites_on_each_missing_fact(self):
+        cases = (
+            ("says \"pi missing output tool\"", "says something", [STUCK_REVIEW_NO_SYMPTOM]),
+            ("`no-mistakes axi abort` (", "the abort verb (", [STUCK_REVIEW_ACTIONS[0][0]]),
+            ("(never the Crucible client's `abort`, which", "(which",
+             [STUCK_REVIEW_ACTIONS[1][0]]),
+            ("apply the `no-mistakes-output` remedy and ", "", [STUCK_REVIEW_ACTIONS[2][0]]),
+            (", rather than reattaching", "", [STUCK_REVIEW_ACTIONS[3][0]]),
+            (", except for a run stuck in `review` (below)", "", [STUCK_REVIEW_NO_EXCEPTION]),
+        )
+        for old, new, expected in cases:
+            with self.subTest(cut=old):
+                self.assertIn(old, GOOD_STUCK_REVIEW, "precondition: the fixture carries it")
+                self.assertEqual(stuck_review_findings(GOOD_STUCK_REVIEW.replace(old, new, 1)),
+                                 expected)
+
+    def test_the_client_abort_alone_is_not_the_cancel(self):
+        """Naming only the client's ``abort`` as the cancel is reported."""
+        wrong = GOOD_STUCK_REVIEW.replace(
+            "`no-mistakes axi abort` (never the Crucible client's `abort`, which aborts the open "
+            "CR plan)", "the client's `abort`")
+        self.assertEqual(stuck_review_findings(wrong),
+                         [STUCK_REVIEW_ACTIONS[0][0], STUCK_REVIEW_ACTIONS[1][0]])
+
+    def test_the_symptom_split_from_its_actions_is_reported(self):
+        """The facts are judged in ONE unit: the actions in another bullet do not count."""
+        split = GOOD_STUCK_REVIEW.replace(" is the refused `no_mistakes_output` call: cancel",
+                                          " is the refused call.\n- Cancel")
+        self.assertEqual(len(stuck_review_findings(split)), 4, stuck_review_findings(split))
+
+
 if __name__ == "__main__":
     unittest.main()
