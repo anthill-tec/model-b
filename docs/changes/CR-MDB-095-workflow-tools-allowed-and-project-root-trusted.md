@@ -186,7 +186,9 @@ modules.
      re-run with `--force-managed`;
    - `refused`: `trust.json` was not written, with the reason; run `/trust` in Pi from the project root;
    - `UNTRUSTED_WARNING` keeps its text and is emitted when the final `trust` is `untrusted` or `ask` and
-     neither warning above was — exactly one warning names `/trust` per run.
+     neither warning above was — exactly one warning names `/trust` per run;
+   - a dry run (`planned`) emits no trust warning: the run it previews would write the trust, so the dry run's
+     envelope stays free of warnings, as it was before this CR (ruled 2026-11-30 at cycle 329).
 8. **Never touched:** any other key; the user's `settings.json`; the installer (`modelb-axi --yes`) trusts
    nothing.
 
@@ -291,7 +293,7 @@ No test module is added. No skip is added. No floor is lowered. Every test sandb
       - the written file is Pi's form: keys sorted, two-space indent, a trailing newline;
       - after `written`, `resolve_trust` returns `trusted` for the root.
 - [ ] **AC4 — `init` and `agents` (§S2.5–§S2.7).** With Pi among the harnesses, each envelope carries
-      `trust` and `trust_write`; `init --dry-run` reports `planned` and writes nothing; each warning of
+      `trust` and `trust_write`; `init --dry-run` reports `planned`, writes nothing and emits no trust warning; each warning of
       §S2.7 is emitted exactly when its outcome occurs, and exactly one warning names `/trust` in a run
       that emits any; a `refused` outcome leaves `ok` true and the exit code 0.
 - [ ] **AC5 — the texts (§S3).** The guide's region and its mirror state §S3.1 and no longer say
