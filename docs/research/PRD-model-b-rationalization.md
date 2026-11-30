@@ -199,6 +199,8 @@ The `~/.claude` user space grew organically into 24 memory files, ~50 skills, 29
   - **Only options the workflow defines** are put to the user; the orchestrator never invents a step and recommends it.
   - **Never the board's backend:** board state is read and changed only through the client's verbs and the board's API, never SQL against its database, not even read-only. When no verb does what is needed, the orchestrator stops and tells the user.
   - **Model B's orchestrator follows them at once;** CR-MDB-109 carries them into the shipped orchestration references.
+  - **Orchestrator rules live in `orchestration-common` only** (user, 2026-11-30, Crucible #1763): no skill an orchestrator runs (bootstrap, shutdown or any other) restates or points to them, since the orchestrator already carries its definition.
+  - **A change to the in-flight CR's own spec is committed on its feature branch** (user, 2026-11-30) and reaches develop when the feature finishes; docs for any other CR, the PRD or a DN stay develop chores. CR-MDB-113 carries it.
 
 ### D7 — Crucible V2 client contract (AXI)
 - **Ownership (corrected 2026-07-20): ALL `*-crucible.py` client implementation is the CRUCIBLE project's responsibility.** Model B requests it (Sandesh thread #1322/#1325), tracks it as an external dependency, and documents/consumes what Crucible ships. Model B implements no client code.

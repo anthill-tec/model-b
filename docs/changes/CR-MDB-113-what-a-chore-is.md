@@ -31,6 +31,9 @@ skills carry the older definition only in part, and one rule contradicts it.
 3. **The surfaces:** the `model-b` skill and `orchestration-common` (the workflow, the two-phase rule, the
    close-out's lapsed `Status` flip as a chore), `git-workflow` (the commit-type table and the branch rules: a
    chore is the one develop commit that is code), `cr-authoring` (CR versus chore).
+   **A change to the in-flight CR's own spec** (user, 2026-11-30; PRD D6) is committed on its feature branch
+   and reaches develop when the feature finishes; docs for any other CR, the PRD or a DN stay develop chores.
+   It is an orchestrator rule, so it goes in `orchestration-common` only.
 4. **How a chore runs (#1699):** no plan or cycle; the orchestrator's runs under its own id, project-scoped;
    an agent registers `--role report` with no cycle as `chore-<YYYYMMDD>-<slug>-<ROLE>`, runs through the
    client under that id and unregisters last; the board links a chore run only by its id and commit time.
