@@ -14,7 +14,10 @@ and counts the client), CR-CRU-244 (the `crucible-gate` package, with the fleet)
 runs declared gate scripts; split out of 244 on 2026-11-27, Crucible's #1712), and CR-CRU-246 (the Perfboard
 capture and its gate) (#1589). 241–243 are on Crucible's develop (#1711): the declaration schema reaches
 version 4 (`stacks.eda`, `eda-pytest`) and, with 276, version 5 (`eda-gate`, `script`, `stream`); a gate script
-runs with its own directory as the working directory. The stack's tests run through it; this CR
+runs with its own directory as the working directory. For a KiCad project, CR-CRU-248 (Crucible's #1745): `drc` runs
+`kicad-cli` DRC and ERC on the `.kicad_pcb`/`.kicad_sch` files declared in `[eda] kicad_pcb`/`kicad_sch`
+(schema version 8), the gate runs it on every run with `--skip-drc` to bypass it, and nothing declared warns
+`drc-checked-nothing`. The stack's tests run through it; this CR
 starts only once it ships (user 2026-11-10).
 **Labels:** stacks, electronics, generator
 **Design reference:** PRD D7 (the electronics exclusion, lifted 2026-11-10) and D6 (generated per-stack
