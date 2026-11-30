@@ -188,27 +188,6 @@ class _TrustSandbox(unittest.TestCase):
         )
         return self._ok_envelope("agents", result)
 
-    def assert_untrusted_warning(self, axi: dict, state: str) -> None:
-        hits = trust_warnings(axi)
-        self.assertEqual(
-            len(hits), 1,
-            f"§S2.7: `{state}` WARNs exactly once, naming /trust; warnings="
-            f"{axi.get('warnings')!r}",
-        )
-        self.assertEqual(
-            hits[0], project_trust.UNTRUSTED_WARNING.format(state=state),
-            "§S2.7: UNTRUSTED_WARNING keeps its text",
-        )
-        text = hits[0].lower()
-        for needle in ("hook", "permission", "override", "extension"):
-            with self.subTest(needle=needle):
-                self.assertIn(
-                    needle, text,
-                    f"§S2.7: the `{state}` warning names what will not load (hooks, "
-                    f"permission policy) and that an override or extension may "
-                    f"decide otherwise; got {hits[0]!r}",
-                )
-
     def assert_no_trust_warning(self, axi: dict, why: str) -> None:
         self.assertEqual(trust_warnings(axi), [], f"§S2.7: {why}; warnings={axi.get('warnings')!r}")
 
@@ -727,7 +706,7 @@ class ProjectTrustResolutionTest(_TrustSandbox):
 class ProjectTrustFieldPresenceTest(_TrustSandbox):
     """§S2.5 / AC4 — a Pi ``init`` reports ``trust`` and ``trust_write``
     whether or not it writes under ``.pi/extensions/``: its ``--dry-run``
-    reports ``planned`` and writes nothing. (MIGRATED §S4.3: the dry run
+    reports ``planned``, writes nothing and emits no trust warning. (MIGRATED §S4.3: the dry run
     reported no field. The no-Pi half is retired by CR-MDB-031 §S1: the
     roster is Pi alone.)"""
 
@@ -747,12 +726,27 @@ class ProjectTrustFieldPresenceTest(_TrustSandbox):
         self.assertFalse(self.lock_dir.exists(), "AC4: --dry-run takes no lock")
         self.assertEqual(list(dry_target.iterdir()), [], "--dry-run writes nothing in the target")
 
-    def test_a_dry_run_whose_state_is_ask_warns_with_untrusted_warning_only(self):
-        # §S2.7: UNTRUSTED_WARNING is emitted when the final `trust` is `untrusted` or
-        # `ask` and neither the `left` nor the `refused` warning was — `planned` is neither.
-        dry = self.run_init(dry_run=True)
-        self.assertEqual(dry.get("trust_write"), "planned", f"{dry!r}")
-        self.assert_untrusted_warning(dry, "ask")
+    def test_a_dry_run_whose_state_is_ask_or_untrusted_is_planned_and_emits_no_trust_warning(self):
+        # §S2.7/AC4 (ruled 2026-11-30 at cycle 329): a dry run (`planned`) emits no trust
+        # warning — the run it previews would write the trust — so neither the envelope's
+        # warnings[] nor stderr names /trust, UNTRUSTED_WARNING included.
+        cases = (
+            ("ask", {str(self.root / "other"): True}),
+            ("untrusted", {str(self.work): False}),  # an ancestor's false: the run writes
+        )
+        for state, saved in cases:
+            with self.subTest(state=state):
+                before = self.write_trust(saved)
+                dry = self.run_init(dry_run=True)
+                self.assertEqual((dry.get("trust"), dry.get("trust_write")), (state, "planned"),
+                                 f"§S2.1/AC4: --dry-run reports planned; {dry!r}")
+                self.assert_no_trust_warning(dry, "a dry run (`planned`) names no /trust")
+                assert self.last_result is not None, "precondition: init ran"
+                self.assertNotIn("/trust", self.last_result.stderr,
+                                 "§S2.7: a dry run prints no trust warning on stderr")
+                self.assertEqual(self.trust_file.read_bytes(), before,
+                                 "AC4: --dry-run writes nothing")
+                self.assertFalse(self.lock_dir.exists(), "AC4: --dry-run takes no lock")
 
 
 # ---------------------------------------------------------------------------
