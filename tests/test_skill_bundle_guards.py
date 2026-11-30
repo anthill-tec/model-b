@@ -1372,7 +1372,7 @@ class BundleEndpointTierAndVerbTest(unittest.TestCase):
                                  "§S3.6: the cancel is stated against the reattach rule")
         # Both ways: a client invocation of `abort` beside it is found by the same scan.
         bad = ("- Cancel it with `no-mistakes axi abort` or "
-               "`python3 ~/.crucible/clients/python-crucible.py abort --user-approved`; "
+               "`python3 python-crucible.py abort --user-approved`; "
                "do not reattach.\n")
         self.assertEqual([v for _, v in _client_verbs(bad)], ["abort"])
         self.assertEqual([v for _, v in _client_verbs("- `no-mistakes axi abort`, not reattach.\n")],

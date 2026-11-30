@@ -1372,6 +1372,19 @@ class NoMistakesOutputVerdictTest(_InstallerSandbox):
                 self.assertEqual(caps.get(NO_MISTAKES_ROW), "detected", f"stderr={stderr!r}")
                 self.assertEqual(self._row_warnings(axi), [], "a detected verdict draws no warning")
 
+    def test_a_global_policy_with_a_leading_byte_order_mark_allowing_the_tool_is_detected(self):
+        """CR-MDB-095 §S1.6: the global policy is read as the trust reader reads it, a leading
+        UTF-8 byte-order mark stripped, so a policy that allows ``no_mistakes_output`` behind
+        one records ``detected`` — never ``unknown`` for the mark alone."""
+        write_nm_config(self.nm_home, "agent: pi")
+        text = "\ufeff" + _policy_text({"*": "ask", NO_MISTAKES_OUTPUT_TOOL: "allow"})
+        caps, axi, stderr = self._verdict_run("byte-order-mark", text)
+        self.assertTrue(self.global_policy.read_bytes().startswith(b"\xef\xbb\xbf"),
+                        "precondition: the seeded policy opens with the byte-order mark")
+        self.assertEqual(caps.get(NO_MISTAKES_ROW), "detected", f"stderr={stderr!r}")
+        self.assertEqual(self._row_warnings(axi), [], "a detected verdict draws no warning")
+        self.assertTrue(axi.get("ok"), f"stderr={stderr!r}")
+
     def test_missing_or_non_json_global_policy_records_unknown(self):
         write_nm_config(self.nm_home, "agent: pi")
         for label, text in (("missing", None), ("non-json", '{ "permission": { "*": "ask", \n')):
