@@ -41,7 +41,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from modelb_axi import agents, scaffold, stack_skills
+from modelb_axi import agents, project_trust, scaffold, stack_skills
 from tests._helpers import (
     decode_axi,
     md_section,
@@ -715,27 +715,41 @@ class AgentsMdStackLineTest(_StackSkillSandbox):
 class StackSkillsTrustSurfacesTest(_StackSkillSandbox):
     """§S1.5 / AC3 — the untrusted-project warning ``init`` prints and the ``AGENTS.md``
     project-trust line each name the stack skills among what an untrusted project does not
-    load."""
+    load. MIGRATED (CR-MDB-095 §S4.4): the root's own saved ``false`` is now the trust
+    writer's ``left`` outcome, whose own warning is the run's one ``/trust`` warning
+    (§S2.7); ``UNTRUSTED_WARNING`` keeps its text, which still names the stack skills."""
 
     def setUp(self):
         super().setUp()
         self.target = self.root / "work" / "proj"
         self.target.mkdir(parents=True)
-        (self.agent_dir / "trust.json").write_text(
+        self.trust_file = self.agent_dir / "trust.json"
+        self.trust_file.write_text(
             json.dumps({str(self.target): False}) + "\n", encoding="utf-8"
         )
+        self.trust_before = self.trust_file.read_bytes()
         self.axi = self.init_ok(self.target, "rust")
         self.assertEqual(
             self.axi.get("trust"), "untrusted", f"precondition; axi={self.axi!r}"
         )
 
-    def test_untrusted_warning_names_the_stack_skills(self):
+    def test_root_own_false_is_left_with_exactly_one_trust_warning(self):
+        self.assertEqual(
+            self.axi.get("trust_write"), "left",
+            f"CR-MDB-095 §S4.4: the root's own false is left; axi={self.axi!r}",
+        )
         hits = [w for w in _listed(self.axi, "warnings") if "/trust" in w]
         self.assertEqual(
-            len(hits), 1, f"precondition: one /trust warning; axi={self.axi!r}"
+            len(hits), 1, f"CR-MDB-095 §S2.7: exactly one /trust warning; axi={self.axi!r}"
         )
+        self.assertIn("--force-managed", hits[0],
+                      "CR-MDB-095 §S2.7: the one warning is the `left` warning")
+        self.assertEqual(self.trust_file.read_bytes(), self.trust_before,
+                         "CR-MDB-095 §S2.1: `left` writes nothing")
+
+    def test_untrusted_warning_names_the_stack_skills(self):
         self.assertRegex(
-            hits[0],
+            project_trust.UNTRUSTED_WARNING.format(state="untrusted"),
             r"(?i)stack skills?",
             "§S1.5/AC3: the untrusted-project warning names the stack skills",
         )

@@ -44,6 +44,7 @@ from pathlib import Path
 
 from tests._helpers import read_text_lenient as _read
 from tests._helpers import write_install_toml
+from tests.pi_capability_sandbox import AGENT_DIR_ENV
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SKILLS_SRC_DIR = REPO_ROOT / "skills-src"
@@ -267,10 +268,12 @@ class ScaffoldRejectsRetiredStackS3Test(unittest.TestCase):
     def setUp(self):
         self._home = tempfile.mkdtemp(prefix="modelb-axi-ide-retire-home-")
         self._target = tempfile.mkdtemp(prefix="modelb-axi-ide-retire-target-")
+        self._agent_dir = tempfile.mkdtemp(prefix="modelb-axi-ide-retire-pi-agent-")
 
     def tearDown(self):
         shutil.rmtree(self._home, ignore_errors=True)
         shutil.rmtree(self._target, ignore_errors=True)
+        shutil.rmtree(self._agent_dir, ignore_errors=True)
 
     def _run_init(self, stacks_value: str):
         # MIGRATED (CR-MDB-062 C4 RED, §S8): the shared fixture, whose store holds every
@@ -279,6 +282,9 @@ class ScaffoldRejectsRetiredStackS3Test(unittest.TestCase):
         env = dict(os.environ)
         existing_pp = env.get("PYTHONPATH", "")
         env["PYTHONPATH"] = str(REPO_ROOT) + (os.pathsep + existing_pp if existing_pp else "")
+        # MIGRATED (CR-MDB-095 §S4.5): init runs the trust step, so the run pins
+        # PI_CODING_AGENT_DIR to a sandbox (it read the real agent dir before).
+        env[AGENT_DIR_ENV] = self._agent_dir
         cmd = [
             sys.executable, "-m", "modelb_axi", "--yes", "init",
             "--name", "X", "--token", "x", "--acronym", "XX",

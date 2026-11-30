@@ -1694,7 +1694,13 @@ class AgentsVerbReadsScaffoldedStacksTest(unittest.TestCase):
     def _agents(self, stacks):
         out, err = io.StringIO(), io.StringIO()
         args = argparse.Namespace(stacks=stacks, force_managed=False)
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        # MIGRATED (CR-MDB-095 §S4): `agents` now writes Pi's trust.json, so the run pins
+        # PI_CODING_AGENT_DIR to the class sandbox's agent dir (never the real ~/.pi).
+        agent_dir = _sandbox_env(self.root)["PI_CODING_AGENT_DIR"]
+        with (
+            mock.patch.dict(os.environ, {"PI_CODING_AGENT_DIR": agent_dir}),
+            contextlib.redirect_stdout(out), contextlib.redirect_stderr(err),
+        ):
             rc = scaffold.run_agents(args, self.home, project_root=self.target)
         return rc, decode_axi(out.getvalue()), err.getvalue()
 
