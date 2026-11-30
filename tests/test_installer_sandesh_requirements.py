@@ -58,6 +58,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests._helpers import (
+    PI_LENS_TOOLS,
     SANDESH_PI_TOOLS,
     decode_axi,
     deploy_hook_scripts,
@@ -152,6 +153,9 @@ _OTHER_ROWS_TOOLS: dict[str, tuple[str, ...]] = {
     # MIGRATED at CR-MDB-089 (§S1): the two new tier-1 rows declare their tools.
     "processes": ("process",),
     "web-search": ("web_fetch", "web_search"),
+    # MIGRATED at CR-MDB-095 (§S1.2): the code-intelligence row declares pi-lens's 13 tools,
+    # in the order the spec's Context lists them.
+    "code-intelligence": PI_LENS_TOOLS,
 }
 
 

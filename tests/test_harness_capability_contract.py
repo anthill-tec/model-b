@@ -28,6 +28,8 @@ import unittest
 from pathlib import Path
 
 from tests._helpers import (
+    NO_MISTAKES_OUTPUT_REMEDIATION,
+    PI_LENS_TOOLS,
     PYTHON_REMEDIATION,
     deploy_hook_scripts,
     write_interpreter_fixture,
@@ -38,6 +40,7 @@ from tests._helpers import write_executable as _write_exe
 from tests.pi_capability_sandbox import (
     AGENT_DIR_ENV,
     MODELB_PI_PACKAGE,
+    NM_HOME_ENV,
     SANDESH_VERSION_FLOOR,
     THIRD_PARTY_TIER1,
     TIER1_PACKAGES,
@@ -117,7 +120,8 @@ class _SandboxedInstallerCase(unittest.TestCase):
         self.bin_dir = self._root / "bin"
         self.home = self._root / "home"
         self.agent_dir = self._root / "agent"
-        for d in (self.modelb_home, self.target_root, self.bin_dir, self.home):
+        self.nm_home = self._root / "nm-home"
+        for d in (self.modelb_home, self.target_root, self.bin_dir, self.home, self.nm_home):
             d.mkdir(parents=True)
         # MIGRATED at CR-MDB-064 C2 RED (§S7): the shared installer fixture — a
         # `python3` at the 3.14 floor (the interpreter is required, §S2) and a `uv`
@@ -134,6 +138,9 @@ class _SandboxedInstallerCase(unittest.TestCase):
         env["PYTHONPATH"] = str(REPO_ROOT) + (os.pathsep + existing_pp if existing_pp else "")
         env["PATH"] = str(self.bin_dir)
         env["HOME"] = str(self.home)
+        # CR-MDB-095 §S1.6: no-mistakes' home is a sandbox too (no config.yaml unless a
+        # test writes one), so no run reads the real ~/.no-mistakes.
+        env[NM_HOME_ENV] = str(self.nm_home)
         env.pop(AGENT_DIR_ENV, None)
         if agent_dir_env:
             env[AGENT_DIR_ENV] = str(self.agent_dir)
@@ -188,6 +195,10 @@ class RequirementsDeclarationTest(unittest.TestCase):
         # MIGRATED at CR-MDB-089 (§S1): the process tool's and the web tools' packages.
         ("processes", 1, "recommended", True),
         ("web-search", 1, "recommended", True),
+        # MIGRATED at CR-MDB-095 (§S1.2, §S1.6): pi-lens's row, and the global-policy verdict's
+        # row, whose scope is ``no-mistakes-pi`` (not ``always``).
+        ("code-intelligence", 1, "recommended", True),
+        ("no-mistakes-output", 2, "recommended", False),
         ("uv", 2, "required", True),
         # MIGRATED at CR-MDB-047 C4 FIX (VERIFY F9, "Quoting" AC amended at
         # 5dd8a36): the `sandesh` CLI is required (was recommended).
@@ -221,7 +232,25 @@ class RequirementsDeclarationTest(unittest.TestCase):
             "tools": ("web_fetch", "web_search"),
         },
     }
+    #: CR-MDB-095 §S1.2 and §S1.6 — the two new rows, field by field. ``tools`` is pinned
+    #: apart (the 13 pi-lens names, :data:`PI_LENS_TOOLS`), so its order is not pinned.
+    _CR095_ROWS = {
+        "code-intelligence": {
+            "id": "code-intelligence", "tier": 1, "provider": "pi-lens",
+            "policy": "recommended", "scope": "always", "probe": "pi-package",
+            "asset_families": ("orchestrator sessions' code navigation",),
+            "remediation": "pi install npm:pi-lens",
+        },
+        "no-mistakes-output": {
+            "id": "no-mistakes-output", "tier": 2, "provider": "no-mistakes",
+            "policy": "recommended", "scope": "no-mistakes-pi", "probe": "global-policy",
+            "asset_families": ("the no-mistakes gate",),
+            "remediation": NO_MISTAKES_OUTPUT_REMEDIATION,
+        },
+    }
     #: The declared order: the two rows follow ``sandesh-pi``; no other row moves.
+    #: CR-MDB-095 leaves these rows' relative order unchanged; its two rows are placed by
+    #: :meth:`test_cr095_rows_sit_after_web_search_and_before_uv`.
     _ROW_ORDER = [
         "dispatch", "lean-ctx", "permissions", "worktree", "sandesh-pi",
         "processes", "web-search",
@@ -260,15 +289,53 @@ class RequirementsDeclarationTest(unittest.TestCase):
                 self.assertNotIn("absent_effect", rows[0])
 
     def test_the_two_rows_follow_sandesh_pi_and_no_other_row_moves(self):
-        self.assertEqual([r.get("id") for r in _requirements()], self._ROW_ORDER,
-                         "CR-MDB-089 §S1: the two rows come after sandesh-pi; nothing else moves")
+        # MIGRATED at CR-MDB-095 (§S4.2): CR-MDB-095's two rows are set aside; every other
+        # row keeps its order.
+        self.assertEqual(
+            [r.get("id") for r in _requirements() if r.get("id") not in self._CR095_ROWS],
+            self._ROW_ORDER,
+            "CR-MDB-089 §S1: the two rows come after sandesh-pi; nothing else moves")
+
+    def test_cr095_rows_sit_after_web_search_and_before_uv(self):
+        """CR-MDB-095 §S1.6: ``no-mistakes-output`` is appended after ``web-search``;
+        §S1.2's tier-1 ``code-intelligence`` stays in the tier-1 block, before ``uv`` (the
+        first tier-2 row)."""
+        ids = [r.get("id") for r in _requirements()]
+        for rid in self._CR095_ROWS:
+            self.assertEqual(ids.count(rid), 1, f"exactly one `{rid}` row; ids={ids!r}")
+        self.assertLess(ids.index("web-search"), ids.index("no-mistakes-output"), ids)
+        self.assertLess(ids.index("no-mistakes-output"), ids.index("uv"), ids)
+        self.assertLess(ids.index("code-intelligence"), ids.index("uv"), ids)
+        tier1 = [r.get("id") for r in _requirements() if r.get("tier") == 1]
+        self.assertEqual(ids[:len(tier1)], tier1, f"the tier-1 rows stay one block; {ids!r}")
+
+    def test_cr095_rows_carry_exactly_the_spec_fields_and_values(self):
+        """CR-MDB-095 §S1.2 / §S1.6 (AC2, AC7): each row equals the spec field for field;
+        ``code-intelligence``'s ``tools`` is the 13 pi-lens names; ``no-mistakes-output`` has
+        no ``tools`` key and no ``absent_effect``."""
+        for rid, expected in self._CR095_ROWS.items():
+            with self.subTest(id=rid):
+                rows = [r for r in _requirements() if r.get("id") == rid]
+                self.assertEqual(len(rows), 1, f"exactly one `{rid}` row")
+                row = dict(rows[0])
+                tools = row.pop("tools", None)
+                self.assertEqual(row, expected)
+                if rid == "code-intelligence":
+                    self.assertIsNotNone(tools, "§S1.2: the row lists pi-lens's tools")
+                    self.assertEqual(sorted(tools), sorted(PI_LENS_TOOLS))
+                    self.assertEqual(len(tools), 13, f"13 names, none repeated; {tools!r}")
+                else:
+                    self.assertIsNone(tools, "§S1.6: no `tools` key")
 
     def test_every_other_row_is_unchanged(self):
         import hashlib
         import json
+        # MIGRATED at CR-MDB-095 (§S4.2): CR-MDB-095's two rows are pinned field by field
+        # above, not by digest; every other row's digest is unchanged.
         digests = {
             r["id"]: hashlib.sha256(json.dumps(r, sort_keys=True).encode("utf-8")).hexdigest()
-            for r in _requirements() if r.get("id") not in self._PROCESS_AND_WEB_ROWS
+            for r in _requirements()
+            if r.get("id") not in self._PROCESS_AND_WEB_ROWS and r.get("id") not in self._CR095_ROWS
         }
         changed = sorted(k for k, v in self._OTHER_ROW_DIGESTS.items() if digests.get(k) != v)
         self.assertEqual(changed, [], "CR-MDB-089 §S1: every other row is unchanged")
@@ -295,13 +362,29 @@ class RequirementsDeclarationTest(unittest.TestCase):
                 row = _row(req_id)
                 self.assertEqual(row["tier"], tier)
                 self.assertEqual(row["policy"], policy)
-                if always:
+                if req_id == "no-mistakes-output":
+                    # CR-MDB-095 §S1.6: the new scope value.
+                    self.assertEqual(row["scope"], "no-mistakes-pi")
+                elif always:
                     self.assertEqual(row["scope"], "always")
                 else:
                     self.assertNotEqual(
                         row["scope"], "always",
                         f"§S1: {req_id} is per selected stack, not always",
                     )
+
+    def test_scope_is_always_a_stack_tuple_or_no_mistakes_pi(self):
+        """CR-MDB-095 §S1.6: ``no-mistakes-pi`` is a new scope value, carried by
+        ``no-mistakes-output`` alone; every other row is ``always`` or a stack tuple."""
+        strings = sorted((r["id"], r["scope"]) for r in _requirements()
+                         if isinstance(r["scope"], str) and r["scope"] != "always")
+        self.assertEqual(strings, [("no-mistakes-output", "no-mistakes-pi")])
+
+    def test_global_policy_probe_kind_is_carried_by_no_mistakes_output_alone(self):
+        """CR-MDB-095 §S1.6: ``global-policy`` is a new probe kind, one row's."""
+        self.assertEqual(
+            [r["id"] for r in _requirements() if r.get("probe") == "global-policy"],
+            ["no-mistakes-output"])
 
     def test_tier3_toolchain_rows_are_recommended_and_stack_scoped(self):
         tier3 = [r for r in _requirements() if r.get("tier") == 3]
@@ -679,7 +762,9 @@ class HarnessProbeTest(_SandboxedInstallerCase):
             # MIGRATED at CR-MDB-089 (§S1): the processes and web-search rows join the line.
             {"dispatch": "unknown", "lean-ctx": "unknown", "permissions": "unknown",
              "worktree": "unknown", "sandesh-pi": "unknown",
-             "processes": "unknown", "web-search": "unknown"},
+             "processes": "unknown", "web-search": "unknown",
+             # MIGRATED at CR-MDB-095 (§S1.2): the code-intelligence row joins the line.
+             "code-intelligence": "unknown"},
         )
 
     def test_unrecognised_settings_shape_is_unknown(self):
@@ -694,7 +779,9 @@ class HarnessProbeTest(_SandboxedInstallerCase):
             # MIGRATED at CR-MDB-089 (§S1): the processes and web-search rows join the line.
             {"dispatch": "unknown", "lean-ctx": "unknown", "permissions": "unknown",
              "worktree": "unknown", "sandesh-pi": "unknown",
-             "processes": "unknown", "web-search": "unknown"},
+             "processes": "unknown", "web-search": "unknown",
+             # MIGRATED at CR-MDB-095 (§S1.2): the code-intelligence row joins the line.
+             "code-intelligence": "unknown"},
         )
 
     def test_env_var_agent_dir_wins_over_home_default(self):
@@ -706,7 +793,9 @@ class HarnessProbeTest(_SandboxedInstallerCase):
             # MIGRATED at CR-MDB-089 (§S1): the processes and web-search rows join the line.
             {"dispatch": "absent", "lean-ctx": "absent", "permissions": "absent",
              "worktree": "absent", "sandesh-pi": "absent",
-             "processes": "absent", "web-search": "absent"},
+             "processes": "absent", "web-search": "absent",
+             # MIGRATED at CR-MDB-095 (§S1.2): the code-intelligence row joins the line.
+             "code-intelligence": "absent"},
             f"§S2: $PI_CODING_AGENT_DIR must be read when set; stderr={result.stderr!r}",
         )
 
@@ -718,7 +807,9 @@ class HarnessProbeTest(_SandboxedInstallerCase):
             # MIGRATED at CR-MDB-089 (§S1): the processes and web-search rows join the line.
             {"dispatch": "detected", "lean-ctx": "detected", "permissions": "detected",
              "worktree": "detected", "sandesh-pi": "detected",
-             "processes": "detected", "web-search": "detected"},
+             "processes": "detected", "web-search": "detected",
+             # MIGRATED at CR-MDB-095 (§S1.2): the code-intelligence row joins the line.
+             "code-intelligence": "detected"},
             f"§S2: ~/.pi/agent/settings.json is the default; stderr={result.stderr!r}",
         )
 
@@ -895,6 +986,62 @@ class ProcessAndWebPackagesPreflightTest(_SandboxedInstallerCase):
         self.assertEqual(self._runs(), [], "nothing is installed")
 
 
+class CodeIntelligencePreflightTest(_SandboxedInstallerCase):
+    """CR-MDB-095 §S1.2 (AC2): the ``code-intelligence`` row is probed as a ``pi-package``
+    (provider ``pi-lens``) by the generic handling. Absent, the harness line reports it
+    ``absent``, exactly one WARN names its remediation ``pi install npm:pi-lens`` and its asset
+    family, ``--yes`` runs no install, and the run continues; listed and on disk, it is
+    ``detected``. ``HOME`` and ``PI_CODING_AGENT_DIR`` are sandbox temp dirs."""
+
+    _ID, _PACKAGE = "code-intelligence", "pi-lens"
+    _FAMILY = "orchestrator sessions' code navigation"
+
+    def setUp(self):
+        super().setUp()
+        self.marker = self._root / "installer-ran"
+        for name in ("pi", "npm", "npx", "pnpm"):
+            _write_exe(self.bin_dir, name, _marker_shim(self.marker))
+
+    def _runs(self) -> list[str]:
+        if not self.marker.exists():
+            return []
+        return [ln for ln in self.marker.read_text(encoding="utf-8").splitlines() if ln.strip()]
+
+    def _others(self) -> list[str]:
+        return [p for cap, p in TIER1_PACKAGES.items() if cap != self._ID]
+
+    def test_absent_pi_lens_is_reported_absent_warned_and_the_run_continues(self):
+        make_agent_dir(self.agent_dir, packages=[npm_spec(p) for p in self._others()],
+                       on_disk=self._others())
+        settings_before = (self.agent_dir / "settings.json").read_bytes()
+        result = self.run_installer()
+        axi = _decode(result.stdout)
+        self.assertEqual(self.harness_verdicts(result).get(self._ID), "absent",
+                         f"§S1.2: probed as a pi-package; stderr={result.stderr!r}")
+        self.assertEqual((result.returncode, axi.get("outcome")), (0, "installed"),
+                         f"recommended: the run continues; stderr={result.stderr!r}")
+        hits = [w for w in axi.get("warnings", []) if w.startswith(f"{self._ID}=absent")]
+        self.assertEqual(len(hits), 1, f"exactly one `{self._ID}=absent` warning; {axi!r}")
+        self.assertIn("pi install npm:pi-lens", hits[0])
+        self.assertIn(self._FAMILY, hits[0], "the warning names its asset family verbatim")
+        self.assertEqual(self._runs(), [], "§S1.2: --yes never installs pi-lens (third-party)")
+        self.assertEqual((self.agent_dir / "settings.json").read_bytes(), settings_before)
+        self.assertEqual(self.install_toml()["capabilities"].get(self._ID), "absent")
+
+    def test_listed_and_on_disk_pi_lens_is_detected_and_draws_no_warning(self):
+        make_agent_dir(self.agent_dir,
+                       packages=[npm_spec(p) for p in [*self._others(), self._PACKAGE]],
+                       on_disk=[*self._others(), self._PACKAGE])
+        result = self.run_installer()
+        axi = _decode(result.stdout)
+        self.assertEqual(self.harness_verdicts(result).get(self._ID), "detected", result.stderr)
+        self.assertEqual(axi.get("outcome"), "installed", result.stderr)
+        self.assertEqual([w for w in axi.get("warnings", []) if self._ID in w], [],
+                         "a detected package draws no warning")
+        self.assertEqual(self.install_toml()["capabilities"].get(self._ID), "detected")
+        self.assertEqual(self._runs(), [], "nothing is installed")
+
+
 class NoThirdPartyInstallUnderYesTest(_SandboxedInstallerCase):
     """§S3 AC3: ``--yes`` against an agent dir lacking every extension
     installs no THIRD-PARTY extension and leaves ``settings.json``
@@ -945,6 +1092,9 @@ class NoThirdPartyInstallUnderYesTest(_SandboxedInstallerCase):
             "dispatch": "absent", "lean-ctx": "absent", "permissions": "absent",
             "worktree": "absent", "sandesh-pi": "absent",
             "processes": "absent", "web-search": "absent",
+            # MIGRATED at CR-MDB-095 (§S1.2): code-intelligence (pi-lens) is a third-party
+            # tier-1 row too, absent here and never installed by --yes.
+            "code-intelligence": "absent",
         })
         self.assertEqual(self.settings.read_bytes(), before_bytes, "settings.json must be byte-identical")
         self.assertEqual(self._snapshot(), before_tree, "the agent dir must be untouched")
@@ -1064,6 +1214,21 @@ class InteractivePiInstallOfferTest(_SandboxedInstallerCase):
         self.assertEqual(self._pi_runs(), [])
         self.assertNotEqual(result.returncode, 0, result.stderr)
         self.assertEqual(_decode(result.stdout).get("outcome"), "preflight_failed")
+
+    def test_code_intelligence_is_offered_and_installed_only_on_an_explicit_yes(self):
+        """CR-MDB-095 §S1.2 (AC2): an interactive run offers `pi install npm:pi-lens` for an
+        absent ``code-intelligence`` and runs it on an explicit yes — as ``processes``."""
+        self._run("code-intelligence", "y")
+        self.assertEqual(self._pi_runs(), ["install npm:pi-lens"])
+
+    def test_declining_code_intelligence_runs_nothing_and_the_install_continues(self):
+        """CR-MDB-095 §S1.2 (AC2): a decline runs no install; the row is recommended, so the
+        run still installs and records the verdict ``absent``."""
+        result = self._run("code-intelligence", "n")
+        self.assertEqual(self._pi_runs(), [])
+        self.assertEqual((result.returncode, _decode(result.stdout).get("outcome")),
+                         (0, "installed"), result.stderr)
+        self.assertEqual(self.install_toml()["capabilities"].get("code-intelligence"), "absent")
 
 
 class PiInstallReprobeTest(_SandboxedInstallerCase):

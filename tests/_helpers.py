@@ -813,6 +813,32 @@ SANDESH_ALLOWED_TOOLS: tuple[str, ...] = tuple(
     t for t in SANDESH_PI_TOOLS if t not in SANDESH_ASK_TOOLS
 )
 
+# ------------------------------------------------- CR-MDB-095 §S1 policy names ----
+
+#: The 13 Pi tools pi-lens registers, as CR-MDB-095's Context lists them: the
+#: ``code-intelligence`` row's ``tools`` (§S1.2). Restated, never read from ``REQUIREMENTS``.
+PI_LENS_TOOLS: tuple[str, ...] = (
+    "ast_grep_search", "ast_grep_replace", "ast_grep_outline", "lsp_navigation",
+    "lens_diagnostics", "lens_diagnostic_mark", "symbol_search", "module_report",
+    "project_report", "read_symbol", "read_enclosing", "effective_config",
+    "pi_lens_activate_tools",
+)
+#: CR-MDB-095 §S1.3: the three write-capable pi-lens tools join the ask-set.
+PI_LENS_ASK_TOOLS: tuple[str, ...] = ("ast_grep_replace", "lsp_navigation", "lens_diagnostic_mark")
+#: CR-MDB-095 §S1.3: the ten read-only pi-lens tools the policy allows.
+PI_LENS_ALLOWED_TOOLS: tuple[str, ...] = tuple(
+    t for t in PI_LENS_TOOLS if t not in PI_LENS_ASK_TOOLS
+)
+#: CR-MDB-095 §S1.1: the ``worktree`` row's tools join the allow-set.
+WORKTREE_TOOLS: tuple[str, ...] = ("modelb_worktree_enter", "modelb_worktree_exit")
+#: CR-MDB-095 §S1.5: no-mistakes' output tool, allowed in the generated policy.
+NO_MISTAKES_OUTPUT_TOOL = "no_mistakes_output"
+#: CR-MDB-095 §S1.6: the ``no-mistakes-output`` row's remediation, verbatim.
+NO_MISTAKES_OUTPUT_REMEDIATION = (
+    'add "no_mistakes_output": "allow" to the permission block of '
+    "~/.pi/agent/extensions/pi-permission-system/config.json"
+)
+
 
 # ------------------------------------------------------------------ register flag ----
 

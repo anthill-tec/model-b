@@ -28,8 +28,9 @@ MODELB_PI_PACKAGE = "@anthill-tec/modelb-pi"
 #: extension, CR-MDB-045 §S1): ``--yes`` never runs ``pi install`` for these
 #: (only for Model B's own package).
 #: MIGRATED at CR-MDB-089 (§S1): the processes and web-search rows are third-party too.
+#: MIGRATED at CR-MDB-095 (§S1.2): the code-intelligence row (pi-lens) is third-party too.
 THIRD_PARTY_TIER1 = ("dispatch", "lean-ctx", "permissions", "sandesh-pi",
-                     "processes", "web-search")
+                     "processes", "web-search", "code-intelligence")
 
 #: Tier-1 harness capability id -> the npm package that provides it
 #: (CR-MDB-036 §S1 table + CR-MDB-029 §S3's row, ``worktree`` since
@@ -45,7 +46,13 @@ TIER1_PACKAGES = {
     # MIGRATED at CR-MDB-089 (§S1): the process tool's and the web tools' packages.
     "processes": "@mjakl/pi-processes",
     "web-search": "@ollama/pi-web-search",
+    # MIGRATED at CR-MDB-095 (§S1.2): pi-lens, the code-intelligence row's package.
+    "code-intelligence": "pi-lens",
 }
+
+#: no-mistakes' home override (CR-MDB-095 §S1.6): ``$NM_HOME/config.yaml``, else
+#: ``~/.no-mistakes/config.yaml``, says which agent no-mistakes runs with.
+NM_HOME_ENV = "NM_HOME"
 
 #: The oldest ``sandesh`` CLI Model B accepts (CR-MDB-047 §S1): the pre-flight
 #: runs ``sandesh --version`` and records an older one as ``outdated``.
@@ -138,11 +145,37 @@ def shared_provisioned_agent_dir() -> str:
     return _SHARED["dir"]
 
 
+def shared_empty_nm_home() -> str:
+    """One process-wide, EMPTY sandbox ``NM_HOME`` (no ``config.yaml``: no-mistakes
+    absent, CR-MDB-095 §S1.6) — so no run reads the real ``~/.no-mistakes``.
+    Removed at interpreter exit."""
+    if "nm_home" not in _SHARED:
+        root = tempfile.mkdtemp(prefix="modelb-nm-home-sandbox-")
+        atexit.register(shutil.rmtree, root, True)
+        _SHARED["nm_home"] = root
+    return _SHARED["nm_home"]
+
+
+def write_nm_config(nm_home: Path, agent_text: str | None) -> Path:
+    """``<nm_home>/config.yaml`` holding an unrelated key, then ``agent_text`` verbatim
+    (its ``agent:`` lines); ``None`` writes no file (no-mistakes absent). Returns the
+    directory, for ``NM_HOME`` (CR-MDB-095 §S1.6)."""
+    nm_home = Path(nm_home)
+    nm_home.mkdir(parents=True, exist_ok=True)
+    if agent_text is not None:
+        tail = "" if agent_text.endswith("\n") else "\n"
+        (nm_home / "config.yaml").write_text(
+            f"log_level: info\n{agent_text}{tail}", encoding="utf-8")
+    return nm_home
+
+
 def with_agent_dir(env_overrides: dict | None) -> dict:
     """Return ``env_overrides`` plus the shared provisioned agent dir,
-    unless the caller already pinned ``PI_CODING_AGENT_DIR``."""
+    unless the caller already pinned ``PI_CODING_AGENT_DIR``, and (CR-MDB-095
+    §S1.6) the shared empty ``NM_HOME``, unless the caller pinned one."""
     merged = dict(env_overrides or {})
     merged.setdefault(AGENT_DIR_ENV, shared_provisioned_agent_dir())
+    merged.setdefault(NM_HOME_ENV, shared_empty_nm_home())
     return merged
 
 

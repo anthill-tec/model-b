@@ -786,8 +786,9 @@ class CapabilityContractStateTest(_ProjectCase):
         section = self.contract_for(None)
         # MIGRATED at CR-MDB-047 C1 RED (§S1): watcher -> worktree, + direnv.
         # MIGRATED at CR-MDB-089 (§S1): the processes and web-search rows are unrecorded too.
+        # MIGRATED at CR-MDB-095 (§S4.6): the code-intelligence row is unrecorded too.
         for rid in ("dispatch", "lean-ctx", "permissions", "worktree", "sandesh-pi",
-                    "processes", "web-search",
+                    "processes", "web-search", "code-intelligence",
                     "bash", "gh", "jq", "direnv", "crucible-client"):
             with self.subTest(tool=rid):
                 self.assert_listed(section, rid, UNKNOWN, _row(rid)["remediation"])
@@ -822,6 +823,49 @@ class CapabilityContractStateTest(_ProjectCase):
                                  ("web-search", "pi install npm:@ollama/pi-web-search")):
             with self.subTest(tool=rid):
                 self.assert_listed(section, rid, UNKNOWN, remediation)
+
+    def _contract_at(self, verdicts: dict, name: str) -> str:
+        """:meth:`contract_for` into a fresh target ``name`` (several runs per test)."""
+        self.write_install(verdicts)
+        target = self.root / name
+        self.init_ok(target)
+        return _contract(self.read(target / "AGENTS.md"))
+
+    def test_the_code_intelligence_line_carries_its_policy_state_and_remediation(self):
+        """CR-MDB-095 §S1.2 (AC2, §S4.6): a contract line `` `code-intelligence`
+        (recommended): <state> ``, plus ``pi install npm:pi-lens`` when pi-lens is not
+        detected."""
+        for verdict, state in (("absent", ABSENT), ("detected", PRESENT), (None, UNKNOWN)):
+            with self.subTest(verdict=verdict):
+                section = self._contract_at(self.verdicts(code_intelligence=verdict),
+                                            f"proj-{verdict}")
+                lines = _subject_lines(section, "code-intelligence")
+                self.assertEqual(len(lines), 1, f"one line; section={section!r}")
+                self.assertTrue(
+                    lines[0].lstrip().startswith(f"- `code-intelligence` (recommended): {state}"),
+                    lines[0])
+                self.assert_listed(section, "code-intelligence", state, "pi install npm:pi-lens")
+
+    def test_the_no_mistakes_output_line_appears_only_with_a_recorded_verdict(self):
+        """CR-MDB-095 §S1.6 (AC7): with a recorded verdict the contract has one
+        ``no-mistakes-output`` line — present, or absent with the remediation; with none
+        (no-mistakes absent, or another agent) it has no line at all."""
+        remediation = _row("no-mistakes-output")["remediation"]
+        for verdict, state in (("absent", ABSENT), ("detected", PRESENT), (None, None)):
+            with self.subTest(verdict=verdict):
+                verdicts = self.verdicts()
+                if verdict is not None:
+                    verdicts["no-mistakes-output"] = verdict
+                section = self._contract_at(verdicts, f"nm-{verdict}")
+                lines = _subject_lines(section, "no-mistakes-output")
+                if state is None:
+                    self.assertEqual(lines, [], f"§S1.6: no line; section={section!r}")
+                    self.assertNotIn(remediation, section)
+                    # Bites: the CR-MDB-095 contract is rendered (pi-lens's line is there).
+                    self.assertEqual(len(_subject_lines(section, "code-intelligence")), 1)
+                else:
+                    self.assertEqual(len(lines), 1, f"one line; section={section!r}")
+                    self.assert_listed(section, "no-mistakes-output", state, remediation)
 
     def test_only_the_projects_stacks_are_listed(self):
         section = self.contract_for(self.verdicts())

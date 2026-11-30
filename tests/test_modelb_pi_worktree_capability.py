@@ -122,7 +122,10 @@ class WorktreeRequirementRowTest(unittest.TestCase):
              # MIGRATED at CR-MDB-089 (§S1): the processes and web-search rows are
              # probed as pi-packages too.
              "sandesh-pi": "pi-package", "processes": "pi-package",
-             "web-search": "pi-package"},
+             "web-search": "pi-package",
+             # MIGRATED at CR-MDB-095 (§S1.2): pi-lens's code-intelligence row is probed
+             # as a pi-package too.
+             "code-intelligence": "pi-package"},
         )
 
 # ---------------------------------------------------------------------------
