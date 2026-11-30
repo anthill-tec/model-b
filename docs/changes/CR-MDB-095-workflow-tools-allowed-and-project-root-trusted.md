@@ -101,8 +101,9 @@ modules.
 1. **The `worktree` row joins `_TOOL_REQUIREMENTS`:** `modelb_worktree_enter` and `modelb_worktree_exit` are
    allowed.
 2. **A `code-intelligence` requirement row** in `modelb_axi/requirements.py`: tier 1, provider `pi-lens`,
-   policy `recommended`, scope `always`, probe `pi-package`, asset families `("orchestrator sessions' code
-   navigation",)`, remediation `pi install npm:pi-lens`, `tools` the 13 tools the package registers (the
+   policy `recommended`, scope `always`, probe `pi-package`, asset families `("agent sessions' code
+   navigation",)` ("orchestrator" is a word the install guide's vocabulary check refuses, and the guide's
+   Warnings line carries the family verbatim; reworded 2026-11-30 at cycle 328), remediation `pi install npm:pi-lens`, `tools` the 13 tools the package registers (the
    Context's list). Third-party: the installer names its remediation and never installs it (as the
    `processes` and `web-search` rows, CR-MDB-089).
 3. **`code-intelligence` joins `_TOOL_REQUIREMENTS`,** and **`ASK_TOOLS` gains the three write-capable
