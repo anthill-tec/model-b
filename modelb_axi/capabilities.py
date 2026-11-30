@@ -224,7 +224,7 @@ def probe_global_policy(agent_dir: Path | None = None) -> str:
     if agent_dir is None:
         agent_dir = resolve_agent_dir()
     try:
-        text = (agent_dir / GLOBAL_POLICY_RELPATH).read_text(encoding="utf-8")
+        text = (agent_dir / GLOBAL_POLICY_RELPATH).read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError):
         return UNKNOWN
     body = "\n".join(line for line in text.splitlines()
