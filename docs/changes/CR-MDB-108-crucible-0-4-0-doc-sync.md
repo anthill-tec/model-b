@@ -3,8 +3,9 @@
 **Status:** PENDING — spec drafted 2026-11-30 from the gap analysis and the user's rulings (filed 2026-11-21 on
 Crucible's #1622; widened the same day with its #1520 and #1522; gap analysis 2026-11-30: the five
 `crucible-report-*` bundles and the crucible skill's references join, the `sys.path` fix splits out to
-CR-MDB-116, the gate's explicit coverage flags go). Pre-review: due (13 points; it changes hooks, and the user's
-rulings were needed).
+CR-MDB-116, the gate's explicit coverage flags go). Pre-review: ran 2026-11-30 (`CR-MDB-108-SPEC-REVIEW`); its
+findings P1–P5 and notes N1–N7 folded the same day, the code side (P1, P2) split out to CR-MDB-117 by the
+user's ruling.
 **Type:** doc-sync (the released Crucible client surface)
 **Priority:** P1 — release 1.0.0, wave 2, the next CR after CR-MDB-095 (board-authoritative: read `queue`).
 **Depends on:** none. Crucible 0.4.0 is released and installed (2026-11-21).
@@ -48,13 +49,16 @@ notes and changelog were in hand. A smoke run of Model B's own suite on the 0.4.
 
 1. **No board, no run (#1619 A1, CR-CRU-259, #1613 CR-CRU-252).** The crucible skill's § Connection, the
    briefs and the DN (~L832) say a client reaches the board its project's or its install's `crucible.toml`
-   declares in `[client] url`, and refuses when neither declares one; never a port. Model B's own
+   declares in `[client] url`, and refuses when neither declares one; never a port ("the briefs" are the
+   crucible skill's brief guidance and `crucible-register`'s). Model B's own
    `crucible.toml` comment ("keeps Model B on the shipped default board") is re-worded: the shipped file
    declares no board. `tests/test_crucible_project_config.py`'s `CONNECTION_STATEMENTS` and its GOOD sample
    move with the text. The skill's "never run a client from a checkout of the Crucible project" rule
    (L110–114; Crucible #1522) loses its premise, since the shipped `crucible.toml` declares no board: it
    becomes "a project runs Crucible's installed clients", which Crucible's own repository, running its own
-   checkout against its own board, does not contradict (user, 2026-11-21).
+   checkout against its own board, does not contradict (user, 2026-11-21); each
+   `skills-src/crucible/references/*.md` pointer to that rule follows it. The `crucible.toml` that
+   `modelb-axi init` writes is CR-MDB-117's.
 2. **The python stack (#1619 A3, CR-CRU-261; #1520, CR-CRU-224).** The python gate's tier dispatch: The python stack's material states that the
    gate runs a `python3 -m unittest discover -s <dir>/<tier>` script as that tier's verb, without `-t`, so a
    test module imports the project's own test package and never puts its own directory on `sys.path`.
@@ -70,24 +74,32 @@ notes and changelog were in hand. A smoke run of Model B's own suite on the 0.4.
    (`--skip-clippy` its alias); every run streams through nextest 0.9.130 or later; `--ignore-run-fail` retired.
 5. **Every stack's verbs, where the skill names them.** The `lint` verb and the gate's lint stage
    (`lint-not-declared` when a project declares none); `regression` measures coverage only with `--coverage`;
-   `runs`/`run`; `pre-merge-gate --suites`; `release-notes --release`; the python `[python] runner`; the
-   coverage envelope's least-covered files (CR-CRU-193's field names).
+   `runs`/`run`; `pre-merge-gate --suites`; `release-notes --release`; the python `[python] runner`.
 6. **xmlrunner has left the python client (Crucible #1520, CR-CRU-224, user 2026-11-21).** A unittest run
    streams its results through the client's own runner, with no `TEST-*.xml` and no `ingest junit:` line.
-   The bootstrap skill's Step 0.7 checks `import coverage` only, its remediation installs `coverage` only;
-   the python stack file and its templates stop naming xmlrunner, `TEST-*.xml` and JUnit; `AGENTS.md`'s
-   interpreter and JUnit lines follow.
+   The python stack file, its templates, `sub-agent-procedure.md`'s report-file note and `AGENTS.md`'s JUnit
+   lines stop naming xmlrunner, `TEST-*.xml` and JUnit for a unittest run (a pytest run still writes its
+   JUnit report). The bootstrap skill's Step 0.7, the installer's `xmlrunner` probe, `PYTHON_VENV_ROUTE`,
+   `init`'s Setup task and the install guide are CR-MDB-117's (user, 2026-11-30).
 7. **The report bundles and the skill's references (user, 2026-11-30).** The five `crucible-report-*`
    bundles (`skills-src/crucible-report-{python,bun,rust,java,arduino}/SKILL.md`) and
    `skills-src/crucible/references/*.md` describe the 0.4.0 clients, each as §S1–§S6 state for its stack, and
    name no project: every example uses a placeholder agent id (`CR-<ACRONYM>-<n>-<cycle>-<ROLE>`) and a
    placeholder crate, module or path (DN §D25). `skills-src/CRUCIBLE-HANDOVER.md` records that the bundles
-   were synced to Crucible 0.4.0 by this CR, and the guard that pins the python bundle byte-identical to its
-   committed state (`tests/test_coverage_gate.py`) moves with it.
+   were synced to Crucible 0.4.0 by this CR; `AGENTS.md`'s bundle row ("Imported from Crucible
+   (byte-identical…)") says they are Model B's, maintained by each Crucible release's doc-sync, in a form
+   `tests/test_worktree_layout_and_bundles.py`'s `AgentsMdBundleListTest` still parses; and
+   `tests/test_coverage_gate.py`'s `CrucibleReportPythonUnchangedTest` (the bundle unchanged against develop) is
+   retired with the reason.
 8. **The gate procedure (user, 2026-11-30; CR-CRU-192).** `AGENTS.md`'s pre-merge gate and the crucible
    skill's gate guidance drop the explicit `--cov-source …` (the client reads the project's
    `[tool.coverage.run]`) and the hand-erase of `.coverage*` (the client erases stale data itself);
-   `tools/coverage-check.py` still reads the `coverage.lcov` the gate writes.
+   `tools/coverage-check.py` still reads the `coverage.lcov` the gate writes. No `AGENTS.md` command names
+   `--cov-source`, the `regression --coverage` example included. `references/python.md` states the same: the
+   client's default source is the project's coverage config, it erases stale data itself, and subprocess
+   coverage needs coverage.py 7.14 or later. `tests/test_coverage_gate.py`'s guards that require the old
+   procedure (`GATE_CHECKS`, `STEP_1`, `STEP_2`, `cov_source_findings`, its `AGENTS.md` sample and
+   `DELTA_CHECKS`) are reversed to require its absence.
 9. **The verb lists the guards hold** follow the installed clients: `tests/test_skill_bundle_guards.py`'s
    `CLIENT_VERBS` and its flag-checker fixtures (the rust `regression` takes `--cycle`), so the three failures
    above pass.
@@ -109,27 +121,31 @@ notes and changelog were in hand. A smoke run of Model B's own suite on the 0.4.
       first `crucible.toml` declaring a non-empty `[client] url` names (the project's, then the install's) and
       refuses when neither does, naming no port; the checkout rule reads "a project runs Crucible's installed
       clients"; Model B's own `crucible.toml` comment and the DN state the same; `CONNECTION_STATEMENTS` passes.
-- [ ] **AC2 — python (§S2, §S6).** No shipped surface names xmlrunner, `TEST-*.xml` or a JUnit ingest for a
-      unittest run; the python material states the streamed runner, the tier dispatch without `-t` (no test module
-      edits `sys.path`) and `[python] runner = "pytest"`; bootstrap's Step 0.7 checks `import coverage` and its
-      remediation installs `coverage` only; `block-direct-python-test` still blocks `python -m xmlrunner`.
+- [ ] **AC2 — python (§S2, §S6).** No surface this CR owns names xmlrunner, `TEST-*.xml` or a JUnit ingest for a
+      unittest run (CR-MDB-117's surfaces excepted); the python material states the streamed runner, the tier
+      dispatch without `-t` (no test module edits `sys.path`) and `[python] runner = "pytest"`;
+      `block-direct-python-test` still blocks `python -m xmlrunner`.
 - [ ] **AC3 — bun (§S3).** No shipped surface names `crucible.testScript`, `crucible.reportPath` or
       `crucible.rawReport` except as refused keys; the hook and the bun material name the `crucible.targets`
-      entry's `"test": true` marker and its `junit`, `regression` running the marked entry (else `bun test`), and
+      entry's `"test": true` marker and its `junit` or `stream`, `regression` running the marked entry (else
+      `bun test`), and
       `--tests` relative to the package directory.
-- [ ] **AC4 — rust (§S4).** The rust material names the gate's `lint` stage (`stage: "lint"`,
-      `lint-gate-abort`, `--skip-lint` with `--skip-clippy` its alias), nextest 0.9.130 or later for every run,
-      and no `--ignore-run-fail`.
+- [ ] **AC4 — rust (§S4).** The rust material (`generator/stacks/rust.toml`,
+      `generator/skills/rust-stack/references/orchestration.md`, `references/rust.md`, `crucible-report-rust`)
+      names the gate's `lint` stage (`stage: "lint"`, `lint-gate-abort`, `--skip-lint` with `--skip-clippy` its
+      alias), every run streamed through nextest 0.9.130 or later (no nextest JUnit report named except where
+      `auto-ingest` reads one), and no `--ignore-run-fail`.
 - [ ] **AC5 — every stack's verbs (§S5, §S9).** Where the skills name a client's verbs, they name `lint` and the
       gate's lint stage (`lint-not-declared`), `regression` measuring coverage only with `--coverage`,
       `runs`/`run`, `pre-merge-gate --suites` and `release-notes --release`; `CLIENT_VERBS` matches the installed
       clients and `tests.test_skill_bundle_guards` passes in full.
 - [ ] **AC6 — the bundles (§S7).** Each `crucible-report-*` bundle describes its 0.4.0 client as AC2–AC5 state,
-      and no shipped skill, bundle, reference or stack file names a project (`office-assistant`, `nai`, or any
-      other project's name or path).
-- [ ] **AC7 — the gate procedure (§S8).** `AGENTS.md`'s pre-merge gate and the crucible skill's gate guidance
-      carry no `--cov-source` and no hand-erase of `.coverage*`, and the coverage check still reads the gate's
-      `coverage.lcov`.
+      and no `crucible-report-*` bundle, no `skills-src/crucible/references/*.md` file and no file this CR edits
+      names a project (`office-assistant`, `nai`, or any other project's name or path).
+- [ ] **AC7 — the gate procedure (§S8).** No `AGENTS.md` command and no crucible skill or reference text carries
+      `--cov-source` or a hand-erase of `.coverage*`; `references/python.md` states the project-config default,
+      the client's own erase and coverage.py 7.14; `tests.test_coverage_gate` requires the new procedure; the
+      coverage check still reads the gate's `coverage.lcov`.
 - [ ] **AC8 — standing gates.** `ruff check` exits 0; no test module and no skip is added; every module a cycle
       names, and every module reading a file it changes, passes through the client; the generated definitions
       are re-rendered (`generator/build.py --check` clean); VERIFY runs the full suite once, without coverage,
@@ -139,6 +155,9 @@ notes and changelog were in hand. A smoke run of Model B's own suite on the 0.4.
 
 - **Model B's own `sys.path` edits:** CR-MDB-116.
 - **Adopting `--hermetic`** in briefs or the gate: CR-MDB-114's gap analysis.
+- **The code side** (bootstrap's Step 0.7, `PYTHON_VENV_ROUTE`, the installer's `xmlrunner` probe, `init`'s
+  Setup task, the install guide, the scaffolded `crucible.toml` comment): CR-MDB-117.
+- **The arduino and quarkus stack files' project names:** CR-MDB-084's and CR-MDB-087's.
 
 ## Cycle plan
 
@@ -147,15 +166,20 @@ cycle (`--cycle <id>`). Each cycle runs its modules plus every module reading a 
 `tests.test_suite_hygiene` last.
 
 1. **Connection (§S1).** Red-green. The crucible skill's § Connection and checkout rule, `crucible-register`,
-   Model B's `crucible.toml` comment, the DN. Modules: `tests.test_crucible_project_config`,
+   Model B's `crucible.toml` comment, the DN, the references' checkout pointers. Modules:
+   `tests.test_crucible_project_config`,
    `tests.test_crucible_skill`, `tests.test_client_path_anchoring`, and the readers found.
-2. **Python (§S2, §S6).** Red-green. `generator/stacks/python.toml`, the templates' python wording, bootstrap's
-   Step 0.7, `AGENTS.md`'s interpreter and JUnit lines, `references/python.md`, `crucible-report-python`; re-render.
+2. **Python (§S2, §S6, §S8's python half).** Red-green. `generator/stacks/python.toml`, the templates' python
+   wording, `sub-agent-procedure.md`'s report-file note, `AGENTS.md`'s JUnit lines, `references/python.md`,
+   `crucible-report-python` (retiring `CrucibleReportPythonUnchangedTest`); re-render. Modules include
+   `tests.test_coverage_gate`.
 3. **Bun and rust (§S3, §S4).** Red-green. `block-direct-bun-test`, `generator/stacks/bun.toml`,
    `generator/stacks/rust.toml`, `block-direct-cargo-test`'s texts, `references/{bun,rust}.md`,
-   `crucible-report-{bun,rust}`, `orchestration-track`'s clippy mention; re-render.
+   `crucible-report-{bun,rust}`, `generator/skills/rust-stack/references/orchestration.md`,
+   `orchestration-track`'s clippy mention; re-render.
 4. **Every stack's verbs, the gate procedure and the rest of the bundles (§S5, §S7–§S9).** Red-green. The
-   crucible skill's verb guidance, `CLIENT_VERBS` and the flag-checker fixtures, `AGENTS.md`'s gate steps,
+   crucible skill's verb guidance, `CLIENT_VERBS` and the flag-checker fixtures, `AGENTS.md`'s gate steps and
+   bundle row (with `tests.test_coverage_gate`'s reversed guards and `tests.test_worktree_layout_and_bundles`),
    `crucible-report-{java,arduino}`, `references/{java,arduino}.md`, `CRUCIBLE-HANDOVER.md`, and every
    remaining project name.
 5. **Verify.** VERIFY runs the full suite once, without coverage, with a real `HOME` and an empty one.
