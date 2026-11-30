@@ -19,7 +19,13 @@ runs with its own directory as the working directory. For a KiCad project, CR-CR
 (schema version 8), the gate runs it on every run with `--skip-drc` to bypass it, and nothing declared warns
 `drc-checked-nothing`. An EDA project's tools are **traits** in its `crucible.toml` (user 2026-11-30, Crucible #1750; PRD D7):
 capabilities (`netlist`, `layout`, `drc`, `sim`) each mapped to a tool, written by the declaration step at
-`init`, `migrate` and `agents`; the eda client runs only the steps its traits name and refuses an unknown one. The stack's tests run through it; this CR
+`init`, `migrate` and `agents`; the eda client runs only the steps its traits name and refuses an unknown one. Two families, chosen by the project's **EDA stack
+specialization** (user 2026-11-30, Crucible #1755; PRD D7): perfboard (SKiDL, Perfboard Studio, pytest or
+gate scripts) and PCB (KiCad), ngspice in both; the specialization decides the `[eda.traits]` map and the
+tool tables (`[eda.skidl]`, `[eda.perfboard]`, `[eda.kicad]`, `[eda.ngspice]`) `init` and `migrate` write.
+How `init` names the specialization (for example `--stacks eda` with a family flag) is measured at gap
+analysis; the exact shapes come with Crucible's CR-CRU-278 (`[eda] python` required, tools found in the
+venv before `PATH`), then CR-CRU-248, 249, 279, 280 and 281. The stack's tests run through it; this CR
 starts only once it ships (user 2026-11-10).
 **Labels:** stacks, electronics, generator
 **Design reference:** PRD D7 (the electronics exclusion, lifted 2026-11-10) and D6 (generated per-stack
