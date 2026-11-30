@@ -14,10 +14,10 @@ and counts the client), CR-CRU-244 (the `crucible-gate` package, with the fleet)
 runs declared gate scripts; split out of 244 on 2026-11-27, Crucible's #1712), and CR-CRU-246 (the Perfboard
 capture and its gate) (#1589). 241–243 are on Crucible's develop (#1711): the declaration schema reaches
 version 4 (`stacks.eda`, `eda-pytest`) and, with 276, version 5 (`eda-gate`, `script`, `stream`); a gate script
-runs with its own directory as the working directory. For a KiCad project, CR-CRU-248 (Crucible's #1745): `drc` runs
-`kicad-cli` DRC and ERC on the `.kicad_pcb`/`.kicad_sch` files declared in `[eda] kicad_pcb`/`kicad_sch`
-(schema version 8), the gate runs it on every run with `--skip-drc` to bypass it, and nothing declared warns
-`drc-checked-nothing`. An EDA project's tools are **traits** in its `crucible.toml` (user 2026-11-30, Crucible #1750; PRD D7):
+runs with its own directory as the working directory. For a KiCad project, CR-CRU-248 (Crucible's #1745, re-cut on the
+capability map in #1793): `drc` runs `kicad-cli` DRC and ERC on the files `[eda.kicad]` lists (`pcb`, `sch`;
+a closed table), only where `[eda.traits] drc = "kicad"`; with no `drc` capability there is no step and no
+warning, and `--skip-drc` bypasses the gate's stage. An EDA project's tools are **traits** in its `crucible.toml` (user 2026-11-30, Crucible #1750; PRD D7):
 capabilities (`netlist`, `layout`, `drc`, `sim`) each mapped to a tool, written by the declaration step at
 `init`, `migrate` and `agents`; the eda client runs only the steps its traits name and refuses an unknown one. Two families, chosen by the project's **EDA stack
 specialization** (user 2026-11-30, Crucible #1755; PRD D7): perfboard (SKiDL, Perfboard Studio, pytest or
