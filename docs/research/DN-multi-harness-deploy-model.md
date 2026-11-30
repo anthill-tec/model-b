@@ -1230,6 +1230,12 @@ until the user approves the rule once Crucible's side is specified; CR-MDB-115 c
   workflow, whose test job runs on release, hotfix and master pushes, and uses the local cadence (user,
   2026-11-27). Bootstrap compares the recorded value with the repository and stops on a mismatch.
 
+**AMENDED 2026-11-30 (user rulings, CR-MDB-108's gap analysis): the gate takes its coverage source from the
+project.** Crucible 0.4.0's `pre-merge-gate` reads the coverage source from the project's own coverage config
+when `--cov-source` is omitted, and its python client erases stale coverage data before a coverage run, so
+Model B's gate passes no `--cov-source` and clears no `.coverage*` by hand. The `crucible-report-*` bundles,
+Model B's to maintain, follow each Crucible release in its doc-sync CR and name no project (§D25).
+
 ## Consequences per CR
 
 | CR | What this DN changes |
