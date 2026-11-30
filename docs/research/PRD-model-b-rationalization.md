@@ -192,6 +192,14 @@ The `~/.claude` user space grew organically into 24 memory files, ~50 skills, 29
   - **After the agent,** the orchestrator re-runs the affected tiers (the full regression for a large change), pushes develop once no CI run is in progress, watches CI, and cleans the chore's scratch and `test-reports/<agent>`. No VERIFY, gate or `cr-close`, unless the user asks for a review of a large cull.
   - **Test refactors, by context** (user, 2026-11-27, reconciling with 2026-11-20's C13): a standalone refactor of existing tests is a chore; a test refactor inside a CR's plan runs as the refactor cycle without RED, on the user's grant (CR-MDB-109).
 
+  **AMENDED 2026-11-30 (user rulings, relayed by Crucible #1761 after its orchestrator opened a second CR while one was in flight): one CR in flight per lane, and the board's word stops the orchestrator.**
+  - **One CR in flight per lane** (a solo project, or one track): it is merged, or closed through the board's own verbs, before the next CR's branch or plan is opened. A wave's order for CRs not yet started never interrupts it. This supersedes `orchestration-common`'s "an interjecting CR waits until the running cycle is closed".
+  - **A board HOLD or refusal means stop:** the orchestrator tells the user and never reasons its way past it.
+  - **When a ruling or finding breaks the in-flight CR,** the orchestrator asks the user how to finish or close that CR within the workflow (revise its spec and continue, ship a reduced scope, abort its plan through the board's verb with the required record), and never starts another CR to get around it.
+  - **Only options the workflow defines** are put to the user; the orchestrator never invents a step and recommends it.
+  - **Never the board's backend:** board state is read and changed only through the client's verbs and the board's API, never SQL against its database, not even read-only. When no verb does what is needed, the orchestrator stops and tells the user.
+  - **Model B's orchestrator follows them at once;** CR-MDB-109 carries them into the shipped orchestration references.
+
 ### D7 — Crucible V2 client contract (AXI)
 - **Ownership (corrected 2026-07-20): ALL `*-crucible.py` client implementation is the CRUCIBLE project's responsibility.** Model B requests it (Sandesh thread #1322/#1325), tracks it as an external dependency, and documents/consumes what Crucible ships. Model B implements no client code.
 - The contract Model B tracks: `bun-crucible.py` is the reference implementation; its plan/cycle verbs (`plan-file`, `cycle-activate`, `cycle-done`, `cr-close`) are universal V2 API (live-verified: `/api/v2/plans` active); every client emits a TOON-AXI envelope on stdout (`{axi:{verb,ok,…,context,warnings[]}}`) with the human line on stderr, with no-cycle-id/no-wave guards, an `append-cycle` verb, and golden fixtures.
