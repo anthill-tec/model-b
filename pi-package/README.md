@@ -74,7 +74,13 @@ Install these in the order given; no step relies on one that comes after it.
      `direnv hook fish | source` in fish, or `eval "$(direnv hook bash)"` in bash. It loads a
      project's `.env` through the `.envrc` that `modelb-axi init` writes; run `direnv allow` in
      each directory with an `.envrc`. The installer checks only that `direnv` is on your `PATH`,
-     never the hook.
+     never the hook;
+   - `code-intelligence` — recommended, third-party: the pi-lens extension for Pi gives sessions
+     code navigation; install it with `pi install npm:pi-lens`;
+   - `no-mistakes-output` — recommended, checked only where no-mistakes runs with agent `pi`:
+     your global Pi permission policy must allow no-mistakes' output tool;
+     add "no_mistakes_output": "allow" to the permission block of
+     `~/.pi/agent/extensions/pi-permission-system/config.json`.
 
 ## Choosing stacks
 
@@ -181,6 +187,8 @@ provides it. By requirement:
 | `sandesh-pi` | the bootstrap and shutdown skills lose Sandesh's own Pi extension, the wake path: nothing wakes the session when a message arrives. Required — see [Missing capabilities](#missing-capabilities). |
 | `processes` | the orchestration skills' supervised long runs are lost: a long test or build run cannot be started and watched in the background. |
 | `web-search` | the research in gap analysis and spec review cannot search or fetch the web. |
+| `code-intelligence` | agent sessions' code navigation is lost: pi-lens's read-only tools (symbol search, outlines, diagnostics) are not there; `pi install npm:pi-lens`. |
+| `no-mistakes-output` | the no-mistakes gate cannot finish a pipeline step: your global Pi permission policy does not allow `no_mistakes_output`, and the step has no UI to answer `ask`; add "no_mistakes_output": "allow" to the permission block of ~/.pi/agent/extensions/pi-permission-system/config.json. Checked only where no-mistakes runs with agent `pi`. |
 | `uv` | the modelb-axi installer cannot be installed or updated and the Sandesh install cannot run; the pre-flight stops at once. |
 | `sandesh` | the bootstrap and shutdown skills cannot send or watch for messages. Required — see [Missing capabilities](#missing-capabilities). |
 | `crucible` | the crucible skills and the crucible-report-* skill bundles have no client to report test runs through. |

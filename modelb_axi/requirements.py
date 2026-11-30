@@ -12,12 +12,16 @@ dict with the §S1 fields:
 ``provider``        what supplies it (an npm package for tier 1)
 ``policy``          ``required`` (missing fails the pre-flight, §S3) or
                     ``recommended`` (missing WARNs and continues)
-``scope``           ``"always"``, or the tuple of stacks that need it
+``scope``           ``"always"``, the tuple of stacks that need it, or
+                    ``"no-mistakes-pi"`` (probed only where no-mistakes runs
+                    with agent ``pi``, CR-MDB-095 §S1.6)
 ``probe``           how the pre-flight judges it: ``pi-package`` (Pi's
                     settings + node_modules), ``bootstrap`` (``uv``),
                     ``deps`` (Sandesh), ``crucible-manifest``,
                     ``interpreter`` (the Python floor, CR-MDB-064 §S2),
-                    ``toolchain`` (§S8), or ``path`` — a tier-2 tool
+                    ``toolchain`` (§S8), ``global-policy`` (the user's
+                    global Pi permission policy, read-only, CR-MDB-095
+                    §S1.6), or ``path`` — a tier-2 tool
                     resolved by ``shutil.which`` and recorded in
                     ``[capabilities]``; a new ``path`` row needs no code
 ``asset_families``  the deployed asset families that are inert without it
@@ -43,6 +47,10 @@ STACK_CLIENT_KEYS: dict[str, str] = {
 }
 
 _ALL_STACKS: tuple[str, ...] = tuple(STACK_CLIENT_KEYS)
+
+#: The scope of a row probed only where no-mistakes runs with agent ``pi``
+#: (CR-MDB-095 §S1.6).
+NO_MISTAKES_PI_SCOPE = "no-mistakes-pi"
 
 #: Crucible's released-client manifest, relative to ``$HOME`` — at the
 #: install ROOT, not under ``clients/`` (§S1 amendment, measured 2026-09-24).
@@ -154,6 +162,41 @@ REQUIREMENTS: tuple[dict, ...] = (
         "asset_families": ("research in gap analysis and spec review",),
         "remediation": "pi install npm:@ollama/pi-web-search",
         "tools": ("web_fetch", "web_search"),
+    },
+    {
+        # CR-MDB-095 §S1.2: pi-lens's code intelligence — a third-party
+        # package, so ``--yes`` never installs it. Its three write-capable
+        # tools stay at ``ask`` (``permission_policy.ASK_TOOLS``, §S1.3).
+        "id": "code-intelligence",
+        "tier": 1,
+        "provider": "pi-lens",
+        "policy": "recommended",
+        "scope": "always",
+        "probe": "pi-package",
+        "asset_families": ("agent sessions' code navigation",),
+        "remediation": "pi install npm:pi-lens",
+        "tools": (
+            "ast_grep_search", "ast_grep_replace", "ast_grep_outline", "lsp_navigation",
+            "lens_diagnostics", "lens_diagnostic_mark", "symbol_search", "module_report",
+            "project_report", "read_symbol", "read_enclosing", "effective_config",
+            "pi_lens_activate_tools",
+        ),
+    },
+    {
+        # CR-MDB-095 §S1.6: the global policy's verdict on no-mistakes'
+        # output tool — probed only where no-mistakes runs with agent ``pi``
+        # (scope ``no-mistakes-pi``), read-only (probe ``global-policy``).
+        "id": "no-mistakes-output",
+        "tier": 2,
+        "provider": "no-mistakes",
+        "policy": "recommended",
+        "scope": NO_MISTAKES_PI_SCOPE,
+        "probe": "global-policy",
+        "asset_families": ("the no-mistakes gate",),
+        "remediation": (
+            'add "no_mistakes_output": "allow" to the permission block of '
+            "~/.pi/agent/extensions/pi-permission-system/config.json"
+        ),
     },
     {
         "id": "uv",

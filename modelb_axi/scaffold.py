@@ -50,7 +50,13 @@ from modelb_axi import (
 )
 from modelb_axi._fsutil import atomic_write
 from modelb_axi.axi import envelope
-from modelb_axi.capabilities import resolve_agent_dir
+from modelb_axi.capabilities import (
+    ABSENT,
+    DETECTED,
+    no_mistakes_runs_with_pi,
+    probe_global_policy,
+    resolve_agent_dir,
+)
 from modelb_axi.config import INSTALL_TOML_NAME, _toml_string, load_install_toml
 from modelb_axi.deploy import default_asset_root
 from modelb_axi.harness import (
@@ -122,7 +128,9 @@ def read_tool_verdicts(install: dict, stacks: list[str]) -> tuple[dict, list[str
     ``[deps]`` one (uv, sandesh, crucible). A stack-scoped row takes the
     worst state over the project's stacks and each stack's probes:
     ``<stack>.client`` for ``crucible-client``, ``<stack>.<probe>`` for
-    ``toolchain``. Returns ``(tools, unrecorded)``: ``unrecorded`` names
+    ``toolchain``. A ``no-mistakes-pi``-scoped row (CR-MDB-095 §S1.6) is
+    listed only when ``install.toml`` records a verdict for it, and is never
+    unrecorded. Returns ``(tools, unrecorded)``: ``unrecorded`` names
     each row with a verdict missing from ``install.toml``."""
     capabilities = install.get("capabilities")
     capabilities = capabilities if isinstance(capabilities, dict) else {}
@@ -132,6 +140,11 @@ def read_tool_verdicts(install: dict, stacks: list[str]) -> tuple[dict, list[str
     unrecorded: list[str] = []
     for row in requirements.REQUIREMENTS:
         rid = row["id"]
+        if row["scope"] == requirements.NO_MISTAKES_PI_SCOPE:
+            verdict = _recorded(capabilities, deps, rid)
+            if verdict is not None:
+                tools[rid] = _tool_state(verdict)
+            continue
         if row["scope"] == "always":
             keys = [rid]
         else:
@@ -153,13 +166,16 @@ def _tool_key_states(install: dict, stacks: list[str]) -> dict:
     """The state of every recorded key behind the project's tools map
     (CR-MDB-045 §S5): each always-scoped row by id, and for each of the
     project's stacks ``<stack>.client`` and ``<stack>.<probe>`` — the
-    per-stack detail the capability contract lists. Read the way
+    per-stack detail the capability contract lists; a ``no-mistakes-pi``-scoped
+    row only when its verdict is recorded (CR-MDB-095 §S1.6). Read the way
     :func:`read_tool_verdicts` reads them; never probed."""
     capabilities = install.get("capabilities")
     capabilities = capabilities if isinstance(capabilities, dict) else {}
     deps = install.get("deps")
     deps = deps if isinstance(deps, dict) else {}
-    keys = [r["id"] for r in requirements.REQUIREMENTS if r["scope"] == "always"]
+    keys = [r["id"] for r in requirements.REQUIREMENTS if r["scope"] == "always"
+            or (r["scope"] == requirements.NO_MISTAKES_PI_SCOPE
+                and _recorded(capabilities, deps, r["id"]) is not None)]
     for stack in stacks:
         keys.append(f"{stack}.client")
         keys += [f"{stack}.{p['name']}" for p in requirements.STACK_TOOLCHAINS.get(stack, ())]
@@ -909,6 +925,10 @@ def _render_capability_contract(
                        for s in merged[2]):
                     remediation = merged[1]["remediation"]
             line(row["id"], label, worst(found), remediation)
+        elif row["scope"] == requirements.NO_MISTAKES_PI_SCOPE:
+            # CR-MDB-095 §S1.6: a line only when a verdict is recorded.
+            if row["id"] in states:
+                line(row["id"], row["policy"], states[row["id"]], row["remediation"])
         elif row["id"] == "crucible-client":
             for stack in (s for s in stacks if s in row["scope"]):
                 line(row["id"], f"{stack} client, {row['policy']}",
@@ -2559,6 +2579,31 @@ def _prerequisite_items(root: Path, stacks: list[str], names: list[str]) -> list
     return items
 
 
+def _global_policy_items() -> list[dict]:
+    """CR-MDB-095 §S1.6: where no-mistakes runs with agent ``pi``, one ``local``
+    item per ``global-policy`` row, probed live (the installer's own probe, read-only):
+    ``ready`` for ``detected``, ``missing`` for ``absent`` (a gate under that policy
+    cannot finish), ``unknown`` otherwise. Elsewhere, no item."""
+    rows = [r for r in requirements.REQUIREMENTS if r.get("probe") == "global-policy"]
+    if not rows or not no_mistakes_runs_with_pi():
+        return []
+    verdict = probe_global_policy()
+    items = []
+    for row in rows:
+        if verdict == DETECTED:
+            items.append(_check_item(_AREA_LOCAL, row["id"], _READY,
+                                     "the global permission policy allows no_mistakes_output"))
+        elif verdict == ABSENT:
+            items.append(_check_item(_AREA_LOCAL, row["id"], _MISSING,
+                                     f"the global permission policy does not allow "
+                                     f"no_mistakes_output: {row['remediation']}"))
+        else:
+            items.append(_check_item(_AREA_LOCAL, row["id"], _UNKNOWN,
+                                     f"the global permission policy could not be judged; "
+                                     f"{row['remediation']}"))
+    return items
+
+
 def _local_check_items(root: Path, stacks: list[str], parsed: list[tuple[str, str]],
                        texts: dict[str, str]) -> list[dict]:
     """The rendered files, the versions, the prerequisites, the test jobs and the changelog."""
@@ -2567,6 +2612,7 @@ def _local_check_items(root: Path, stacks: list[str], parsed: list[tuple[str, st
     items += [_version_item(root, f"{name}:{directory}") for name, directory in parsed
               if name in workflows._VERSIONED]
     items += _prerequisite_items(root, stacks, names)
+    items += _global_policy_items()
     for name in names:
         builders = _TARGET_BUILDERS.get(name)
         if builders is None:

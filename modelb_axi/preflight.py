@@ -6,7 +6,8 @@ Probes, in order, against the CURRENT environment (``shutil.which`` and
 
 1. **Harness capabilities** (tier 1, :mod:`modelb_axi.capabilities`) —
    reported as ``harness: dispatch=<v> lean-ctx=<v> permissions=<v>
-   worktree=<v> sandesh-pi=<v> processes=<v> web-search=<v>``.
+   worktree=<v> sandesh-pi=<v> processes=<v> web-search=<v>
+   code-intelligence=<v>``.
 2. ``uv`` — the bootstrap dependency everything else rides on. Absent is
    the pre-flight FAILURE mode: non-zero exit with bootstrap
    instructions.
@@ -37,6 +38,10 @@ re-installed. The ``sandesh`` CLI is REQUIRED: still absent after its
 install offer, declined, or ``outdated``, it fails the pre-flight unless
 the caller allows missing capabilities.
 
+Where no-mistakes runs with agent ``pi``, the ``no-mistakes-output`` row is
+judged from the user's global Pi permission policy — read, never written
+(CR-MDB-095 §S1.6) — and otherwise skipped entirely.
+
 Every warning printed is also appended, unprefixed, to the caller's
 ``warnings`` list so the envelope can carry it. This module writes
 nothing to disk. Stdlib only.
@@ -55,7 +60,9 @@ from modelb_axi.capabilities import (
     DETECTED,
     UNKNOWN,
     load_crucible_clients,
+    no_mistakes_runs_with_pi,
     probe_crucible_client,
+    probe_global_policy,
     probe_harness,
     resolve_agent_dir,
 )
@@ -90,6 +97,10 @@ _VERSION_TIMEOUT_SECONDS = 10
 #: stays exactly uv/sandesh/crucible. Which tools carry it is DATA
 #: (:data:`modelb_axi.requirements.REQUIREMENTS`), read at call time.
 _PATH_PROBE = "path"
+
+#: The requirement ``probe`` kind judged from the user's global Pi
+#: permission policy, read-only (CR-MDB-095 §S1.6).
+_GLOBAL_POLICY_PROBE = "global-policy"
 
 #: The published Python floor (CR-MDB-064 §S2): the interpreter the
 #: deployed scripts run on reports a version at or above it.
@@ -415,6 +426,28 @@ def _harness_policy(
     return failed
 
 
+def _global_policy_verdicts(warnings: list[str]) -> dict[str, str]:
+    """CR-MDB-095 §S1.6: each ``global-policy`` row's verdict, judged only
+    where no-mistakes runs with agent ``pi`` — else skipped entirely (no
+    verdict, no warning). The global policy is read, never written; a
+    non-detected verdict WARNs with the row's remediation."""
+    rows = [row for row in REQUIREMENTS if row.get("probe") == _GLOBAL_POLICY_PROBE]
+    if not rows or not no_mistakes_runs_with_pi():
+        return {}
+    verdict = probe_global_policy()
+    verdicts = {}
+    for row in rows:
+        verdicts[row["id"]] = verdict
+        if verdict == ABSENT:
+            _warn(f"{row['id']}=absent — {_families(row)} cannot finish a pipeline "
+                  f"step; {row['remediation']}", warnings)
+        elif verdict == UNKNOWN:
+            _warn(f"{row['id']}=unknown — the global permission policy could not be "
+                  f"judged; if it does not allow it, {_families(row)} cannot finish a "
+                  f"pipeline step; {row['remediation']}", warnings)
+    return verdicts
+
+
 def run_preflight(
     confirm: Callable[[str], bool],
     warnings: list[str] | None = None,
@@ -532,6 +565,7 @@ def run_preflight(
     capabilities = {**harness, "uv": DETECTED, "sandesh": sandesh_verdict,
                     "crucible": crucible_verdict, **path_tools,
                     "python3": python_verdict}
+    capabilities.update(_global_policy_verdicts(warnings))
     if failed:
         message = (
             f"pre-flight failed — required capabilities missing: {', '.join(failed)}; "

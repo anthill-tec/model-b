@@ -7,12 +7,14 @@
   package's loader strips comments; a marker KEY would make the file invalid
   and clamp the project to ``ask``). ``"*": "ask"`` is the explicit fallback;
   ``allow`` goes by exact tool name to :func:`workflow_tools` — the
-  ``dispatch``, ``lean-ctx``, ``sandesh-pi``, ``processes`` and
-  ``web-search`` names (CR-MDB-089 §S2) read from
-  :data:`modelb_axi.requirements.REQUIREMENTS` at call time, never restated,
-  less the ask-set :data:`ASK_TOOLS` (``sandesh_archive`` and
-  ``sandesh_unarchive``), which stays at the ``ask`` fallback whichever row
-  supplies it (CR-MDB-077 §S2).
+  ``dispatch``, ``lean-ctx``, ``worktree``, ``sandesh-pi``, ``processes``,
+  ``web-search`` (CR-MDB-089 §S2) and ``code-intelligence`` (CR-MDB-095
+  §S1) names read from :data:`modelb_axi.requirements.REQUIREMENTS` at call
+  time, never restated, plus ``no_mistakes_output`` (CR-MDB-095 §S1.5),
+  less the ask-set :data:`ASK_TOOLS` (``sandesh_archive``,
+  ``sandesh_unarchive`` and pi-lens's three write-capable tools), which
+  stays at the ``ask`` fallback whichever row supplies it (CR-MDB-077 §S2,
+  CR-MDB-095 §S1.3).
 - :func:`place_project_policy` writes it under the §S6 ownership rules
   (:func:`modelb_axi.agents.place_owned`).
 
@@ -43,11 +45,19 @@ FIXED_WORKFLOW_TOOLS: tuple[str, ...] = (
 )
 #: The requirement rows whose ``tools`` the policy allows.
 _TOOL_REQUIREMENTS: tuple[str, ...] = (
-    "dispatch", "lean-ctx", "sandesh-pi", "processes", "web-search",
+    "dispatch", "lean-ctx", "worktree", "sandesh-pi", "processes", "web-search",
+    "code-intelligence",
 )
 #: The ask-set: names left out of the allow-set whichever row supplies them,
-#: so they resolve to ``"*": "ask"`` (CR-MDB-077 §S2).
-ASK_TOOLS: tuple[str, ...] = ("sandesh_archive", "sandesh_unarchive")
+#: so they resolve to ``"*": "ask"`` (CR-MDB-077 §S2) — and pi-lens's three
+#: write-capable tools (CR-MDB-095 §S1.3).
+ASK_TOOLS: tuple[str, ...] = (
+    "sandesh_archive", "sandesh_unarchive",
+    "ast_grep_replace", "lsp_navigation", "lens_diagnostic_mark",
+)
+#: no-mistakes' output tool: its pipeline steps end with this call and have no
+#: UI to answer ``ask``, so the policy allows it (CR-MDB-095 §S1.5).
+NO_MISTAKES_OUTPUT_TOOL = "no_mistakes_output"
 
 #: External-directory reads allowed for every project (the installed
 #: harness's own code is added by :func:`_harness_code_reads`).
@@ -61,6 +71,7 @@ def workflow_tools(*, lean_ctx: bool = True) -> list[str]:
     Pi's built-in shell, ``bash``, joins it (CR-MDB-045 §S8). The ask-set's
     names are left out, whichever row supplies them (CR-MDB-077 §S2)."""
     tools: set[str] = set(BUILTIN_FILE_TOOLS) | set(FIXED_WORKFLOW_TOOLS)
+    tools.add(NO_MISTAKES_OUTPUT_TOOL)
     for requirement_id in _TOOL_REQUIREMENTS:
         if requirement_id == "lean-ctx" and not lean_ctx:
             continue
