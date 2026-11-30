@@ -386,9 +386,10 @@ def _emit_pi(
         emitted_any = True
     if emitted_any:
         entry["notes"].append(
-            "pi loads .pi/extensions/*.ts only after the project-TRUST prompt "
-            "(recorded in ~/.pi/agent/trust.json); regeneration re-triggers the "
-            "trust re-confirm step (DN-harness-agnostic-hooks §4.5)"
+            "pi loads .pi/extensions/*.ts only in a trusted project; `init` "
+            "and `modelb-axi agents` record the project root as trusted in "
+            "~/.pi/agent/trust.json unless a saved `false` stands "
+            "(CR-MDB-095 §S3.4)"
         )
 
 

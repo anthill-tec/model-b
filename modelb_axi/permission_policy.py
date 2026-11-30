@@ -18,8 +18,9 @@
 - :func:`place_project_policy` writes it under the §S6 ownership rules
   (:func:`modelb_axi.agents.place_owned`).
 
-The installer no longer reads or reports the user's GLOBAL config
-(CR-MDB-038 §S3); Model B never writes it.
+The installer reads the user's GLOBAL config only for the
+``no_mistakes_output`` verdict, where no-mistakes runs with agent ``pi``
+(CR-MDB-095 §S1.6), and never writes it.
 
 Stdlib only.
 """

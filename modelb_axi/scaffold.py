@@ -939,11 +939,14 @@ def _render_capability_contract(
     if "pi" in harnesses:
         # CR-MDB-037 §S4: Pi loads .pi/extensions only in a trusted project.
         # CR-MDB-085 §S1.5: nor its stack skills under `.agents/skills/`.
+        # CR-MDB-095 §S3.2: `init` and `agents` record the root as trusted.
         lines.append(
             "- project trust (Pi): this project's hooks and permission "
             "policy under `.pi/extensions/`, and its stack skills under "
-            "`.agents/skills/`, load only once the project is "
-            "trusted: run `/trust` in Pi from the project root"
+            "`.agents/skills/`, load only in a trusted project; `init` and "
+            "`modelb-axi agents` record the project root as trusted unless "
+            "a saved `false` stands; otherwise run `/trust` in Pi from the "
+            "project root"
         )
     return (
         "## Harness capability contract (from the installation's recorded verdicts)\n"

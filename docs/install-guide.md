@@ -462,16 +462,28 @@ in `~/.pi/agent/trust.json`. A saved decision applies to a directory and everyth
 and the closest one wins: if you once declined trust for your home directory, every project
 under it is untrusted until you run `/trust` in that project.
 
-**What `init` tells you.** When `init` writes under `.pi/extensions`, it reads Pi's saved
-decision for the new project and reports it as `trust` in its summary: `trusted`,
-`untrusted`, `ask` (no saved decision, so Pi will ask) or `unknown` (Pi's files could not be
-read). For `untrusted` and `ask` it prints a warning naming `/trust`. This is Pi's saved
-decision only; starting Pi with `--approve`, or an extension, can decide differently for one
-session. Model B never changes `trust.json` — trusting a project is always your decision.
+**What `init` and `modelb-axi agents` do.** `init` and `modelb-axi agents` record the project
+root as trusted in `~/.pi/agent/trust.json` unless Pi already trusts it.
+
+A saved `false` for that exact root is left, and reported with a warning, unless you pass
+`--force-managed`.
+
+A locked or unreadable `trust.json` is left as it is, with a warning.
+
+**What the summary tells you.** The summary reports `trust` and `trust_write`. `trust` is Pi's
+saved decision for the project after the step: `trusted`, `untrusted`, `ask` (no saved
+decision, so Pi will ask) or `unknown` (Pi's files could not be read). `trust_write` is what
+the step did: `written`, `unchanged`, `left`, `refused`, or `planned` under `--dry-run`. This is
+Pi's saved decision only; starting Pi with `--approve`, or an extension, can decide differently
+for one session.
+
+For the cases left alone, run `/trust` in Pi from the project root.
 
 **Where workflow permissions come from.** Workflow permissions come from each project's policy,
-loaded once you run `/trust` in the project. The installer does not read or report your global
-policy, and Model B never writes it.
+loaded once the project is trusted, by `init`, `modelb-axi agents` or `/trust`.
+
+The installer reads your global policy only for the `no_mistakes_output` verdict, where
+no-mistakes runs with agent `pi`, and never writes it.
 
 **Updating an existing project's policy.** Run `modelb-axi agents` from the project's root to
 re-render its agent definitions and its policy, for example after upgrading Model B. A policy

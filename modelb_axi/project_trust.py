@@ -1,4 +1,5 @@
-"""Pi's SAVED project-trust decision for a directory (CR-MDB-037 §S4).
+"""Pi's SAVED project-trust decision for a directory (CR-MDB-037 §S4), and
+the writer that records a project root as trusted (CR-MDB-095 §S2).
 
 Mirrors Pi's own resolution (``trust-manager.js``): the entry for the
 canonical directory or its CLOSEST ancestor in ``<agent-dir>/trust.json``
@@ -7,8 +8,12 @@ canonical directory or its CLOSEST ancestor in ``<agent-dir>/trust.json``
 unset). A command-line ``--approve``/``--no-approve`` or an extension can
 still decide differently at run time; this reports the saved decision only.
 
-Read-only — Model B never edits ``trust.json``. Any unreadable or
-unrecognised file gives ``unknown``, never an exception. Stdlib only.
+:func:`resolve_trust` only reads: any unreadable or unrecognised file
+gives ``unknown``, never an exception. :func:`trust_root` writes the
+project root as ``true`` to ``<agent-dir>/trust.json`` under Pi's lock,
+unless Pi already trusts it; it leaves the root's own saved ``false``
+unless ``force_managed``, and leaves a locked or unreadable ``trust.json``
+as it is (``refused``). Stdlib only.
 """
 
 import contextlib
