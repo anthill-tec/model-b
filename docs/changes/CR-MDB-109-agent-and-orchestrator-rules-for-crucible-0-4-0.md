@@ -1,7 +1,8 @@
 # CR-MDB-109 — Agent and orchestrator rules for Crucible 0.4.0: test tiers, the pyramid, and orchestration
 
 **Status:** PENDING — **SEED, not the finished spec** (filed 2026-11-21 by the user's rulings of 2026-11-20
-and 2026-11-21, on Crucible #1619 and #1622; widened 2026-11-30 by the user with Crucible's #1761). Gap analysis and the spec happen in order when this CR starts.
+and 2026-11-21, on Crucible #1619 and #1622; widened 2026-11-30 by the user with Crucible's #1761, and 2026-12-05 with
+the rules-bind-as-written rule). Gap analysis and the spec happen in order when this CR starts.
 Pre-review: due (13 points, and the user's rulings were needed).
 **Type:** feature (the generated agents' and the orchestrator's rules)
 **Priority:** P1 — release 1.0.0, wave 2, right after CR-MDB-108 (board-authoritative: read `queue`).
@@ -49,6 +50,10 @@ new CR, filed at the release notes.
      its plan through the board's verb), never start another; offer the user only options the workflow
      defines; never touch the board's backend (no SQL, not even to read): when no verb does what is needed,
      stop and tell the user.
+   - **The rules bind as written** (user, 2026-12-05; PRD D6): the workflow's rules, the skills'
+     instructions and the user's rulings are followed as written, never overridden, reinterpreted or worked
+     around because it seems better, faster or more helpful; where a rule seems not to fit, the orchestrator
+     stops and asks the user and follows the rule meanwhile; a broken rule is reported and repaired at once.
 3. **The generated definitions are re-rendered** and the guards move with the text.
 
 ## User rulings to take at gap analysis

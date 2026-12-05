@@ -202,6 +202,13 @@ The `~/.claude` user space grew organically into 24 memory files, ~50 skills, 29
   - **Orchestrator rules live in `orchestration-common` only** (user, 2026-11-30, Crucible #1763): no skill an orchestrator runs (bootstrap, shutdown or any other) restates or points to them, since the orchestrator already carries its definition.
   - **A change to the in-flight CR's own spec is committed on its feature branch** (user, 2026-11-30) and reaches develop when the feature finishes; docs for any other CR, the PRD or a DN stay develop chores. CR-MDB-113 carries it.
 
+  **AMENDED 2026-12-05 (user ruling, after Model B's own orchestrator kept the board's queue in its knowledge store against § Memory): the rules bind as written.**
+  - **The workflow's rules, the skills' instructions and the user's rulings bind the orchestrator as written.** It never overrides, reinterprets or works around one because it seems better, faster or more helpful.
+  - **Where a rule seems not to fit the situation,** the orchestrator stops and asks the user, and follows the rule meanwhile.
+  - **A rule it finds it has broken is reported and repaired at once.**
+  - **Example:** the knowledge store holds only what the repository and the board do not track (`orchestration-common` § Memory); the queue, CR status, plans and waves come only from the client, never from a fact.
+  - **Model B's orchestrator follows it at once;** CR-MDB-109 carries it into `orchestration-common` (and only there).
+
 ### D7 — Crucible V2 client contract (AXI)
 - **Ownership (corrected 2026-07-20): ALL `*-crucible.py` client implementation is the CRUCIBLE project's responsibility.** Model B requests it (Sandesh thread #1322/#1325), tracks it as an external dependency, and documents/consumes what Crucible ships. Model B implements no client code.
 - The contract Model B tracks: `bun-crucible.py` is the reference implementation; its plan/cycle verbs (`plan-file`, `cycle-activate`, `cycle-done`, `cr-close`) are universal V2 API (live-verified: `/api/v2/plans` active); every client emits a TOON-AXI envelope on stdout (`{axi:{verb,ok,…,context,warnings[]}}`) with the human line on stderr, with no-cycle-id/no-wave guards, an `append-cycle` verb, and golden fixtures.
