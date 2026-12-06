@@ -63,7 +63,8 @@ says so and proposes one to Crucible.
 - Ingest EVERY run — RED and GREEN separately (Crucible must show the
   RED→GREEN transition); compile/import failures route to the compile panel;
   coverage ONLY from a `regression` run with `--coverage` (without it no coverage is
-  measured or filed), in the same parsed payload; the board keeps a full-green run's.
+  measured or filed), sent in the same request as the run to `/api/v2/runs`, where the board
+  decodes it; the board keeps a full-green run's.
 - `unregister --agent <id>` LAST — skipping it leaves a ghost agent.
   **Unregister a run before you kill it, or it ghosts.**
 
@@ -290,8 +291,8 @@ skill does not show.
   `/tmp` through a redirect; `--log <path>`, where the verb takes it, keeps a runner log beside it
   and does not take the output off the console; the client's envelope, in the file or on stdout,
   is read whole, never filtered.
-- **Where `--log` is absent:** `pre-merge-gate` on the arduino, mvn and rust clients —
-  redirect their output to a file instead.
+- **Where `--log` is absent:** `regression` on the rust client, and `pre-merge-gate` on the
+  arduino, mvn and rust clients — redirect their output to a file instead.
 
 ## The 0.5.0 verbs — on all five clients
 

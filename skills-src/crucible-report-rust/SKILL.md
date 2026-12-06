@@ -149,8 +149,8 @@ only), with an empty `HOME`.
 
 | Endpoint | Method | When to use |
 |----------|--------|-------------|
-| `/api/v2/runs` | POST | Tests compiled and ran (pass or fail) — codec + data or dataPath |
-| `/api/v2/runs/parsed` | POST | Pre-parsed results with optional coverage (regression runs; accepts tier/stack/context) |
+| `/api/v2/runs` | POST | Tests compiled and ran (pass or fail) — codec + data or dataPath; a regression's coverage travels in the same request, decoded by the board |
+| `/api/v2/runs/parsed` | POST | A tripwire-hit run's counts stated outright, when its runner wrote no report it could file |
 | `/api/v2/runs/compile` | POST | Tests FAILED TO COMPILE — compiler errors only (format: "rustc") |
 | `/api/v2/agents/register` | POST | Register/touch agent (upsert) |
 | `/api/v2/agents/unregister` | POST | Unregister agent (requires agentId + projectKey) |

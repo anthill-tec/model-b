@@ -157,8 +157,8 @@ board. Read it with the client's read verbs, which post nothing and take no `--a
 
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
-| `/api/v2/runs` | POST | Ingest raw test data (codec + data or dataPath) |
-| `/api/v2/runs/parsed` | POST | Ingest pre-parsed results (summary + tree + optional coverage; accepts tier/stack/context) |
+| `/api/v2/runs` | POST | Ingest a run (codec + data or dataPath; the reports inline, coverage in the same request, decoded by the board) |
+| `/api/v2/runs/parsed` | POST | A tripwire-hit run's counts stated outright, when its runner wrote no report it could file |
 | `/api/v2/runs/compile` | POST | Ingest compile failure (errors string + format) |
 | `/api/v2/agents/register` | POST | Register/touch agent (upsert; ingest is the heartbeat afterwards) |
 | `/api/v2/agents/unregister` | POST | Unregister agent (requires agentId + projectKey) |
@@ -183,7 +183,7 @@ Replace these in all commands:
 - **Ingest RED and GREEN separately** — Crucible must show the RED→GREEN transition
 - **Compile failures get ingested too** — `/api/v2/runs/compile`
 - **Coverage ONLY from `regression --coverage`** — JaCoCo coverage is only accurate when the ENTIRE test suite runs AND passes; the board discards a red run's coverage, and a targeted or SUT-scoped run never measures it
-- **Do NOT ingest coverage as a separate call** — `/api/v2/runs/parsed` takes `coverage` in the same payload
+- **Do NOT ingest coverage as a separate call** — `/api/v2/runs` takes `coverage` in the same request as the run, and the board decodes it
 - **Always register before first ingest, unregister when done** — both require `agentId` + `projectKey`
 - **`displayName` goes inside `identity` object** — top-level displayName is silently ignored
 - **Read error responses and `help` hints** — they tell you exactly what's wrong and how to fix it

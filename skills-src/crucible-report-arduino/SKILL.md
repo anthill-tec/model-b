@@ -51,8 +51,10 @@ WORKFLOW_CYCLE="my cycle label" \
 python3 ~/.crucible/clients/arduino-crucible.py test --agent AGENT_ID
 ```
 
-Runs the native host suite through its JUnit build target, parses the JUnit XML, and POSTs
-`/api/v2/runs/parsed` (or `/api/v2/runs/compile` when the suite fails to build).
+Runs the native host suite through its JUnit build target and POSTs the JUnit report inline to
+`/api/v2/runs`, where the board decodes it (or `/api/v2/runs/compile` when the suite fails to
+build). `/api/v2/runs/parsed` is only the tripwire's route: a hermetic run that caught a
+tripwire hit and left no report to file is filed there, its counts stated outright.
 Use `--dir tests/native-mock` to target the ArduinoFake L2 tier instead of the
 default `tests/native`.
 
