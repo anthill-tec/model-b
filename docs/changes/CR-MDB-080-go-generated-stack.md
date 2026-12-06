@@ -5,7 +5,8 @@ Gap analysis, the spec and its pre-review happen in order when this CR starts.
 **Type:** feature (generator, scaffold, installer, hooks, release workflow)
 **Priority:** P2 — release 1.1.0, wave 3.
 **Depends on:** Crucible's released `go-crucible.py` and its build-tag tiers (Crucible's CR-CRU-195 and
-CR-CRU-196, in Crucible 0.4.0; not on this board), installed by the user; and CR-MDB-060 (where per-stack orchestration notes live) and CR-MDB-079 (what a stack file carries).
+CR-CRU-196, in Crucible 0.4.0; not on this board), installed by the user (Crucible 0.5.0 installed locally
+2026-12-06); and CR-MDB-060 (where per-stack orchestration notes live) and CR-MDB-079 (what a stack file carries).
 The board is authoritative: read `queue`, not this line.
 **Labels:** generator, stacks, go, scaffold
 **Design reference:** DN-multi-harness-deploy-model §D25 (and §D17, §D18); CR-MDB-024 (the shape a new
@@ -40,6 +41,11 @@ and declares a tier by the build tag of the same name.
 ## To measure at gap analysis
 
 - The released client's verbs, flags and manifest key, from its `--help` and envelopes.
+- What Crucible 0.5.0 adds for go (seed refreshed by the user's ruling, 2026-12-06; #1839): a scoped gate
+  (`pre-merge-gate --scope`) narrows by the package graph, read from `go list -json ./...` untagged and under
+  each tier's build tag, with no `[gate.scope]` map needed, and a change to `go.mod` or `go.sum` runs the full
+  gate; `--hermetic` on the tier verbs; a declared `[unit-check]` run after the lint stage. Whether the stack
+  states scoping follows CR-MDB-115 and CR-MDB-119.
 - Whether the integration tier needs a project-declared backend, brought up by the project's own
   services (§D25).
 - The live check: the go agents' RED → GREEN on a Go module through the released client.

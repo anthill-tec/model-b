@@ -12,7 +12,7 @@ none of it into 1.0.0 (user 2026-11-10). Gap analysis may split this CR into sev
 Crucible release 0.5.0, wave 9: CR-CRU-242 (a pytest tier filed), CR-CRU-243 (the fleet installs, declares
 and counts the client), CR-CRU-244 (the `crucible-gate` package, with the fleet) and CR-CRU-276 (the eda client
 runs declared gate scripts; split out of 244 on 2026-11-27, Crucible's #1712), and CR-CRU-246 (the Perfboard
-capture and its gate) (#1589). 241–243 are on Crucible's develop (#1711): the declaration schema reaches
+capture and its gate) (#1589). With 241–243 (#1711) the declaration schema reached
 version 4 (`stacks.eda`, `eda-pytest`) and, with 276, version 5 (`eda-gate`, `script`, `stream`); a gate script
 runs with its own directory as the working directory. For a KiCad project, CR-CRU-248 (Crucible's #1745, re-cut on the
 capability map in #1793): `drc` runs `kicad-cli` DRC and ERC on the files `[eda.kicad]` lists (`pcb`, `sch`;
@@ -27,6 +27,16 @@ How `init` names the specialization (for example `--stacks eda` with a family fl
 analysis; the exact shapes come with Crucible's CR-CRU-278 (`[eda] python` required, tools found in the
 venv before `PATH`), then CR-CRU-248, 249, 279, 280 and 281. The stack's tests run through it; this CR
 starts only once it ships (user 2026-11-10).
+**Shipped (seed refreshed by the user's ruling, 2026-12-06):** all of the above is in Crucible 0.5.0 (#1839),
+installed locally on 2026-12-06: the manifest lists the `eda` client and the `crucible_gate` wheel
+(`gate_helper`), and the declaration schema is at version 13. The interpreter comes from `--python`,
+`$EDA_CRUCIBLE_PYTHON`, then `[eda] python`, never substituted. `[eda.traits]` maps
+`netlist (skidl), layout (perfboard), drc (kicad), sim (ngspice)`, each to its closed tool table:
+`[eda.skidl]` (`scripts`, `netlists`, `env`), `[[eda.perfboard.boards]]` (`document`, `results`,
+`height_limit_mm`, `netlist`), `[eda.kicad]` (`pcb`, `sch`, `env`) and `[[eda.ngspice.decks]]` (`deck`,
+`meas`, `env` on the table); `[eda] erc` and the `eda-perfboard` framework are retired, refused naming their
+new homes. Entries are `eda-pytest` or `eda-gate` (`script`, `stream`); the tier verbs, `test`,
+`regression` and `pre-merge-gate` take `--hermetic`. The gap analysis measures the stack against these.
 **Labels:** stacks, electronics, generator
 **Design reference:** PRD D7 (the electronics exclusion, lifted 2026-11-10) and D6 (generated per-stack
 agents); DN-multi-harness-deploy-model §D25 (a stack carries what holds for every project on that runner);

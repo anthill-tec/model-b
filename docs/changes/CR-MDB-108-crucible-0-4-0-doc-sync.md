@@ -115,7 +115,14 @@ notes and changelog were in hand. A smoke run of Model B's own suite on the 0.4.
    orchestrator closes or aborts that CR before filing again; a gate whose only run fails answers `ok: false`
    (`gate-suite-failed`, or `gate-suite-unreported` for a run filed with no counts) while its exit is
    unchanged; rust `e2e` and Maven `e2e`/`module` run only with a declared tier (`tier-run-undeclared`), and
-   a tier run that selects nothing is refused (`tier-selection-empty`); the scoped gate (`--scope`,
+   a tier run that selects nothing is refused (`tier-selection-empty`); each tier verb runs the tests its kind
+   names (user, 2026-12-06): rust `unit` runs the lib, bin and proc-macro tests and `integration` only the
+   `tests/` targets, a declared `[profile.unit]` or `[profile.integration]` runs instead and an explicit
+   `--profile` against it is refused, and `e2e` loses `--profile`; Maven `integration` runs `clean verify`
+   and files only failsafe's reports, a `pom.xml` profile whose id is the tier takes the verb over, and a
+   `--profile` no `pom.xml` or `~/.m2/settings.xml` declares is refused; arduino `unit` runs `tests/native`,
+   `integration` `tests/sim` and `e2e` `tests/hil`, a declared `junit-<tier>` target runs instead, and a
+   run whose reports hold no case, or only skipped ones, is refused; the scoped gate (`--scope`,
    `scopeSelection`, `wouldScope`) and `--hermetic` are described as the clients offer them. Adopting either
    in Model B's own briefs or gate stays with CR-MDB-114 and CR-MDB-115; `init`'s `[targets]` table is
    CR-MDB-117's.
@@ -166,7 +173,9 @@ notes and changelog were in hand. A smoke run of Model B's own suite on the 0.4.
 - [ ] **AC9 — the 0.5.0 deltas (§S11).** Each delta §S11 lists is stated where a skill, bundle or stack file
       describes that surface, against the installed 0.5.0 clients; no shipped text describes the 0.4.0
       behaviour it replaces (a gate's lone failing run answering `ok: true`, an undeclared rust or Maven tier
-      running, python's `[targets]` as anything but a table).
+      running, python's `[targets]` as anything but a table, a rust `unit` run as `--lib`, a Maven
+      `integration` run filing surefire's reports, an arduino `integration` refused for want of a declared
+      target).
 
 ## Non-goals (added at the gap analysis)
 
