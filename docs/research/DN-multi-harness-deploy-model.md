@@ -53,7 +53,7 @@ which is why this is a DN and the CRs cite it.
 | rust × 4 | 4 | **Model B — generated** (CR-MDB-024) |
 | vscode × 4 | 4 | **Model B — generated** as an editor overlay (§D4) |
 | electronics × 4 | 4 | **NOT Model B** — PRD §D7 excludes them (anthill-forge dead) |
-| `inbox-analyst` | 1 | **NOT Model B** — personal office-assistant agent |
+| `inbox-analyst` | 1 | **NOT Model B** — a personal assistant agent, not a stack |
 
 So the installer will own **20 of 29** (24 once vscode lands) and must leave **5** strictly alone.
 
@@ -1458,7 +1458,7 @@ declaration follows the tool it runs for each modality.
 - **Every stack Crucible supports, as Crucible ships it.** The declaration is `package.json`
   `crucible.targets` on bun and the project's `crucible.toml` `[targets.*]` tables on the other stacks.
   CR-MDB-099 builds the writer and its first two stacks, bun and rust (both in Crucible 0.4.0, so a rust
-  project such as nai is upgraded through the scaffold, not by hand). Arduino, maven, python and go each
+  project is upgraded through the scaffold, not by hand). Arduino, maven, python and go each
   get a small CR, filed when their Crucible release notes arrive.
 - **The file and the version rule (user rulings 2026-11-08, Crucible #1550).** Crucible's CR-CRU-238
   (0.4.0, wave 8) ships `crucible-declaration.schema.json` beside the clients, listed in

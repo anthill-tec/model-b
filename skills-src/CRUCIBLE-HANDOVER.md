@@ -4,7 +4,10 @@ Provenance of the skill bundles imported verbatim into `skills-src/` — seven a
 handover, six since CR-MDB-024 §S3 (see *Retirement* below).
 This document is the ONLY place under `skills-src/` allowed to cite the origin
 path; the bundles were imported byte-identical and have since been maintained as
-Model B doc-syncs (CR-MDB-017, CR-MDB-020).
+Model B doc-syncs (CR-MDB-017, CR-MDB-020). They are no longer byte-identical
+with the origin: CR-MDB-108 synced all six to the Crucible 0.5.0 clients and
+removed every project name from them, so each now describes its installed client
+with placeholder agent ids and paths.
 
 ## Origin
 
@@ -50,7 +53,7 @@ retired; its delta (the since-become-real `/api/v2/agents/heartbeat` touch
 surface) is absorbed into `skills-src/crucible/` per CR-MDB-016 §S2(b). Its
 shell helper script was NOT adopted (the clients' `register` verb covers the
 rare status-change touch; the PRD §4.2 helper-script ban stays absolute). Its
-MDX-platform content (CodeForge/Velocity) is out of scope.
+MDX-platform content is out of scope.
 
 ## Maintenance contract — the ongoing coupling (user, 2026-07-28)
 

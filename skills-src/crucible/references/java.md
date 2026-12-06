@@ -2,8 +2,10 @@
 
 **Authority:** the Model-B-owned bundled skill `crucible-report-java`
 (`skills-src/crucible-report-java/`, deployed by the modelb-axi installer) —
-the full verb surface (`unit --test`, `module`, `regression` with JaCoCo,
-gates), endpoint routing, and report locations live THERE. Read it before
+the full verb surface (`unit --test`, `module`, `regression` with JaCoCo under
+`--coverage`, `lint`, gates with `pre-merge-gate --suites`, the read verbs
+`runs`/`run` and `release-notes --release`), endpoint routing, and report
+locations live THERE. Read it before
 running anything.
 
 Model B deltas only:

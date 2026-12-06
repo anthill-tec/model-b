@@ -62,7 +62,8 @@ says so and proposes one to Crucible.
   job; touch (re-run `register`) only on a genuine status change.
 - Ingest EVERY run — RED and GREEN separately (Crucible must show the
   RED→GREEN transition); compile/import failures route to the compile panel;
-  coverage ONLY on a full-green regression, in the same parsed payload.
+  coverage ONLY from a `regression` run with `--coverage` (without it no coverage is
+  measured or filed), in the same parsed payload; the board keeps a full-green run's.
 - `unregister --agent <id>` LAST — skipping it leaves a ghost agent.
   **Unregister a run before you kill it, or it ghosts.**
 
@@ -89,11 +90,11 @@ says so and proposes one to Crucible.
 
 | Stack | Client | Key verbs beyond register/unregister | Reference |
 |-------|--------|--------------------------------------|-----------|
-| rust | `rust-crucible.py` | `test --crate`, `check --crate`, `auto-ingest` (recovery only), `regression-ingest --crates`, `workspace-regression`, `clippy`/`workspace-clippy`, `smoke-test`, `docker-up/down`, `pre-merge-gate`, `docker-e2e-gate` + the plan verbs | `references/rust.md` → bundled `crucible-report-rust` |
-| java | `mvn-crucible.py` | `unit --test <Class> [--module <m>]`, `module`, `compile`, `e2e`, `regression`, `auto-ingest` (recovery only), `docker-up/down`, `pre-merge-gate` + the plan verbs | `references/java.md` → bundled `crucible-report-java` |
-| bun | `bun-crucible.py` | universal verbs (`test --tests <file>`, `regression [--coverage]`, `check`, `auto-ingest` (recovery only), `pre-merge-gate`) + the plan verbs — **REFERENCE IMPLEMENTATION** for the V2 client API | `references/bun.md` → bundled `crucible-report-bun` |
-| python | `python-crucible.py` | `test --tests <dotted.path>`, `regression [--coverage --cov-source]`, `check`, `auto-ingest` (recovery only), `pre-merge-gate` + the plan verbs | `references/python.md` → bundled `crucible-report-python` |
-| arduino | `arduino-crucible.py` | `test`/`unit` (native host make junit), `regression`, `auto-ingest` (recovery only), `check`/`compile` (arduino-cli), `pre-merge-gate` + the plan verbs | `references/arduino.md` → bundled `crucible-report-arduino` |
+| rust | `rust-crucible.py` | `test --crate`, `check --crate`, `lint`, `regression [--coverage]`, `auto-ingest` (recovery only), `regression-ingest --crates`, `workspace-regression`, `clippy`/`workspace-clippy`, `smoke-test`, `docker-up/down`, `pre-merge-gate`, `docker-e2e-gate` + the plan verbs | `references/rust.md` → bundled `crucible-report-rust` |
+| java | `mvn-crucible.py` | `unit --test <Class> [--module <m>]`, `module`, `compile`, `lint`, `e2e`, `regression [--coverage]`, `auto-ingest` (recovery only), `docker-up/down`, `pre-merge-gate` + the plan verbs | `references/java.md` → bundled `crucible-report-java` |
+| bun | `bun-crucible.py` | universal verbs (`test --tests <file>`, `regression [--coverage]`, `check`, `lint`, `auto-ingest` (recovery only), `pre-merge-gate`) + the plan verbs — **REFERENCE IMPLEMENTATION** for the V2 client API | `references/bun.md` → bundled `crucible-report-bun` |
+| python | `python-crucible.py` | `test --tests <dotted.path>`, `regression [--coverage]`, `check`, `lint`, `auto-ingest` (recovery only), `pre-merge-gate` + the plan verbs | `references/python.md` → bundled `crucible-report-python` |
+| arduino | `arduino-crucible.py` | `test`/`unit` (native host make junit), `regression [--coverage]`, `auto-ingest` (recovery only), `check`/`compile` (arduino-cli), `lint`, `pre-merge-gate` + the plan verbs | `references/arduino.md` → bundled `crucible-report-arduino` |
 | electronics/hardware | excluded — under revision | — | — |
 
 `auto-ingest` is recovery only, on every stack: it re-ingests the report a client run
@@ -255,8 +256,6 @@ skill does not show.
 - **`regression --release <label> --agent <id>`** files the run as release verification under
   a release the roadmap declares, instead of a cycle; `--release` is never given beside
   `--cycle`.
-- **The exception:** the rust client's `regression` takes no `--cycle` — bind the rust
-  regression run at registration instead.
 - **`history`** lists past releases: a release appears once it has shipped or has a completed
   CR, so planned releases are read with `queue --fields release,seq,points,dependsOn`.
 - **`queue --full`** shows every column, including `warning`.
@@ -291,8 +290,26 @@ skill does not show.
   `/tmp` through a redirect; `--log <path>`, where the verb takes it, keeps a runner log beside it
   and does not take the output off the console; the client's envelope, in the file or on stdout,
   is read whole, never filtered.
-- **Where `--log` is absent:** the rust client's `regression`, and `pre-merge-gate` on the
-  arduino, mvn and rust clients — redirect their output to a file instead.
+- **Where `--log` is absent:** `pre-merge-gate` on the arduino, mvn and rust clients —
+  redirect their output to a file instead.
+
+## The 0.5.0 verbs — on all five clients
+
+Crucible 0.5.0 added these to every client; read `<verb> --help` for the flags.
+
+- **`lint --agent <id>`** runs the linter the project's `crucible.toml` `[lint]` table declares
+  and files the result (without `--agent` it runs and posts nothing). The gate runs the same
+  table as its `lint` stage, after the check stage; a project that declares no `[lint]` table
+  has the stage skipped with a `lint-not-declared` warning.
+- **`regression` measures coverage only with `--coverage`:** without it the whole suite runs
+  coverage-free and no coverage is measured or filed. The python client's coverage source,
+  named by no flag, is the project's coverage config (`[tool.coverage.run]`), and the client
+  erases stale coverage data itself before a coverage run.
+- **`runs --cycle <id>`** (or `runs --release <label>`) lists a cycle's or a release's stored
+  runs; **`run <event-id>`** shows one of them, by the `event` column `runs` lists.
+- **`pre-merge-gate --suites <targets>`** scopes a gate to the named declared suites (comma
+  separated, no spaces), after its first step; the outcome is recorded as a scoped gate.
+- **`release-notes --release <label>`** drafts that release's notes section from the board.
 
 ## Envelope — TOON-AXI on stdout (shipped fleet-wide)
 
