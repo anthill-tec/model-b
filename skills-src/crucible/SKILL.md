@@ -91,10 +91,10 @@ says so and proposes one to Crucible.
 | Stack | Client | Key verbs beyond register/unregister | Reference |
 |-------|--------|--------------------------------------|-----------|
 | rust | `rust-crucible.py` | `test --crate`, `check --crate`, `lint`, `regression [--coverage]`, `auto-ingest` (recovery only), `regression-ingest --crates`, `workspace-regression`, `clippy`/`workspace-clippy`, `smoke-test`, `docker-up/down`, `pre-merge-gate`, `docker-e2e-gate` + the plan verbs | `references/rust.md` → bundled `crucible-report-rust` |
-| java | `mvn-crucible.py` | `unit --test <Class> [--module <m>]`, `module`, `compile`, `lint`, `e2e`, `regression [--coverage]`, `auto-ingest` (recovery only), `docker-up/down`, `pre-merge-gate` + the plan verbs | `references/java.md` → bundled `crucible-report-java` |
+| java | `mvn-crucible.py` | `unit --test <Class> [--module <m>]`, `module`, `integration`, `compile`, `lint`, `e2e`, `regression [--coverage]`, `auto-ingest` (recovery only), `docker-up/down`, `pre-merge-gate` + the plan verbs | `references/java.md` → bundled `crucible-report-java` |
 | bun | `bun-crucible.py` | universal verbs (`test --tests <file>`, `regression [--coverage]`, `check`, `lint`, `auto-ingest` (recovery only), `pre-merge-gate`) + the plan verbs — **REFERENCE IMPLEMENTATION** for the V2 client API | `references/bun.md` → bundled `crucible-report-bun` |
 | python | `python-crucible.py` | `test --tests <dotted.path>`, `regression [--coverage]`, `check`, `lint`, `auto-ingest` (recovery only), `pre-merge-gate` + the plan verbs | `references/python.md` → bundled `crucible-report-python` |
-| arduino | `arduino-crucible.py` | `test`/`unit` (native host make junit), `regression [--coverage]`, `auto-ingest` (recovery only), `check`/`compile` (arduino-cli), `lint`, `pre-merge-gate` + the plan verbs | `references/arduino.md` → bundled `crucible-report-arduino` |
+| arduino | `arduino-crucible.py` | `test`/`unit` (native host make junit), `integration` (`tests/sim`), `e2e` (`tests/hil`), `regression [--coverage]`, `auto-ingest` (recovery only), `check`/`compile` (arduino-cli), `lint`, `pre-merge-gate` + the plan verbs | `references/arduino.md` → bundled `crucible-report-arduino` |
 | electronics/hardware | excluded — under revision | — | — |
 
 `auto-ingest` is recovery only, on every stack: it re-ingests the report a client run
@@ -310,6 +310,22 @@ Crucible 0.5.0 added these to every client; read `<verb> --help` for the flags.
 - **`pre-merge-gate --suites <targets>`** scopes a gate to the named declared suites (comma
   separated, no spaces), after its first step; the outcome is recorded as a scoped gate.
 - **`release-notes --release <label>`** drafts that release's notes section from the board.
+- **`pre-merge-gate --scope`** scopes a gate by the project's `[gate.scope]` map: only the
+  declared suites the change's paths select run, each on its own and without coverage, and the
+  envelope states the answer as `scopeSelection`. Without `--scope` the gate runs in full and,
+  when the project declares the map, states what it would select as `wouldScope`. `--scope` is
+  refused beside `--suites` or `--release`.
+- **`--hermetic`** on the run verbs and the gate runs the tests inside an unprivileged user and
+  network namespace (loopback only, all capabilities dropped), with an empty `HOME`.
+- **A gate whose only run fails answers `ok: false`**, with a `gate-suite-failed` warning, or
+  `gate-suite-unreported` for a run filed with no counts; the gate's exit code is unchanged.
+- **A tier verb runs only what the project declares for it.** A tier the stack cannot run
+  without a declaration it lacks is refused with `tier-run-undeclared`, and a tier run that
+  selects no test is refused with `tier-selection-empty`. What each tier verb runs on each
+  stack is in that stack's reference and bundle.
+- **`plan-file` for a second CR on a lane** that already holds an open plan is refused with
+  HTTP 409, `code: in-flight`; the envelope names the holding plan as `openCr` and
+  `openPlanId`.
 
 ## Envelope — TOON-AXI on stdout (shipped fleet-wide)
 

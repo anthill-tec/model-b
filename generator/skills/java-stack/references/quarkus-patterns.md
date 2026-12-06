@@ -1330,7 +1330,8 @@ Both goals are needed for a complete run:
 Without `verify`, test failures are silently swallowed (written to report but build succeeds).
 Without `integration-test`, `verify` has nothing to check.
 
-The client's `e2e --failsafe-only` runs just these two goals, against a native package already
+The client's `e2e --failsafe-only` runs just these two goals, under the project's declared `e2e`
+profile (`-Pe2e`; the client refuses `e2e` without one), against a native package already
 built: build it first (`./mvnw package -DskipTests -Dnative -Dquarkus.container-image.build=true`,
 as below), or run the one-step `e2e --native`, a `clean verify -Dnative` that builds it and then
 runs failsafe.

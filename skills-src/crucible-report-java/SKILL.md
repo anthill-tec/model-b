@@ -54,12 +54,23 @@ python3 ~/.crucible/clients/mvn-crucible.py unit --test MyServiceTest --module <
 **NEVER report coverage on targeted runs** — JaCoCo data from a single-class,
 partial, or failed run is incomplete and misleading.
 
-### Module / E2E tiers
+### Module / integration / E2E tiers
 
 ```bash
 python3 ~/.crucible/clients/mvn-crucible.py module --module <module> --agent AGENT_ID
+python3 ~/.crucible/clients/mvn-crucible.py integration --agent AGENT_ID
 python3 ~/.crucible/clients/mvn-crucible.py e2e --agent AGENT_ID
 ```
+
+- `module` runs `clean test -pl <module>`; it needs `--module` or a declared
+  `module` profile, and refuses with neither (`tier-run-undeclared`).
+- `integration` runs `clean verify` and files only failsafe's reports.
+- `e2e` runs only the project's declared `e2e` profile (`-Pe2e`), and refuses
+  with none (`tier-run-undeclared`); `--native` and `--failsafe-only` are runs
+  of that profile.
+- A `pom.xml` profile whose id is the tier takes the verb over, and a
+  `--profile` that no `pom.xml` or `~/.m2/settings.xml` declares is refused.
+- A tier run that selects no test is refused (`tier-selection-empty`).
 
 ### Regression Run (full suite; tier: regression)
 
@@ -88,8 +99,15 @@ in order: lint, unit-check, `docker-up`, the regression plus each declared suite
 does not run, `docker-down`. Its lint stage runs the same `[lint]` table; a project
 that declares none has the stage skipped with a `lint-not-declared` warning.
 `--suites` scopes the gate to the named declared suites (comma separated, no
-spaces), recorded as a scoped gate. `pre-merge-gate` takes no `--log`: redirect
-its output to a file.
+spaces), recorded as a scoped gate. `--scope` instead runs only the declared
+suites the change's `[gate.scope]` map selects, each on its own and without
+coverage, stating the answer as `scopeSelection`; a full gate states what it
+would select as `wouldScope` when the project declares the map. A gate whose
+only run fails answers `ok: false` (`gate-suite-failed`, or
+`gate-suite-unreported` for a run filed with no counts), its exit unchanged.
+`--hermetic` runs the tests inside an unprivileged user and network namespace
+(loopback only), with an empty `HOME`. `pre-merge-gate` takes no `--log`:
+redirect its output to a file.
 
 ### Compile Failure
 

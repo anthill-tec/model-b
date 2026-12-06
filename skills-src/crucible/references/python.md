@@ -34,3 +34,9 @@ Model B deltas only:
   inherits the environment.
 - Stale data: the client erases the previous run's coverage data itself
   before a coverage run.
+- Declared suites: a project declares its suites in `crucible.toml`'s
+  `[targets]` table, one `[targets."<tier>"]` or `[targets."<tier>/<label>"]`
+  entry each, naming `framework` (unittest or pytest), `start_dir` and,
+  optionally, `pattern`. `pre-merge-gate` composes them: each runs alone under
+  its key's tier, `e2e` excluded, and a malformed entry is refused before
+  anything runs. A project that declares none keeps its one whole-suite gate.

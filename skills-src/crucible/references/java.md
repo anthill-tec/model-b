@@ -15,3 +15,9 @@ Model B deltas only:
   installed client (see the `crucible` skill).
 - Agent naming: `CR-<ACRONYM>-NNN-<cycle id>-<ROLE>` for TDD-role agents;
   `<agent-type>-<project>` for orchestrators. Pass `--agent` explicitly.
+- Tier verbs: `unit` runs `clean test`; `module` runs `clean test -pl <m>`
+  and needs `--module` or a declared `module` profile (`tier-run-undeclared`
+  with neither); `integration` runs `clean verify` and files only failsafe's
+  reports; `e2e` runs only a declared `e2e` profile (`tier-run-undeclared` with
+  none). A `pom.xml` profile whose id is the tier takes the verb over, and a
+  `--profile` that no `pom.xml` or `~/.m2/settings.xml` declares is refused.

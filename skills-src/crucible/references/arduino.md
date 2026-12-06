@@ -17,3 +17,9 @@ Model B deltas only:
 - Agent naming: `CR-<ACRONYM>-NNN-<cycle id>-<ROLE>` for TDD-role agents;
   `<agent-type>-<project>` for orchestrators. Pass `--agent` and
   `--project-dir` explicitly.
+- Tier verbs: `unit` runs `tests/native`, `integration` runs `tests/sim` and
+  `e2e` runs `tests/hil`; a declared `junit-<tier>` target runs instead. A tier
+  with neither its directory nor a declared target answers
+  `tier-run-undeclared`. A run whose reports hold no case, or only skipped
+  ones (a `tests/hil` run with no board attached among them), is refused with
+  `tier-selection-empty` and files nothing.

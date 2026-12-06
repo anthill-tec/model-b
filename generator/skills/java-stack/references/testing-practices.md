@@ -52,7 +52,7 @@ Never big-bang across layers ("migrate 10 files then fix tests later") — each 
 - Test business logic in isolation
 
 **Integration Tests (`*IT.java`)**
-- Run through the client's `integration` verb (failsafe, at Maven's `integration-test` phase, after the lifecycle's surefire run), NOT `unit` or `module`
+- Run through the client's `integration` verb, failsafe's run (`clean verify` with surefire's tests deselected, filing failsafe's reports alone; a declared `integration` profile runs instead), NOT `unit` or `module`
 - Use real infrastructure (TestContainers, DevServices)
 - Slower execution
 - Test actual integration with databases, message queues, etc.
@@ -727,21 +727,23 @@ RestAssured remains the right tool for raw HTTP status/body/SSE assertions; the 
 
 ## Crucible reporting — `mvn-crucible.py` (use the CLI, not inline curl/python)
 
-Route every Maven test run + Crucible ingest through `~/.crucible/clients/mvn-crucible.py` (Crucible's installed client, listed in `~/.crucible/crucible-clients.json`; the Java sibling of `rust-crucible.py`). A stable command signature gets one-time permission approval; inline `curl`/python re-prompts every run. The script embodies the four test tiers and the ingest routing below — don't hand-roll the surefire/JaCoCo parsing.
+Route every Maven test run + Crucible ingest through `~/.crucible/clients/mvn-crucible.py` (Crucible's installed client, listed in `~/.crucible/crucible-clients.json`; the Java sibling of `rust-crucible.py`). A stable command signature gets one-time permission approval; inline `curl`/python re-prompts every run. The script embodies the test tiers and the ingest routing below — don't hand-roll the surefire/JaCoCo parsing.
 
 **Subcommands by tier** (all take `--agent <id>`; project key read from `<project-dir>/.env` `CRUCIBLE_PROJECT_KEY`, a UUID):
 
 | Tier | Command | Maven goal | Ingest |
 |---|---|---|---|
 | **unit** (RED/GREEN cycle) | `unit --test <Class[#method]>` | `clean test -Dtest=…` | surefire → `/api/v2/runs` junit; compile-fail → `/api/v2/runs/compile` |
-| **module** | `module --module <m> [--also-make]` | `clean test -pl <m> [-am]` | surefire (parsed if multi-module) |
-| **e2e** | `e2e [--failsafe-only] [--native] [--with-docker]` | `clean verify` / `failsafe:integration-test` | failsafe + surefire (parsed, **no coverage**) |
-| **regression** (orchestrator gate) | `regression` | `clean verify` (whole reactor) | surefire + failsafe + JaCoCo → `/api/v2/runs/parsed` **with coverage** |
+| **module** | `module --module <m> [--also-make]`, or a declared `module` profile; refused with neither | `clean test -pl <m> [-am]` / `clean test -Pmodule` | surefire (parsed if multi-module) |
+| **integration** | `integration` | `clean verify -Dtest='!*'` / a declared `integration` profile's `clean verify -Pintegration` | failsafe's reports alone |
+| **e2e** (a declared `e2e` profile's run; refused with none) | `e2e [--failsafe-only] [--native] [--with-docker]` | `clean verify -Pe2e` / `failsafe:integration-test` + `failsafe:verify` under `-Pe2e` | the run's reports (parsed, **no coverage**) |
+| **regression** (orchestrator gate) | `regression [--coverage]` | `clean verify` (whole reactor) | surefire + failsafe; JaCoCo only with `--coverage` |
 | compile-only | `compile` | `clean test-compile` | `/api/v2/runs/compile` |
 
 - `register --role RED\|GREEN\|FIX\|VERIFY\|ORCHESTRATOR\|report [--cycle <cycleId>]` first; `unregister` last. `--role` is required and case-exact (five uppercase, `report` lowercase); `RED\|GREEN\|FIX\|VERIFY` must bind an ACTIVE cycle of an OPEN plan with `--cycle` or the server refuses the registration 409 — `ORCHESTRATOR`/`report` may register unbound.
 - Common flags: `--module`/`--also-make` (reactor `-pl`/`-am`), `--native` (`-Dnative`), `--profile P` (`-P`), `--system-prop k=v` (`-Dk=v`, e.g. `api.version=1.4.2`), `--update-snapshots` (`-U`), `--log <file>` (capture full run for later grep — never re-run a long suite).
-- **Coverage is published ONLY by `regression` on a zero-failure run** — JaCoCo from a partial/failed/targeted run is incomplete; the script refuses to attach it when `failed > 0`.
+- **Coverage is measured ONLY by `regression --coverage`** (and by `pre-merge-gate`, which always measures it) — without `--coverage` the whole suite runs coverage-free. The JaCoCo CSVs are sent with the run, red or green; the board discards a red run's coverage.
+- A tier whose id names a `pom.xml` profile (`unit`, `module`, `integration`, `e2e`) runs that profile instead of its default goal, and an explicit `--profile` on such a tier is refused, as is a `--profile` id no `pom.xml` and no `~/.m2/settings.xml` declares. A tier that needs a declaration it lacks (`e2e` with no `e2e` profile, `module` with neither `--module` nor a `module` profile) is refused (`tier-run-undeclared`).
 - Monorepo backend / non-root pom → `--maven-dir backend` or `CRUCIBLE_MAVEN_DIR=backend` in `.env`. Compose-based e2e → `CRUCIBLE_COMPOSE_FILE` / `CRUCIBLE_DOCKER_SERVICES` in `.env`; JaCoCo behind a profile → `--coverage-profile` / `CRUCIBLE_COVERAGE_PROFILE`.
 - `pre-merge-gate` = docker-up → regression → docker-down (always). The `crucible` skill's `references/java.md` documents the underlying API; the script automates it.
 

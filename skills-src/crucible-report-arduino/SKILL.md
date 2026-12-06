@@ -56,6 +56,20 @@ Runs the native host suite through its JUnit build target, parses the JUnit XML,
 Use `--dir tests/native-mock` to target the ArduinoFake L2 tier instead of the
 default `tests/native`.
 
+### Tier verbs
+
+```bash
+python3 ~/.crucible/clients/arduino-crucible.py unit --agent AGENT_ID          # make junit in tests/native
+python3 ~/.crucible/clients/arduino-crucible.py integration --agent AGENT_ID   # make junit in tests/sim
+python3 ~/.crucible/clients/arduino-crucible.py e2e --agent AGENT_ID           # make junit in tests/hil
+```
+
+A `junit-<tier>` target declared in `tests/native/Makefile` runs instead of the
+tier's directory. A tier with neither its directory nor a declared target answers
+`tier-run-undeclared`. A run whose reports hold no case, or only skipped ones (a
+`tests/hil` run with no board attached among them), is refused with
+`tier-selection-empty` and files nothing.
+
 ### Regression Run (full native suite; tier: regression)
 
 ```bash
@@ -90,8 +104,15 @@ python3 ~/.crucible/clients/arduino-crucible.py pre-merge-gate --suites <target>
 The gate's lint stage runs the linter the project's `crucible.toml` `[lint]` table
 declares (clang-tidy, say); a project that declares none has the stage skipped with
 a `lint-not-declared` warning. `--suites` scopes the gate to the named declared
-suites (comma separated, no spaces), recorded as a scoped gate. `pre-merge-gate`
-takes no `--log`: redirect its output to a file.
+suites (comma separated, no spaces), recorded as a scoped gate. `--scope` instead
+runs only the declared suites the change's `[gate.scope]` map selects, each on its
+own and without coverage, stating the answer as `scopeSelection`; a full gate states
+what it would select as `wouldScope` when the project declares the map. A gate
+whose only run fails answers `ok: false` (`gate-suite-failed`, or
+`gate-suite-unreported` for a run filed with no counts), its exit unchanged.
+`--hermetic` runs the tests inside an unprivileged user and network namespace
+(loopback only), with an empty `HOME`. `pre-merge-gate` takes no `--log`: redirect
+its output to a file.
 
 ## Reading the board
 

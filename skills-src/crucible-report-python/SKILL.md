@@ -65,9 +65,20 @@ JUnit report for it to read.
 ## The gate's tier dispatch
 
 `pre-merge-gate` runs the suites the project's `crucible.toml` declares, each its own run, or a
-`regression` with coverage when none is declared. A declared unittest suite runs as a unittest
+`regression` with coverage when none is declared. The suites are the `[targets]` table's
+entries, one `[targets."<tier>"]` or `[targets."<tier>/<label>"]` each, naming `framework`
+(unittest or pytest), `start_dir` and, optionally, `pattern`; the gate composes them, runs
+each alone under its key's tier with `e2e` excluded, and refuses a malformed entry before
+anything runs. A project that declares none keeps its one whole-suite gate. A declared unittest suite runs as a unittest
 discover script over its `<dir>/<tier>` as that tier's verb, without a top-level directory, so a
 test module imports the project's own test package and never puts its own directory on `sys.path`.
+
+`pre-merge-gate --scope` runs only the declared suites the change's `[gate.scope]` map selects,
+each on its own and without coverage, stating the answer as `scopeSelection`; a full gate states
+what it would select as `wouldScope` when the project declares the map. A gate whose only run
+fails answers `ok: false` (`gate-suite-failed`, or `gate-suite-unreported` for a run filed with
+no counts), its exit unchanged. `--hermetic` runs the tests inside an unprivileged user and
+network namespace (loopback only), with an empty `HOME`.
 
 ## Coverage
 

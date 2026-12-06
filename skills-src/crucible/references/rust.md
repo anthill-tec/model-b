@@ -16,3 +16,9 @@ Model B deltas only:
   installed client (see the `crucible` skill).
 - Agent naming: `CR-<ACRONYM>-NNN-<cycle id>-<ROLE>` for TDD-role agents;
   `<agent-type>-<project>` for orchestrators. Pass `--agent` explicitly.
+- Tier verbs: `unit` runs the lib, bin and proc-macro tests and
+  `integration` only the `tests/` targets; a declared `[profile.unit]` or
+  `[profile.integration]` runs instead, and an explicit `--profile` against it
+  is refused. `e2e` runs only with a declared tier (`tier-run-undeclared`
+  without one) and takes no `--profile`. A selection that lists no test is
+  refused (`tier-selection-empty`).

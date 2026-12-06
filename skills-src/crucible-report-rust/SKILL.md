@@ -82,6 +82,20 @@ python3 ~/.crucible/clients/rust-crucible.py check --crate <crate> --agent CR-<A
 
 Runs a cargo compile check and ingests stderr as rustc compile errors when it fails.
 
+### The tier verbs
+
+```bash
+python3 ~/.crucible/clients/rust-crucible.py unit --crate <crate> --agent CR-<ACRONYM>-<n>-<cycle>-GREEN
+python3 ~/.crucible/clients/rust-crucible.py integration --crate <crate> --agent CR-<ACRONYM>-<n>-<cycle>-GREEN
+```
+
+`unit` runs the crate's lib, bin and proc-macro tests, and `integration` only its
+`tests/` targets. A declared `[profile.unit]` or `[profile.integration]` in
+`.config/nextest.toml` runs instead, and an explicit `--profile` against it is
+refused. `e2e` runs only with a declared tier (`tier-run-undeclared` without
+one) and takes no `--profile`. A selection that lists no test is refused
+(`tier-selection-empty`).
+
 ### 4. The pre-merge gate (orchestrator only)
 
 `pre-merge-gate` runs fail-fast lint → unit-check → `workspace-regression` with
@@ -89,7 +103,15 @@ coverage. Its first stage is `stage: "lint"` (formerly `clippy`): the project's
 `[lint]` table, else `cargo clippy --workspace --all-targets --all-features -- -D
 warnings`; a failing lint stage aborts the gate with `lint-gate-abort`.
 `--skip-lint` skips it (`--skip-clippy` is its alias). Read the envelope's
-`passed=`/`failed=` counts, never the exit code alone.
+`passed=`/`failed=` counts, never the exit code alone: a gate whose only run
+fails answers `ok: false` (`gate-suite-failed`, or `gate-suite-unreported` for
+a run filed with no counts) while its exit is unchanged. `--scope` runs only the
+declared suites the change's `[gate.scope]` map selects (with no map, each suite
+narrowed to the crates the change reaches), each on its own and without
+coverage, stating the answer as `scopeSelection`; a full gate states what it
+would select as `wouldScope` when the project declares the map. `--hermetic`
+runs the tests inside an unprivileged user and network namespace (loopback
+only), with an empty `HOME`.
 
 ### Quick Reference
 
