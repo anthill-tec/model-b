@@ -56,7 +56,7 @@
 
 ## Report EVERY run
 - RED and GREEN, every single one — no exceptions. An unreported RED reads as "skipped TDD."
-- If a run's output is truncated, the envelope is read whole from the file the harness names, and failure detail from the report file (junit / lcov / surefire) or the `--log` file. The run is never re-run.
+- If a run's output is truncated, the envelope is read whole from the file the harness names, and failure detail from the `--log` file or the run's report file (a JUnit report where the runner writes one — a pytest run does, a python unittest run, streamed through the client's own runner, does not — lcov or surefire). The run is never re-run.
 
 ## Scope discipline
 - ONE class/module/file at a time; test after each; GREEN before moving on.

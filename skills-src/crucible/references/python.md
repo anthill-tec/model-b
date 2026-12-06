@@ -15,13 +15,22 @@ Model B deltas only:
 - Agent naming: `CR-<ACRONYM>-NNN-<cycle id>-<ROLE>` for TDD-role agents;
   `<agent-type>-<project>` for orchestrators. Pass `--agent` and
   `--project-dir` explicitly.
-- Coverage: pass `--cov-source` to `regression --coverage` and
-  `pre-merge-gate`, naming the project's own packages and directories, because
-  the client's default names Crucible's own (`crucible_axi,clients`).
+- Runner: a unittest run streams its results through the client's own runner,
+  which sends them to the board as it works: it writes no `TEST-*.xml` report
+  and prints no `ingest junit:` line. A pytest project declares
+  `[python] runner = "pytest"` in its `crucible.toml`; a pytest run still
+  writes its JUnit report, which the client sends with the run.
+- Tier dispatch: the gate runs a unittest discover script over
+  `<dir>/<tier>` as that tier's verb, without a top-level directory, so a test
+  module imports the project's own test package and never puts its own
+  directory on `sys.path`.
+- Coverage: the client's default coverage source is the project's coverage
+  config (`[tool.coverage.run]` in `pyproject.toml`, or `.coveragerc`); with
+  nothing declared there it measures the project root and warns
+  `coverage-source-undeclared`.
 - Subprocesses: scripts the tests run as subprocesses are measured only with
-  coverage.py 7.10 or later and `patch = ["subprocess"]` in the project's
+  coverage.py 7.14 or later and `patch = ["subprocess"]` in the project's
   coverage config, and only in a child whose interpreter has coverage.py and
   inherits the environment.
-- Stale data: remove the reports directory's `.coverage` and every
-  `.coverage.*` before a coverage run, because a stale data file is merged into
-  the next run's figures.
+- Stale data: the client erases the previous run's coverage data itself
+  before a coverage run.
