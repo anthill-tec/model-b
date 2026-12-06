@@ -5,7 +5,10 @@
 the full verb surface (universal verbs + the plan verbs `plan-file`,
 `cycle-activate`/`cycle-done`, `cr-close`), endpoint routing, and report
 locations live THERE. `bun-crucible.py` is the REFERENCE IMPLEMENTATION for
-the V2 client API. Read the bundle before running anything.
+the V2 client API. Read the bundle before running anything. A project declares
+each script's record in its `crucible.targets` entry in `package.json`; the entry
+marked `"test": true` is what `test` and `regression` run, else Bun's own test
+runner.
 
 Model B deltas only:
 

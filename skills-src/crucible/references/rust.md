@@ -3,8 +3,11 @@
 **Authority:** the Model-B-owned bundled skill `crucible-report-rust`
 (`skills-src/crucible-report-rust/`, deployed by the modelb-axi installer) —
 the full verb surface (`test --crate`, `regression-ingest`,
-`workspace-regression`, `clippy`, gates), endpoint routing, and report
-locations live THERE. Read it before running anything.
+`workspace-regression`, `clippy`, gates — the pre-merge gate's first stage is
+`stage: "lint"`, aborting with `lint-gate-abort`, skipped by `--skip-lint`
+(`--skip-clippy` its alias)), endpoint routing, and report locations live
+THERE. Every run streams through cargo-nextest 0.9.130 or later. Read it before
+running anything.
 
 Model B deltas only:
 

@@ -60,5 +60,5 @@ Worker-orchestrator-only rules. Read COMMON + TRACK. (Coordinator rules → MAIN
 - Meta-test path-string audit before any test-file delete/move (`[[test]]` entries, allowlists, structure-gates, `include_str!` gates); DELETE the file — never leave a 0-test tombstone.
 - A phase is accepted from the agent's report, its ingested run and its commit range (`<base>..<head>`) — agents commit the code they write; nothing is re-run between phases.
 - A defect → dispatch a fix-agent, never self-edit.
-- Gate re-homed test modules plain `#[cfg(test)]` (avoid the over-gate → clippy-gate trap); budget a clippy gate-fix cycle.
+- Gate re-homed test modules plain `#[cfg(test)]` (avoid the over-gate → the gate's `lint` stage trap, `lint-gate-abort`, clippy by default for rust); budget a lint-stage fix cycle.
 - A grep-gate firing → fix the GATE/gating, never rewrite test bodies to dodge it.

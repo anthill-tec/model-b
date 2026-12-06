@@ -116,7 +116,6 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 - **Your own runs** — a baseline, the pre-merge gate's empty-`HOME` run, a run under another interpreter through the client's `--python` — are client runs.
 - **A client gap** an agent reports (a runner the client cannot drive) is raised with Crucible; a brief you write never tells an agent to work around it.
 - **The escape hatch** — a blocking hook's `ALLOW_RAW_<RUNNER>=1` — is used only with your explicit approval.
-- **Two client gaps are known:** the python client drives unittest only (a pytest project), and `bun-crucible.py test` takes no test-name filter (a one-test bun run).
 
 ## Every AXI envelope is read whole (NON-NEGOTIABLE)
 - **It covers the output of an AXI command:** the Crucible clients (`<stack>-crucible.py`), `sandesh`, `modelb-axi`, `worktree-flow.py`, `gh-axi`, `chrome-devtools-axi` and `lavish-axi`. The list is closed.

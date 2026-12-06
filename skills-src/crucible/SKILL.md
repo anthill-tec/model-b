@@ -42,9 +42,6 @@ says so and proposes one to Crucible.
   never followed.
 - **The escape hatch** — a blocking hook's `ALLOW_RAW_<RUNNER>=1` — is used only
   with the orchestrator's approval.
-- **Two client gaps are known:** the python client drives unittest only (a
-  pytest project), and `bun-crucible.py test` takes no test-name filter (a
-  one-test bun run). Meeting either is a client gap: raise it.
 - `register --agent <id> --role <ROLE>` FIRST — before reading or running
   anything, and with `--cycle <cycleId>` bound in the same call when your role
   is a TDD role. `--role` is the ONE argparse-required flag; its values are

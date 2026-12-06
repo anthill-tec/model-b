@@ -52,9 +52,10 @@ block every shell call.
 The block reason (CR-MDB-062 §S4) names the client listed in Crucible's
 manifest `~/.crucible/crucible-clients.json` —
 `~/.crucible/clients/python-crucible.py`, installed by Crucible's own installer —
-with its `test`, `check` and `regression` verbs, its client gap (a pytest
-project), and the `ALLOW_RAW_PYTHON=1` escape hatch, used only with the
-orchestrator's approval.
+with its `test`, `check` and `regression` verbs and the `ALLOW_RAW_PYTHON=1`
+escape hatch, used only with the orchestrator's approval. It states no client gap
+as known (CR-MDB-108 §S10): a project declaring `[python] runner = "pytest"` in
+its `crucible.toml` runs pytest through the same client.
 """
 
 import fnmatch
@@ -119,8 +120,9 @@ _WRAPPER = re.compile(
 
 REASON = """⛔ BLOCKED: a direct python test run (`python -m unittest` / `pytest` / `python -m xmlrunner` / `coverage run` / a test file run directly) is not allowed in a python project.
 
-Run it through Crucible's client instead — it runs the same unittest discovery AND
-ingests the results under your agent id. The client is listed in Crucible's manifest
+Run it through Crucible's client instead — it runs the project's tests (unittest, or
+pytest where `crucible.toml` declares `[python] runner = "pytest"`) AND ingests the
+results under your agent id. The client is listed in Crucible's manifest
 `~/.crucible/crucible-clients.json`; register first if you have not:
   • One module, class or method (dotted targets; omit --tests to discover):
       python3 ~/.crucible/clients/python-crucible.py test --tests <tests.test_x[.Cls[.test_y]]> --agent <id>
@@ -128,9 +130,6 @@ ingests the results under your agent id. The client is listed in Crucible's mani
       python3 ~/.crucible/clients/python-crucible.py check [--paths <dir> ...] --agent <id>
   • Full regression with coverage (pre-merge gate):
       python3 ~/.crucible/clients/python-crucible.py regression --coverage --agent <id>
-
-Client gap: the client drives unittest only, so a pytest project is not served by it —
-raise that with the orchestrator rather than working around it.
 
 Escape hatch, used only with the orchestrator's approval: prefix the command with
 ALLOW_RAW_PYTHON=1, e.g. ALLOW_RAW_PYTHON=1 python3 -m pytest -x"""
