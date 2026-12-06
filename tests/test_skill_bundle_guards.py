@@ -334,6 +334,8 @@ TIER_RE = re.compile(r"\btier\b", re.IGNORECASE)
 # The previous 17-entry list was hand-picked from this CR's prose and missed
 # `cr-plan`, which skills-src/memory-templates/rust-orchestration.md's CR-typing
 # bullet uses.
+# MIGRATED at CR-MDB-108 §S9 (§S5): 49 -> 54, the union of the installed 0.5.0 clients'
+# lists, which add `lint`, `project-create`, `release-notes`, `run` and `runs` on all five.
 # `gate-report` is listed because it EXISTS; naming it as the gate verb is a
 # separate prohibition, owned by tests/test_client_verb_sweep.py.
 CLIENT_VERBS = (
@@ -363,6 +365,7 @@ CLIENT_VERBS = (
     "history",
     "integration",
     "landings",
+    "lint",
     "milestone",
     "module",
     "next",
@@ -370,13 +373,17 @@ CLIENT_VERBS = (
     "plan-file",
     "plans",
     "pre-merge-gate",
+    "project-create",
     "project-meta",
     "queue",
     "queue-file",
     "register",
     "regression",
     "regression-ingest",
+    "release-notes",
     "release-propose",
+    "run",
+    "runs",
     "smoke-test",
     "status",
     "stop",
@@ -1326,8 +1333,12 @@ class BundleEndpointTierAndVerbTest(unittest.TestCase):
             ("- Run `cr-plan --cr <id> --points 3 --agent <id>`.\n", []),
             ("- Run `cr-plan --cr <id> --pointz 3 --agent <id>`.\n",
              [(k, "cr-plan", "--pointz") for k in CLIENT_KEYS]),
-            # rust `regression` takes no --cycle; a stack-neutral example bites for rust only.
-            ("- File it with `regression --cycle <id>`.\n", [("rust", "regression", "--cycle")]),
+            # MIGRATED at CR-MDB-108 §S9: the 0.5.0 rust `regression` takes --cycle, so the
+            # example holds on all five; the one-client proof moves to python's own --start-dir,
+            # which a stack-neutral example bites on for the four other clients.
+            ("- File it with `regression --cycle <id>`.\n", []),
+            ("- File it with `regression --start-dir tests`.\n",
+             [(k, "regression", "--start-dir") for k in CLIENT_KEYS if k != "python"]),
             # --log is absent on pre-merge-gate for arduino, mvn and rust.
             ("- Run `pre-merge-gate --log out.txt`.\n",
              [(k, "pre-merge-gate", "--log") for k in ("arduino", "mvn", "rust")]),
@@ -1338,8 +1349,10 @@ class BundleEndpointTierAndVerbTest(unittest.TestCase):
             ("- `test --crate <c>`\n",
              [(k, "test", "--crate") for k in CLIENT_KEYS if k != "rust"]),
             # A client named by the span itself wins.
-            ("```bash\npython3 rust-crucible.py regression --cycle 9 --agent X\n```\n",
-             [("rust", "regression", "--cycle")]),
+            # MIGRATED at CR-MDB-108 §S9: was rust `regression --cycle`, which 0.5.0 takes.
+            ("```bash\npython3 rust-crucible.py regression --cycle 9 --agent X\n```\n", []),
+            ("```bash\npython3 rust-crucible.py regression --start-dir t --agent X\n```\n",
+             [("rust", "regression", "--start-dir")]),
             # Prose and non-verb spans are not invocations.
             ("- Pass `--release <label>` to `no-mistakes axi run --skip`.\n", []),
             # CR-MDB-095 §S3.6 (§S4.10): no-mistakes' own `abort` is not the client's verb, so

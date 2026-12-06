@@ -8,10 +8,13 @@ Class map:
 
 - ``CoverageConfigTest`` — §S1: ``pyproject.toml`` parses, its ``[tool.coverage.run]`` is exactly
   §S1's ``source`` (in order) and ``patch``, its ``[tool.coverage.report]`` exactly §S1's ``omit``.
-- ``CovSourceDetectorTest`` / ``AgentsMdCovSourceTest`` — §S1: every coverage command
-  ``AGENTS.md`` shows (``python-crucible.py regression --coverage`` or ``pre-merge-gate``, fenced or
-  in a code span) carries a ``--cov-source`` whose value, split on ``,``, is ``source`` in order;
-  proved on synthetic text first (:func:`cov_source_findings`).
+- ``CovSourceDetectorTest`` / ``AgentsMdCovSourceTest`` — §S1, REVERSED at CR-MDB-108 §S8
+  (CR-CRU-192; user 2026-11-30): ``AGENTS.md`` still shows a coverage command
+  (``python-crucible.py regression --coverage`` or ``pre-merge-gate``), and no command it shows
+  (fenced, or a code span that is more than the bare flag) passes ``--cov-source`` — the 0.5.0
+  client's default source is the project's ``[tool.coverage.run]``, which stays exactly §S1's
+  ``source``. Was: every coverage command carries ``--cov-source`` naming ``source`` in order.
+  Proved on synthetic text first (:func:`cov_source_findings`).
 - ``CoverageCheckTableTest``, ``CoverageCheckMissingFilesTest``, ``CoverageCheckVerdictTest``,
   ``CoverageCheckErrorTest``, ``CoverageCheckWritesNothingTest`` — §S2: ``tools/coverage-check.py``
   driven as a subprocess from a temp project root holding a synthetic ``pyproject.toml``, lcov and
@@ -20,6 +23,11 @@ Class map:
   is ``#!/usr/bin/env python3``.
 - ``GateStepsDetectorTest`` / ``AgentsMdGateStepsTest`` — §S3: ``AGENTS.md``'s Testing & QA states
   the gate's steps (:data:`GATE_CHECKS`); proved on synthetic text first, each element alone.
+  REVERSED at CR-MDB-108 §S8: :data:`STEP_1` (was: a step removes ``.coverage`` and
+  ``.coverage.*`` before the gate run) now requires that no unit hand-erases the coverage data,
+  the client erasing it itself; :data:`STEP_2` (was: the gate run carries ``--cov-source``) and
+  :data:`REGRESSION_EXAMPLE` (was: the example carries ``--cov-source``) now require its
+  absence. The other elements, the 0.5.0 statement aside (prose, reviewed, not tested), stand.
 - ``AgentsMdCoverageBaselineTest`` — §S3, the first figure (its format half): exactly one
   ``Coverage baseline:`` line, in Testing & QA, carrying ``<hit>/<found>``, and the tool parses it.
 - ``CloseOutBulletDetectorTest`` / ``AgentsMdCloseOutBulletTest`` — §S3, Workflow Rules: the
@@ -115,29 +123,30 @@ COVERAGE_COMMAND = re.compile(
     r"python-crucible\.py\s+(?:regression\b(?=.*\s--coverage(?![\w-]))|pre-merge-gate(?![\w-]))")
 #: ``--cov-source <value>`` or ``--cov-source=<value>``, the value bare or quoted.
 COV_SOURCE_FLAG = re.compile(r"\s--cov-source(?:\s+|=)(\"[^\"]*\"|'[^']*'|\S+)")
+#: ``--cov-source`` in any form, never a longer flag sharing its prefix (CR-MDB-108 §S8).
+COV_SOURCE_NAMED = re.compile(r"(?<![\w-])--cov-source(?![\w-])")
 
 
-def cov_source_findings(text: str, source) -> list[str]:
-    """§S1: what the coverage commands of ``text`` (an ``AGENTS.md``) get wrong — none shown, one
-    with no ``--cov-source``, or one whose value split on ``,`` is not ``source`` in order."""
-    runs = [c for c in _commands(text) if COVERAGE_COMMAND.search(c)]
-    if not runs:
-        return ["no coverage command"]
-    out = []
-    for run in runs:
-        match = COV_SOURCE_FLAG.search(run)
-        if match is None:
-            out.append(f"no --cov-source: {run}")
-        elif match.group(1).strip("\"'").split(",") != list(source):
-            out.append(f"--cov-source is not the [tool.coverage.run] source: {run}")
+def cov_source_findings(text: str) -> list[str]:
+    """§S1, REVERSED at CR-MDB-108 §S8: what the commands of ``text`` (an ``AGENTS.md``) get
+    wrong — no coverage command shown, or a command passing ``--cov-source`` (a code span that
+    is the bare flag alone names it, and passes nothing)."""
+    commands = _commands(text)
+    out = [] if any(COVERAGE_COMMAND.search(c) for c in commands) else ["no coverage command"]
+    out += [f"--cov-source passed: {c}" for c in commands
+            if COV_SOURCE_NAMED.search(c) and c.strip() != "--cov-source"]
     return out
 
 
 # ----------------------------------------------------------------- §S3 checks ----
 
-STEP_1 = "step 1 removes test-reports/vidushi-mdb/.coverage and .coverage.* before the gate run"
-STEP_2 = ("step 2 runs pre-merge-gate with --cov-source, --agent vidushi-mdb, --cycle, --log and "
-          "MODELB_HOME, XDG_DATA_HOME and PI_CODING_AGENT_DIR")
+# REVERSED at CR-MDB-108 §S8: was "step 1 removes test-reports/vidushi-mdb/.coverage and
+# .coverage.* before the gate run".
+STEP_1 = ("no step hand-erases test-reports/vidushi-mdb/.coverage or .coverage.* (the client "
+          "erases stale data itself)")
+# REVERSED at CR-MDB-108 §S8: was "step 2 runs pre-merge-gate with --cov-source, …".
+STEP_2 = ("the gate run is pre-merge-gate with no --cov-source, with --agent vidushi-mdb, --cycle, "
+          "--log and MODELB_HOME, XDG_DATA_HOME and PI_CODING_AGENT_DIR")
 STEP_3 = "the empty-HOME and clean-runner runs stay test runs"
 STEP_4 = ("step 4 runs python3 tools/coverage-check.py test-reports/vidushi-mdb/coverage.lcov "
           "against the branch's AGENTS.md")
@@ -145,13 +154,23 @@ STEP_5 = "a drop needs the user's explicit approval"
 STEP_6 = "the orchestrator records the total on the Coverage baseline: line in the status-flip commit"
 POST_MERGE = "the post-merge develop gate is a coverage run"
 BASELINE_LINE = "a Coverage baseline: line carrying <hit>/<found> in Testing & QA"
-REGRESSION_EXAMPLE = "the regression --coverage example carries --cov-source after --coverage"
+# REVERSED at CR-MDB-108 §S8: was "the regression --coverage example carries --cov-source after
+# --coverage".
+REGRESSION_EXAMPLE = "the regression --coverage example is shown and passes no --cov-source"
 FULL_SUITE_TEST = "a full-suite test command is still shown"
 
 GATE_COMMAND = re.compile(r"python-crucible\.py\s+pre-merge-gate(?![\w-])")
 REMOVAL = (re.compile(r"test-reports/vidushi-mdb/\.coverage(?![\w.*])"),
            re.compile(r"\.coverage\.\*"),
            re.compile(r"(?<![\w-])(?:rm|remove[sd]?|delete[sd]?)(?![\w-])"))
+#: CR-MDB-108 §S8 — a hand-erase of the coverage data: one unit naming a ``.coverage`` data file
+#: (the file or its ``.coverage.*`` glob, never ``[tool.coverage.run]`` or ``coverage.lcov``) and a
+#: removal verb, unless the client is the one that removes it (:data:`CLIENTS_OWN_ERASE`).
+ERASE_VERB = r"(?:rm|remove[sd]?|delete[sd]?|erase[sd]?|clear(?:s|ed)?)"
+HAND_ERASE = (re.compile(r"(?<![\w.])\.coverage(?![\w])"),
+              re.compile(r"(?<![\w-])" + ERASE_VERB + r"(?![\w-])"))
+CLIENTS_OWN_ERASE = re.compile(r"\bitself\b|\bby the client\b|\bthe client\b[^.;]{0,20}\b" + ERASE_VERB
+                               + r"\b")
 CHECK_COMMAND = re.compile(
     r"^python3 tools/coverage-check\.py test-reports/vidushi-mdb/coverage\.lcov"
     r"(?: --baseline (?:\./)?AGENTS\.md)?$")
@@ -163,21 +182,17 @@ def testing_section(text: str) -> str:
     return md_section(text, "## Testing & QA")
 
 
-def _first_index(items, predicate) -> int | None:
-    return next((i for i, item in enumerate(items) if predicate(item)), None)
-
-
-def _removes_before_the_run(section: str) -> bool:
-    raw = units(section)
-    removal = _first_index(raw, lambda u: all(rx.search(_flat(u)) for rx in REMOVAL))
-    gate = _first_index(raw, lambda u: GATE_COMMAND.search(u) is not None)
-    return removal is not None and gate is not None and removal < gate
+def _no_hand_erase(section: str) -> bool:
+    """CR-MDB-108 §S8 (REVERSED from "a removal before the gate run"): no unit of ``section``,
+    before or after the gate run, hand-erases the coverage data."""
+    return not any(all(rx.search(u) for rx in HAND_ERASE) and not CLIENTS_OWN_ERASE.search(u)
+                   for u in map(_flat, units(section)))
 
 
 def _gate_command_complete(section: str) -> bool:
     def complete(cmd: str) -> bool:
         return (GATE_COMMAND.search(cmd) is not None
-                and COV_SOURCE_FLAG.search(cmd) is not None
+                and COV_SOURCE_NAMED.search(cmd) is None
                 and re.search(r"\s--agent\s+vidushi-mdb(?![\w-])", cmd) is not None
                 and re.search(r"\s--cycle(?:\s+|=)\S", cmd) is not None
                 and re.search(r"\s--log(?:\s+|=)\S", cmd) is not None
@@ -228,8 +243,9 @@ def _baseline_line_in_testing(section: str) -> bool:
 
 
 def _regression_example(section: str) -> bool:
-    return any(re.search(r"python-crucible\.py\s+regression\s.*--coverage(?![\w-]).*\s--cov-source"
-                         r"(?:\s+|=)\S", c) for c in _fenced_commands(section))
+    examples = [c for c in _fenced_commands(section)
+                if re.search(r"python-crucible\.py\s+regression\s.*--coverage(?![\w-])", c)]
+    return bool(examples) and not any(COV_SOURCE_NAMED.search(c) for c in examples)
 
 
 def _full_suite_test_shown(section: str) -> bool:
@@ -239,7 +255,7 @@ def _full_suite_test_shown(section: str) -> bool:
 #: §S3 — each element of the gate ``AGENTS.md``'s Testing & QA states, as ``(name, check)``; a
 #: check takes the Testing & QA section.
 GATE_CHECKS = (
-    (STEP_1, _removes_before_the_run),
+    (STEP_1, _no_hand_erase),
     (STEP_2, _gate_command_complete),
     (STEP_3, _other_runs_stay_test_runs),
     (STEP_4, _check_against_the_branch),
@@ -323,7 +339,8 @@ GOOD_IMPORTANT = (
     "- `pyproject.toml` — hatchling; " + FORCE_INCLUDE_SENTENCE + "\n"
     "- `pyproject.toml`'s `[tool.coverage.run]` (`source`, `patch`) and `[tool.coverage.report]` "
     "(`omit`) — the config every coverage run measures under.\n\n")
-GOOD_TESTING = (
+#: The 0.4.0 Testing & QA, as CR-MDB-073 §S3 required it — kept for the detectors' proofs only.
+OLD_TESTING = (
     "## Testing & QA\n\nPure **`unittest`**.\n\n```bash\n"
     "python3 ~/.crucible/clients/python-crucible.py test --tests tests.test_hooks --agent X  # one module\n"
     "python3 ~/.crucible/clients/python-crucible.py test --agent vidushi-mdb --log /tmp/full.log  # full suite\n"
@@ -347,6 +364,29 @@ GOOD_TESTING = (
     "close-out's docs-only status-flip commit.\n\n"
     "- **When develop moves before the merge,** the post-merge develop gate is a coverage run, run "
     "as steps 1–2.\n\n")
+#: CR-MDB-108 §S8 — a synthetic sample of the 0.5.0 procedure, for the detectors' proofs only (no
+#: pin of prose): no hand-erase step, and no ``--cov-source`` on the example or the gate run.
+GOOD_TESTING = (
+    "## Testing & QA\n\nPure **`unittest`**.\n\n```bash\n"
+    "python3 ~/.crucible/clients/python-crucible.py test --tests tests.test_hooks --agent X  # one module\n"
+    "python3 ~/.crucible/clients/python-crucible.py test --agent vidushi-mdb --log /tmp/full.log  # full suite\n"
+    "env HOME=\"$(mktemp -d)\" python3 ~/.crucible/clients/python-crucible.py test --agent vidushi-mdb  # empty HOME\n"
+    "python3 ~/.crucible/clients/python-crucible.py regression --coverage \\\n"
+    "  --agent vidushi-mdb --project-dir \"$PWD\"\n"
+    "```\n\n"
+    "Coverage baseline: 4188/6121 lines (68.4%), measured under the `[tool.coverage]` config.\n\n"
+    "Model B's pre-merge gate, in order:\n\n"
+    "1. **The real-`HOME` run:** `env MODELB_HOME=\"$(mktemp -d)\" XDG_DATA_HOME=\"$(mktemp -d)\" "
+    "PI_CODING_AGENT_DIR=\"$(mktemp -d)\" python3 ~/.crucible/clients/python-crucible.py "
+    "pre-merge-gate --agent vidushi-mdb --cycle <last cycle> --log /tmp/gate.log`.\n"
+    "2. **The other two runs:** the empty-`HOME` run and the clean-runner run stay `test` runs.\n"
+    "3. **The check:** `python3 tools/coverage-check.py test-reports/vidushi-mdb/coverage.lcov` runs "
+    "against the branch's `AGENTS.md`; its table goes into the merge sign-off.\n"
+    "4. **A drop** (exit 1) needs the user's explicit approval at sign-off.\n"
+    "5. **The orchestrator records the new total** on the `Coverage baseline:` line, in the "
+    "close-out's docs-only status-flip commit.\n\n"
+    "- **When develop moves before the merge,** the post-merge develop gate is a coverage run, run "
+    "as step 1.\n\n")
 GOOD_RULES = (
     "## Workflow Rules (Model B, solo)\n\n"
     "- Close-out order (`orchestration-common.md` § Close-out): merge `develop` into the feature "
@@ -356,6 +396,7 @@ GOOD_RULES = (
     "together, the branch's last commit; the merge; `cr-close`.\n")
 GOOD_AGENTS = ("# Repository Guidelines\n\n" + GOOD_KEY_DIRS + GOOD_DEV + GOOD_IMPORTANT
                + GOOD_TESTING + GOOD_RULES)
+OLD_AGENTS = GOOD_AGENTS.replace(GOOD_TESTING, OLD_TESTING)
 
 
 # ------------------------------------------------------------------- §S1 ----
@@ -384,44 +425,64 @@ class CoverageConfigTest(unittest.TestCase):
 
 
 class CovSourceDetectorTest(unittest.TestCase):
-    """§S1 — :func:`cov_source_findings`, both ways on synthetic text."""
+    """§S1, REVERSED at CR-MDB-108 §S8 — :func:`cov_source_findings`, both ways on synthetic
+    text."""
 
     def test_the_conforming_text_passes(self):
-        self.assertEqual(cov_source_findings(GOOD_AGENTS, SOURCE), [])
+        self.assertEqual(cov_source_findings(GOOD_AGENTS), [])
 
-    def test_todays_regression_example_without_cov_source_is_a_finding(self):
-        todays = GOOD_AGENTS.replace(" --cov-source " + COV_SOURCE + " \\\n", " \\\n")
-        self.assertEqual(len(cov_source_findings(todays, SOURCE)), 1)
-        self.assertTrue(cov_source_findings(todays, SOURCE)[0].startswith("no --cov-source: "))
+    def test_the_0_4_0_text_passes_cov_source_in_the_example_and_the_gate_run(self):
+        found = cov_source_findings(OLD_AGENTS)
+        self.assertEqual(len(found), 2, found)
+        self.assertEqual([f.split(": ", 1)[0] for f in found], ["--cov-source passed"] * 2)
+        self.assertIn("regression --coverage --cov-source " + COV_SOURCE, found[0])
+        self.assertIn("pre-merge-gate --cov-source " + COV_SOURCE, found[1])
 
-    def test_a_reordered_or_shorter_list_is_a_finding_in_a_code_span_too(self):
-        reordered = ",".join(reversed(SOURCE))
-        text = GOOD_AGENTS.replace(
-            "pre-merge-gate --cov-source " + COV_SOURCE, "pre-merge-gate --cov-source " + reordered)
-        self.assertEqual(len(cov_source_findings(text, SOURCE)), 1, "the code-span gate command")
-        shorter = GOOD_AGENTS.replace("--cov-source " + COV_SOURCE + " \\",
-                                      "--cov-source modelb_axi,scripts \\")
-        self.assertEqual(len(cov_source_findings(shorter, SOURCE)), 1, "the fenced example")
+    def test_each_command_passing_cov_source_bites_alone(self):
+        cases = (
+            ("the fenced example", "regression --coverage \\",
+             "regression --coverage --cov-source " + COV_SOURCE + " \\"),
+            ("the code-span gate run", "pre-merge-gate --agent",
+             "pre-merge-gate --cov-source " + COV_SOURCE + " --agent"),
+            ("the = form, quoted", "regression --coverage \\",
+             f"regression --coverage --cov-source=\"{COV_SOURCE}\" \\"),
+            ("a shorter list", "pre-merge-gate --agent", "pre-merge-gate --cov-source tools --agent"),
+            ("a command outside Testing & QA", "python3 generator/build.py --check\n",
+             "python3 generator/build.py --check\n"
+             "python3 ~/.crucible/clients/python-crucible.py regression --cov-source tools\n"),
+        )
+        for where, old, new in cases:
+            with self.subTest(where=where):
+                self.assertEqual(GOOD_AGENTS.count(old), 1, old)
+                found = cov_source_findings(GOOD_AGENTS.replace(old, new))
+                self.assertEqual(len(found), 1, found)
+                self.assertTrue(found[0].startswith("--cov-source passed: "), found)
 
-    def test_a_quoted_or_equals_value_counts(self):
-        text = GOOD_AGENTS.replace("--cov-source " + COV_SOURCE + " \\",
-                                   f"--cov-source=\"{COV_SOURCE}\" \\")
-        self.assertEqual(cov_source_findings(text, SOURCE), [])
+    def test_the_bare_flag_named_in_prose_passes_nothing(self):
+        text = GOOD_AGENTS + "\nThe gate run takes no `--cov-source` from this project.\n"
+        self.assertEqual(cov_source_findings(text), [])
+
+    def test_a_flag_sharing_the_prefix_is_not_cov_source(self):
+        text = GOOD_AGENTS.replace("pre-merge-gate --agent", "pre-merge-gate --cov-sources-from x --agent")
+        self.assertNotEqual(text, GOOD_AGENTS)
+        self.assertEqual(cov_source_findings(text), [])
 
     def test_text_with_no_coverage_command_is_a_finding(self):
-        self.assertEqual(cov_source_findings("# Nothing\n\n```bash\nls\n```\n", SOURCE),
+        self.assertEqual(cov_source_findings("# Nothing\n\n```bash\nls\n```\n"),
                          ["no coverage command"])
 
 
 class AgentsMdCovSourceTest(unittest.TestCase):
-    """§S1 — every coverage command in the real ``AGENTS.md`` names ``source`` as
-    ``--cov-source``."""
+    """§S1, REVERSED at CR-MDB-108 §S8 — the real ``AGENTS.md`` shows a coverage command, and no
+    command it shows passes ``--cov-source``: the client's default is ``[tool.coverage.run]``."""
 
-    def test_every_coverage_command_in_agents_md_passes_the_source_list_as_cov_source(self):
+    # REVERSED at CR-MDB-108 §S8: was
+    # test_every_coverage_command_in_agents_md_passes_the_source_list_as_cov_source.
+    def test_no_command_in_agents_md_passes_cov_source_the_source_list_staying_in_pyproject(self):
         with PYPROJECT.open("rb") as fh:
             source = tomllib.load(fh).get("tool", {}).get("coverage", {}).get("run", {}).get("source")
-        self.assertEqual(source, SOURCE, "precondition: §S1's source list")
-        self.assertEqual(cov_source_findings(AGENTS_MD.read_text(encoding="utf-8"), SOURCE), [])
+        self.assertEqual(source, SOURCE, "precondition: §S1's source list, the client's default")
+        self.assertEqual(cov_source_findings(AGENTS_MD.read_text(encoding="utf-8")), [])
 
 
 # ------------------------------------------------------------------- §S2 ----
@@ -778,22 +839,34 @@ class GateStepsDetectorTest(unittest.TestCase):
     def test_the_conforming_text_passes(self):
         self.assertEqual(gate_findings(GOOD_AGENTS), [])
 
-    def test_todays_testing_section_lacks_every_gate_element_but_the_full_suite_run(self):
-        todays = GOOD_AGENTS.split("Coverage baseline:")[0].replace(
-            " --cov-source " + COV_SOURCE, "") + GOOD_RULES
+    def test_the_0_4_0_testing_section_is_reported_for_its_hand_erase_and_cov_source(self):
+        """CR-MDB-108 §S8: the procedure CR-MDB-073 §S3 required is now three findings."""
+        self.assertEqual(gate_findings(OLD_AGENTS), [STEP_1, STEP_2, REGRESSION_EXAMPLE])
+
+    def test_a_testing_section_with_no_gate_lacks_every_required_element(self):
+        todays = GOOD_AGENTS.split("Coverage baseline:")[0] + GOOD_RULES
         self.assertEqual(gate_findings(todays),
-                         [name for name, _check in GATE_CHECKS if name != FULL_SUITE_TEST])
+                         [name for name, _check in GATE_CHECKS
+                          if name not in (STEP_1, REGRESSION_EXAMPLE, FULL_SUITE_TEST)])
 
     def test_each_element_bites_alone(self):
         cases = (
-            (STEP_1, "Remove `test-reports/vidushi-mdb/.coverage` and every `.coverage.*`",
-             "Keep `test-reports/vidushi-mdb/.coverage` and every `.coverage.*`"),
-            (STEP_1, "every `.coverage.*` beside it", "the lcov beside it"),
+            # REVERSED at CR-MDB-108 §S8: a hand-erase anywhere in Testing & QA bites.
+            (STEP_1, "1. **The real-`HOME` run:**",
+             "1. **Clear the stale data.** Remove `test-reports/vidushi-mdb/.coverage` and every "
+             "`.coverage.*` beside it.\n2. **The real-`HOME` run:**"),
+            (STEP_1, "  --agent vidushi-mdb --project-dir \"$PWD\"\n",
+             "  --agent vidushi-mdb --project-dir \"$PWD\"\nrm -f test-reports/vidushi-mdb/.coverage*\n"),
+            (STEP_1, "- **When develop moves", "- Delete every `.coverage.*` first.\n- **When develop moves"),
+            (STEP_1, "- **When develop moves",
+             "- Erase the reports directory's `.coverage` after the run.\n- **When develop moves"),
             (STEP_2, " --cycle <last cycle>", ""),
             (STEP_2, " --log /tmp/gate.log", ""),
             (STEP_2, "--agent vidushi-mdb --cycle", "--agent someone --cycle"),
             (STEP_2, "PI_CODING_AGENT_DIR=\"$(mktemp -d)\" ", ""),
-            (STEP_2, "pre-merge-gate --cov-source " + COV_SOURCE, "pre-merge-gate"),
+            # REVERSED at CR-MDB-108 §S8: --cov-source on the gate run bites.
+            (STEP_2, "pre-merge-gate --agent", "pre-merge-gate --cov-source " + COV_SOURCE + " --agent"),
+            (STEP_2, "pre-merge-gate --agent", "pre-merge-gate --cov-source=tools --agent"),
             (STEP_3, "the clean-runner run stay `test` runs",
              "the clean-runner run become `pre-merge-gate` runs"),
             (STEP_4, "`python3 tools/coverage-check.py test-reports/vidushi-mdb/coverage.lcov` runs",
@@ -807,13 +880,15 @@ class GateStepsDetectorTest(unittest.TestCase):
             (BASELINE_LINE, "Coverage baseline: 4188/6121 lines", "Coverage baseline: unknown"),
             (BASELINE_LINE, "Coverage baseline: 4188/6121 lines", "- Coverage baseline: 4188/6121"),
             (BASELINE_LINE, "Coverage baseline: 4188/6121 lines", "Coverage baseline: 6121/4188"),
-            (REGRESSION_EXAMPLE, "regression --coverage --cov-source " + COV_SOURCE + " \\",
-             "regression --coverage \\"),
+            # REVERSED at CR-MDB-108 §S8: --cov-source on the example bites, and so does no example.
+            (REGRESSION_EXAMPLE, "regression --coverage \\",
+             "regression --coverage --cov-source " + COV_SOURCE + " \\"),
+            (REGRESSION_EXAMPLE, "regression --coverage \\", "regression \\"),
         )
         for name, old, new in cases:
-            with self.subTest(element=name, old=old):
+            with self.subTest(element=name, new=new[:70]):
                 self.assertEqual(GOOD_AGENTS.count(old), 1, old)
-                self.assertIn(name, gate_findings(GOOD_AGENTS.replace(old, new)))
+                self.assertEqual(gate_findings(GOOD_AGENTS.replace(old, new)), [name])
 
     def test_regression_and_gate_runs_do_not_replace_the_full_suite_test_command(self):
         text = GOOD_AGENTS.replace("test --agent vidushi-mdb --log /tmp/full.log  # full suite",
@@ -825,12 +900,17 @@ class GateStepsDetectorTest(unittest.TestCase):
         self.assertIn(FULL_SUITE_TEST, gate_findings(text),
                       "§S3: a pre-merge-gate or regression run does not replace the test command")
 
-    def test_the_removal_counts_only_before_the_gate_run(self):
-        step_1 = ("1. **Clear the stale data.** Remove `test-reports/vidushi-mdb/.coverage` and every "
-                  "`.coverage.*` beside it.\n")
-        moved = GOOD_AGENTS.replace(step_1, "1. **Start.**\n").replace(
-            "6. **The orchestrator", step_1.replace("1.", "7.", 1) + "6. **The orchestrator")
-        self.assertEqual(gate_findings(moved), [STEP_1])
+    # REVERSED at CR-MDB-108 §S8: was test_the_removal_counts_only_before_the_gate_run.
+    def test_the_clients_own_erase_and_the_other_coverage_files_are_not_a_hand_erase(self):
+        for said in ("- The client erases `.coverage` and every `.coverage.*` itself.\n",
+                     "- Stale `.coverage.*` data is removed by the client before each run.\n",
+                     "- Never delete `coverage.lcov`: the check reads it.\n",
+                     "- Do not remove `[tool.coverage.run]` from `pyproject.toml`.\n",
+                     "- The gate needs no hand-erase of `.coverage*`.\n"):
+            with self.subTest(said=said):
+                text = GOOD_AGENTS.replace("- **When develop moves", said + "- **When develop moves")
+                self.assertNotEqual(text, GOOD_AGENTS)
+                self.assertEqual(gate_findings(text), [])
 
     def test_a_baseline_line_outside_testing_and_qa_does_not_count(self):
         line = "Coverage baseline: 4188/6121 lines (68.4%), measured under the `[tool.coverage]` config.\n\n"
@@ -845,10 +925,13 @@ class AgentsMdGateStepsTest(unittest.TestCase):
     def setUpClass(cls):
         cls.findings = gate_findings(AGENTS_MD.read_text(encoding="utf-8"))
 
-    def test_step_1_removes_the_stale_coverage_data_before_the_run(self):
+    # REVERSED at CR-MDB-108 §S8: was test_step_1_removes_the_stale_coverage_data_before_the_run.
+    def test_no_step_hand_erases_the_coverage_data(self):
         self.assertNotIn(STEP_1, self.findings)
 
-    def test_step_2_runs_pre_merge_gate_with_cov_source_cycle_log_and_the_sandbox(self):
+    # REVERSED at CR-MDB-108 §S8: was
+    # test_step_2_runs_pre_merge_gate_with_cov_source_cycle_log_and_the_sandbox.
+    def test_the_gate_run_passes_no_cov_source_and_carries_cycle_log_and_the_sandbox(self):
         self.assertNotIn(STEP_2, self.findings)
 
     def test_the_empty_home_and_clean_runner_runs_stay_test_runs(self):
@@ -867,7 +950,8 @@ class AgentsMdGateStepsTest(unittest.TestCase):
     def test_the_post_merge_develop_gate_is_a_coverage_run(self):
         self.assertNotIn(POST_MERGE, self.findings)
 
-    def test_the_regression_coverage_example_carries_cov_source(self):
+    # REVERSED at CR-MDB-108 §S8: was test_the_regression_coverage_example_carries_cov_source.
+    def test_the_regression_coverage_example_passes_no_cov_source(self):
         self.assertNotIn(REGRESSION_EXAMPLE, self.findings)
 
     def test_a_full_suite_test_command_is_still_shown(self):
