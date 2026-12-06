@@ -16,7 +16,11 @@ hook, the java-stack skill with `quarkus.toml`, and `arduino.toml`), and §S11 b
 (`CR-MDB-108-SPEC-REVIEW`, 2026-12-06); its findings F1–F6 folded the same day with the user's rulings: §S11
 states only the client's `in-flight` answer (PRD D6); the prose criteria are reviewed, not tested, and RED adds no
 new prose pin (PRD D6, 2026-12-06); VERIFY runs the full suite until CR-MDB-083 merges; CR-MDB-084 and CR-MDB-087
-depend on this CR on the board.
+depend on this CR on the board. At cycle 334 (user, 2026-12-06): the re-rendered `generator/agents/python-*` are
+copied into the tracked `.pi/agents/python-*` and committed by path with them, an exception to `AGENTS.md`'s
+"never commit a change to them meanwhile" so `tests.test_client_run_rule`'s and
+`tests.test_axi_envelope_read_whole`'s byte-identity checks hold; `.pi/sol-pi.json` stays uncommitted and the
+untrack still waits for CR-MDB-094.
 **Type:** doc-sync (the released Crucible client surface)
 **Priority:** P1 — release 1.0.0, wave 2, the next CR after CR-MDB-095 (board-authoritative: read `queue`).
 **Depends on:** none on the board. Off the board: Crucible 0.5.0 installed locally (released 2026-12-06; 0.4.0
