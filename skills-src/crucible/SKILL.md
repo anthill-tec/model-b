@@ -16,16 +16,17 @@ says so and proposes one to Crucible.
 
 ## Connection — the board is project configuration
 
-- A client reads its board from `[client] url` (a full base URL) in the first
-  `crucible.toml` that exists and parses, in this order: the project's (at the
-  project root — `--project-dir`, else the client's project-dir variable
-  (python's `PY_CRUCIBLE_PROJECT_DIR`), else the git top level of the working
-  directory), the install's (beside `clients/`), the shipped one
-  (`http://localhost:3849`, the production board).
-- `[client]` is taken from that file only, so a project file without `[client]`
-  sends the client to the shipped default, whatever the install's file declares.
-  A Model B project's `crucible.toml` declares `[gate] skip` and no `[client]`,
-  so its board is the production board.
+- A client reaches the board that `[client] url` (a full base URL) names in the
+  first `crucible.toml` declaring a non-empty one, in this order: the project's
+  (at the project root — `--project-dir`, else the client's project-dir
+  variable (python's `PY_CRUCIBLE_PROJECT_DIR`), else the git top level of the
+  working directory), then the install's (beside `clients/`). A file that is
+  absent, does not parse or declares no `url` is passed over.
+- When neither declares one, a verb that must reach the board refuses to run
+  and sends nothing: there is no default board. A Model B project's
+  `crucible.toml` declares `[gate] skip` and no `[client]`, so its client
+  reaches the board the install's file declares, which Crucible's installer
+  writes.
 - No environment variable points a client at a board: to reach another board,
   name it in the project's own `crucible.toml`.
 
@@ -107,11 +108,8 @@ Clients are Crucible's installed, published clients —
 `~/.crucible/clients/<stack>-crucible.py`, the default location Crucible's own
 installer writes to and lists in `~/.crucible/crucible-clients.json`; run any
 client with `-h` for its own help. Model B does not ship, vendor or maintain
-them. Never run a client from a checkout of the Crucible project: a client reads
-the project's `crucible.toml` first and falls back to the `crucible.toml` beside
-its own location, and a checkout carries its own, so whenever the project has
-none a run from a checkout posts to that checkout's board while reporting the
-right project key.
+them. A project runs Crucible's installed clients, the ones
+`~/.crucible/crucible-clients.json` lists.
 
 ## Bundled per-stack docs — the authority (routing note)
 

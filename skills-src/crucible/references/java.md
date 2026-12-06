@@ -9,7 +9,7 @@ running anything.
 Model B deltas only:
 
 - Client: `~/.crucible/clients/mvn-crucible.py` — Crucible's installed
-  client, listed in `~/.crucible/crucible-clients.json`; never a checkout of
-  the Crucible project (see the `crucible` skill for why).
+  client, listed in `~/.crucible/crucible-clients.json`; a project runs the
+  installed client (see the `crucible` skill).
 - Agent naming: `CR-<ACRONYM>-NNN-<cycle id>-<ROLE>` for TDD-role agents;
   `<agent-type>-<project>` for orchestrators. Pass `--agent` explicitly.

@@ -10,8 +10,10 @@ metadata:
 
 Register and unregister are verbs of your stack's installed client,
 `~/.crucible/clients/<stack>-crucible.py`. The client reads the project key from
-the project's registry and the board from `[client] url` in `crucible.toml` (the
-`crucible` skill states the resolution), so no example here names either.
+the project's registry and the board from `[client] url` in the project's
+`crucible.toml`, then the install's, and refuses to run when neither declares
+one (the `crucible` skill states the resolution), so no example here names
+either.
 
 ## Register (first action, before any code work)
 
