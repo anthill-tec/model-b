@@ -7,7 +7,12 @@ CR-MDB-116, the gate's explicit coverage flags go). Pre-review: ran 2026-11-30 (
 findings P1–P5 and notes N1–N7 folded the same day, the code side (P1, P2) split out to CR-MDB-117 by the
 user's ruling. **Retargeted to Crucible 0.5.0 (user, 2026-12-06, on Crucible's #1839):** the 0.4.0 scope stands and
 §S11 adds the 0.5.0 deltas; the gap analysis re-measures against the installed 0.5.0 clients when the CR starts,
-and the pre-review re-runs on the added scope.
+and the pre-review re-runs on the added scope. **Gap analysis re-measured 2026-12-06 against the installed 0.5.0
+clients:** the baseline is unchanged (the three known `test_skill_bundle_guards` failures, 1 skip);
+`CLIENT_VERBS` lacks `lint`, `project-create`, `release-notes`, `run` and `runs`; no flag drift in any shipped
+surface; three shipped files describe tier behaviour 0.5.0 replaced and join §S11 (user, 2026-12-06: the mvn
+hook, the java-stack skill with `quarkus.toml`, and `arduino.toml`), and §S11 becomes its own cycle (user,
+2026-12-06). Points stay 13. Pre-review: due — 13 points, a hook, another project's surface.
 **Type:** doc-sync (the released Crucible client surface)
 **Priority:** P1 — release 1.0.0, wave 2, the next CR after CR-MDB-095 (board-authoritative: read `queue`).
 **Depends on:** none on the board. Off the board: Crucible 0.5.0 installed locally (released 2026-12-06; 0.4.0
@@ -125,7 +130,14 @@ notes and changelog were in hand. A smoke run of Model B's own suite on the 0.4.
    run whose reports hold no case, or only skipped ones, is refused; the scoped gate (`--scope`,
    `scopeSelection`, `wouldScope`) and `--hermetic` are described as the clients offer them. Adopting either
    in Model B's own briefs or gate stays with CR-MDB-114 and CR-MDB-115; `init`'s `[targets]` table is
-   CR-MDB-117's.
+   CR-MDB-117's. Three files that describe the replaced tier behaviour move with it (gap analysis, user
+   2026-12-06): `block-direct-mvn-test`'s reason sends a failsafe run to `integration` and names `e2e` as the
+   declared `e2e` profile's run (with `tests/test_client_path_anchoring`'s `RUNNER_HOOK_REASONS` row); the
+   java-stack skill (`generator/skills/java-stack/SKILL.md` and its references) and `generator/stacks/quarkus.toml`
+   state `integration` as failsafe's run and `e2e`, `e2e --native` and `--failsafe-only` as runs of a declared
+   `e2e` profile (with `tests/test_stack_reference_material`'s pins); `generator/stacks/arduino.toml` states
+   `integration` as `tests/sim` and `e2e` as `tests/hil` through the client, no longer as tiers a host run never
+   reports. CR-MDB-087 and CR-MDB-084 build on that text; their own scope is unchanged.
 
 ## Non-goals
 
@@ -184,6 +196,8 @@ notes and changelog were in hand. A smoke run of Model B's own suite on the 0.4.
 - **The code side** (bootstrap's Step 0.7, `PYTHON_VENV_ROUTE`, the installer's `xmlrunner` probe, `init`'s
   Setup task, the install guide, the scaffolded `crucible.toml` comment): CR-MDB-117.
 - **The arduino and quarkus stack files' project names:** CR-MDB-084's and CR-MDB-087's.
+- **The `go` and `eda` clients** (in the 0.5.0 manifest): the guards' `CLIENT_KEYS` stay the five generated
+  stacks; each joins with its stack, CR-MDB-080 and CR-MDB-102.
 
 ## Cycle plan
 
@@ -203,10 +217,13 @@ cycle (`--cycle <id>`). Each cycle runs its modules plus every module reading a 
    `generator/stacks/rust.toml`, `block-direct-cargo-test`'s texts, `references/{bun,rust}.md`,
    `crucible-report-{bun,rust}`, `generator/skills/rust-stack/references/orchestration.md`,
    `orchestration-track`'s clippy mention; re-render.
-4. **Every stack's verbs, the gate procedure, the rest of the bundles and the 0.5.0 deltas (§S5, §S7–§S9,
-   §S11).** Red-green. The
+4. **Every stack's verbs, the gate procedure and the rest of the bundles (§S5, §S7–§S9).** Red-green. The
    crucible skill's verb guidance, `CLIENT_VERBS` and the flag-checker fixtures, `AGENTS.md`'s gate steps and
    bundle row (with `tests.test_coverage_gate`'s reversed guards and `tests.test_worktree_layout_and_bundles`),
    `crucible-report-{java,arduino}`, `references/{java,arduino}.md`, `CRUCIBLE-HANDOVER.md`, and every
    remaining project name.
-5. **Verify.** VERIFY runs the full suite once, without coverage, with a real `HOME` and an empty one.
+5. **The 0.5.0 deltas (§S11; split out at the gap analysis, user 2026-12-06).** Red-green. Each §S11 delta where
+   the crucible skill, its references, the bundles and the stack files describe it; `block-direct-mvn-test`
+   (with `tests.test_client_path_anchoring`, `tests.test_runner_hooks`, `tests.test_hooks`); the java-stack skill
+   and `quarkus.toml` (with `tests.test_stack_reference_material`); `arduino.toml`; re-render.
+6. **Verify.** VERIFY runs the full suite once, without coverage, with a real `HOME` and an empty one.
