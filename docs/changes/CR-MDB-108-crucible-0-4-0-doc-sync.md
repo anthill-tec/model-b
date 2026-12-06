@@ -12,7 +12,11 @@ clients:** the baseline is unchanged (the three known `test_skill_bundle_guards`
 `CLIENT_VERBS` lacks `lint`, `project-create`, `release-notes`, `run` and `runs`; no flag drift in any shipped
 surface; three shipped files describe tier behaviour 0.5.0 replaced and join §S11 (user, 2026-12-06: the mvn
 hook, the java-stack skill with `quarkus.toml`, and `arduino.toml`), and §S11 becomes its own cycle (user,
-2026-12-06). Points stay 13. Pre-review: due — 13 points, a hook, another project's surface.
+2026-12-06). Points stay 13. Pre-review: ran — 13 points, a hook, another project's surface
+(`CR-MDB-108-SPEC-REVIEW`, 2026-12-06); its findings F1–F6 folded the same day with the user's rulings: §S11
+states only the client's `in-flight` answer (PRD D6); the prose criteria are reviewed, not tested, and RED adds no
+new prose pin (PRD D6, 2026-12-06); VERIFY runs the full suite until CR-MDB-083 merges; CR-MDB-084 and CR-MDB-087
+depend on this CR on the board.
 **Type:** doc-sync (the released Crucible client surface)
 **Priority:** P1 — release 1.0.0, wave 2, the next CR after CR-MDB-095 (board-authoritative: read `queue`).
 **Depends on:** none on the board. Off the board: Crucible 0.5.0 installed locally (released 2026-12-06; 0.4.0
@@ -94,7 +98,7 @@ notes and changelog were in hand. A smoke run of Model B's own suite on the 0.4.
    `skills-src/crucible/references/*.md` describe the 0.4.0 clients, each as §S1–§S6 state for its stack, and
    name no project: every example uses a placeholder agent id (`CR-<ACRONYM>-<n>-<cycle>-<ROLE>`) and a
    placeholder crate, module or path (DN §D25). `skills-src/CRUCIBLE-HANDOVER.md` records that the bundles
-   were synced to Crucible 0.4.0 by this CR; `AGENTS.md`'s bundle row ("Imported from Crucible
+   were synced to Crucible 0.5.0 by this CR; `AGENTS.md`'s bundle row ("Imported from Crucible
    (byte-identical…)") says they are Model B's, maintained by each Crucible release's doc-sync, in a form
    `tests/test_worktree_layout_and_bundles.py`'s `AgentsMdBundleListTest` still parses; and
    `tests/test_coverage_gate.py`'s `CrucibleReportPythonUnchangedTest` (the bundle unchanged against develop) is
@@ -112,32 +116,49 @@ notes and changelog were in hand. A smoke run of Model B's own suite on the 0.4.
    `CLIENT_VERBS` and its flag-checker fixtures (the rust `regression` takes `--cycle`), so the three failures
    above pass.
 10. **The guards move with the text:** each cycle runs, beside its own modules, every module that reads a file
-   it changes (`grep -l <file> tests/*.py`), and migrates the ones that pin the old wording, the meta guards
-   (`tests/test_skill_bundle_guards_meta.py`) included.
+   it changes (`grep -l <file> tests/*.py`), and every module that reaches a changed stack by its id or through
+   the rendered `generator/agents/*.md` (`grep -l <stack> tests/*.py`), and migrates the ones that pin the old
+   wording, or reverses the ones that require it, the meta guards (`tests/test_skill_bundle_guards_meta.py`)
+   included. It adds no new pin of prose (PRD D6, 2026-12-06; user, 2026-12-06): the criteria that are prose are
+   reviewed, not tested. With §S11 that reaches `tests/test_generator_role_contract.py`'s check that the arduino
+   guidance calls HIL unreachable from the host (reversed) and `tests/test_pi_agent_definitions.py`'s
+   `CRUCIBLE_REFERENCE_PINNED["arduino"]` (migrated).
 11. **The 0.5.0 deltas (user, 2026-12-06; Crucible's 0.5.0 changelog § Upgrading, #1839).** Where the skills,
    the report bundles and the stack files describe them: python's `[targets]` is a table (declaration schema
-   v13); a second CR's plan on a lane is refused with HTTP 409 `code: in-flight`, naming `openCr`, and the
-   orchestrator closes or aborts that CR before filing again; a gate whose only run fails answers `ok: false`
+   v13) — the python material (`references/python.md`, `crucible-report-python`, `generator/stacks/python.toml`)
+   states the declared suites, one `[targets."<tier>"]` or `[targets."<tier>/<label>"]` entry each naming
+   `framework` (`unittest` or `pytest`), `start_dir` and optionally `pattern`, which `pre-merge-gate` composes,
+   each run alone under its key's tier with `e2e` excluded, a malformed entry refused before anything runs, and a
+   project declaring none keeping its one whole-suite gate, beside §S2's tier dispatch; a second CR's plan on a
+   lane is refused with HTTP 409 `code: in-flight`, naming `openCr` and `openPlanId` — the client's answer only:
+   what the orchestrator does about a refusal is PRD D6's and `orchestration-common`'s (CR-MDB-109), and no
+   skill or bundle restates it (user, 2026-12-06, on the pre-review's F1); a gate whose only run fails answers `ok: false`
    (`gate-suite-failed`, or `gate-suite-unreported` for a run filed with no counts) while its exit is
-   unchanged; rust `e2e` and Maven `e2e`/`module` run only with a declared tier (`tier-run-undeclared`), and
+   unchanged; rust `e2e` and Maven `e2e` run only with a declared tier, and Maven `module` only with `--module`
+   or a declared `module` profile (`tier-run-undeclared`), and
    a tier run that selects nothing is refused (`tier-selection-empty`); each tier verb runs the tests its kind
    names (user, 2026-12-06): rust `unit` runs the lib, bin and proc-macro tests and `integration` only the
    `tests/` targets, a declared `[profile.unit]` or `[profile.integration]` runs instead and an explicit
    `--profile` against it is refused, and `e2e` loses `--profile`; Maven `integration` runs `clean verify`
    and files only failsafe's reports, a `pom.xml` profile whose id is the tier takes the verb over, and a
    `--profile` no `pom.xml` or `~/.m2/settings.xml` declares is refused; arduino `unit` runs `tests/native`,
-   `integration` `tests/sim` and `e2e` `tests/hil`, a declared `junit-<tier>` target runs instead, and a
-   run whose reports hold no case, or only skipped ones, is refused; the scoped gate (`--scope`,
+   `integration` `tests/sim` and `e2e` `tests/hil`, a declared `junit-<tier>` target runs instead, a tier with
+   neither its directory nor a declared target answers `tier-run-undeclared`, and a run whose reports hold no
+   case, or only skipped ones (a `tests/hil` run with no board attached among them), is refused with
+   `tier-selection-empty` and files nothing; the scoped gate (`--scope`,
    `scopeSelection`, `wouldScope`) and `--hermetic` are described as the clients offer them. Adopting either
    in Model B's own briefs or gate stays with CR-MDB-114 and CR-MDB-115; `init`'s `[targets]` table is
    CR-MDB-117's. Three files that describe the replaced tier behaviour move with it (gap analysis, user
    2026-12-06): `block-direct-mvn-test`'s reason sends a failsafe run to `integration` and names `e2e` as the
-   declared `e2e` profile's run (with `tests/test_client_path_anchoring`'s `RUNNER_HOOK_REASONS` row); the
+   declared `e2e` profile's run, its `module` line needs `--module` or a declared `module` profile, its
+   `regression` measures coverage only with `--coverage`, and its docstring lists `integration` (with
+   `tests/test_client_path_anchoring`'s `RUNNER_HOOK_REASONS` row); the
    java-stack skill (`generator/skills/java-stack/SKILL.md` and its references) and `generator/stacks/quarkus.toml`
    state `integration` as failsafe's run and `e2e`, `e2e --native` and `--failsafe-only` as runs of a declared
-   `e2e` profile (with `tests/test_stack_reference_material`'s pins); `generator/stacks/arduino.toml` states
+   `e2e` profile, `module` with `--module` or a declared `module` profile, and `regression`'s coverage only with
+   `--coverage` (with `tests/test_stack_reference_material`'s pins); `generator/stacks/arduino.toml` states
    `integration` as `tests/sim` and `e2e` as `tests/hil` through the client, no longer as tiers a host run never
-   reports. CR-MDB-087 and CR-MDB-084 build on that text; their own scope is unchanged.
+   reports, and the arduino client's `regression` as shipped, no longer as a verb still to come. CR-MDB-087 and CR-MDB-084 build on that text; their own scope is unchanged.
 
 ## Non-goals
 
@@ -149,20 +170,24 @@ notes and changelog were in hand. A smoke run of Model B's own suite on the 0.4.
 
 ## Acceptance criteria
 
-- [ ] **AC1 — connection (§S1).** The crucible skill's § Connection states that a client reaches the board the
+Prose criteria are **(reviewed, not tested)** (user, 2026-12-06; PRD D6, 2026-12-06): VERIFY checks them by
+reading the text against the installed clients' `--help`. A test one names is an existing guard migrated or
+reversed under §S10; none is added.
+
+- [ ] **AC1 — connection (§S1). (reviewed, not tested)** The crucible skill's § Connection states that a client reaches the board the
       first `crucible.toml` declaring a non-empty `[client] url` names (the project's, then the install's) and
       refuses when neither does, naming no port; the checkout rule reads "a project runs Crucible's installed
       clients"; Model B's own `crucible.toml` comment and the DN state the same; `CONNECTION_STATEMENTS` passes.
-- [ ] **AC2 — python (§S2, §S6).** No surface this CR owns names xmlrunner, `TEST-*.xml` or a JUnit ingest for a
+- [ ] **AC2 — python (§S2, §S6). (reviewed, not tested)** No surface this CR owns names xmlrunner, `TEST-*.xml` or a JUnit ingest for a
       unittest run (CR-MDB-117's surfaces excepted); the python material states the streamed runner, the tier
       dispatch without `-t` (no test module edits `sys.path`) and `[python] runner = "pytest"`;
       `block-direct-python-test` still blocks `python -m xmlrunner`.
-- [ ] **AC3 — bun (§S3).** No shipped surface names `crucible.testScript`, `crucible.reportPath` or
+- [ ] **AC3 — bun (§S3). (reviewed, not tested)** No shipped surface names `crucible.testScript`, `crucible.reportPath` or
       `crucible.rawReport` except as refused keys; the hook and the bun material name the `crucible.targets`
       entry's `"test": true` marker and its `junit` or `stream`, `regression` running the marked entry (else
       `bun test`), and
       `--tests` relative to the package directory.
-- [ ] **AC4 — rust (§S4).** The rust material (`generator/stacks/rust.toml`,
+- [ ] **AC4 — rust (§S4). (reviewed, not tested)** The rust material (`generator/stacks/rust.toml`,
       `generator/skills/rust-stack/references/orchestration.md`, `references/rust.md`, `crucible-report-rust`)
       names the gate's `lint` stage (`stage: "lint"`, `lint-gate-abort`, `--skip-lint` with `--skip-clippy` its
       alias), every run streamed through nextest 0.9.130 or later (no nextest JUnit report named except where
@@ -171,23 +196,27 @@ notes and changelog were in hand. A smoke run of Model B's own suite on the 0.4.
       gate's lint stage (`lint-not-declared`), `regression` measuring coverage only with `--coverage`,
       `runs`/`run`, `pre-merge-gate --suites` and `release-notes --release`; `CLIENT_VERBS` matches the installed
       clients and `tests.test_skill_bundle_guards` passes in full.
-- [ ] **AC6 — the bundles (§S7).** Each `crucible-report-*` bundle describes its 0.4.0 client as AC2–AC5 state,
-      and no `crucible-report-*` bundle, no `skills-src/crucible/references/*.md` file and no file this CR edits
-      names a project (`office-assistant`, `nai`, or any other project's name or path).
-- [ ] **AC7 — the gate procedure (§S8).** No `AGENTS.md` command and no crucible skill or reference text carries
+- [ ] **AC6 — the bundles (§S7). (reviewed, not tested)** Each `crucible-report-*` bundle describes its installed
+      (0.5.0) client as AC2–AC5 and AC9 state, and no `crucible-report-*` bundle, no
+      `skills-src/crucible/references/*.md` file and no file this CR edits names a project, except
+      `generator/stacks/arduino.toml`, `generator/stacks/quarkus.toml` and the java-stack skill, whose names are
+      CR-MDB-084's and CR-MDB-087's (`office-assistant`, `nai`, or any other project's name or path).
+- [ ] **AC7 — the gate procedure (§S8). (reviewed, not tested)** No `AGENTS.md` command and no crucible skill or reference text carries
       `--cov-source` or a hand-erase of `.coverage*`; `references/python.md` states the project-config default,
       the client's own erase and coverage.py 7.14; `tests.test_coverage_gate` requires the new procedure; the
       coverage check still reads the gate's `coverage.lcov`.
 - [ ] **AC8 — standing gates.** `ruff check` exits 0; no test module and no skip is added; every module a cycle
       names, and every module reading a file it changes, passes through the client; the generated definitions
       are re-rendered (`generator/build.py --check` clean); VERIFY runs the full suite once, without coverage,
-      with a real `HOME` and an empty one, and the empty one stays empty.
-- [ ] **AC9 — the 0.5.0 deltas (§S11).** Each delta §S11 lists is stated where a skill, bundle or stack file
+      with a real `HOME` and an empty one, and the empty one stays empty (the full suite until CR-MDB-083 merges,
+      user 2026-12-06).
+- [ ] **AC9 — the 0.5.0 deltas (§S11). (reviewed, not tested)** Each delta §S11 lists is stated where a skill, bundle or stack file
       describes that surface, against the installed 0.5.0 clients; no shipped text describes the 0.4.0
       behaviour it replaces (a gate's lone failing run answering `ok: true`, an undeclared rust or Maven tier
       running, python's `[targets]` as anything but a table, a rust `unit` run as `--lib`, a Maven
-      `integration` run filing surefire's reports, an arduino `integration` refused for want of a declared
-      target).
+      `integration` run filing surefire's reports, a Maven `e2e` run as failsafe's undeclared run, an arduino
+      `integration` refused for want of a declared target where `tests/sim` exists, the arduino `regression` as a
+      verb still to come, a `regression` measuring coverage without `--coverage`).
 
 ## Non-goals (added at the gap analysis)
 
@@ -203,7 +232,8 @@ notes and changelog were in hand. A smoke run of Model B's own suite on the 0.4.
 
 RED commits its failing tests on their own; GREEN makes them pass in the same cycle. Every run carries the
 cycle (`--cycle <id>`). Each cycle runs its modules plus every module reading a file it changes, with
-`tests.test_suite_hygiene` last.
+`tests.test_suite_hygiene` last. RED migrates or reverses only the existing guards that pin the replaced
+wording (§S10) and adds no new pin of prose (user, 2026-12-06).
 
 1. **Connection (§S1).** Red-green. The crucible skill's § Connection and checkout rule, `crucible-register`,
    Model B's `crucible.toml` comment, the DN, the references' checkout pointers. Modules:
@@ -225,5 +255,7 @@ cycle (`--cycle <id>`). Each cycle runs its modules plus every module reading a 
 5. **The 0.5.0 deltas (§S11; split out at the gap analysis, user 2026-12-06).** Red-green. Each §S11 delta where
    the crucible skill, its references, the bundles and the stack files describe it; `block-direct-mvn-test`
    (with `tests.test_client_path_anchoring`, `tests.test_runner_hooks`, `tests.test_hooks`); the java-stack skill
-   and `quarkus.toml` (with `tests.test_stack_reference_material`); `arduino.toml`; re-render.
-6. **Verify.** VERIFY runs the full suite once, without coverage, with a real `HOME` and an empty one.
+   and `quarkus.toml` (with `tests.test_stack_reference_material`); `arduino.toml` (with
+   `tests.test_generator_role_contract` and `tests.test_pi_agent_definitions`); re-render.
+6. **Verify.** VERIFY runs the full suite once, without coverage, with a real `HOME` and an empty one (until
+   CR-MDB-083 merges, user 2026-12-06), and checks the reviewed criteria against the installed clients' `--help`.
