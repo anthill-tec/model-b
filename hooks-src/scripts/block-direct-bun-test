@@ -60,16 +60,19 @@ The block reason (CR-MDB-062 §S4) names the client listed in Crucible's
 manifest `~/.crucible/crucible-clients.json` —
 `~/.crucible/clients/bun-crucible.py`, installed by Crucible's own installer —
 with its `test` and `check` verbs, the tier verbs `unit`, `module`,
-`integration`, `e2e` and `bdd`, and `regression`; its client gap (a single test
-selected by name); and the `ALLOW_RAW_BUN=1` escape hatch, used only with the
-orchestrator's approval.
+`integration`, `e2e` and `bdd`, and `regression`; and the `ALLOW_RAW_BUN=1`
+escape hatch, used only with the orchestrator's approval. It states no client gap
+as known (CR-MDB-108 §S10): `test --name <pattern>` selects a test by name.
 
 It presumes no runner (CR-MDB-066 §S3): its first line names every form it
 blocks; a tier verb runs the `test:<tier>` script the project declares in
 `package.json`, by name, and the client refuses a tier the project declares no
-script for. `test` runs the project's declared test script (`crucible.testScript`),
-else `bun test`; `regression` runs `bun test`. A project whose runner is another
-runs its suites with the tier verbs (CR-MDB-079 §S6).
+script for. `test` runs the script whose `crucible.targets` entry in
+`package.json` is marked `"test": true` (its record that entry's `junit` or
+`stream`), else `bun test`, whose `--tests` paths are relative to the package
+directory; `regression` runs the marked entry too, else the full suite. A project
+whose runner is another runs its suites with the tier verbs (CR-MDB-079 §S6,
+CR-MDB-108 §S3).
 """
 
 import json
@@ -121,10 +124,10 @@ _WRAPPER = re.compile(
 REASON = """⛔ BLOCKED: a direct bun test run (`bun test` / `bun run test[:<name>]`, a `--filter` included / the `npm` / `pnpm` / `yarn` test-script forms / `playwright test` / `vitest`) is not allowed in a bun project.
 
 Run it through Crucible's client instead — it runs the project's tests AND ingests
-the results (JUnit XML + lcov) under your agent id. The client is listed in Crucible's
+the results under your agent id. The client is listed in Crucible's
 manifest `~/.crucible/crucible-clients.json`; register first if you have not:
-  • Test files (omit --tests to run the whole suite):
-      python3 ~/.crucible/clients/bun-crucible.py test [--tests <file> ...] --agent <id>
+  • Test files, or one test by name (omit --tests to run the whole suite):
+      python3 ~/.crucible/clients/bun-crucible.py test [--tests <file> ...] [--name <pattern>] --agent <id>
   • Type check / RED compile-fail (tsc):
       python3 ~/.crucible/clients/bun-crucible.py check --agent <id>
   • A tier verb runs the `test:<tier>` script the project declares in package.json, by name, and the client refuses a tier the project declares no script for:
@@ -135,10 +138,7 @@ manifest `~/.crucible/crucible-clients.json`; register first if you have not:
       python3 ~/.crucible/clients/bun-crucible.py bdd --agent <id>
   • Full regression with coverage (pre-merge gate):
       python3 ~/.crucible/clients/bun-crucible.py regression --coverage --agent <id>
-  `test` runs the project's declared test script (`crucible.testScript`), else `bun test`; `regression` runs `bun test`. A project whose runner is another runs its suites with the tier verbs.
-
-Client gap: `test` takes no test-name filter, so a single test selected by name is not
-served by it — raise that with the orchestrator rather than working around it.
+  `test` runs the script whose `crucible.targets` entry is marked `"test": true`, else `bun test` (its --tests paths relative to the package directory); `regression` runs the marked entry too, else the full suite. A project whose runner is another runs its suites with the tier verbs.
 
 Escape hatch, used only with the orchestrator's approval: prefix the command with
 ALLOW_RAW_BUN=1, e.g. ALLOW_RAW_BUN=1 bun test -t parser"""

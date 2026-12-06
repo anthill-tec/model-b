@@ -22,8 +22,12 @@ Class map:
 - ``DeadCodeDetectorTest`` / ``DeadCodeTest`` — AC4: ``worktree-flow.py`` defines no
   ``_pid_alive``; ``count_signals`` and ``mode_inventory`` carry no ``//`` guard.
 - ``LintGateDetectorTest`` / ``AgentsMdLintGateTest`` — AC5: the pre-merge gate opens with a step
-  running ``ruff check`` that must exit 0, before the ``pre-merge-gate`` run; the six existing steps
-  keep their wording, renumbered after it (:func:`lint_gate_findings`).
+  running ``ruff check`` that must exit 0, before the ``pre-merge-gate`` run; the existing steps
+  keep their wording, renumbered after it (:func:`lint_gate_findings`). MIGRATED at CR-MDB-108
+  §S8 (CR-CRU-192; user 2026-11-30): the 0.5.0 client erases stale coverage data itself and
+  reads the project's ``[tool.coverage.run]``, so the "Clear the stale data" step and the gate
+  run's ``--cov-source`` are retired; the five kept steps follow the lint step, numbered 2 to 6
+  (:data:`KEPT_STEPS`).
 - ``PostMergeLintDetectorTest`` / ``AgentsMdPostMergeLintTest`` — §S5 (a VERIFY finding the user
   approved): the post-merge develop gate cites every gate step from the lint step through the
   ``pre-merge-gate`` run, so develop stays lint-clean after a merge too
@@ -356,16 +360,17 @@ def comment_guards(text: str, function: str) -> list[str] | None:
 
 # ------------------------------------------------------- AC5: the gate step ----
 
-#: The six steps of the pre-merge gate as the spec commit states them, their numbers dropped:
-#: §S5 keeps their wording, renumbered after the lint step.
-SIX_STEPS = (
-    "**Clear the stale data.** Remove `test-reports/vidushi-mdb/.coverage` and every `.coverage.*` "
-    "beside it. The lcov step merges a run into any data file already there, so a stale one would "
-    "inflate the figure.",
+#: The steps of the pre-merge gate that follow the lint step, their numbers dropped: §S5 keeps
+#: their wording, renumbered after the lint step.
+# MIGRATED at CR-MDB-108 §S8: the six became five. The first, "**Clear the stale data.** Remove
+# `test-reports/vidushi-mdb/.coverage` and every `.coverage.*` beside it. …", is retired (the
+# 0.5.0 client erases stale data itself), and the real-`HOME` run drops its `--cov-source
+# modelb_axi,scripts,hooks-src/scripts,workflows-src,tools` (the client reads the project's
+# `[tool.coverage.run]`); every other word is kept.
+KEPT_STEPS = (
     "**The real-`HOME` run:** `env MODELB_HOME=\"$(mktemp -d)\" XDG_DATA_HOME=\"$(mktemp -d)\" "
     "PI_CODING_AGENT_DIR=\"$(mktemp -d)\" python3 ~/.crucible/clients/python-crucible.py "
-    "pre-merge-gate --cov-source modelb_axi,scripts,hooks-src/scripts,workflows-src,tools --agent "
-    "vidushi-mdb --cycle <last cycle> --log /tmp/gate.log`.",
+    "pre-merge-gate --agent vidushi-mdb --cycle <last cycle> --log /tmp/gate.log`.",
     "**The other two runs:** the empty-`HOME` run and the clean-runner run stay `test` runs.",
     "**The check:** `python3 tools/coverage-check.py test-reports/vidushi-mdb/coverage.lcov` runs "
     "against the branch's `AGENTS.md`. Close-out step 1 has merged develop in, so that file "
@@ -377,8 +382,8 @@ SIX_STEPS = (
 
 LINT_FIRST = "the gate's first step runs ruff check, which must exit 0"
 LINT_BEFORE_GATE = "a step running ruff check comes before the pre-merge-gate run"
-SIX_KEPT = "the six existing steps follow the lint step, their wording kept"
-RENUMBERED = "the steps are numbered 1 to 7"
+STEPS_KEPT = "the five kept steps follow the lint step, their wording kept"
+RENUMBERED = "the steps are numbered 1 to 6"
 
 RUFF_CHECK = re.compile(r"(?<![\w-])ruff check(?![\w-])")
 EXITS_ZERO = re.compile(r"\bexit(?:s|ing)?(?: with)?(?: code| status)?:? 0\b")
@@ -404,9 +409,9 @@ def lint_gate_findings(text: str) -> list[str]:
     gate = next((i for i, u in enumerate(raw) if GATE_COMMAND.search(u)), None)
     if lint is None or gate is None or lint >= gate:
         out.append(LINT_BEFORE_GATE)
-    if [t for _, t in steps[1:]] != [normalise(s) for s in SIX_STEPS]:
-        out.append(SIX_KEPT)
-    if [n for n, _ in steps] != list(range(1, len(SIX_STEPS) + 2)):
+    if [t for _, t in steps[1:]] != [normalise(s) for s in KEPT_STEPS]:
+        out.append(STEPS_KEPT)
+    if [n for n, _ in steps] != list(range(1, len(KEPT_STEPS) + 2)):
         out.append(RENUMBERED)
     return out
 
@@ -491,8 +496,8 @@ def lint_docs_findings(text: str) -> list[str]:
 
 GOOD_LINT_STEP = ("1. **Lint.** `ruff check` from the repository root exits 0; a finding is fixed on "
                   "the branch before the gate runs.\n")
-GOOD_GATE = "".join(f"{n}. {step}\n" for n, step in enumerate(SIX_STEPS, 2))
-TODAYS_GATE = "".join(f"{n}. {step}\n" for n, step in enumerate(SIX_STEPS, 1))
+GOOD_GATE = "".join(f"{n}. {step}\n" for n, step in enumerate(KEPT_STEPS, 2))
+TODAYS_GATE = "".join(f"{n}. {step}\n" for n, step in enumerate(KEPT_STEPS, 1))
 WORKFLOW = "One workflow runs on GitHub, `.github/workflows/release.yml`:\n\n"
 GOOD_DEV = (
     "## Development Commands\n\n```bash\n"
@@ -507,11 +512,13 @@ GOOD_IMPORTANT = (
 GOOD_TESTING = ("## Testing & QA\n\nModel B's pre-merge gate, in order:\n\n" + GOOD_LINT_STEP
                 + GOOD_GATE + "\n")
 GOOD_AGENTS = "# Repository Guidelines\n\n" + GOOD_DEV + GOOD_IMPORTANT + GOOD_TESTING
-#: The post-merge develop gate's bullet, citing the lint step (1) through the gate run (3).
+#: The post-merge develop gate's bullet, citing the lint step (1) through the gate run (2).
+# MIGRATED at CR-MDB-108 §S8: the gate run moved from step 3 to step 2 with the stale-data step
+# retired, so the synthetic citation is "steps 1–2" (was "steps 1–3").
 GOOD_POST_MERGE = ("- **When develop moves before the merge,** the post-merge develop gate is a coverage "
-                   "run, run as steps 1\u20133, and a changed total is recorded on develop.\n")
-#: The bullet as the gate's lint step left it: the coverage steps only.
-TODAYS_POST_MERGE = GOOD_POST_MERGE.replace("steps 1\u20133", "steps 2\u20133")
+                   "run, run as steps 1\u20132, and a changed total is recorded on develop.\n")
+#: The bullet citing the coverage step only, without the lint step.
+TODAYS_POST_MERGE = GOOD_POST_MERGE.replace("steps 1\u20132", "step 2")
 GOOD_POST_MERGE_AGENTS = GOOD_AGENTS + GOOD_POST_MERGE
 #: The retired sentence, as the spec commit's ``AGENTS.md`` carries it.
 NO_LINTER_SENTENCE = (
@@ -821,12 +828,12 @@ class LintGateDetectorTest(unittest.TestCase):
     def test_todays_gate_with_no_lint_step_is_reported_for_every_element(self):
         todays = GOOD_AGENTS.replace(GOOD_LINT_STEP + GOOD_GATE, TODAYS_GATE)
         self.assertEqual(lint_gate_findings(todays),
-                         [LINT_FIRST, LINT_BEFORE_GATE, SIX_KEPT, RENUMBERED])
+                         [LINT_FIRST, LINT_BEFORE_GATE, STEPS_KEPT, RENUMBERED])
 
     def test_a_lint_step_after_the_gate_run_is_reported(self):
         late = GOOD_AGENTS.replace(GOOD_LINT_STEP + GOOD_GATE,
-                                   TODAYS_GATE + GOOD_LINT_STEP.replace("1. ", "7. "))
-        self.assertEqual(lint_gate_findings(late), [LINT_FIRST, LINT_BEFORE_GATE, SIX_KEPT])
+                                   TODAYS_GATE + GOOD_LINT_STEP.replace("1. ", "6. "))
+        self.assertEqual(lint_gate_findings(late), [LINT_FIRST, LINT_BEFORE_GATE, STEPS_KEPT])
 
     def test_a_lint_step_that_need_not_exit_0_is_reported(self):
         text = GOOD_AGENTS.replace("from the repository root exits 0", "from the repository root")
@@ -835,7 +842,22 @@ class LintGateDetectorTest(unittest.TestCase):
     def test_a_reworded_step_is_reported(self):
         text = GOOD_AGENTS.replace("needs the user's explicit approval",
                                    "needs the orchestrator's approval")
-        self.assertEqual(lint_gate_findings(text), [SIX_KEPT])
+        self.assertEqual(lint_gate_findings(text), [STEPS_KEPT])
+
+    def test_the_retired_0_4_0_gate_steps_are_reported(self):
+        """CR-MDB-108 §S8: the 0.4.0 stale-data step, or the gate run's --cov-source, back in the
+        gate is a reworded gate, each alone."""
+        clear = ("2. **Clear the stale data.** Remove `test-reports/vidushi-mdb/.coverage` and every "
+                 "`.coverage.*` beside it. The lcov step merges a run into any data file already "
+                 "there, so a stale one would inflate the figure.\n")
+        with_clear = GOOD_AGENTS.replace(GOOD_GATE, clear + "".join(
+            f"{n}. {step}\n" for n, step in enumerate(KEPT_STEPS, 3)))
+        self.assertEqual(lint_gate_findings(with_clear), [STEPS_KEPT, RENUMBERED])
+        cov = GOOD_AGENTS.replace(
+            "pre-merge-gate --agent",
+            "pre-merge-gate --cov-source modelb_axi,scripts,hooks-src/scripts,workflows-src,tools --agent")
+        self.assertNotEqual(cov, GOOD_AGENTS)
+        self.assertEqual(lint_gate_findings(cov), [STEPS_KEPT])
 
     def test_steps_not_renumbered_after_the_lint_step_are_reported(self):
         text = GOOD_AGENTS.replace(GOOD_GATE, TODAYS_GATE)
@@ -845,7 +867,7 @@ class LintGateDetectorTest(unittest.TestCase):
 class AgentsMdLintGateTest(unittest.TestCase):
     """AC5 — the real ``AGENTS.md``'s pre-merge gate opens with the lint step."""
 
-    def test_the_gate_opens_with_a_ruff_check_step_and_keeps_the_six_steps_after_it(self):
+    def test_the_gate_opens_with_a_ruff_check_step_and_keeps_the_five_steps_after_it(self):
         self.assertEqual(lint_gate_findings(AGENTS_MD.read_text(encoding="utf-8")), [],
                          "AC5 / §S5: the pre-merge gate's lint step")
 
@@ -856,10 +878,10 @@ class PostMergeLintDetectorTest(unittest.TestCase):
     def test_a_bullet_citing_the_lint_step_through_the_gate_run_passes(self):
         self.assertEqual(post_merge_lint_findings(GOOD_POST_MERGE_AGENTS), [])
 
-    def test_any_citation_form_covering_steps_1_to_3_passes(self):
-        for cited in ("steps 1-3", "steps 1 to 3", "steps 1, 2 and 3", "steps 1\u20134"):
+    def test_any_citation_form_covering_steps_1_to_2_passes(self):
+        for cited in ("steps 1-2", "steps 1 to 2", "steps 1 and 2", "steps 1\u20134"):
             with self.subTest(cited=cited):
-                text = GOOD_POST_MERGE_AGENTS.replace("steps 1\u20133", cited)
+                text = GOOD_POST_MERGE_AGENTS.replace("steps 1\u20132", cited)
                 self.assertEqual(post_merge_lint_findings(text), [])
 
     def test_todays_bullet_citing_the_coverage_steps_only_is_reported(self):
@@ -867,7 +889,7 @@ class PostMergeLintDetectorTest(unittest.TestCase):
         self.assertEqual(post_merge_lint_findings(text), [POST_MERGE_LINT])
 
     def test_a_bullet_stopping_before_the_gate_run_is_reported(self):
-        text = GOOD_POST_MERGE_AGENTS.replace("steps 1\u20133", "steps 1\u20132")
+        text = GOOD_POST_MERGE_AGENTS.replace("steps 1\u20132", "step 1")
         self.assertEqual(post_merge_lint_findings(text), [POST_MERGE_LINT])
 
     def test_no_post_merge_bullet_is_reported(self):
@@ -890,7 +912,8 @@ class AgentsMdPostMergeLintTest(unittest.TestCase):
         section = testing_section(AGENTS_MD.read_text(encoding="utf-8"))
         said = [normalise(u) for u in units(section) if POST_MERGE_GATE.search(normalise(u))]
         self.assertEqual(post_merge_lint_findings(AGENTS_MD.read_text(encoding="utf-8")), [],
-                         "§S5: the post-merge develop gate runs the lint step (steps 1–3); "
+                         "§S5: the post-merge develop gate runs the lint step through the "
+                         "pre-merge-gate run; "
                          "it says:\n  " + "\n  ".join(said))
 
 

@@ -1,4 +1,4 @@
-# Stack parameters — Python (unittest + xmlrunner via python-crucible.py)
+# Stack parameters — Python (unittest or pytest via python-crucible.py)
 # Distilled from the pre-CR-MDB-008 agent originals (archive/wave3/agents/python-*).
 
 display_name = "Python"
@@ -8,9 +8,9 @@ unregister_command = "python3 ~/.crucible/clients/python-crucible.py unregister 
 crucible_reference = "~/.agents/skills/crucible/references/python.md"
 
 mechanics = '''
-- **Framework/client:** unittest + xmlrunner, driven through `python-crucible.py` (`register` / `test` / `check` / `unregister`). `test` runs xmlrunner, wipes stale `TEST-*.xml` so only THIS run's results ingest, parses + ingests the JUnit XML, and routes collection/import failures through too (a collection error is never lost). It prints `ingest junit: ok=True ... failed=N` — confirm it. The client drives unittest only: a pytest project is a known client gap — raise it with the orchestrator.
-- **Interpreter (NON-NEGOTIABLE):** use the project venv (`<project>/.venv/bin/python`), not bare `python3` — the SUT and test deps (`xmlrunner`, optional `mcp`, etc.) live there. `python-crucible.py` auto-resolves it; honour `PY_CRUCIBLE_PYTHON` if the prompt sets it. A wrong interpreter gives phantom `ModuleNotFoundError` or a false "0 tests".
-- **Importability:** know HOW tests find the code (a `sys.path.insert` in the test, a `src/` layout, an installed editable package, or `conftest.py`). If imports fail for a path reason — not a missing SUT symbol — fix the path setup; that is not a real RED.
+- **Framework/client:** unittest by default, driven through `python-crucible.py` (`register` / `test` / `check` / `unregister`). A unittest run streams its results through the client's own runner: `test` wipes the agent's reports directory, sends the run to the board as it works, and routes collection/import failures through too (a collection error is never lost). A unittest run has no JUnit report to read — read the envelope's counts and confirm them. A pytest project declares `[python] runner = "pytest"` in its `crucible.toml` (a run may pass `--runner pytest`); a pytest run still writes its JUnit report, which the client sends with the run.
+- **Interpreter (NON-NEGOTIABLE):** use the project venv (`<project>/.venv/bin/python`), not bare `python3` — the SUT and its test deps (pytest and coverage.py where the project uses them, optional `mcp`, etc.) live there. `python-crucible.py` auto-resolves it; honour `PY_CRUCIBLE_PYTHON` if the prompt sets it. A wrong interpreter gives phantom `ModuleNotFoundError` or a false "0 tests".
+- **Importability:** know HOW tests find the code (a `src/` layout, an installed editable package, the project's own test package, or `conftest.py`). The gate's tier dispatch runs a unittest discover script over `<dir>/<tier>` as that tier's verb, without a top-level directory (`-t`), so a test module imports the project's own test package and never puts its own directory on `sys.path`. If imports fail for a path reason — not a missing SUT symbol — fix the path setup; that is not a real RED.
 - **Stale reports give false greens:** the client wipes the stale reports before each run, so only that run's results ingest — one more reason every run goes through it.
 - **`__pycache__`:** rarely the culprit, but a renamed/moved module can leave a stale `.pyc` shadowing it — if an import resolves to something impossible, clear `__pycache__`.
 - **Quick syntax gate:** `python-crucible.py check` (py_compile) — or a quick import — after each file change.
@@ -23,13 +23,14 @@ mechanics = '''
 # not a tier, however many modules it names.
 tier_guidance = '''
 - **Python has no native tier split either — the DISCOVERY DECLARATION is the tier.** `unittest` runs whatever `--start-dir` and `--pattern` select, so that pair IS the tier definition. `python-crucible.py test --tests tests.test_<feature>` is a targeted `unit` run; anything above `unit` needs a start-dir/pattern the project has agreed to and written down (`--start-dir tests/integration --pattern "test_*.py"`), not a selection you made this session.
+- **The declared suites live in `crucible.toml`'s `[targets]` table** — one `[targets."<tier>"]` or `[targets."<tier>/<label>"]` entry each, naming `framework` (unittest or pytest), `start_dir` and optionally `pattern`. `pre-merge-gate` composes them, each run alone under its key's tier with `e2e` excluded, and refuses a malformed entry before anything runs; a project declaring none keeps its one whole-suite gate.
 - **Never list modules by hand and relabel the result.** Ingesting three `tests.test_*` modules as `integration` records a tier nobody can reproduce — the declaration has to live in the project (a directory, a pattern, a documented target) so the same tier name selects the same set on the next run, in someone else's hands.
 - **A tier this project has not declared cannot be honoured.** With no `tests/integration` start-dir there is no `integration` tier here; `e2e` and `bdd` are equally unavailable until the project ships a driver and a pattern for them, and `module` means a declared sub-package sweep, not "the tests near my change". Report what you actually ran and flag the missing declaration as a finding — do not borrow a tier name to make a report look stronger.
-- **`regression` is FULL discovery** — `--start-dir tests` across the whole pattern with coverage on. A partial rerun after a fix is not a `regression` run, and the full sweep belongs to the orchestrator's merge gate, not to a phase agent.
+- **`regression` is FULL discovery** — `--start-dir tests` across the whole pattern, measured with `--coverage`. A partial rerun after a fix is not a `regression` run, and the full sweep belongs to the orchestrator's merge gate, not to a phase agent.
 '''
 
 [description]
-red = "RED phase agent — test specialist for Python projects (unittest/pytest + xmlrunner). Two modes. (1) Write NEW failing tests for a CR spec. (2) Fix BROKEN test collection/imports so existing tests can run. Does NOT write production code."
+red = "RED phase agent — test specialist for Python projects (unittest or pytest). Two modes. (1) Write NEW failing tests for a CR spec. (2) Fix BROKEN test collection/imports so existing tests can run. Does NOT write production code."
 green = "GREEN phase agent — implements production Python code to make failing tests pass. Works step-by-step, one module at a time. Does NOT modify tests unless explicitly approved by the orchestrator. Used after RED tests are committed."
 verify = "VERIFY agent — reviews a Python feature branch after implementation is complete. Read-only analysis of CR compliance, wiring completeness, test-coverage adequacy, layer-boundary adherence, and code quality. Does NOT modify code."
 fix = "FIX agent — addresses specific findings from a VERIFY agent report in Python projects. Fixes only what is listed and approved. Does NOT decide what to fix — the orchestrator tells it which findings to address."
@@ -56,7 +57,7 @@ skills = []
 
 [gotchas]
 red = '''
-- An `ImportError`/`ModuleNotFoundError`/`AttributeError` from a not-yet-existing SUT symbol counts as RED (Python surfaces it at collection time, captured in the JUnit XML).
+- An `ImportError`/`ModuleNotFoundError`/`AttributeError` from a not-yet-existing SUT symbol counts as RED (Python surfaces it at collection time, and the client records it with the run).
 - **Verify the test COUNT increased.** If you wrote N new tests but the total stayed the same, they were silently skipped (wrong target, collection error). Never trust a 0-failure result without checking the count.
 - **Exception asserts:** use the context manager AND check message/type — `with self.assertRaises(ValueError) as ctx: ...` then `self.assertIn("...", str(ctx.exception))`.
 - **Mock verification:** assert what the `unittest.mock` RECEIVED — `mock.send.assert_called_once_with(...)` / inspect `mock.method.call_args`.

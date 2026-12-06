@@ -5,7 +5,9 @@
 # for it to watch, so the gate would otherwise block until `ci_timeout`. An
 # explicit `gate-run --skip` replaces this list; `--skip ""` skips nothing.
 #
-# No [client] table: a client takes [client] from the first crucible.toml it
-# finds, so this file keeps Model B on the shipped default board.
+# No [client] table here: a client then takes [client] url from the install's
+# crucible.toml (beside its clients/), and refuses to run when neither file
+# declares one. The crucible.toml Crucible ships with its clients declares no
+# board: the installer writes the install's.
 [gate]
 skip = ["ci"]

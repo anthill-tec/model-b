@@ -2193,17 +2193,19 @@ BUN_TOML_REL = "generator/stacks/bun.toml"
 #: CR-MDB-079 §S2.2 — what the header comment and ``[description].red`` name.
 BUN_RUNNER_PHRASE = "the project's declared runner on the Bun runtime"
 #: CR-MDB-079 AC1 — (rule, key, anchor): each anchor appears in that key of ``bun.toml``; a dotted
-#: key is ``table.key``.
+#: key is ``table.key``. MIGRATED (CR-MDB-108 §S3, Crucible 0.5.0): the declared test script is the
+#: ``crucible.targets`` entry (was ``crucible.testScript``) and a target's report its ``junit`` (was
+#: ``crucible.reportPath.<target>``); the "§S1.1 the gap" row is reversed into
+#: :func:`bun_toml_findings` (0.5.0's ``test --name`` filters by name, so no gap is known).
 BUN_TOML_RULES = (
-    ("§S1.1 declared test script", "mechanics", "`crucible.testScript`"),
-    ("§S1.1 the gap", "mechanics", "takes no test-name filter"),
+    ("§S1.1 declared test script", "mechanics", "`crucible.targets`"),
     ("§S1.2 the package dir", "mechanics", "`--package-dir <dir>`"),
     ("§S1.2 the project's file", "mechanics", "the project's `crucible.toml`"),
     ("§S1.3 typecheck", "mechanics", "`bun-crucible.py check`"),
     ("§S1.4 declared tiers", "tier_guidance", "`test:<tier>`"),
     ("§S1.4 passthrough", "tier_guidance", "-- <file>`"),
     ("§S1.5 module", "tier_guidance", "workspace package"),
-    ("§S1.6 report path", "mechanics", "`crucible.reportPath.<target>`"),
+    ("§S1.6 report path", "mechanics", "`junit`"),
     ("§S1.7 sources", "mechanics", "`node_modules/<pkg>/`"),
     ("§S1.8 generated files", "mechanics", "never hand-edited"),
     ("§S1.9 strict", "gotchas.green", "`strict` TypeScript"),
@@ -2234,10 +2236,10 @@ unregister_command = "python3 ~/.crucible/clients/bun-crucible.py unregister --a
 crucible_reference = "~/.agents/skills/crucible/references/bun.md"
 
 mechanics = '''
-- **Framework/client:** the test runner the project declares, on the Bun runtime, driven through `bun-crucible.py` (`register` / `test` / `check` / the tier verbs / `unregister`). `bun-crucible.py test --tests <file>` runs the project's declared test script (`crucible.testScript` in `package.json`) on the given file(s), else Bun's own test runner; it wipes the stale JUnit report so only THIS run ingests, parses + ingests it, and prints `ingest: ok=True ... failed=N` — confirm it. `bun-crucible.py test` takes no test-name filter: a one-test run is a known client gap — target the file, and raise the gap with the orchestrator when one test must run alone.
+- **Framework/client:** the test runner the project declares, on the Bun runtime, driven through `bun-crucible.py` (`register` / `test` / `check` / the tier verbs / `unregister`). `bun-crucible.py test --tests <file>` runs the project's declared test script (the `crucible.targets` entry marked `"test": true` in `package.json`) on the given file(s), else Bun's own test runner; it wipes the stale JUnit report so only THIS run ingests, parses + ingests it, and prints `ingest: ok=True ... failed=N` — confirm it. `bun-crucible.py test --name <pattern>` runs only the tests whose name matches.
 - **Run in the package dir of the Bun workspace,** not the repository root unless the root is the package. The dir is the project's: pass it on every run (`--package-dir <dir>`) or declare it in the project's `crucible.toml`. A wrong cwd gives "0 tests" or phantom missing-module errors. Read the package's `package.json`/`tsconfig.json`; the test files are the ones the declared runner collects.
 - **Bun reads `bunfig.toml` from the current directory only,** so a root `[run] bun = true` does not reach a script run in a package dir. Confirm the package's runs execute on Bun, not on a system Node (each package carries its own `bunfig.toml`, or the project's equivalent); a run on the wrong runtime proves nothing about Bun.
-- **A target run by a runner other than Bun's own** declares how it is told where to write its JUnit report — `crucible.reportPath.<target>` in `package.json`, as `env:<VAR>` — since the default appends Bun's own report flags. A target that writes no report is a starved run, never a pass.
+- **A target run by a runner other than Bun's own** declares how it is told where to write its JUnit report — its `crucible.targets` entry's `junit`, as `env:<VAR>` — since the default appends Bun's own report flags. A target that writes no report is a starved run, never a pass.
 - **Imports:** import the test API from the runner the project declares — Bun's own runner, or another such as Vitest on the Bun runtime; match the imports sibling tests already use, and keep one runner's API per file. Import the code under test by its real relative path. If a test errors for a PATH/typing reason (not a missing SUT symbol), fix the import — that is not a real RED.
 - **Quick typecheck gate:** `bun-crucible.py check` (tsc) after each file change.
 - **Third-party API sources:** read the installed package under the package's `node_modules/<pkg>/` (its `.d.ts` types and its source), at the version `bun.lock` pins; confirm the declared range in `package.json`. Never assume a signature from memory.
@@ -2412,16 +2414,23 @@ BUN_PACKAGE_DIR_ENV_FINDING = "§S1.2: names BUN_CRUCIBLE_PACKAGE_DIR"
 BUN_REGRESSION_TIER_FINDING = "§S1.4: tier_guidance names test:regression"
 BUN_HEADER_RUNNER_FINDING = f"§S2.2: the header comment does not name {BUN_RUNNER_PHRASE!r}"
 BUN_RED_RUNNER_FINDING = f"§S2.2: [description].red does not name {BUN_RUNNER_PHRASE!r}"
+#: CR-MDB-108 §S10 (reversing CR-MDB-079's "§S1.1 the gap" row): the client gap Crucible 0.5.0's
+#: ``bun-crucible.py test --name`` closed, which ``bun.toml`` no longer states as known.
+BUN_RETIRED_GAP = "takes no test-name filter"
+BUN_RETIRED_GAP_FINDING = f"§S10: names the retired client gap {BUN_RETIRED_GAP!r}"
 
 
 def bun_toml_findings(text: str) -> list[str]:
     """CR-MDB-079 §S7.2/AC2's three checks, one finding each: the TOML ``text`` names no
     ``BUN_CRUCIBLE_PACKAGE_DIR``; its ``tier_guidance`` no ``test:regression``; its header comment
-    and its ``[description].red`` each name :data:`BUN_RUNNER_PHRASE`."""
+    and its ``[description].red`` each name :data:`BUN_RUNNER_PHRASE`; and (CR-MDB-108 §S10) the
+    text states no :data:`BUN_RETIRED_GAP` (whitespace collapsed, case-insensitive)."""
     data = tomllib.loads(text)
     found = []
     if "BUN_CRUCIBLE_PACKAGE_DIR" in text:
         found.append(BUN_PACKAGE_DIR_ENV_FINDING)
+    if BUN_RETIRED_GAP in " ".join(text.split()).lower():
+        found.append(BUN_RETIRED_GAP_FINDING)
     if "test:regression" in _toml_value(data, "tier_guidance"):
         found.append(BUN_REGRESSION_TIER_FINDING)
     if BUN_RUNNER_PHRASE not in _header_comment(text):
@@ -2673,7 +2682,8 @@ class BunTomlRulesDetectorTest(unittest.TestCase):
 
     def test_appendix_a_yields_no_finding(self):
         self.assertEqual(bun_toml_rule_findings(APPENDIX_A_BUN_TOML), [])
-        self.assertEqual(len(BUN_TOML_RULES), 19, "AC1: one row per rule of the table")
+        # CR-MDB-108 §S10: 18 — the "§S1.1 the gap" row is reversed into bun_toml_findings.
+        self.assertEqual(len(BUN_TOML_RULES), 18, "AC1: one row per rule of the table")
 
     def test_each_rows_anchor_removed_from_its_key_yields_exactly_its_finding(self):
         data = tomllib.loads(APPENDIX_A_BUN_TOML)
@@ -2697,7 +2707,8 @@ class BunTomlRulesDetectorTest(unittest.TestCase):
 
 class BunTomlDetectorTest(unittest.TestCase):
     """CR-MDB-079 §S7.2/AC2 — :func:`bun_toml_findings` proved both ways on Appendix A's text: it
-    yields none; each of the four cuts yields exactly its finding. Passes on arrival."""
+    yields none; each of the five cuts yields exactly its finding (the fifth, CR-MDB-108 §S10's
+    retired gap). Passes on arrival."""
 
     def test_appendix_a_yields_no_finding(self):
         self.assertEqual(bun_toml_findings(APPENDIX_A_BUN_TOML), [])
@@ -2723,6 +2734,15 @@ class BunTomlDetectorTest(unittest.TestCase):
                     lambda v: v + "- Run `test:regression` for the sweep.\n",
                 ),
                 BUN_REGRESSION_TIER_FINDING,
+            ),
+            (
+                "the retired client gap added to mechanics, wrapped",
+                _edit_value(
+                    APPENDIX_A_BUN_TOML,
+                    "mechanics",
+                    lambda v: v + "- `bun-crucible.py test` Takes no\n  test-name filter.\n",
+                ),
+                BUN_RETIRED_GAP_FINDING,
             ),
             (
                 "the phrase removed from the header comment",

@@ -1,6 +1,9 @@
 # CR-MDB-108 — Crucible 0.5.0 doc-sync: the skills, report bundles, stack files and hooks follow the released clients
 
-**Status:** PENDING — spec drafted 2026-11-30 from the gap analysis and the user's rulings (filed 2026-11-21 on
+**Status:** COMPLETED (plan 268, cycles 333–339; VERIFY required four fixes (F1–F4), fixed in the
+`VERIFY findings (F1–F4)` cycle with two more lines of the same kind; pre-merge gate 12,202 results, 0 failed,
+1 skip (the three known `test_skill_bundle_guards` failures cleared); empty `HOME` 12,166/0/12; clean runner
+12,013/0/26; coverage 6337/6856, 92.4%, unchanged). Spec drafted 2026-11-30 from the gap analysis and the user's rulings (filed 2026-11-21 on
 Crucible's #1622; widened the same day with its #1520 and #1522; gap analysis 2026-11-30: the five
 `crucible-report-*` bundles and the crucible skill's references join, the `sys.path` fix splits out to
 CR-MDB-116, the gate's explicit coverage flags go). Pre-review: ran 2026-11-30 (`CR-MDB-108-SPEC-REVIEW`); its
@@ -16,7 +19,11 @@ hook, the java-stack skill with `quarkus.toml`, and `arduino.toml`), and §S11 b
 (`CR-MDB-108-SPEC-REVIEW`, 2026-12-06); its findings F1–F6 folded the same day with the user's rulings: §S11
 states only the client's `in-flight` answer (PRD D6); the prose criteria are reviewed, not tested, and RED adds no
 new prose pin (PRD D6, 2026-12-06); VERIFY runs the full suite until CR-MDB-083 merges; CR-MDB-084 and CR-MDB-087
-depend on this CR on the board.
+depend on this CR on the board. At cycle 334 (user, 2026-12-06): the re-rendered `generator/agents/python-*` are
+copied into the tracked `.pi/agents/python-*` and committed by path with them, an exception to `AGENTS.md`'s
+"never commit a change to them meanwhile" so `tests.test_client_run_rule`'s and
+`tests.test_axi_envelope_read_whole`'s byte-identity checks hold; `.pi/sol-pi.json` stays uncommitted and the
+untrack still waits for CR-MDB-094.
 **Type:** doc-sync (the released Crucible client surface)
 **Priority:** P1 — release 1.0.0, wave 2, the next CR after CR-MDB-095 (board-authoritative: read `queue`).
 **Depends on:** none on the board. Off the board: Crucible 0.5.0 installed locally (released 2026-12-06; 0.4.0
@@ -122,7 +129,11 @@ notes and changelog were in hand. A smoke run of Model B's own suite on the 0.4.
    included. It adds no new pin of prose (PRD D6, 2026-12-06; user, 2026-12-06): the criteria that are prose are
    reviewed, not tested. With §S11 that reaches `tests/test_generator_role_contract.py`'s check that the arduino
    guidance calls HIL unreachable from the host (reversed) and `tests/test_pi_agent_definitions.py`'s
-   `CRUCIBLE_REFERENCE_PINNED["arduino"]` (migrated).
+   `CRUCIBLE_REFERENCE_PINNED["arduino"]` (migrated). The four templates' "Two client gaps are known" sentence
+   (the python client drives unittest only; `bun-crucible.py test` takes no test-name filter), which 0.5.0 makes
+   false (`[python] runner = "pytest"`; bun `test --name`), states no client gap as known, and
+   `tests/test_client_run_rule.py`'s known-gaps guard moves with it (user, 2026-12-06, found at cycle 334's
+   GREEN; cycle 335).
 11. **The 0.5.0 deltas (user, 2026-12-06; Crucible's 0.5.0 changelog § Upgrading, #1839).** Where the skills,
    the report bundles and the stack files describe them: python's `[targets]` is a table (declaration schema
    v13) — the python material (`references/python.md`, `crucible-report-python`, `generator/stacks/python.toml`)
@@ -246,7 +257,8 @@ wording (§S10) and adds no new pin of prose (user, 2026-12-06).
 3. **Bun and rust (§S3, §S4).** Red-green. `block-direct-bun-test`, `generator/stacks/bun.toml`,
    `generator/stacks/rust.toml`, `block-direct-cargo-test`'s texts, `references/{bun,rust}.md`,
    `crucible-report-{bun,rust}`, `generator/skills/rust-stack/references/orchestration.md`,
-   `orchestration-track`'s clippy mention; re-render.
+   `orchestration-track`'s clippy mention; the templates' known-gaps sentence (with `tests.test_client_run_rule`;
+   user, 2026-12-06); re-render, and the re-rendered `generator/agents/python-*` copied into `.pi/agents/`.
 4. **Every stack's verbs, the gate procedure and the rest of the bundles (§S5, §S7–§S9).** Red-green. The
    crucible skill's verb guidance, `CLIENT_VERBS` and the flag-checker fixtures, `AGENTS.md`'s gate steps and
    bundle row (with `tests.test_coverage_gate`'s reversed guards and `tests.test_worktree_layout_and_bundles`),

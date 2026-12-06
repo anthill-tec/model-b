@@ -53,7 +53,7 @@ which is why this is a DN and the CRs cite it.
 | rust × 4 | 4 | **Model B — generated** (CR-MDB-024) |
 | vscode × 4 | 4 | **Model B — generated** as an editor overlay (§D4) |
 | electronics × 4 | 4 | **NOT Model B** — PRD §D7 excludes them (anthill-forge dead) |
-| `inbox-analyst` | 1 | **NOT Model B** — personal office-assistant agent |
+| `inbox-analyst` | 1 | **NOT Model B** — a personal assistant agent, not a stack |
 
 So the installer will own **20 of 29** (24 once vscode lands) and must leave **5** strictly alone.
 
@@ -827,16 +827,17 @@ Implemented by CR-MDB-047.
 and envelopes.
 
 **The connection and the gate are configuration.** Crucible 0.3.0's clients no longer read
-`$CRUCIBLE_URL` (or arduino's `$CRUCIBLE_BASE`); a client takes its board from `[client] url` in the
-first `crucible.toml` that exists and parses — the project's, the install's, then the shipped one
-(`http://localhost:3849`, the production board) — and from that file only (Crucible #1445).
+`$CRUCIBLE_URL` (or arduino's `$CRUCIBLE_BASE`); a client reaches the board `[client] url` names in the
+first `crucible.toml` declaring a non-empty one — the project's, then the install's — and refuses to run
+when neither declares one: there is no default board (Crucible #1445; restated for Crucible 0.5.0 by
+CR-MDB-108, Crucible #1619).
 `gate-run` reads the steps a project never runs from `crucible.toml` `[gate] skip`; an explicit `--skip`
 replaces the declaration.
 - **`init` writes one `crucible.toml`**, at the root beside the root `.env`, declaring
   `[gate] skip = ["ci"]` (a monorepo sub-project gets none: the client resolves the project directory
   to the repository root, which holds the project's only `CRUCIBLE_PROJECT_KEY`, measured 2026-10-13): no-mistakes' `ci` step is PR-based, and a git-flow
   project that merges directly has no PR for it to watch. It writes no `[client]` table, so the project's
-  board is the shipped default — the production board — whatever the install's file declares. Model B's own repository tracks one too.
+  board is the one the install's `crucible.toml` declares. Model B's own repository tracks one too.
 - **Model B never steers a client through the environment,** in a skill, a scaffolded file or a test.
   A test that needs a stub board writes the stub's address into the project's `crucible.toml`.
 - **The project metadata map** (`project-meta`, a copy of the project's `.env` facts on the board) is
@@ -1457,7 +1458,7 @@ declaration follows the tool it runs for each modality.
 - **Every stack Crucible supports, as Crucible ships it.** The declaration is `package.json`
   `crucible.targets` on bun and the project's `crucible.toml` `[targets.*]` tables on the other stacks.
   CR-MDB-099 builds the writer and its first two stacks, bun and rust (both in Crucible 0.4.0, so a rust
-  project such as nai is upgraded through the scaffold, not by hand). Arduino, maven, python and go each
+  project is upgraded through the scaffold, not by hand). Arduino, maven, python and go each
   get a small CR, filed when their Crucible release notes arrive.
 - **The file and the version rule (user rulings 2026-11-08, Crucible #1550).** Crucible's CR-CRU-238
   (0.4.0, wave 8) ships `crucible-declaration.schema.json` beside the clients, listed in

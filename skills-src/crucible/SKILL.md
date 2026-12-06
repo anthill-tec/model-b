@@ -16,16 +16,17 @@ says so and proposes one to Crucible.
 
 ## Connection — the board is project configuration
 
-- A client reads its board from `[client] url` (a full base URL) in the first
-  `crucible.toml` that exists and parses, in this order: the project's (at the
-  project root — `--project-dir`, else the client's project-dir variable
-  (python's `PY_CRUCIBLE_PROJECT_DIR`), else the git top level of the working
-  directory), the install's (beside `clients/`), the shipped one
-  (`http://localhost:3849`, the production board).
-- `[client]` is taken from that file only, so a project file without `[client]`
-  sends the client to the shipped default, whatever the install's file declares.
-  A Model B project's `crucible.toml` declares `[gate] skip` and no `[client]`,
-  so its board is the production board.
+- A client reaches the board that `[client] url` (a full base URL) names in the
+  first `crucible.toml` declaring a non-empty one, in this order: the project's
+  (at the project root — `--project-dir`, else the client's project-dir
+  variable (python's `PY_CRUCIBLE_PROJECT_DIR`), else the git top level of the
+  working directory), then the install's (beside `clients/`). A file that is
+  absent, does not parse or declares no `url` is passed over.
+- When neither declares one, a verb that must reach the board refuses to run
+  and sends nothing: there is no default board. A Model B project's
+  `crucible.toml` declares `[gate] skip` and no `[client]`, so its client
+  reaches the board the install's file declares, which Crucible's installer
+  writes.
 - No environment variable points a client at a board: to reach another board,
   name it in the project's own `crucible.toml`.
 
@@ -41,9 +42,6 @@ says so and proposes one to Crucible.
   never followed.
 - **The escape hatch** — a blocking hook's `ALLOW_RAW_<RUNNER>=1` — is used only
   with the orchestrator's approval.
-- **Two client gaps are known:** the python client drives unittest only (a
-  pytest project), and `bun-crucible.py test` takes no test-name filter (a
-  one-test bun run). Meeting either is a client gap: raise it.
 - `register --agent <id> --role <ROLE>` FIRST — before reading or running
   anything, and with `--cycle <cycleId>` bound in the same call when your role
   is a TDD role. `--role` is the ONE argparse-required flag; its values are
@@ -64,7 +62,9 @@ says so and proposes one to Crucible.
   job; touch (re-run `register`) only on a genuine status change.
 - Ingest EVERY run — RED and GREEN separately (Crucible must show the
   RED→GREEN transition); compile/import failures route to the compile panel;
-  coverage ONLY on a full-green regression, in the same parsed payload.
+  coverage ONLY from a `regression` run with `--coverage` (without it no coverage is
+  measured or filed), sent in the same request as the run to `/api/v2/runs`, where the board
+  decodes it; the board keeps a full-green run's.
 - `unregister --agent <id>` LAST — skipping it leaves a ghost agent.
   **Unregister a run before you kill it, or it ghosts.**
 
@@ -91,11 +91,11 @@ says so and proposes one to Crucible.
 
 | Stack | Client | Key verbs beyond register/unregister | Reference |
 |-------|--------|--------------------------------------|-----------|
-| rust | `rust-crucible.py` | `test --crate`, `check --crate`, `auto-ingest` (recovery only), `regression-ingest --crates`, `workspace-regression`, `clippy`/`workspace-clippy`, `smoke-test`, `docker-up/down`, `pre-merge-gate`, `docker-e2e-gate` + the plan verbs | `references/rust.md` → bundled `crucible-report-rust` |
-| java | `mvn-crucible.py` | `unit --test <Class> [--module <m>]`, `module`, `compile`, `e2e`, `regression`, `auto-ingest` (recovery only), `docker-up/down`, `pre-merge-gate` + the plan verbs | `references/java.md` → bundled `crucible-report-java` |
-| bun | `bun-crucible.py` | universal verbs (`test --tests <file>`, `regression [--coverage]`, `check`, `auto-ingest` (recovery only), `pre-merge-gate`) + the plan verbs — **REFERENCE IMPLEMENTATION** for the V2 client API | `references/bun.md` → bundled `crucible-report-bun` |
-| python | `python-crucible.py` | `test --tests <dotted.path>`, `regression [--coverage --cov-source]`, `check`, `auto-ingest` (recovery only), `pre-merge-gate` + the plan verbs | `references/python.md` → bundled `crucible-report-python` |
-| arduino | `arduino-crucible.py` | `test`/`unit` (native host make junit), `regression`, `auto-ingest` (recovery only), `check`/`compile` (arduino-cli), `pre-merge-gate` + the plan verbs | `references/arduino.md` → bundled `crucible-report-arduino` |
+| rust | `rust-crucible.py` | `test --crate`, `check --crate`, `lint`, `regression [--coverage]`, `auto-ingest` (recovery only), `regression-ingest --crates`, `workspace-regression`, `clippy`/`workspace-clippy`, `smoke-test`, `docker-up/down`, `pre-merge-gate`, `docker-e2e-gate` + the plan verbs | `references/rust.md` → bundled `crucible-report-rust` |
+| java | `mvn-crucible.py` | `unit --test <Class> [--module <m>]`, `module`, `integration`, `compile`, `lint`, `e2e`, `regression [--coverage]`, `auto-ingest` (recovery only), `docker-up/down`, `pre-merge-gate` + the plan verbs | `references/java.md` → bundled `crucible-report-java` |
+| bun | `bun-crucible.py` | universal verbs (`test --tests <file>`, `regression [--coverage]`, `check`, `lint`, `auto-ingest` (recovery only), `pre-merge-gate`) + the plan verbs — **REFERENCE IMPLEMENTATION** for the V2 client API | `references/bun.md` → bundled `crucible-report-bun` |
+| python | `python-crucible.py` | `test --tests <dotted.path>`, `regression [--coverage]`, `check`, `lint`, `auto-ingest` (recovery only), `pre-merge-gate` + the plan verbs | `references/python.md` → bundled `crucible-report-python` |
+| arduino | `arduino-crucible.py` | `test`/`unit` (native host make junit), `integration` (`tests/sim`), `e2e` (`tests/hil`), `regression [--coverage]`, `auto-ingest` (recovery only), `check`/`compile` (arduino-cli), `lint`, `pre-merge-gate` + the plan verbs | `references/arduino.md` → bundled `crucible-report-arduino` |
 | electronics/hardware | excluded — under revision | — | — |
 
 `auto-ingest` is recovery only, on every stack: it re-ingests the report a client run
@@ -107,11 +107,8 @@ Clients are Crucible's installed, published clients —
 `~/.crucible/clients/<stack>-crucible.py`, the default location Crucible's own
 installer writes to and lists in `~/.crucible/crucible-clients.json`; run any
 client with `-h` for its own help. Model B does not ship, vendor or maintain
-them. Never run a client from a checkout of the Crucible project: a client reads
-the project's `crucible.toml` first and falls back to the `crucible.toml` beside
-its own location, and a checkout carries its own, so whenever the project has
-none a run from a checkout posts to that checkout's board while reporting the
-right project key.
+them. A project runs Crucible's installed clients, the ones
+`~/.crucible/crucible-clients.json` lists.
 
 ## Bundled per-stack docs — the authority (routing note)
 
@@ -260,8 +257,6 @@ skill does not show.
 - **`regression --release <label> --agent <id>`** files the run as release verification under
   a release the roadmap declares, instead of a cycle; `--release` is never given beside
   `--cycle`.
-- **The exception:** the rust client's `regression` takes no `--cycle` — bind the rust
-  regression run at registration instead.
 - **`history`** lists past releases: a release appears once it has shipped or has a completed
   CR, so planned releases are read with `queue --fields release,seq,points,dependsOn`.
 - **`queue --full`** shows every column, including `warning`.
@@ -296,8 +291,42 @@ skill does not show.
   `/tmp` through a redirect; `--log <path>`, where the verb takes it, keeps a runner log beside it
   and does not take the output off the console; the client's envelope, in the file or on stdout,
   is read whole, never filtered.
-- **Where `--log` is absent:** the rust client's `regression`, and `pre-merge-gate` on the
+- **Where `--log` is absent:** `regression` on the rust client, and `pre-merge-gate` on the
   arduino, mvn and rust clients — redirect their output to a file instead.
+
+## The 0.5.0 verbs — on all five clients
+
+Crucible 0.5.0 added these to every client; read `<verb> --help` for the flags.
+
+- **`lint --agent <id>`** runs the linter the project's `crucible.toml` `[lint]` table declares
+  and files the result (without `--agent` it runs and posts nothing). The gate runs the same
+  table as its `lint` stage, after the check stage; a project that declares no `[lint]` table
+  has the stage skipped with a `lint-not-declared` warning.
+- **`regression` measures coverage only with `--coverage`:** without it the whole suite runs
+  coverage-free and no coverage is measured or filed. The python client's coverage source,
+  named by no flag, is the project's coverage config (`[tool.coverage.run]`), and the client
+  erases stale coverage data itself before a coverage run.
+- **`runs --cycle <id>`** (or `runs --release <label>`) lists a cycle's or a release's stored
+  runs; **`run <event-id>`** shows one of them, by the `event` column `runs` lists.
+- **`pre-merge-gate --suites <targets>`** scopes a gate to the named declared suites (comma
+  separated, no spaces), after its first step; the outcome is recorded as a scoped gate.
+- **`release-notes --release <label>`** drafts that release's notes section from the board.
+- **`pre-merge-gate --scope`** scopes a gate by the project's `[gate.scope]` map: only the
+  declared suites the change's paths select run, each on its own and without coverage, and the
+  envelope states the answer as `scopeSelection`. Without `--scope` the gate runs in full and,
+  when the project declares the map, states what it would select as `wouldScope`. `--scope` is
+  refused beside `--suites` or `--release`.
+- **`--hermetic`** on the run verbs and the gate runs the tests inside an unprivileged user and
+  network namespace (loopback only, all capabilities dropped), with an empty `HOME`.
+- **A gate whose only run fails answers `ok: false`**, with a `gate-suite-failed` warning, or
+  `gate-suite-unreported` for a run filed with no counts; the gate's exit code is unchanged.
+- **A tier verb runs only what the project declares for it.** A tier the stack cannot run
+  without a declaration it lacks is refused with `tier-run-undeclared`, and a tier run that
+  selects no test is refused with `tier-selection-empty`. What each tier verb runs on each
+  stack is in that stack's reference and bundle.
+- **`plan-file` for a second CR on a lane** that already holds an open plan is refused with
+  HTTP 409, `code: in-flight`; the envelope names the holding plan as `openCr` and
+  `openPlanId`.
 
 ## Envelope — TOON-AXI on stdout (shipped fleet-wide)
 

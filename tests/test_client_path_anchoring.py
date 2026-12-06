@@ -11,8 +11,10 @@ Class map:
   ``crucible`` skill and its references, the memory templates, ``AGENTS.md``, the two
   ``block-direct-*`` hooks, ``java-orchestration.md``). Meaning-bearing anchors, not sentences.
   It also pins the runner hooks' reasons (CR-MDB-062 §S4) and the bun reason's forms, tier line
-  and runner line (CR-MDB-066 §S3, ``bun_reason_findings``), the runner line as CR-MDB-079 §S6.1
-  words it, and the bun hook's docstring (CR-MDB-079 §S6.2, ``bun_docstring_findings``).
+  and runner line (CR-MDB-066 §S3, ``bun_reason_findings``), and the bun hook's docstring
+  (CR-MDB-079 §S6.2, ``bun_docstring_findings``), both migrated to Crucible 0.5.0's
+  ``crucible.targets`` declaration (CR-MDB-108 §S3), and no runner hook stating a client gap as
+  known (CR-MDB-108 §S10, ``RETIRED_CLIENT_GAPS``).
 - ``ClientPathAnchoringS2Test`` — §S2 the anchoring gate over the exact tree list, with its
   exemption list asserted exactly, plus detector fixtures.
 - ``ClientContractS3Test`` — §S3 every ``<stack>-crucible.py <verb> [--flags]`` invocation under
@@ -493,20 +495,24 @@ def _pi_tool_violations(stack_tomls):
 
 #: CR-MDB-062 §S4 — each runner hook's block-reason contract: the client it names, exactly the
 #: verbs of §S4's table (pinned statically, never read from a client run), and its escape hatch.
-#: ``marker`` and ``command`` build the blocking payload the reason is read from. ``gap`` is the
-#: client gap a reason names in plain words (python and bun only; the spec's own phrase, matched
-#: case-insensitively with whitespace collapsed). The bun client's tier verbs are the fleet's
-#: (``unit``, ``module``, ``integration``, ``e2e``, ``bdd``) beside ``regression``.
+#: ``marker`` and ``command`` build the blocking payload the reason is read from. The bun client's
+#: tier verbs are the fleet's (``unit``, ``module``, ``integration``, ``e2e``, ``bdd``) beside
+#: ``regression``. REVERSED (CR-MDB-108 §S10, orchestrator ruling 2026-12-06): the python and bun
+#: rows no longer carry a ``gap`` the reason must name — Crucible 0.5.0 closed both (``[python]
+#: runner = "pytest"``; ``bun-crucible.py test --name``), so no reason states a client gap as known
+#: (``RETIRED_CLIENT_GAPS``). MIGRATED (CR-MDB-108 §S11, Crucible 0.5.0): the mvn row names
+#: ``integration`` — 0.5.0's ``mvn-crucible.py integration`` is failsafe's run (``clean verify``,
+#: failsafe's reports alone), and ``e2e`` stays as the declared ``e2e`` profile's run.
 RUNNER_HOOK_REASONS = {
     "block-direct-python-test": {
         "marker": "pyproject.toml", "command": "python3 -m unittest",
         "client": "python-crucible.py", "verbs": ("test", "check", "regression"),
-        "hatch": "ALLOW_RAW_PYTHON=1", "gap": "pytest project",
+        "hatch": "ALLOW_RAW_PYTHON=1",
     },
     "block-direct-bun-test": {
         "marker": "package.json", "command": "bun test", "client": "bun-crucible.py",
         "verbs": ("test", "check", "unit", "module", "integration", "e2e", "bdd", "regression"),
-        "hatch": "ALLOW_RAW_BUN=1", "gap": "single test selected by name",
+        "hatch": "ALLOW_RAW_BUN=1",
     },
     "block-direct-cargo-test": {
         "marker": "Cargo.toml", "command": "cargo test", "client": "rust-crucible.py",
@@ -514,7 +520,8 @@ RUNNER_HOOK_REASONS = {
     },
     "block-direct-mvn-test": {
         "marker": "pom.xml", "command": "mvn test", "client": "mvn-crucible.py",
-        "verbs": ("unit", "module", "compile", "e2e", "regression"), "hatch": "ALLOW_RAW_MVN=1",
+        "verbs": ("unit", "module", "integration", "compile", "e2e", "regression"),
+        "hatch": "ALLOW_RAW_MVN=1",
     },
 }
 
@@ -525,6 +532,26 @@ STALE_REASON_REFERENCES = (
     ("a memory-templates path", re.compile(r"memory-templates")),
     ("re-prompts permission", re.compile(r"re-?prompts?\s+(?:for\s+)?permission", re.I)),
 )
+
+#: CR-MDB-108 §S10 (reversing CR-MDB-062 §S4's ``gap`` requirement; orchestrator ruling
+#: 2026-12-06) — the two client gaps Crucible 0.5.0 closed, by label, as a runner hook's reason and
+#: docstring stated them: neither states one as known any longer. Case-insensitive and
+#: whitespace-tolerant, so a wrapped statement counts.
+RETIRED_CLIENT_GAPS = (
+    ("the python client drives unittest only (a pytest project)", re.compile(
+        r"drives\s+`?unittest`?\s+only\b|client\s+gap\s*\(\s*a\s+pytest\s+project\s*\)"
+        r"|pytest\s+project\s+is\s+not\s+served", re.I)),
+    ("bun-crucible.py test takes no test-name filter (a single test selected by name)", re.compile(
+        r"takes\s+no\s+test-name\s+filter|client\s+gap\s*\(\s*a\s+single\s+test\s+selected\s+by"
+        r"\s+name\s*\)|single\s+test\s+selected\s+by\s+name\s+is\s+not\s+served", re.I)),
+)
+
+
+def retired_gap_findings(text):
+    """``states the retired client gap <label>`` for each ``RETIRED_CLIENT_GAPS`` row ``text``
+    matches (CR-MDB-108 §S10); ``[]`` when it states neither."""
+    return [f"states the retired client gap {label}"
+            for label, rx in RETIRED_CLIENT_GAPS if rx.search(text)]
 
 
 def _reason_contract_failures(reason, contract):
@@ -558,9 +585,7 @@ def _reason_contract_failures(reason, contract):
     elif not any(re.search(r"\borchestrator", p, re.I) and re.search(r"\bapprov", p, re.I)
                  for p in hatch_paras):
         failures.append(f"does not say {hatch} is used only with the orchestrator's approval")
-    gap = contract.get("gap")
-    if gap and gap.lower() not in " ".join(reason.split()).lower():
-        failures.append(f"does not name its client gap ({gap})")
+    failures += retired_gap_findings(reason)
     for label, rx in STALE_REASON_REFERENCES:
         if rx.search(reason):
             failures.append(f"carries the stale reference {label}")
@@ -573,8 +598,11 @@ BUN_REASON_FIRST_LINE_WORDS = ("vitest", "pnpm", "yarn", "--filter")
 BUN_REASON_TIER_LINE_WORDS = ("test:<tier>", "declares", "refuses")
 #: CR-MDB-079 §S6.1 (migrating CR-MDB-066 §S3.4) — the words one line of the bun reason names:
 #: the runner line. "Vitest" stays pinned through ``BUN_REASON_FIRST_LINE_WORDS`` (`vitest`).
-BUN_REASON_RUNNER_LINE_WORDS = ("`test` runs", "crucible.testScript", "else `bun test`",
-                                "`regression` runs `bun test`", "tier verbs")
+#: MIGRATED (CR-MDB-108 §S3, Crucible 0.5.0): the declared script is the ``crucible.targets`` entry
+#: marked ``"test": true`` (was ``crucible.testScript``), and ``regression`` runs that entry, else
+#: ``bun test`` (was "`regression` runs `bun test`", now ``_STALE_REGRESSION_LINE``).
+BUN_REASON_RUNNER_LINE_WORDS = ("`test` runs", "crucible.targets", '"test": true',
+                                "else `bun test`", "`regression` runs", "tier verbs")
 #: CR-MDB-066 §S3.2 — the phrase the bun reason no longer carries.
 _SAME_BUN_TEST = re.compile(r"same\s+`?bun\s+test`?", re.I)
 #: CR-MDB-079 §S7.1 — CR-MDB-066 §S3.4's runner line, which neither the bun reason nor the hook's
@@ -585,6 +613,18 @@ _STALE_RUNNER_FINDING = "it still says `test` and `regression` run `bun test`"
 #: CR-MDB-066 §S3.4's runner line, word for word: the stale text the cut proofs append.
 _RETIRED_RUNNER_LINE = ("`test` and `regression` run `bun test`; a project whose runner is "
                         "another (Vitest under Bun) runs its suites with the tier verbs.")
+#: CR-MDB-108 §S3 (reversing CR-MDB-079 §S6.1's "`regression` runs `bun test`"): under Crucible
+#: 0.5.0 ``regression`` runs the entry marked ``"test": true``, else ``bun test``, so neither the
+#: bun reason nor the hook's docstring says it runs ``bun test`` alone (whitespace-tolerant).
+_STALE_REGRESSION_LINE = re.compile(r"`regression`\s+runs\s+`bun\s+test`", re.I)
+#: The finding a ``_STALE_REGRESSION_LINE`` match yields, in the reason and in the docstring alike.
+_STALE_REGRESSION_FINDING = "it still says `regression` runs `bun test`"
+#: CR-MDB-079 §S6.1's line, word for word, as the 0.4.0 reason wrote it: retired by CR-MDB-108 §S3
+#: (it names ``crucible.testScript``), so no line of the real reason is this line.
+_RETIRED_S6_1_RUNNER_LINE = ("`test` runs the project's declared test script "
+                             "(`crucible.testScript`), else `bun test`; `regression` runs "
+                             "`bun test`. A project whose runner is another runs its suites with "
+                             "the tier verbs.")
 
 
 def bun_reason_findings(reason):
@@ -594,6 +634,7 @@ def bun_reason_findings(reason):
     - its first line names each of ``BUN_REASON_FIRST_LINE_WORDS`` (one finding per word);
     - it carries no "same `bun test`";
     - it carries no ``_STALE_RUNNER_LINE`` match (CR-MDB-079 §S7.1);
+    - it carries no ``_STALE_REGRESSION_LINE`` match (CR-MDB-108 §S3);
     - one line names every word of ``BUN_REASON_TIER_LINE_WORDS``;
     - one line names every word of ``BUN_REASON_RUNNER_LINE_WORDS`` (CR-MDB-079 §S6.1).
     """
@@ -605,6 +646,8 @@ def bun_reason_findings(reason):
         findings.append("it still says the client runs the same `bun test`")
     if _STALE_RUNNER_LINE.search(reason):
         findings.append(_STALE_RUNNER_FINDING)
+    if _STALE_REGRESSION_LINE.search(reason):
+        findings.append(_STALE_REGRESSION_FINDING)
     for label, words in (("the tier line", BUN_REASON_TIER_LINE_WORDS),
                          ("the runner line", BUN_REASON_RUNNER_LINE_WORDS)):
         if not any(all(w.lower() in line for w in words) for line in lines):
@@ -612,22 +655,26 @@ def bun_reason_findings(reason):
     return findings
 
 
-#: CR-MDB-079 §S6.1's line, word for word, as the reason writes it on one physical line (the cut
-#: proofs edit it alone).
-_SYNTHETIC_RUNNER_LINE = ("`test` runs the project's declared test script (`crucible.testScript`), "
-                          "else `bun test`; `regression` runs `bun test`. A project whose runner "
-                          "is another runs its suites with the tier verbs.")
+#: A runner line written to CR-MDB-108 §S3, on one physical line (the cut proofs edit it alone).
+#: Synthetic: the real reason is held to ``BUN_REASON_RUNNER_LINE_WORDS``, never to these words.
+_SYNTHETIC_RUNNER_LINE = ("`test` runs the `crucible.targets` entry marked `\"test\": true`, "
+                          "else `bun test`; `regression` runs the marked entry too, else the full "
+                          "suite. A project whose runner is another runs its suites with the tier "
+                          "verbs.")
 
 
 def bun_docstring_findings(doc):
-    """Every way the bun hook's docstring ``doc`` breaks CR-MDB-079 §S6.2, one finding per broken
-    point; ``[]`` when it keeps it: it names ``crucible.testScript``, and it carries no
-    ``_STALE_RUNNER_LINE`` match (wrapped over a line break or not)."""
+    """Every way the bun hook's docstring ``doc`` breaks CR-MDB-079 §S6.2 as CR-MDB-108 §S3
+    migrates it, one finding per broken point; ``[]`` when it keeps it: it names
+    ``crucible.targets`` (was ``crucible.testScript``), and it carries no ``_STALE_RUNNER_LINE``
+    and no ``_STALE_REGRESSION_LINE`` match (wrapped over a line break or not)."""
     findings = []
-    if "crucible.testScript" not in doc:
-        findings.append("it does not name `crucible.testScript`")
+    if "crucible.targets" not in doc:
+        findings.append("it does not name `crucible.targets`")
     if _STALE_RUNNER_LINE.search(doc):
         findings.append(_STALE_RUNNER_FINDING)
+    if _STALE_REGRESSION_LINE.search(doc):
+        findings.append(_STALE_REGRESSION_FINDING)
     return findings
 
 
@@ -649,9 +696,6 @@ _SYNTHETIC_BUN_REASON = "\n".join((
       for verb in ("unit", "module", "integration", "e2e", "bdd")),
     f"  python3 {ANCHOR}bun-crucible.py regression --coverage --agent <id>",
     _SYNTHETIC_RUNNER_LINE,
-    "",
-    "Client gap: `test` takes no test-name filter, so a single test selected by name is not "
-    "served by it.",
     "",
     "Escape hatch, used only with the orchestrator's approval: prefix ALLOW_RAW_BUN=1.",
 ))
@@ -752,22 +796,18 @@ class ClientPathAnchoringS1Test(unittest.TestCase):
         self.assertRegex(para, r"\b(?:not|never)\b[^.]{0,80}\b(?:shipped|maintained)\b[^.]{0,80}\bModel B\b")
         self.assertEqual(_copy_hits_in_text("fixture.md", para), [])
 
-    def test_s1_crucible_skill_states_the_checkout_rule_and_reason_in_one_sentence(self):
-        needed = (
-            re.compile(r"\bcheckout\b", re.I),
-            re.compile(r"crucible\.toml"),
-            re.compile(r"\blocation\b", re.I),
-            re.compile(r"\bboard\b", re.I),
-            re.compile(r"\bproject key\b", re.I),
-            re.compile(r"\b(?:never|not|do not|don't)\b", re.I),
-        )
+    def test_s1_crucible_skill_states_the_installed_clients_rule_in_one_sentence(self):
+        # MIGRATED at CR-MDB-108 §S1 (Crucible #1522; user 2026-11-21): was
+        # test_s1_crucible_skill_states_the_checkout_rule_and_reason_in_one_sentence. The
+        # never-a-checkout rule lost its premise (the shipped crucible.toml declares no board) and
+        # reads "a project runs Crucible's installed clients".
+        rule = re.compile(r"\ba project runs (?:only )?Crucible(?:'s|’s) installed clients\b", re.I)
         sentences = _sentences(_read("skills-src/crucible/SKILL.md"))
-        matching = [s for s in sentences if all(rx.search(s) for rx in needed)]
+        matching = [s for s in sentences if rule.search(" ".join(s.split()))]
         self.assertEqual(
             len(matching), 1,
-            "§S1: skills-src/crucible/SKILL.md must state the checkout rule and its reason in ONE "
-            "sentence (checkout never used; own crucible.toml; config resolved from the client's "
-            f"location; posts to the checkout's board with the right project key); found {matching}",
+            "§S1: skills-src/crucible/SKILL.md must state the rule in ONE sentence: "
+            f"a project runs Crucible's installed clients; found {matching}",
         )
 
     def test_s1_crucible_skill_names_the_installed_clients_and_manifest(self):
@@ -868,16 +908,18 @@ class ClientPathAnchoringS1Test(unittest.TestCase):
         self.assertEqual(_reason_contract_failures(reason, RUNNER_HOOK_REASONS[name]), [],
                          f"CR-MDB-062 §S4: the {name} reason breaks its contract:\n{reason}")
 
-    def test_s1_python_hook_block_reason_names_the_manifest_listed_client_and_its_gap(self):
-        # CR-MDB-062 §S4: the python reason keeps the runner-hook reason contract, its gap included.
+    def test_s1_python_hook_block_reason_names_the_manifest_listed_client_and_no_known_gap(self):
+        # CR-MDB-062 §S4: the python reason keeps the runner-hook reason contract; REVERSED by
+        # CR-MDB-108 §S10: it states no client gap as known (0.5.0's `[python] runner = "pytest"`).
         name = "block-direct-python-test"
         reason = self._runner_hook_reason(name)
         self._assert_reason_names_manifest_client("python REASON", reason, "python-crucible.py")
         self.assertEqual(_reason_contract_failures(reason, RUNNER_HOOK_REASONS[name]), [],
                          f"CR-MDB-062 §S4: the {name} reason breaks its contract:\n{reason}")
 
-    def test_s1_bun_hook_block_reason_names_the_manifest_listed_client_and_its_gap(self):
-        # CR-MDB-062 §S4: the bun reason keeps the runner-hook reason contract, its gap included.
+    def test_s1_bun_hook_block_reason_names_the_manifest_listed_client_and_no_known_gap(self):
+        # CR-MDB-062 §S4: the bun reason keeps the runner-hook reason contract; REVERSED by
+        # CR-MDB-108 §S10: it states no client gap as known (0.5.0's `bun-crucible.py test --name`).
         name = "block-direct-bun-test"
         reason = self._runner_hook_reason(name)
         self._assert_reason_names_manifest_client("bun REASON", reason, "bun-crucible.py")
@@ -892,13 +934,15 @@ class ClientPathAnchoringS1Test(unittest.TestCase):
         self.assertEqual(_reason_contract_failures(reason, RUNNER_HOOK_REASONS[name]), [],
                          f"CR-MDB-062 §S4: the {name} reason breaks its contract:\n{reason}")
         self.assertEqual(bun_reason_findings(reason), [],
-                         f"CR-MDB-066 §S3, CR-MDB-079 §S6.1: the {name} reason:\n{reason}")
-        # CR-MDB-079 AC6: one physical line holds §S6.1's two sentences, word for word.
-        self.assertIn(_SYNTHETIC_RUNNER_LINE, [line.strip() for line in reason.splitlines()],
-                      f"CR-MDB-079 §S6.1: no one line of the {name} reason is §S6.1's line:\n{reason}")
+                         f"CR-MDB-066 §S3, CR-MDB-108 §S3: the {name} reason:\n{reason}")
+        # REVERSED (CR-MDB-108 §S3; was CR-MDB-079 AC6's word-for-word §S6.1 line): no line of the
+        # reason is §S6.1's 0.4.0 line, which names `crucible.testScript`.
+        self.assertNotIn(_RETIRED_S6_1_RUNNER_LINE, [line.strip() for line in reason.splitlines()],
+                         f"CR-MDB-108 §S3: the {name} reason still carries §S6.1's 0.4.0 "
+                         f"line:\n{reason}")
 
     def test_s1_bun_reason_detector_passes_a_section_s3_shaped_reason(self):
-        # Proof a correct reason can pass: one written to CR-MDB-066 §S3 and CR-MDB-079 §S6.1
+        # Proof a correct reason can pass: one written to CR-MDB-066 §S3 and CR-MDB-108 §S3
         # keeps both detectors.
         self.assertEqual(bun_reason_findings(_SYNTHETIC_BUN_REASON), [])
         self.assertEqual(_reason_contract_failures(
@@ -908,8 +952,8 @@ class ClientPathAnchoringS1Test(unittest.TestCase):
         good = _SYNTHETIC_BUN_REASON
         runner_line = _SYNTHETIC_RUNNER_LINE
         tier = "no one line names test:<tier>, declares, refuses (the tier line)"
-        runner = ("no one line names `test` runs, crucible.testScript, else `bun test`, "
-                  "`regression` runs `bun test`, tier verbs (the runner line)")
+        runner = ("no one line names `test` runs, crucible.targets, \"test\": true, "
+                  "else `bun test`, `regression` runs, tier verbs (the runner line)")
         cuts = {
             "vitest off the first line": (good.replace(", `vitest`)", ")", 1),
                                           ["its first line does not name vitest"]),
@@ -928,14 +972,26 @@ class ClientPathAnchoringS1Test(unittest.TestCase):
             "refuses off the tier line": (good.replace("refuses", "rejects", 1), [tier]),
             # CR-MDB-079 §S7.1: the runner line's cuts, each of §S6.1's points alone.
             # The stale-line cut appends CR-MDB-066 §S3.4's line to a conforming reason.
+            # CR-MDB-108 §S3: the migrated runner line's cuts, each point alone.
             "`test` runs off the runner line": (good.replace(runner_line, runner_line.replace(
-                "`test` runs the project's", "`test` takes the project's", 1), 1), [runner]),
-            "crucible.testScript off the runner line": (good.replace(runner_line, runner_line.replace(
-                " (`crucible.testScript`)", "", 1), 1), [runner]),
+                "`test` runs the `crucible.targets`", "`test` takes the `crucible.targets`", 1), 1),
+                [runner]),
+            "crucible.targets off the runner line": (good.replace(runner_line, runner_line.replace(
+                "the `crucible.targets` entry marked", "the entry marked", 1), 1), [runner]),
+            "the test: true marker off the runner line": (good.replace(
+                runner_line, runner_line.replace(' marked `"test": true`', "", 1), 1), [runner]),
             "else bun test off the runner line": (good.replace(runner_line, runner_line.replace(
                 "else `bun test`;", "else Bun's own runner;", 1), 1), [runner]),
             "the regression half off the runner line": (good.replace(runner_line, runner_line.replace(
-                "; `regression` runs `bun test`.", ".", 1), 1), [runner]),
+                "; `regression` runs the marked entry too, else the full suite.", ".", 1), 1),
+                [runner]),
+            "the 0.4.0 regression half on the runner line": (good.replace(
+                runner_line, runner_line.replace(
+                    "`regression` runs the marked entry too, else the full suite.",
+                    "`regression` runs `bun test`.", 1), 1),
+                [_STALE_REGRESSION_FINDING]),
+            "§S6.1's 0.4.0 line appended": (good + "\n" + _RETIRED_S6_1_RUNNER_LINE,
+                                           [_STALE_REGRESSION_FINDING]),
             "tier verbs off the runner line": (good.replace(runner_line, runner_line.replace(
                 "with the tier verbs", "with `unit` and its siblings", 1), 1), [runner]),
             "the runner line split over two lines": (good.replace(runner_line, runner_line.replace(
@@ -950,8 +1006,9 @@ class ClientPathAnchoringS1Test(unittest.TestCase):
                 self.assertEqual(bun_reason_findings(text), expected)
 
     def test_s1_bun_hook_docstring_names_the_declared_test_script_and_not_the_stale_line(self):
-        # CR-MDB-079 §S6.2 (AC6): the real docstring of block-direct-bun-test names
-        # `crucible.testScript` and carries no `_STALE_RUNNER_LINE` match.
+        # CR-MDB-079 §S6.2 (AC6), MIGRATED by CR-MDB-108 §S3: the real docstring of
+        # block-direct-bun-test names `crucible.targets` (was `crucible.testScript`) and carries no
+        # `_STALE_RUNNER_LINE` or `_STALE_REGRESSION_LINE` match.
         name = "block-direct-bun-test"
         doc = ast.get_docstring(ast.parse((HOOK_SCRIPTS / name).read_text(encoding="utf-8"))) or ""
         self.assertTrue(doc, f"precondition: {name} has a module docstring")
@@ -959,16 +1016,18 @@ class ClientPathAnchoringS1Test(unittest.TestCase):
                          f"CR-MDB-079 §S6.2: the {name} docstring breaks it")
 
     def test_s1_bun_docstring_detector_bites_on_the_retired_sentence_and_passes_the_new_one(self):
-        # CR-MDB-079 AC6, both ways: CR-MDB-066 §S3.4's sentence yields two findings (no
-        # `crucible.testScript`; the stale phrase), wrapped over a line break or not; §S6.1's
-        # text and §S6.2's paragraph, wrapped as the docstring wraps, yield none.
+        # CR-MDB-079 AC6 as CR-MDB-108 §S3 migrates it, both ways: CR-MDB-066 §S3.4's sentence
+        # yields two findings (no `crucible.targets`; the stale phrase), wrapped over a line break
+        # or not; §S6.2's 0.4.0 paragraph yields two (no `crucible.targets`; `regression` runs
+        # `bun test`); the migrated runner line and paragraph, wrapped as the docstring wraps,
+        # yield none.
         stale = "it still says `test` and `regression` run `bun test`"
-        unnamed = "it does not name `crucible.testScript`"
+        unnamed = "it does not name `crucible.targets`"
         retired = ("script for; `test` and `regression` run `bun test`, so a project whose runner is\n"
                    "another (Vitest under Bun) runs its suites with the tier verbs.")
         wrapped = ("script for; `test` and\n`regression`  run `bun test`, so a project whose runner "
                    "is another (Vitest under Bun) runs its suites with the tier verbs.")
-        new_paragraph = (
+        old_paragraph = (
             "It presumes no runner (CR-MDB-066 §S3): its first line names every form it\n"
             "blocks; a tier verb runs the `test:<tier>` script the project declares in\n"
             "`package.json`, by name, and the client refuses a tier the project declares no\n"
@@ -976,34 +1035,85 @@ class ClientPathAnchoringS1Test(unittest.TestCase):
             "(`crucible.testScript`), else `bun test`; `regression` runs `bun test`. A\n"
             "project whose runner is another runs its suites with the tier verbs\n"
             "(CR-MDB-079 §S6).")
+        new_paragraph = (
+            "It presumes no runner (CR-MDB-066 §S3): its first line names every form it\n"
+            "blocks; a tier verb runs the `test:<tier>` script the project declares in\n"
+            "`package.json`, by name, and the client refuses a tier the project declares no\n"
+            "script for. `test` runs the entry of `crucible.targets` marked `\"test\": true`,\n"
+            "else `bun test`; `regression` runs the marked entry too, else the full\n"
+            "suite (CR-MDB-108 §S3).")
         samples = {
             "CR-MDB-066 §S3.4's sentence": (retired, [unnamed, stale]),
             "CR-MDB-066 §S3.4's sentence wrapped mid-phrase": (wrapped, [unnamed, stale]),
             "CR-MDB-066 §S3.4's line in the reason's form": (_RETIRED_RUNNER_LINE, [unnamed, stale]),
-            "§S6.1's text": (_SYNTHETIC_RUNNER_LINE, []),
-            "§S6.2's paragraph, wrapped": (new_paragraph, []),
-            "§S6.2's paragraph with the stale line appended": (
+            "§S6.1's 0.4.0 line": (_RETIRED_S6_1_RUNNER_LINE,
+                                  [unnamed, _STALE_REGRESSION_FINDING]),
+            "§S6.2's 0.4.0 paragraph, wrapped": (old_paragraph,
+                                                [unnamed, _STALE_REGRESSION_FINDING]),
+            "the migrated runner line": (_SYNTHETIC_RUNNER_LINE, []),
+            "the migrated paragraph, wrapped": (new_paragraph, []),
+            "the migrated paragraph with the stale line appended": (
                 new_paragraph + "\n" + retired, [stale]),
-            "§S6.2's paragraph without `crucible.testScript`": (
-                new_paragraph.replace("\n(`crucible.testScript`)", "", 1), [unnamed]),
+            "the migrated paragraph without `crucible.targets`": (
+                new_paragraph.replace("the entry of `crucible.targets` marked",
+                                      "the entry marked", 1), [unnamed]),
         }
         for label, (text, expected) in samples.items():
             with self.subTest(sample=label):
                 self.assertEqual(bun_docstring_findings(text), expected)
 
-    def test_s1_runner_hook_reason_contract_bites_on_a_missing_client_gap(self):
-        for name in ("block-direct-python-test", "block-direct-bun-test"):
+    def test_s1_runner_hook_reason_contract_bites_on_a_retired_client_gap(self):
+        # REVERSED (CR-MDB-108 §S10; was "bites on a missing client gap"): a reason without a
+        # gap keeps the contract, and each 0.4.0 gap statement — as the reason wrote it, wrapped —
+        # yields exactly its retired-gap finding.
+        python_gap, bun_gap = (label for label, _ in RETIRED_CLIENT_GAPS)
+        retired = {
+            "block-direct-python-test": (
+                "Client gap: the client drives unittest only, so a pytest project is not served "
+                "by it —\nraise that with the orchestrator rather than working around it.",
+                python_gap),
+            "block-direct-bun-test": (
+                "Client gap: `test` takes no test-name filter, so a single test selected by name "
+                "is not\nserved by it — raise that with the orchestrator rather than working "
+                "around it.",
+                bun_gap),
+        }
+        for name, (statement, label) in retired.items():
             contract = RUNNER_HOOK_REASONS[name]
             with self.subTest(hook=name):
                 lines = [f"⛔ BLOCKED: a direct `{contract['command']}` run is not allowed here.",
                          f"Use the client in `~/.crucible/{MANIFEST_NAME}`:"]
                 lines += [f"  {ANCHOR}{contract['client']} {verb}" for verb in contract["verbs"]]
                 lines += ["", f"Only with the orchestrator's approval: {contract['hatch']}."]
-                self.assertEqual(_reason_contract_failures("\n".join(lines), contract),
-                                 [f"does not name its client gap ({contract['gap']})"])
-                wrapped = contract["gap"].replace(" ", "\n  ", 1).capitalize()
-                lines += ["", f"Client gap: {wrapped} is not served."]
                 self.assertEqual(_reason_contract_failures("\n".join(lines), contract), [])
+                lines += ["", statement]
+                self.assertEqual(_reason_contract_failures("\n".join(lines), contract),
+                                 [f"states the retired client gap {label}"])
+
+    def test_s1_retired_gap_detector_bites_on_the_docstrings_0_4_0_gap_and_spares_its_successor(self):
+        # CR-MDB-108 §S10, both ways: the 0.4.0 docstrings' gap clauses (wrapped as they wrap)
+        # each yield their one finding; 0.5.0's statements of the same surfaces yield none.
+        python_gap, bun_gap = (label for label, _ in RETIRED_CLIENT_GAPS)
+        caught = {
+            "with its `test`, `check` and `regression` verbs, its client gap (a pytest\n"
+            "project), and the `ALLOW_RAW_PYTHON=1` escape hatch": [python_gap],
+            "`integration`, `e2e` and `bdd`, and `regression`; its client gap (a single test\n"
+            "selected by name); and the `ALLOW_RAW_BUN=1` escape hatch": [bun_gap],
+            "the python client drives `unittest` only (a pytest project)": [python_gap],
+            "`bun-crucible.py test` takes no\ntest-name filter": [bun_gap],
+        }
+        spared = (
+            "A pytest project declares `[python] runner = \"pytest\"` in its crucible.toml.",
+            "`bun-crucible.py test --name <pattern>` runs only the tests whose name matches.",
+            "A runner the client cannot drive is a client gap: raise it with the orchestrator.",
+        )
+        for text, expected in caught.items():
+            with self.subTest(caught=text):
+                self.assertEqual(retired_gap_findings(text),
+                                 [f"states the retired client gap {label}" for label in expected])
+        for text in spared:
+            with self.subTest(spared=text):
+                self.assertEqual(retired_gap_findings(text), [])
 
     def test_s1_runner_hook_reason_contract_accepts_a_spec_shaped_reason(self):
         # Proof a correct reason can pass: one written to CR-MDB-062 §S4 keeps each contract.
@@ -1016,8 +1126,6 @@ class ClientPathAnchoringS1Test(unittest.TestCase):
                           for verb in contract["verbs"]]
                 lines += ["", f"Escape hatch, only with the orchestrator's approval: prefix "
                                f"{contract['hatch']}."]
-                if "gap" in contract:
-                    lines += ["", f"Client gap: a {contract['gap']} is not served."]
                 self.assertEqual(_reason_contract_failures("\n".join(lines), contract), [])
 
     def test_s1_runner_hook_reason_contract_bites_on_each_breach(self):
@@ -1056,6 +1164,9 @@ class ClientPathAnchoringS1Test(unittest.TestCase):
                 failures.append(f"{name}: docstring still says 'install config'")
             if re.search(r"crucible repo\s+`?clients/", doc):
                 failures.append(f"{name}: docstring still names the crucible repo clients/ dir")
+            # CR-MDB-108 §S10 (orchestrator ruling 2026-12-06): no docstring states a client gap
+            # Crucible 0.5.0 closed as known.
+            failures += [f"{name}: docstring {finding}" for finding in retired_gap_findings(doc)]
         self.assertEqual(failures, [], "§S1 hook docstrings:\n  " + "\n  ".join(failures))
 
     def _cr_completion_reason(self):

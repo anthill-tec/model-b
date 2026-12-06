@@ -17,16 +17,21 @@ What is pinned (the patterns are the spec's own words; the rest of each sentence
 - **The rule** (``RUN_RULE``): every test run goes through the stack's client; never a runner
   invoked directly; a runner the client cannot drive is a client gap, raised with the orchestrator;
   a brief that says otherwise is refused and escalated; the escape hatch ``ALLOW_RAW_<RUNNER>=1``
-  only with the orchestrator's approval; the two known client gaps (the python client drives
-  ``unittest`` only; ``bun-crucible.py test`` takes no test-name filter). Carried by each role
-  template, each rendered definition and the sub-agent procedure. No template and no rendered
-  definition admits a manual run ("If running manually", "best path", "+ auto-ingest").
+  only with the orchestrator's approval. Carried by each role template, each rendered definition
+  and the sub-agent procedure. No template and no rendered definition admits a manual run ("If
+  running manually", "best path", "+ auto-ingest").
+- **No client gap stated as known** (``RETIRED_GAPS``, REVERSED by CR-MDB-108 §S10, user
+  2026-12-06): the two gaps the rule once named (the python client drives ``unittest`` only;
+  ``bun-crucible.py test`` takes no test-name filter) are closed by Crucible 0.5.0 (``[python]
+  runner = "pytest"``; ``test --name``), so no role template and no rendered definition states
+  either, nor "two client gaps" (``retired_gap_findings``). The rule no longer requires them
+  anywhere.
 - **The orchestrator's own runs** (``ORCHESTRATOR_RUN_RULE``): ``orchestration-common`` states the
   rule with the orchestrator's own runs — a baseline, the empty-``HOME`` run, a run under another
   interpreter through ``--python`` — through the client, and the client gap raised with Crucible.
 - **The crucible skill**: its § "Lifecycle" states the rule, its verb table keeps every run on the
   client's run verbs, its § "Who runs what" names the orchestrator's own runs, and the file names
-  the client gap, the escape hatch, the refused brief and the two gaps.
+  the client gap, the escape hatch and the refused brief.
 - **gap-analysis Step 0**: the baseline is measured through the client.
 - **The stack files**: an "ALLOWED" list names client verbs only (``allowed_list_findings``);
   python's stdlib-only check is ``test --python <interpreter>`` and the "run xmlrunner by hand"
@@ -67,12 +72,16 @@ THROUGH_CLIENT = r"\b(?:through|via)\s(?:\S+\s){0,5}?\S*(?:client\b|-crucible\.p
 #: The blocking hooks' escape hatch, as the spec names it (or a concrete runner's own).
 ESCAPE_HATCH = r"ALLOW_RAW_(?:<RUNNER>|[A-Z]+)=1"
 
-#: The two client gaps known when the rule was written (§S1), named where the rule is stated.
-KNOWN_GAPS = {
-    "known gap: the python client drives unittest only (a pytest project)": (
-        r"\bpython\b", r"\bunittest\b", r"\bonly\b", r"\bpytest\b"),
-    "known gap: bun-crucible.py test takes no test-name filter (a one-test bun run)": (
-        r"bun-crucible\.py test\b", r"\bfilter"),
+#: The two client gaps known when the rule was written (§S1) — REVERSED by CR-MDB-108 §S10 (user,
+#: 2026-12-06): Crucible 0.5.0 closed both, so where the rule is stated a block matching every
+#: pattern of one of these states a retired gap (``retired_gap_findings``); the rule no longer
+#: requires them.
+RETIRED_GAPS = {
+    "retired gap: the python client drives unittest only (a pytest project)": (
+        r"\bunittest\s+only\b",),
+    "retired gap: bun-crucible.py test takes no test-name filter (a one-test bun run)": (
+        r"\btakes\s+no\s+test-name\s+filter\b",),
+    "retired gap: two client gaps are known": (r"\btwo\s+client\s+gaps\b",),
 }
 
 #: §S1 — the rule as the role templates, the rendered definitions and the sub-agent procedure
@@ -87,7 +96,6 @@ RUN_RULE = {
         r"\bbrief\b", r"\brefuse", r"ESCALATION:|\bescalat"),
     "the escape hatch ALLOW_RAW_<RUNNER>=1 only with the orchestrator's approval": (
         ESCAPE_HATCH, r"\bapprov", r"\borchestrator"),
-    **KNOWN_GAPS,
 }
 
 #: §S1 — the orchestrator's own runs: a baseline, the pre-merge gate's empty-HOME run, a run under
@@ -105,7 +113,6 @@ ORCHESTRATOR_RUN_RULE = {
     **OWN_RUNS_RULE,
     "a client gap is raised with Crucible": (r"\bclient gap\b", r"\bCrucible\b"),
     "the escape hatch ALLOW_RAW_<RUNNER>=1 only with approval": (ESCAPE_HATCH, r"\bapprov"),
-    **KNOWN_GAPS,
 }
 
 #: The crucible skill's § "Lifecycle" carries the rule's head.
@@ -122,7 +129,6 @@ CRUCIBLE_SKILL_RULE = {
         "a brief that says otherwise is refused and escalated"],
     "the escape hatch ALLOW_RAW_<RUNNER>=1 only with the orchestrator's approval": RUN_RULE[
         "the escape hatch ALLOW_RAW_<RUNNER>=1 only with the orchestrator's approval"],
-    **KNOWN_GAPS,
 }
 
 #: gap-analysis Step 0 — the baseline is measured through the client.
@@ -169,6 +175,15 @@ ARDUINO_NATIVE_RULE = {
 
 
 # ------------------------------------------------------------------ checkers ----
+
+def retired_gap_findings(text: str) -> list[str]:
+    """The name of each ``RETIRED_GAPS`` entry some single block of ``text`` states (every pattern
+    of the entry in one block, as ``missing_rules`` reads a block); ``[]`` when it states none
+    (CR-MDB-108 §S10)."""
+    blocks = rule_blocks(text)
+    return [name for name, patterns in RETIRED_GAPS.items()
+            if any(all(re.search(p, block, re.IGNORECASE) for p in patterns) for block in blocks)]
+
 
 def manual_run_findings(text: str) -> list[str]:
     """``line N: <phrase>`` for every line of ``text`` admitting a manual run."""
@@ -256,9 +271,13 @@ _GOOD_RULE = """## Test runs go through the client (NON-NEGOTIABLE)
 - A brief that says otherwise is refused and escalated (`ESCALATION:`), never followed.
 - A blocking hook's escape hatch, `ALLOW_RAW_<RUNNER>=1`, is used only with the orchestrator's
   approval.
-- Two client gaps are known: the python client drives `unittest` only (a pytest project), and
-  `bun-crucible.py test` takes no test-name filter (a one-test bun run).
 """
+
+#: The 0.4.0 templates' known-gaps item, as they wrote it: CR-MDB-108 §S10 retires it.
+_RETIRED_GAPS_ITEM = (
+    "- **Two client gaps are known:** the python client drives `unittest` only (a pytest\n"
+    "  project), and `bun-crucible.py test` takes no test-name filter (a one-test bun run).\n"
+    "  Meeting either is a client gap: raise it with the orchestrator.\n")
 
 _GOOD_ORCHESTRATOR_RULE = """## Test runs
 
@@ -290,10 +309,6 @@ class ClientRunRuleCheckersOnSyntheticTextTest(unittest.TestCase):
                 "A brief that says otherwise is refused and escalated (`ESCALATION:`), never followed.",
             "the escape hatch ALLOW_RAW_<RUNNER>=1 only with the orchestrator's approval":
                 "`ALLOW_RAW_<RUNNER>=1`",
-            "known gap: the python client drives unittest only (a pytest project)":
-                "the python client drives `unittest` only (a pytest project)",
-            "known gap: bun-crucible.py test takes no test-name filter (a one-test bun run)":
-                "`bun-crucible.py test` takes no test-name filter",
         }
         self.assertEqual(sorted(drops), sorted(RUN_RULE), "every rule element has a drop case")
         for name, fragment in drops.items():
@@ -308,6 +323,24 @@ class ClientRunRuleCheckersOnSyntheticTextTest(unittest.TestCase):
                "- **The spec outranks the brief.** A brief that contradicts the spec is escalated "
                "(`ESCALATION:`), never followed.\n")
         self.assertEqual(missing_rules(old, RUN_RULE), list(RUN_RULE))
+
+    def test_retired_gap_checker_bites_on_each_retired_gap_and_spares_the_good_text(self):
+        # CR-MDB-108 §S10, both ways: the good rule states no gap; the 0.4.0 item states all
+        # three; each statement alone, wrapped, yields exactly its own; 0.5.0's wording yields none.
+        self.assertEqual(retired_gap_findings(_GOOD_RULE), [])
+        self.assertEqual(retired_gap_findings(_GOOD_RULE + _RETIRED_GAPS_ITEM), list(RETIRED_GAPS))
+        python_gap, bun_gap, two_gaps = RETIRED_GAPS
+        alone = {
+            "- The python client drives `unittest`\n  only.\n": [python_gap],
+            "- `bun-crucible.py test` takes no\n  test-name filter.\n": [bun_gap],
+            "- Two client\n  gaps are known.\n": [two_gaps],
+            "- No client gap is known.\n": [],
+            "- A pytest project declares `[python] runner = \"pytest\"`; `bun-crucible.py test "
+            "--name <pattern>` filters by name.\n": [],
+        }
+        for text, expected in alone.items():
+            with self.subTest(text=text):
+                self.assertEqual(retired_gap_findings(text), expected)
 
     def test_the_escape_hatch_needs_the_approval_in_the_same_block(self):
         split = ("- `ALLOW_RAW_<RUNNER>=1` is the escape hatch.\n\n"
@@ -415,6 +448,13 @@ class RoleTemplatesStateTheRunRuleTest(unittest.TestCase):
                     for name in missing_rules(read_text(TEMPLATES_DIR / f"{role}.md.tmpl"), RUN_RULE)]
         self.assertEqual(problems, [], "§S1: every role template states the client-run rule")
 
+    def test_no_role_template_states_a_retired_client_gap(self):
+        # REVERSED (CR-MDB-108 §S10, user 2026-12-06; was KNOWN_GAPS in RUN_RULE): the templates
+        # state no client gap as known — Crucible 0.5.0 closed both.
+        problems = [f"{role}.md.tmpl: {name}" for role in _role_names()
+                    for name in retired_gap_findings(read_text(TEMPLATES_DIR / f"{role}.md.tmpl"))]
+        self.assertEqual(problems, [], "CR-MDB-108 §S10: no role template states a retired gap")
+
     def test_no_role_template_admits_a_manual_run(self):
         problems = [f"{role}.md.tmpl {finding}" for role in _role_names()
                     for finding in manual_run_findings(read_text(TEMPLATES_DIR / f"{role}.md.tmpl"))]
@@ -432,6 +472,14 @@ class RenderedDefinitionsCarryTheRunRuleTest(unittest.TestCase):
         problems = [f"{path.name}: {name}" for path in paths
                     for name in missing_rules(read_text(path), RUN_RULE)]
         self.assertEqual(problems, [], "§S4: each rendered definition carries the client-run rule")
+
+    def test_no_rendered_definition_states_a_retired_client_gap(self):
+        # REVERSED (CR-MDB-108 §S10; was KNOWN_GAPS in RUN_RULE): no rendered definition states
+        # a client gap Crucible 0.5.0 closed (the .pi/agents copies follow by byte identity).
+        problems = [f"{path.name}: {name}" for path in _generated_agent_paths()
+                    for name in retired_gap_findings(read_text(path))]
+        self.assertEqual(problems, [], "CR-MDB-108 §S10: no rendered definition states a "
+                                       "retired gap")
 
     def test_no_rendered_definition_admits_a_manual_run(self):
         problems = [f"{path.name} {finding}" for path in _generated_agent_paths()

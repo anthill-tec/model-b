@@ -52,7 +52,7 @@ exception from a `closed` hook would block every shell call.
 The block reason (CR-MDB-062 §S4) names the client listed in Crucible's
 manifest `~/.crucible/crucible-clients.json` —
 `~/.crucible/clients/mvn-crucible.py`, installed by Crucible's own installer —
-with its `unit`, `module`, `compile`, `e2e` and `regression` verbs, and the
+with its `unit`, `module`, `integration`, `compile`, `e2e` and `regression` verbs, and the
 `ALLOW_RAW_MVN=1` escape hatch, used only with the orchestrator's approval.
 """
 
@@ -102,14 +102,19 @@ listed in Crucible's manifest `~/.crucible/crucible-clients.json`; register firs
 you have not:
   • One test class or method (surefire), replaces `mvn test -Dtest=…`:
       python3 ~/.crucible/clients/mvn-crucible.py unit --test <Class[#method]> --agent <id>
-  • A module's full surefire suite, replaces `mvn test [-pl m]`:
-      python3 ~/.crucible/clients/mvn-crucible.py module [--module <m> --also-make] --agent <id>
+  • A module's full surefire suite, replaces `mvn test -pl m` (it needs `--module`, or a
+    declared `module` profile, and refuses with neither):
+      python3 ~/.crucible/clients/mvn-crucible.py module --module <m> [--also-make] --agent <id>
   • Compile-only / RED compile-fail, replaces `mvn test-compile`:
       python3 ~/.crucible/clients/mvn-crucible.py compile [--module <m>] --agent <id>
-  • Integration tests (failsafe IT / @QuarkusIntegrationTest), replaces `mvn verify`:
+  • Failsafe's integration tests alone, replaces `mvn verify` (runs `clean verify` and
+    files only failsafe's reports; a declared `integration` profile runs instead):
+      python3 ~/.crucible/clients/mvn-crucible.py integration --agent <id>
+  • The declared `e2e` profile's run (`-Pe2e`; it refuses when pom.xml declares none):
       python3 ~/.crucible/clients/mvn-crucible.py e2e [--failsafe-only] [--native] --agent <id>
-  • Full reactor regression + coverage (pre-merge gate), replaces `mvn clean verify`:
-      python3 ~/.crucible/clients/mvn-crucible.py regression --agent <id>
+  • Full reactor regression, replaces `mvn clean verify` (coverage-free unless
+    `--coverage` adds JaCoCo):
+      python3 ~/.crucible/clients/mvn-crucible.py regression [--coverage] --agent <id>
 
 Build and release goals (mvn package / install / compile) are allowed and unaffected.
 

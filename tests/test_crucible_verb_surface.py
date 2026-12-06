@@ -5,9 +5,16 @@ Crucible 0.3.0 put new verbs and flags on all five installed clients: ``--cycle`
 the run verbs, ``history``, ``landings``, ``project-meta``, ``cr-plan --points``, the recorded
 ``cycle-add`` insert, ``cycle-skip``, ``gate-respond`` and the gate run's own board identity. The
 skill's per-stack table and verb sections say so, with the exceptions the installed ``--help``
-shows named: rust ``regression`` takes no ``--cycle``, and ``--log`` is absent on rust
-``regression`` and on ``pre-merge-gate`` for the arduino, mvn and rust clients.
+shows named: ``--log`` is absent on ``pre-merge-gate`` for the arduino, mvn and rust clients.
 Contract: ``docs/changes/CR-MDB-057-crucible-0-3-0-doc-sync.md`` §S5.
+
+MIGRATED at CR-MDB-108 §S5/§S9 (the 0.5.0 clients): the installed rust ``regression`` takes
+``--cycle``, so that 0.4.0 exception is reversed — the skill no longer states that rust
+``regression`` takes no ``--cycle`` (:data:`RETIRED_STATEMENTS`). The installed rust
+``regression`` still has no ``--log`` (its ``--help``; the client rejects the flag), so a statement
+that it lacks ``--log`` is neither required nor forbidden, and the required ``--log`` statement
+names ``pre-merge-gate`` on the arduino, mvn and rust clients. What the skill says of rust
+``regression`` beyond that is prose, reviewed, not tested (CR-MDB-108 AC5; PRD D6).
 
 Class map:
 
@@ -62,9 +69,6 @@ VERB_SURFACE_STATEMENTS = (
      (_word("--release"),
       r"\b(?:never|not)\b[^.;]{0,30}\b(?:beside|with|alongside|together with)\b[^.;]{0,10}"
       + _word("--cycle"))),
-    ("the exception: rust regression takes no --cycle",
-     (r"\brust\b[^.;]{0,80}" + _word("regression") + r"[^.;]{0,80}\b(?:no|not|without|lacks?)\b"
-      r"[^.;]{0,20}" + _word("--cycle"),)),
     ("history lists releases that shipped or have a completed CR; planned ones are read with "
      "queue --fields release,seq,points,dependsOn",
      (_word("history"), r"\bshipped\b", r"\bcompleted cr\b",
@@ -105,10 +109,13 @@ VERB_SURFACE_STATEMENTS = (
      "client's envelope, in the file or on stdout, is read whole, never filtered",
      (_word("--log"), r"\bredirect", r"\benvelope\b", r"\bstdout\b",
       r"\bread(?: \S+){0,3} whole\b", r"\b(?:never|not)\b[^.;]{0,40}\bfilter")),
-    ("--log is absent on rust regression and on pre-merge-gate for arduino, mvn and rust",
-     (_word("--log"), r"\b(?:no|not|absent|lacks?|without)\b",
-      r"\brust\b[^.;]{0,60}" + _word("regression"), _word("pre-merge-gate"), r"\barduino\b",
-      r"\b(?:mvn|java)\b", r"\brust\b")),
+    # MIGRATED at CR-MDB-108 §S5/§S9: was "--log is absent on rust regression and on
+    # pre-merge-gate for arduino, mvn and rust". The 0.5.0 rust regression still has no --log
+    # (its --help), but that half is no longer required: it is prose, neither required nor
+    # forbidden (AC5; PRD D6). A unit that also names rust regression still makes this statement.
+    ("--log is absent on pre-merge-gate for arduino, mvn and rust",
+     (_word("--log"), r"\b(?:no|not|absent|lacks?|without)\b", _word("pre-merge-gate"),
+      r"\barduino\b", r"\b(?:mvn|java)\b", r"\brust\b")),
     ("history, landings, project-meta, cycle-skip and gate-respond are on all five clients",
      (r"\ball five\b|\bevery client\b|\bfleet-wide\b", _word("history"), _word("landings"),
       _word("project-meta"), _word("cycle-skip"), _word("gate-respond"))),
@@ -120,6 +127,16 @@ RETIRED_CLAUSES = (
     ("the documented urllib procedure", re.compile(r"\burllib procedure\b", re.I)),
 )
 
+#: CR-MDB-108 §S5/§S9 — the 0.4.0 exception the 0.5.0 clients retire, REVERSED from CR-MDB-057
+#: §S5's statement: one unit (normalised) matching the regex is a finding. Only the ``--cycle``
+#: exception is retired: the 0.5.0 rust ``regression`` takes ``--cycle`` but still has no ``--log``.
+RETIRED_STATEMENTS = (
+    # REVERSED: was the statement "the exception: rust regression takes no --cycle".
+    ("the 0.4.0 exception that rust regression takes no --cycle",
+     re.compile(r"\brust\b[^.;]{0,80}" + _word("regression")
+                + r"[^.;]{0,80}\b(?:no|not|without|lacks?)\b[^.;]{0,20}" + _word("--cycle"))),
+)
+
 
 def verb_surface_findings(text: str) -> list[str]:
     """What ``text`` (the ``crucible`` skill) lacks of §S5's statements, and the retired clauses it
@@ -128,6 +145,8 @@ def verb_surface_findings(text: str) -> list[str]:
     out = [f"the skill does not state that {what}" for what, rxs in VERB_SURFACE_STATEMENTS
            if not any(all(re.search(rx, u) for rx in rxs) for u in found)]
     out += [f"the skill still carries {what}" for what, rx in RETIRED_CLAUSES if rx.search(text)]
+    out += [f"the skill still carries {what}" for what, rx in RETIRED_STATEMENTS
+            if any(rx.search(u) for u in found)]
     return out
 
 
@@ -141,7 +160,6 @@ GOOD_SKILL = """# Crucible
   `pre-merge-gate` take `--cycle` and `--release <label>`; not `auto-ingest`.
 - `--release <label>` files the run as release verification under a declared release.
 - `--release` is never given beside `--cycle`.
-- The exception: rust `regression` takes no `--cycle`.
 - `history` lists past releases: one appears once it has shipped or has a completed CR, so read
   planned ones with `queue --fields release,seq,points,dependsOn`.
 - `queue --full` shows every column, including `warning`.
@@ -160,7 +178,7 @@ GOOD_SKILL = """# Crucible
 - After a wait that elapsed mid-step, check `status` and reattach with `gate-run --intent <goal>`.
 - Client output goes to a file — `--log <path>` where the verb takes it, a redirect otherwise —
   and the client's envelope, in the file or on stdout, is read whole, never filtered.
-- `--log` is absent on rust `regression`, and on `pre-merge-gate` for the arduino, mvn and rust
+- `--log` is absent on `pre-merge-gate` for the arduino, mvn and rust
   clients.
 - `history`, `landings`, `project-meta`, `cycle-skip` and `gate-respond` are on all five clients.
 """
@@ -170,7 +188,6 @@ GOOD_SKILL_CUTS = (
     ("; not `auto-ingest`", "the run verbs take --cycle and --release"),
     ("files the run as release verification", "release verification"),
     ("is never given beside `--cycle`", "never given beside --cycle"),
-    ("takes no `--cycle`.", "rust regression takes no --cycle"),
     (" or has a completed CR", "history lists releases"),
     ("including `warning`", "queue --full"),
     ("the work in flight", "status shows the work in flight"),
@@ -216,6 +233,32 @@ class CrucibleSkillVerbSurfaceTest(unittest.TestCase):
                 self.assertEqual(sorted(found), [
                     "the skill still carries a clientless-stack clause",
                     "the skill still carries the documented urllib procedure"])
+
+    def test_the_verb_surface_detector_bites_on_the_retired_rust_regression_cycle_exception(self):
+        """CR-MDB-108 §S5/§S9: the 0.4.0 wording of the rust `regression` `--cycle` exception, as
+        the skill carried it, is a finding alone. A statement that rust `regression` has no
+        `--log` — true of the 0.5.0 client — is not, whether it names `pre-merge-gate` too or not,
+        and neither is a skill silent on it (GOOD_SKILL)."""
+        cases = (
+            "- **The exception:** the rust client's `regression` takes no `--cycle` — bind the "
+            "rust\n  regression run at registration instead.\n",
+            "- The exception: rust `regression` takes no `--cycle`.\n",
+        )
+        for old in cases:
+            with self.subTest(old=old[:60]):
+                self.assertEqual(
+                    verb_surface_findings(GOOD_SKILL + old),
+                    ["the skill still carries the 0.4.0 exception that rust regression takes no "
+                     "--cycle"])
+        spared = (
+            "- **Where `--log` is absent:** the rust client's `regression`, and `pre-merge-gate` "
+            "on the\n  arduino, mvn and rust clients — redirect their output to a file instead.\n",
+            "- `--log` is absent on rust `regression`.\n",
+            "- The rust `regression` takes `--cycle` but no `--log`; redirect its output.\n",
+        )
+        for text in spared:
+            with self.subTest(spared=text[:60]):
+                self.assertEqual(verb_surface_findings(GOOD_SKILL + text), [])
 
     def test_a_run_verb_statement_that_includes_auto_ingest_bites(self):
         text = GOOD_SKILL.replace("; not `auto-ingest`", " and `auto-ingest`")
