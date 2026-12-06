@@ -126,7 +126,11 @@ notes and changelog were in hand. A smoke run of Model B's own suite on the 0.4.
    included. It adds no new pin of prose (PRD D6, 2026-12-06; user, 2026-12-06): the criteria that are prose are
    reviewed, not tested. With §S11 that reaches `tests/test_generator_role_contract.py`'s check that the arduino
    guidance calls HIL unreachable from the host (reversed) and `tests/test_pi_agent_definitions.py`'s
-   `CRUCIBLE_REFERENCE_PINNED["arduino"]` (migrated).
+   `CRUCIBLE_REFERENCE_PINNED["arduino"]` (migrated). The four templates' "Two client gaps are known" sentence
+   (the python client drives unittest only; `bun-crucible.py test` takes no test-name filter), which 0.5.0 makes
+   false (`[python] runner = "pytest"`; bun `test --name`), states no client gap as known, and
+   `tests/test_client_run_rule.py`'s known-gaps guard moves with it (user, 2026-12-06, found at cycle 334's
+   GREEN; cycle 335).
 11. **The 0.5.0 deltas (user, 2026-12-06; Crucible's 0.5.0 changelog § Upgrading, #1839).** Where the skills,
    the report bundles and the stack files describe them: python's `[targets]` is a table (declaration schema
    v13) — the python material (`references/python.md`, `crucible-report-python`, `generator/stacks/python.toml`)
@@ -250,7 +254,8 @@ wording (§S10) and adds no new pin of prose (user, 2026-12-06).
 3. **Bun and rust (§S3, §S4).** Red-green. `block-direct-bun-test`, `generator/stacks/bun.toml`,
    `generator/stacks/rust.toml`, `block-direct-cargo-test`'s texts, `references/{bun,rust}.md`,
    `crucible-report-{bun,rust}`, `generator/skills/rust-stack/references/orchestration.md`,
-   `orchestration-track`'s clippy mention; re-render.
+   `orchestration-track`'s clippy mention; the templates' known-gaps sentence (with `tests.test_client_run_rule`;
+   user, 2026-12-06); re-render, and the re-rendered `generator/agents/python-*` copied into `.pi/agents/`.
 4. **Every stack's verbs, the gate procedure and the rest of the bundles (§S5, §S7–§S9).** Red-green. The
    crucible skill's verb guidance, `CLIENT_VERBS` and the flag-checker fixtures, `AGENTS.md`'s gate steps and
    bundle row (with `tests.test_coverage_gate`'s reversed guards and `tests.test_worktree_layout_and_bundles`),
