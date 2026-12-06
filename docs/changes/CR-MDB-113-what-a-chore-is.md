@@ -3,14 +3,17 @@
 **Status:** PENDING — **SEED, not the finished spec** (filed 2026-11-27 by the user's rulings, on Crucible's #1697;
 split out of CR-MDB-054's item 12; widened the same day by the user, with Crucible's #1699 and
 its correction #1700). Gap analysis and the spec happen in order when this CR starts.
-Pre-review: due (the user's rulings were needed).
-**Type:** workflow (skills, orchestration rules, the generated red and verify agents)
+Pre-review: due (the user's rulings were needed). **Widened 2026-12-06 (user, on Crucible's #1839 §7 and §3 of its
+note):** items 11–13, tests test features and never guard, the two 2026-11-22 skill edits brought into
+`skills-src/`, and the prune procedure; 8 points become 13.
+**Type:** workflow (skills, orchestration rules, the generated red, green, fix and verify agents)
 **Priority:** P1 — release 1.0.0, wave 2, after CR-MDB-109 (board-authoritative: read `queue`).
 **Depends on:** none.
-**Labels:** workflow, chore, git-workflow, orchestration
+**Labels:** workflow, chore, git-workflow, orchestration, tests
 **Design reference:** PRD-model-b-rationalization D6 (amended 2026-11-27, superseding the 2026-11-08 "what a
-chore is" where they differ; and 2026-11-21: requests are read in time order, the latest stands); Crucible #1544
-and #1697; CR-MDB-054 item 12 (superseded).
+chore is" where they differ; 2026-11-21: requests are read in time order, the latest stands; 2026-12-06: tests
+test features, and a chore stays on develop); Crucible #1544, #1697 and #1839 (§7; its pruning note's G1–G5);
+CR-MDB-054 item 12 (superseded).
 
 ## Context
 
@@ -58,10 +61,31 @@ skills carry the older definition only in part, and one rule contradicts it.
 9. **The contradiction removed:** `orchestration-common`'s "Never skip RED — even for chores/lint" is reworded:
    RED binds every CR cycle, and a chore has none.
 10. **The guards move with the text,** each named at gap analysis; the generated definitions are re-rendered.
+11. **Tests test features, never guard** (user, 2026-12-04, relayed by #1839 §7; PRD D6 2026-12-06): a test
+    exercises a feature of the system under test through its behaviour, and never pins a file list, a version,
+    a count or size, an exact key set, or the shape of source or prose. The RED, GREEN, FIX and VERIFY
+    definitions (`generator/templates/`) and the test-writing rules state it; VERIFY reports a guard test as a
+    finding.
+12. **The 2026-11-22 skill edits reach the source.** Two edits made by hand in the deployed skills on
+    2026-11-22 are not in `skills-src/`, and a redeploy would revert them; they state item 11's rule and are
+    carried into the source here: `cr-authoring` gains the rule that the SUT of every tested criterion is
+    production code that runs, a criterion on docs, specs, comments or config text being marked **(reviewed,
+    not tested)**; `gap-analysis` replaces "Volume that trips unrelated repo-wide guards" with "A criterion
+    whose proof is a test of text", and its drift guidance plans the migration of a changed symbol's other
+    production callers and their behaviour tests, never a re-record of a text guard.
+13. **The prune procedure** (#1839's pruning note): how a project removes the guard tests it already carries
+    — the five classes (G1 list pins, G2 version, count or size pins, G3 source, AST or stylesheet checks, G4
+    prose or help pins, G5 repo or test-tree censuses), found by a read-only survey, the list approved by the
+    user, then removed by the red agent exactly as approved, as a chore on develop (item 5's cull; never a
+    `feature/` branch, PRD D6 2026-12-06). Model B's own suite is pruned this way as a chore after this CR
+    merges.
 
 ## To measure at gap analysis
 
 - Every shipped line that defines, names or scopes a chore (`git grep -i chore` over `skills-src/`,
   `generator/`), and CR-MDB-054's item 1 (CI and release work), which item 12 qualified.
 - Whether the git flow hook (CR-MDB-100) needs to know a chore commit on develop is allowed.
-- The score (8 points, re-scored 2026-11-27 from 3 for #1699) and the behaviour units.
+- Where item 11's rule is stated once and pointed to, and which of Model B's guard tests over the texts this CR
+  changes are dropped rather than migrated.
+- The score (13 points, user 2026-12-06; 8 before, re-scored 2026-11-27 from 3 for #1699) and the behaviour
+  units; whether items 11–13 split.

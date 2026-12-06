@@ -1,7 +1,8 @@
 # CR-MDB-083 — Phase agents run only their own tests: one test-scope ladder for every adopting project
 
 **Status:** PENDING — **SEED, not the finished spec** (filed 2026-10-28 into release 1.0.0, wave 2).
-Gap analysis, the spec and its pre-review happen in order when this CR starts.
+Gap analysis, the spec and its pre-review happen in order when this CR starts. **Widened 2026-12-06 (user, on
+Crucible's #1839 §10):** item 7, each cycle tests only what it needs; 3 points become 5.
 **Type:** workflow (generated agent definitions, stack files, skills, orchestration rules)
 **Priority:** P1 — release 1.0.0, wave 2, after Crucible 0.4.0 is installed: written once against the
 0.4.0 clients' verbs.
@@ -10,7 +11,8 @@ read `queue`, not this line.
 **Labels:** agents, generator, stacks, skills, crucible, test-scope
 **Design reference:** `skills-src/model-b/references/sub-agent-procedure.md` § TDD (step 6: the full
 suite is the orchestrator's); `skills-src/crucible/SKILL.md` § Who runs what; PRD D3 (the canonical
-definition and its procedure); DN-multi-harness-deploy-model §D26 (the test-scope ladder).
+definition and its procedure); DN-multi-harness-deploy-model §D26 (the test-scope ladder, amended 2026-12-06);
+PRD-model-b-rationalization D6 (2026-12-06); Crucible #1839 §10.
 
 ## Context
 
@@ -50,9 +52,8 @@ with no coverage. Each `pre-merge-gate` still measures coverage. The final flag 
      never a whole crate, module or package.
    - VERIFY runs the whole suite without coverage (`regression`, no `--coverage`), in branch
      verification only; its spec pre-review runs nothing.
-   - *Superseded where they differ by DN §D26's amendment of 2026-11-27 (CR-MDB-115): VERIFY runs the
-     CR's scoped set, the whole suite only for shared code. The ladder's wording follows the amendment,
-     whichever of the two CRs lands first.*
+   - *Superseded by item 7 (DN §D26 amended 2026-12-06): VERIFY is limited to the feature's scope and its
+     criteria. The 2026-11-27 scoped set for VERIFY is withdrawn (CR-MDB-115 rescoped).*
    - The orchestrator's pre-merge gate is the only coverage run.
 2. **The templates' wording** (`generator/templates/{red,green,fix,verify}.md.tmpl`): "affected" becomes
    the ladder's defined term; FIX's "targeted regression" goes, since `regression` names a tier;
@@ -73,3 +74,9 @@ with no coverage. Each `pre-merge-gate` still measures coverage. The final flag 
    a run by an agent while its cycle is active passes `--cycle <id>`, and the client refuses an
    unattributed one. The ladder's every rung, the templates and the stack files' run commands carry
    `--cycle`, and every sub-agent brief names the cycle id.
+7. **Each cycle tests only what it needs** (user, 2026-12-06; Crucible #1839 §10; superseding item 1 where they
+   differ): RED and GREEN focus on the specification — the CR's own test modules and what the change directly
+   touches — and never run whole tiers; FIX does the same for its findings; VERIFY is limited to the feature's
+   scope and its criteria; the full regression is the backstop, run only at the orchestrator's pre-merge gate
+   and at the release's gates and CI. The RED, GREEN, FIX and VERIFY definitions and the sub-agent procedure
+   state it.

@@ -1,20 +1,23 @@
-# CR-MDB-108 — Crucible 0.4.0 doc-sync: the skills, report bundles, stack files and hooks follow the released clients
+# CR-MDB-108 — Crucible 0.5.0 doc-sync: the skills, report bundles, stack files and hooks follow the released clients
 
 **Status:** PENDING — spec drafted 2026-11-30 from the gap analysis and the user's rulings (filed 2026-11-21 on
 Crucible's #1622; widened the same day with its #1520 and #1522; gap analysis 2026-11-30: the five
 `crucible-report-*` bundles and the crucible skill's references join, the `sys.path` fix splits out to
 CR-MDB-116, the gate's explicit coverage flags go). Pre-review: ran 2026-11-30 (`CR-MDB-108-SPEC-REVIEW`); its
 findings P1–P5 and notes N1–N7 folded the same day, the code side (P1, P2) split out to CR-MDB-117 by the
-user's ruling.
+user's ruling. **Retargeted to Crucible 0.5.0 (user, 2026-12-06, on Crucible's #1839):** the 0.4.0 scope stands and
+§S11 adds the 0.5.0 deltas; the gap analysis re-measures against the installed 0.5.0 clients when the CR starts,
+and the pre-review re-runs on the added scope.
 **Type:** doc-sync (the released Crucible client surface)
 **Priority:** P1 — release 1.0.0, wave 2, the next CR after CR-MDB-095 (board-authoritative: read `queue`).
-**Depends on:** none. Crucible 0.4.0 is released and installed (2026-11-21).
+**Depends on:** none on the board. Off the board: Crucible 0.5.0 installed locally (released 2026-12-06; 0.4.0
+installed 2026-11-21).
 **Labels:** crucible, doc-sync, skills, stacks, hooks
 **Points:** 13 (the scale's top; the user kept the texts and the generated side in one CR, 2026-11-30).
 **Design reference:** PRD-model-b-rationalization D7 (Crucible V2 client contract); DN-multi-harness-deploy-model
 §D25 (no project names in what Model B ships, 2026-11-18) and §D26; `skills-src/CRUCIBLE-HANDOVER.md` (the
 report bundles are Model B's); Crucible's `CHANGELOG.md` § `[0.4.0] - 2026-11-21` and its requests #1520, #1522, #1613
-(CR-CRU-252), #1615 (CR-CRU-222), #1619 (CR-CRU-259..264) and #1622.
+(CR-CRU-252), #1615 (CR-CRU-222), #1619 (CR-CRU-259..264) and #1622; its `CHANGELOG.md` § `[0.5.0]` and #1839.
 
 ## Context
 
@@ -106,6 +109,16 @@ notes and changelog were in hand. A smoke run of Model B's own suite on the 0.4.
 10. **The guards move with the text:** each cycle runs, beside its own modules, every module that reads a file
    it changes (`grep -l <file> tests/*.py`), and migrates the ones that pin the old wording, the meta guards
    (`tests/test_skill_bundle_guards_meta.py`) included.
+11. **The 0.5.0 deltas (user, 2026-12-06; Crucible's 0.5.0 changelog § Upgrading, #1839).** Where the skills,
+   the report bundles and the stack files describe them: python's `[targets]` is a table (declaration schema
+   v13); a second CR's plan on a lane is refused with HTTP 409 `code: in-flight`, naming `openCr`, and the
+   orchestrator closes or aborts that CR before filing again; a gate whose only run fails answers `ok: false`
+   (`gate-suite-failed`, or `gate-suite-unreported` for a run filed with no counts) while its exit is
+   unchanged; rust `e2e` and Maven `e2e`/`module` run only with a declared tier (`tier-run-undeclared`), and
+   a tier run that selects nothing is refused (`tier-selection-empty`); the scoped gate (`--scope`,
+   `scopeSelection`, `wouldScope`) and `--hermetic` are described as the clients offer them. Adopting either
+   in Model B's own briefs or gate stays with CR-MDB-114 and CR-MDB-115; `init`'s `[targets]` table is
+   CR-MDB-117's.
 
 ## Non-goals
 
@@ -150,6 +163,10 @@ notes and changelog were in hand. A smoke run of Model B's own suite on the 0.4.
       names, and every module reading a file it changes, passes through the client; the generated definitions
       are re-rendered (`generator/build.py --check` clean); VERIFY runs the full suite once, without coverage,
       with a real `HOME` and an empty one, and the empty one stays empty.
+- [ ] **AC9 — the 0.5.0 deltas (§S11).** Each delta §S11 lists is stated where a skill, bundle or stack file
+      describes that surface, against the installed 0.5.0 clients; no shipped text describes the 0.4.0
+      behaviour it replaces (a gate's lone failing run answering `ok: true`, an undeclared rust or Maven tier
+      running, python's `[targets]` as anything but a table).
 
 ## Non-goals (added at the gap analysis)
 
@@ -177,7 +194,8 @@ cycle (`--cycle <id>`). Each cycle runs its modules plus every module reading a 
    `generator/stacks/rust.toml`, `block-direct-cargo-test`'s texts, `references/{bun,rust}.md`,
    `crucible-report-{bun,rust}`, `generator/skills/rust-stack/references/orchestration.md`,
    `orchestration-track`'s clippy mention; re-render.
-4. **Every stack's verbs, the gate procedure and the rest of the bundles (§S5, §S7–§S9).** Red-green. The
+4. **Every stack's verbs, the gate procedure, the rest of the bundles and the 0.5.0 deltas (§S5, §S7–§S9,
+   §S11).** Red-green. The
    crucible skill's verb guidance, `CLIENT_VERBS` and the flag-checker fixtures, `AGENTS.md`'s gate steps and
    bundle row (with `tests.test_coverage_gate`'s reversed guards and `tests.test_worktree_layout_and_bundles`),
    `crucible-report-{java,arduino}`, `references/{java,arduino}.md`, `CRUCIBLE-HANDOVER.md`, and every
