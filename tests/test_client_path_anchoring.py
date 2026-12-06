@@ -752,22 +752,18 @@ class ClientPathAnchoringS1Test(unittest.TestCase):
         self.assertRegex(para, r"\b(?:not|never)\b[^.]{0,80}\b(?:shipped|maintained)\b[^.]{0,80}\bModel B\b")
         self.assertEqual(_copy_hits_in_text("fixture.md", para), [])
 
-    def test_s1_crucible_skill_states_the_checkout_rule_and_reason_in_one_sentence(self):
-        needed = (
-            re.compile(r"\bcheckout\b", re.I),
-            re.compile(r"crucible\.toml"),
-            re.compile(r"\blocation\b", re.I),
-            re.compile(r"\bboard\b", re.I),
-            re.compile(r"\bproject key\b", re.I),
-            re.compile(r"\b(?:never|not|do not|don't)\b", re.I),
-        )
+    def test_s1_crucible_skill_states_the_installed_clients_rule_in_one_sentence(self):
+        # MIGRATED at CR-MDB-108 §S1 (Crucible #1522; user 2026-11-21): was
+        # test_s1_crucible_skill_states_the_checkout_rule_and_reason_in_one_sentence. The
+        # never-a-checkout rule lost its premise (the shipped crucible.toml declares no board) and
+        # reads "a project runs Crucible's installed clients".
+        rule = re.compile(r"\ba project runs (?:only )?Crucible(?:'s|’s) installed clients\b", re.I)
         sentences = _sentences(_read("skills-src/crucible/SKILL.md"))
-        matching = [s for s in sentences if all(rx.search(s) for rx in needed)]
+        matching = [s for s in sentences if rule.search(" ".join(s.split()))]
         self.assertEqual(
             len(matching), 1,
-            "§S1: skills-src/crucible/SKILL.md must state the checkout rule and its reason in ONE "
-            "sentence (checkout never used; own crucible.toml; config resolved from the client's "
-            f"location; posts to the checkout's board with the right project key); found {matching}",
+            "§S1: skills-src/crucible/SKILL.md must state the rule in ONE sentence: "
+            f"a project runs Crucible's installed clients; found {matching}",
         )
 
     def test_s1_crucible_skill_names_the_installed_clients_and_manifest(self):
