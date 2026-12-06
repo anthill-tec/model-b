@@ -2353,13 +2353,12 @@ S8_COMMAND_KEYS = ("test_command", "register_command", "unregister_command")
 # \u00a7S8 AC1 pinned crucible_reference values. The 0246f6a values cited
 # ~/.claude/skills/...; CR-MDB-031 \u00a7S2 re-pinned every stack to the ~/.agents
 # store and pointed arduino at its shipped references/arduino.md.
+# MIGRATED (CR-MDB-108 \u00a7S10/\u00a7S11, Crucible 0.5.0): arduino's "client limits" gloss
+# (only `unit` and `compile`; `regression` still to come with CR-SHE-006) is false against the
+# 0.5.0 client, which ships `integration`, `e2e` and `regression`; arduino's value is its
+# reference's path alone, like every other stack's -- no new prose is pinned (PRD D6).
 CRUCIBLE_REFERENCE_PINNED = {
-    "arduino": (
-        "~/.agents/skills/crucible/references/arduino.md (client limits: "
-        "`arduino-crucible.py` currently offers the `unit` and "
-        "`compile` tiers with `--project-dir sheetal-firmware`; the `regression` tier "
-        "with lcov coverage lands with CR-SHE-006 \u2014 until then use `unit`)"
-    ),
+    "arduino": "~/.agents/skills/crucible/references/arduino.md",
     "bun": "~/.agents/skills/crucible/references/bun.md",
     "python": "~/.agents/skills/crucible/references/python.md",
     "quarkus": "~/.agents/skills/crucible/references/java.md",

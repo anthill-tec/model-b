@@ -630,29 +630,30 @@ class GeneratorRoleContractS6bTest(unittest.TestCase):
         self.assertIsNone(RUN_DECLARED_SCRIPT_RE.search(new))
         self.assertIsNotNone(BUN_TIER_VERB_RE.search("run `bun-crucible.py <tier>`"))
 
-    def test_s6b_arduino_names_hil_as_unreachable_from_the_native_host(self):
-        """arduino's tier_guidance names HIL as unreachable from the native host."""
+    def test_s6b_arduino_no_longer_calls_hil_unreachable_from_the_native_host(self):
+        """arduino's tier_guidance no longer calls HIL unreachable from the native host.
+
+        REVERSED (CR-MDB-108 §S10/§S11, Crucible 0.5.0; was CR-MDB-017 §S6b's requirement that
+        it does): ``arduino-crucible.py integration`` runs ``tests/sim`` and ``e2e`` runs
+        ``tests/hil`` through the client, so no line naming HIL states it unreachable from the
+        native host. The line's predicate is the old guard's, negated.
+        """
         stacks = _stack_names()
         if "arduino" not in stacks:
             self.skipTest("no arduino stack in generator/stacks/")
         lineno = _key_lineno("arduino", "tier_guidance")
         guidance = _stack_params("arduino").get("tier_guidance") or ""
         hil_lines = [line for line in guidance.splitlines() if re.search(r"(?i)\bHIL\b", line)]
-        self.assertTrue(
-            hil_lines,
-            "arduino tier_guidance never mentions HIL — the integration/e2e end it cannot "
-            "reach from the native host (CR-MDB-017 §S6b): "
-            f"generator/stacks/arduino.toml:{lineno}",
-        )
         qualified = [
-            line for line in hil_lines
+            line.strip() for line in hil_lines
             if UNREACHABLE_RE.search(line) and re.search(r"(?i)\b(native|host)\b", line)
         ]
-        self.assertTrue(
+        self.assertEqual(
             qualified,
-            "arduino mentions HIL but does not state it is UNREACHABLE FROM THE NATIVE HOST "
-            f"(CR-MDB-017 §S6b): generator/stacks/arduino.toml:{lineno}\n"
-            + "\n".join(f"  {line.strip()}" for line in hil_lines),
+            [],
+            "arduino tier_guidance still calls HIL unreachable from the native host, which "
+            "Crucible 0.5.0's arduino `integration` (tests/sim) and `e2e` (tests/hil) replaced "
+            f"(CR-MDB-108 §S11): generator/stacks/arduino.toml:{lineno}",
         )
 
     def test_s6b_no_stacks_tier_text_is_a_copy_of_anothers(self):

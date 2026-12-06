@@ -500,7 +500,9 @@ def _pi_tool_violations(stack_tomls):
 #: ``regression``. REVERSED (CR-MDB-108 §S10, orchestrator ruling 2026-12-06): the python and bun
 #: rows no longer carry a ``gap`` the reason must name — Crucible 0.5.0 closed both (``[python]
 #: runner = "pytest"``; ``bun-crucible.py test --name``), so no reason states a client gap as known
-#: (``RETIRED_CLIENT_GAPS``).
+#: (``RETIRED_CLIENT_GAPS``). MIGRATED (CR-MDB-108 §S11, Crucible 0.5.0): the mvn row names
+#: ``integration`` — 0.5.0's ``mvn-crucible.py integration`` is failsafe's run (``clean verify``,
+#: failsafe's reports alone), and ``e2e`` stays as the declared ``e2e`` profile's run.
 RUNNER_HOOK_REASONS = {
     "block-direct-python-test": {
         "marker": "pyproject.toml", "command": "python3 -m unittest",
@@ -518,7 +520,8 @@ RUNNER_HOOK_REASONS = {
     },
     "block-direct-mvn-test": {
         "marker": "pom.xml", "command": "mvn test", "client": "mvn-crucible.py",
-        "verbs": ("unit", "module", "compile", "e2e", "regression"), "hatch": "ALLOW_RAW_MVN=1",
+        "verbs": ("unit", "module", "integration", "compile", "e2e", "regression"),
+        "hatch": "ALLOW_RAW_MVN=1",
     },
 }
 
