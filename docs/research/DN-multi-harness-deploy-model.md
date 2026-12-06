@@ -1236,6 +1236,23 @@ when `--cov-source` is omitted, and its python client erases stale coverage data
 Model B's gate passes no `--cov-source` and clears no `.coverage*` by hand. The `crucible-report-*` bundles,
 Model B's to maintain, follow each Crucible release in its doc-sync CR and name no project (§D25).
 
+**AMENDED 2026-12-06 (user rulings on Crucible 0.5.0, #1839 §3, §6 and §10; superseding the 2026-11-27
+amendment where they differ): the pre-merge gate stays full; scoping moves to the phase agents' runs.**
+
+- **The pre-merge gate is one full step.** Crucible 0.5.0's `cr-close` refuses a CR whose only gate run was
+  scoped, so a scoped run is the agents' and VERIFY's tool, never the merge gate's. The 2026-11-27 scoped
+  per-CR gate and VERIFY's scoped set are withdrawn; the regression cadence by visibility, coverage at the
+  full regressions, fix-forward and visibility at `init` stand. CR-MDB-115 is rescoped to them.
+- **Each cycle tests only what it needs** (#1839 §10): RED, GREEN and FIX test the specification at hand,
+  never whole tiers; VERIFY is limited to the feature's scope and its criteria, superseding "VERIFY runs the
+  whole suite without coverage"; the full regression at the gate, the release and CI is the backstop.
+  CR-MDB-083 carries it.
+- **When a project starts scoping, and how it is designed for it** (#1839 §6): scoping pays once the system
+  under test has grown; module boundaries drawn at design (domain-driven, one bounded context per module)
+  are what make a path-to-suite map hold. CR-MDB-115 carries the guidance.
+- **Scope probing** (#1839 §4): a project measures, before it declares a path-to-suite map, which suites each
+  path actually reaches, and declares its cross-stack couplings. CR-MDB-119 carries it.
+
 ## Consequences per CR
 
 | CR | What this DN changes |
@@ -1259,7 +1276,9 @@ Model B's to maintain, follow each Crucible release in its doc-sync CR and name 
 | **NEW — CR-MDB-079** | §D25: `bun.toml` general to every Bun project. |
 | **NEW — CR-MDB-080** | §D25: the `go` generated stack, after Crucible's `go-crucible.py`. |
 | **NEW — CR-MDB-083** | §D26: the test-scope ladder in the sub-agent procedure, the generated definitions, the stack files, the `crucible` skill and the brief rules; each stack's verbs from its Crucible client. |
-| **NEW — CR-MDB-115** | §D26 amended 2026-11-27: the scoped gate and VERIFY, the regression cadence by visibility, coverage at the full regressions, visibility recorded at `init`, CI on develop pushes for a public project. |
+| **NEW — CR-MDB-115** | §D26 amended 2026-11-27: the scoped gate and VERIFY, the regression cadence by visibility, coverage at the full regressions, visibility recorded at `init`, CI on develop pushes for a public project. Rescoped 2026-12-06: no scoped gate or VERIFY set; gains when to start scoping and design for module boundaries. |
+| **083** (amended 2026-12-06) | §D26: each cycle tests only what it needs; VERIFY limited to the feature and its criteria. |
+| **NEW — CR-MDB-119** | §D26 amended 2026-12-06: scope probing before a path-to-suite map is declared. |
 
 ## Open, deliberately not decided here
 
