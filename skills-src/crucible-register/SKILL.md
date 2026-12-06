@@ -72,8 +72,8 @@ carry `help` hints for the next step.
 
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
-| `/api/v2/runs` | POST | Ingest a raw test run (codec + data or dataPath) |
-| `/api/v2/runs/parsed` | POST | Ingest pre-parsed results (summary + tree + optional coverage) |
+| `/api/v2/runs` | POST | Ingest a test run (codec + data or dataPath; the reports inline, coverage in the same request, decoded by the board) |
+| `/api/v2/runs/parsed` | POST | The tripwire's route only: a hermetic run that caught a tripwire hit and left no report to file, its counts stated outright |
 | `/api/v2/runs/compile` | POST | Ingest compile failure (errors string + format) |
 | `/api/v2/agents/register` | POST | Register/touch agent (upsert) — the client's `register` |
 | `/api/v2/agents/heartbeat` | POST | Same handler as register — rarely needed; ingest is the heartbeat |

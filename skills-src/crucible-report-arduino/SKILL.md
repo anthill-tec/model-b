@@ -24,8 +24,9 @@ installer, and it is not shipped, vendored or maintained by Model B.
 
 ## Workflow context (env convention)
 
-The client stamps every ingest with a `tier` (`unit` for targeted runs,
-`regression` for the gate) and forwards workflow context read from the
+A tier verb stamps its ingest with its own `tier` (`unit` from the `unit` verb,
+`regression` from `regression` and the gate); the `test` verb states no tier, so
+the board applies its own default. The client forwards workflow context read from the
 environment — set these on every call so runs land on the right cycle:
 
 | Env var | Meaning |
@@ -44,7 +45,7 @@ python3 ~/.crucible/clients/arduino-crucible.py register --agent AGENT_ID --role
 python3 ~/.crucible/clients/arduino-crucible.py unregister --agent AGENT_ID
 ```
 
-### Targeted Run (RED or GREEN — no coverage; tier: unit)
+### Targeted Run (RED or GREEN — no coverage; no tier stated)
 
 ```bash
 WORKFLOW_CYCLE="my cycle label" \
@@ -55,6 +56,7 @@ Runs the native host suite through its JUnit build target and POSTs the JUnit re
 `/api/v2/runs`, where the board decodes it (or `/api/v2/runs/compile` when the suite fails to
 build). `/api/v2/runs/parsed` is only the tripwire's route: a hermetic run that caught a
 tripwire hit and left no report to file is filed there, its counts stated outright.
+A run that must be reported as `unit` goes through the `unit` verb (below), not `test`.
 Use `--dir tests/native-mock` to target the ArduinoFake L2 tier instead of the
 default `tests/native`.
 
