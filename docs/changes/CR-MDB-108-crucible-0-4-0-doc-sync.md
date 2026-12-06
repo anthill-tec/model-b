@@ -1,6 +1,9 @@
 # CR-MDB-108 — Crucible 0.5.0 doc-sync: the skills, report bundles, stack files and hooks follow the released clients
 
-**Status:** PENDING — spec drafted 2026-11-30 from the gap analysis and the user's rulings (filed 2026-11-21 on
+**Status:** COMPLETED (plan 268, cycles 333–339; VERIFY required four fixes (F1–F4), fixed in the
+`VERIFY findings (F1–F4)` cycle with two more lines of the same kind; pre-merge gate 12,202 results, 0 failed,
+1 skip (the three known `test_skill_bundle_guards` failures cleared); empty `HOME` 12,166/0/12; clean runner
+12,013/0/26; coverage 6337/6856, 92.4%, unchanged). Spec drafted 2026-11-30 from the gap analysis and the user's rulings (filed 2026-11-21 on
 Crucible's #1622; widened the same day with its #1520 and #1522; gap analysis 2026-11-30: the five
 `crucible-report-*` bundles and the crucible skill's references join, the `sys.path` fix splits out to
 CR-MDB-116, the gate's explicit coverage flags go). Pre-review: ran 2026-11-30 (`CR-MDB-108-SPEC-REVIEW`); its
