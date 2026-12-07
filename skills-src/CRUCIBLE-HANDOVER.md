@@ -27,6 +27,10 @@ with placeholder agent ids and paths.
 - `crucible-report-python`
 - `crucible-report-rust`
 
+The `crucible-register` bundle is deployed at user scope by `modelb-axi`. The five
+`crucible-report-*` bundles are not deployed: `modelb-axi init` and `modelb-axi agents`
+render each into a project's `.agents/skills/` for the stacks it names (CR-MDB-120).
+
 ## Retirement: the editor-overlay bundle (CR-MDB-024 §S3)
 
 The seventh bundle imported at handover — the crucible-report bundle for the
@@ -66,7 +70,8 @@ document remain Crucible-owned and keep evolving. That is a standing coupling:
   never re-imported wholesale after the handover commit above).
 - **Coordination channel: Sandesh** (Mainline - Crucible ⟷ Mainline - ModelB).
   Crucible intimates client changes on the #1336 thread; Model B syncs the
-  bundle content, republishes the artifact, and redeploys via `modelb-axi`.
+  bundle content, republishes the artifact, and redeploys via `modelb-axi` (a
+  report bundle reaches a project when it re-renders with `modelb-axi agents`).
 - Drift check at every wave boundary: bundle docs vs the live client
   `--help`/behavior for each stack.
 - **Pre-release ask (matter of principle, user 2026-07-28): before EVERY Model B

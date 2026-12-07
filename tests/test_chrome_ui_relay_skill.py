@@ -56,7 +56,6 @@ import unittest
 from modelb_axi import deploy
 from tests._helpers import REPO_ROOT, read_text, split_frontmatter
 from tests.test_client_path_anchoring import _count_tools
-from tests.test_installer_stack_selection import ALL_STACKS
 from tests.test_raw_runner_guard import _QUOTE, _blocks, _code_spans, _governed
 from tests.test_skill_frontmatter import frontmatter_violations
 
@@ -830,12 +829,13 @@ class ChromeUiRelayBundleTest(_RealSkillCase):
     def test_heading_is_chrome_ui_relay(self):
         self.assertEqual(first_heading(self.real_text()), HEADING)
 
-    def test_no_stack_scope_and_discovered_for_every_stack_selection(self):
+    # MIGRATED at CR-MDB-120 (§S1): the stack-scoped bundle map and the per-selection
+    # discovery are gone -- no selection scopes a bundle; chrome-ui-relay is a
+    # user-scope bundle, so the installer's discovery selects it.
+    def test_user_scope_bundle_discovered_by_the_installer(self):
         self.real_text()
-        self.assertNotIn(BUNDLE, deploy.STACK_SCOPED_BUNDLES, "§S1: scoped to no stack")
-        missing = [stacks for stacks in [None] + [[s] for s in ALL_STACKS]
-                   if BUNDLE not in {p.name for p in deploy._skill_bundles(REPO_ROOT, stacks)}]
-        self.assertEqual(missing, [], "§S1: selections whose bundle discovery lacks the skill")
+        self.assertIn(BUNDLE, {p.name for p in deploy._skill_bundles(REPO_ROOT)},
+                      "§S1: the installer's bundle discovery selects the skill")
 
     def test_writes_grep_head_and_tail_as_plain_words_never_code_spans(self):
         self.assertEqual(plain_word_span_findings(self.real_text()), [])

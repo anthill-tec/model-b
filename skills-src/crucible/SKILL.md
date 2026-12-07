@@ -114,9 +114,11 @@ them. A project runs Crucible's installed clients, the ones
 
 The per-stack AUTHORITY is the **Model-B-owned** `crucible-report-<stack>`
 skill bundle (one per stack, arduino included, plus `crucible-register` for
-the lifecycle verbs). The bundles live in Model B's `skills-src/` and are
-deployed alongside this skill by the modelb-axi installer (CR-MDB-016
-handover — provenance in `skills-src/CRUCIBLE-HANDOVER.md`); they document
+the lifecycle verbs). Their sources live in Model B's `skills-src/`
+(CR-MDB-016 handover — provenance in `skills-src/CRUCIBLE-HANDOVER.md`).
+`crucible-register` is deployed alongside this skill by the modelb-axi
+installer; a project's `crucible-report-<stack>` lives in the project's own
+`.agents/skills/`, rendered by `modelb-axi init` or `modelb-axi agents`. They document
 the **CR-CRU-030** client contract. The local `references/*.md` files are
 THIN ROUTERS: Model B workflow deltas only, then route to the bundle.
 

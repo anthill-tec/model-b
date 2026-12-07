@@ -1,7 +1,11 @@
 # CR-MDB-120 — Project-scope generation: stack bundles rendered into the project, and the historical user scope cleaned out at release
 
-**Status:** PENDING — spec written 2026-12-07 from the gap analysis, with the user's three rulings: the user-scope
-set, the sources staying in `skills-src/`, and the historical definitions removed by name with a backup.
+**Status:** COMPLETED (plan 271, cycles 346–350; VERIFY 349 passed with nits F1–F4, all fixed by the user's
+ruling in FIX cycle 350; pre-merge gate 4968 tests, 12,362 results, 0 failed, 1 pending; empty `HOME` 4968 tests,
+12 skips, the home left empty; clean runner 4907 tests, 0 failed, 26 skips; coverage 6458/6990, 92.4%, a drop
+the user approved; merge approved by the user 2026-12-07). Spec written 2026-12-07 from the gap analysis, with
+the user's three rulings: the user-scope set, the sources staying in `skills-src/`, and the historical
+definitions removed by name with a backup.
 
 - **Filed** 2026-12-07 by the user's ruling after CR-MDB-108's merge (PRD D6 and DN §D17 amended the same day).
 - **Pre-review: ran.** It was due because the CR changes what the installer writes and removes in the user's

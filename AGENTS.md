@@ -11,7 +11,7 @@ Project-level contract for every agent/session in this repo. `CLAUDE.md` is a sy
 - **Portable lifecycle hooks** (`hooks-src/`) — one neutral schema compiled into per-harness wiring.
 - **`modelb_axi`** — the `modelb-axi` CLI: universal installer (deploys the above into a user's harness dirs) + project scaffolder (`init`), and `modelb-axi release-check`, a read-only verb that reports a project's release readiness (its rendered workflow, version sources, prerequisites and, through `gh`, its environments and secrets).
 
-Design contract: `docs/research/PRD-model-b-rationalization.md` (decisions **D1–D10**). Evidence base: `audits/2026-07-20-*.md` + `docs/research/DN-rationalization-plan-review.md`. Ontology: `docs/research/DN-model-b-language.md` (LOCKED, see Workflow Rules). Everything is authored repo-locally and reaches a user's machine only through the installer (D9/D10), which writes under `~/.agents`.
+Design contract: `docs/research/PRD-model-b-rationalization.md` (decisions **D1–D10**). Evidence base: `audits/2026-07-20-*.md` + `docs/research/DN-rationalization-plan-review.md`. Ontology: `docs/research/DN-model-b-language.md` (LOCKED, see Workflow Rules). Everything is authored repo-locally and reaches a user's machine only through Model B's CLI: the installer (D9/D10) writes the user-scope set under `~/.agents`, and `init` and `agents` render the per-project bundles into the project.
 
 ## Architecture & Data Flow
 
@@ -21,14 +21,17 @@ Two flows, one CLI (`modelb_axi/cli.py:main`), selected by whether `$MODELB_HOME
 INSTALLER (no install.toml)
   preflight.run_preflight()      # probe uv / Crucible / Sandesh -> deps verdicts
   -> harness.detect|select()     # roster: pi alone (shutil.which("pi"))
-  -> deploy.deploy_assets()      # skills-src/* -> <target>/.agents/skills (store; no per-harness links)
+  -> deploy.deploy_assets()      # skills-src/* minus the per-project bundles generator/project-bundles.toml
+                                 # declares -> <target>/.agents/skills (store; no per-harness links)
                                  # hooks-src/scripts/* -> <target>/.agents/hooks/scripts
+  -> historical.remove_definitions() # the frozen old agent definitions: backed up under MODELB_HOME, then removed
   -> config.write_install_toml() # LAST, atomic (tmp + os.replace); sha256 manifest
 
 SCAFFOLD (`modelb-axi init`, scaffold.run_init)
   validate flags -> plan_files() -> render templates (_render_env, _render_agents_md incl. its
   Setup section, ...) -> docs/changes/.gitkeep  # the Crucible board holds the queue; no queue README
   -> _hook_instances(stacks, mode) -> hooks.compile_wiring()
+  -> per-project bundles + stack skills -> <project>/.agents/skills/
   -> git init (+ optional commit) -> axi.envelope("init", ok, ...) on stdout
   # Model B's own docs/changes/README.md is read-only history, frozen at CR-MDB-048's merge
 ```
@@ -44,7 +47,7 @@ Key invariants:
 | Path | Purpose |
 |---|---|
 | `modelb_axi/` | The CLI package. `cli.py` (argparse shell), `scaffold.py` (init/emit), `deploy.py` (manifest deploy), `hooks.py` (schema + per-harness compiler), `config.py` (install.toml r/w), `harness.py` (roster/detect), `preflight.py` (dep probes), `axi.py` (envelope codec) |
-| `skills-src/` | 15 skill bundles. Model-B-owned: `model-b`, `crucible`, `cr-authoring`, `git-workflow`, `gap-analysis`, `bootstrap`, `shutdown`, `chrome-ui-relay`, `code-health` (deployed with the rust stack). Imported from Crucible, now Model B's, maintained by each Crucible release's doc-sync (see `CRUCIBLE-HANDOVER.md`): `crucible-register`, `crucible-report-{arduino,bun,java,python,rust}` |
+| `skills-src/` | 15 skill bundles. Model-B-owned: `model-b`, `crucible`, `cr-authoring`, `git-workflow`, `gap-analysis`, `bootstrap`, `shutdown`, `chrome-ui-relay`, `code-health` (rendered into a rust project). Imported from Crucible, now Model B's, maintained by each Crucible release's doc-sync (see `CRUCIBLE-HANDOVER.md`): `crucible-register`, `crucible-report-{arduino,bun,java,python,rust}`. The installer deploys the rest at user scope; code-health and each crucible-report bundle are rendered into a project's .agents/skills/ by init and agents, never deployed |
 | `generator/` | `build.py` renders `templates/{red,green,verify,fix}.md.tmpl` × `stacks/{arduino,bun,python,quarkus,rust}.toml` → `agents/<stack>-<role>-agent.md` (20 files). `generator/stack-skills.toml` declares the stack skills and the stacks each renders for; `generator/skills/<name>/` holds each one's source (a `SKILL.md`, plus `references/` when it has any), which `modelb-axi init` and `modelb-axi agents` render into a project's `.agents/skills/` (CR-MDB-085) |
 | `hooks-src/` | `schema.md` (neutral schema v1) + `scripts/` (8 executable stdin/exit protocol scripts, no file extension) |
 | `scripts/` | The tool-script asset class (7 adopted + 1 generated): `worktree-flow.py`, `schedule_db.py` (TRANSITIONAL), `skill-release-gate.py`, `rust-code-health.py`, `rust-crate-map.py`, `rust-dead-scan.py`, `gate-lock.sh`, and `toon.py` generated from `modelb_axi/toon.py`. Deployed to `~/.agents/scripts/` (`deploy.TOOL_SCRIPTS_STORE_RELDIR`) — the ONLY path a Model B surface names; never a `~/.claude` path (not Model B-owned) |
@@ -53,7 +56,7 @@ Key invariants:
 | `contracts/` | Interface contracts: `crucible-envelope.md`, `gate-lock.md`, `sandesh-cli.md`, `lean-ctx.md` (cross-project), `worktree-layout.md` (the `.worktrees/<cr>` string and its six consumers). Repo-only — not shipped in the wheel |
 | `docs/research/` | `PRD-model-b-rationalization.md` (D1–D10) + `DN-*.md` design notes |
 | `docs/changes/` | `CR-MDB-NNN-*.md` specs; `README.md` is read-only history frozen at CR-MDB-048's merge — the Crucible board holds the queue and the execution state |
-| `tests/` | 114 `unittest` modules; mostly structural/contract gates |
+| `tests/` | 115 `unittest` modules; mostly structural/contract gates |
 | `archive/` | Read-only history: `BASELINE.md` (the wave-0 baseline), `wave1..3/` and `contracts/` (archived files), and `mapping.md` — the living map from every relocated path to where it lives now, gated by `tests/test_archive_mapping.py` (a CR that moves a mapped path updates its row) |
 | `audits/` | Dated evidence files backing PRD decisions |
 
@@ -131,7 +134,7 @@ A brief that may run `modelb-axi` pins `--modelb-home` / `--target-root` and exp
 - **lean-ctx's context ledger is machine-wide.** Ignore its evict hints, and never evict or reset it during a run.
 - **A repo-wide search from the main checkout skips `.worktrees/`.** The directory is gitignored, and lean-ctx's walkers also prune it. Search a CR's in-flight code by passing its worktree's path, `.worktrees/<cr>`, never `.worktrees` itself.
 - **Reach tools** for gap analysis, the spec pre-review and close-out: `ctx_graph` (`action=impact`; `action=diff`, `since=develop`), `ctx_callgraph` (`action=callers`), `ctx_explore` and `ctx_compose`. lean-ctx serves `ctx_graph` and `ctx_explore` only under its `standard` or `power` tool profile (or a `tools_enabled` list naming them). A sub-agent has only the tools its definition's `tools:` lists; a dispatch type with none (`general-purpose`) gets Pi's built-ins and no `ctx_*` tool.
-- Confirm destructive operations; delegate super-user ops to the user.
+- Confirm destructive operations; delegate super-user ops to the user. The installer removes the frozen historical agent definitions from Pi's agent directory only after copying each into a backup under `MODELB_HOME` (CR-MDB-120 §S3).
 - Crucible: the **production** board only (`127.0.0.1:3849`), reached through the released client's API — never its database, never a dev instance.
 - Model B never mutates `~/.claude` directly — the `modelb-axi` installer is the only deployment channel (PRD §D9/§D10), and the repo-local authoring rule means no CR writes there at all. The user's own dotfile-manager discipline is out of scope for this file.
 - **Electronics returns as a generated stack through CR-MDB-102 only** (PRD D7, exclusion lifted 2026-11-10): until it merges, no electronics agent or skill is migrated, documented or generated outside that CR, and `hw-crucible.py`/anthill-forge stay retired.
@@ -150,7 +153,7 @@ How to use each tool is in its own description; it is not repeated here.
 
 ## Testing & QA
 
-Pure **`unittest`** — no pytest, no `conftest.py`, no fixtures/markers. 114 modules in `tests/` (`tests/test_*.py`), each file ending in `if __name__ == "__main__": unittest.main()`. Naming as practised: the wave-1/2 modules use `<Topic><Section>Test` classes (e.g. `ContractsS2Test`) with `test_s<n>_<assertion>` methods; later modules use `<Feature>Test` classes (e.g. `BlockDirectCargoTestScriptTest`) with descriptive method names. A helper more than one module needs lives once in `tests/_helpers.py` and is imported (CR-MDB-032 §S3 gates a module-level helper body defined in two modules).
+Pure **`unittest`** — no pytest, no `conftest.py`, no fixtures/markers. 115 modules in `tests/` (`tests/test_*.py`), each file ending in `if __name__ == "__main__": unittest.main()`. Naming as practised: the wave-1/2 modules use `<Topic><Section>Test` classes (e.g. `ContractsS2Test`) with `test_s<n>_<assertion>` methods; later modules use `<Feature>Test` classes (e.g. `BlockDirectCargoTestScriptTest`) with descriptive method names. A helper more than one module needs lives once in `tests/_helpers.py` and is imported (CR-MDB-032 §S3 gates a module-level helper body defined in two modules).
 
 Every test run goes through the Crucible client, which runs the suite and ingests the result — never a test runner invoked directly. A runner the client cannot drive is a client gap, raised with Crucible.
 
@@ -163,7 +166,7 @@ python3 ~/.crucible/clients/python-crucible.py test --python python3.14 --agent 
 python3 ~/.crucible/clients/python-crucible.py regression --coverage --agent vidushi-mdb --project-dir "$PWD"
 ```
 
-Coverage baseline: 6327/6842 lines (92.5%), the total measured under `pyproject.toml`'s `[tool.coverage]` config (the report omitting `scripts/toon.py`) by CR-MDB-117's pre-merge gate, 2026-12-07 (from CR-MDB-105's 6342/6861, the same day; CR-MDB-117 deleted the module-probe code).
+Coverage baseline: 6458/6990 lines (92.4%), the total measured under `pyproject.toml`'s `[tool.coverage]` config (the report omitting `scripts/toon.py`) by CR-MDB-120's pre-merge gate, 2026-12-07 (from CR-MDB-117's 6327/6842, the same day; a drop the user approved at sign-off, the uncovered lines mostly `historical.py`'s error paths).
 
 Model B's pre-merge gate lints Model B's own Python (CR-MDB-053 §S5), then measures the coverage of the package and every script (CR-MDB-073 §S3), in order. The client reads the coverage source from `pyproject.toml`'s `[tool.coverage.run]` and erases stale coverage data itself before its coverage run, so no step names a source or clears data by hand.
 
@@ -182,9 +185,9 @@ Model B's pre-merge gate lints Model B's own Python (CR-MDB-053 §S5), then meas
 - A run's record lands in `test-reports/<agent>/` — the client's per-agent reports directory for `test --agent <agent>` (gitignored; the client wipes it before each run). A unittest run streams its results through the client's own runner, which writes them there as `crucible-events.ndjson` and sends them to the board as it works; it writes no JUnit report. A coverage run leaves `.coverage` and `coverage.lcov` beside it.
 - **Most tests are structural gates, so ordinary edits break them.** They assert repo layout, the state a sandboxed install deploys, SKILL.md frontmatter, byte-identity of imported bundles, reference-router parity, and grep-gates for retired terms (e.g. zero `WORKFLOW_CYCLE_ID`). Renaming a skill, doc, or reference file requires updating its gate.
 - Tests import `modelb_axi` directly — run them from the repo root.
-- **The suite is expected to be GREEN, and hermetic** — no test writes to or depends on the real home, except to read Crucible's installed clients (CR-MDB-032 §S1/§S2) and one installed Pi package's released source — the pi-subagents service key, under `$PI_CODING_AGENT_DIR`, else `~/.pi/agent` (CR-MDB-039). Baselines for the full suite through the client (`python-crucible.py test`), measured 2026-12-07 by the pre-merge gate at CR-MDB-117's `Verify (AC1–AC4)` cycle through the Crucible 0.5.0 client, with `MODELB_HOME`/`XDG_DATA_HOME` pointed at temp dirs (the client counts each passing subtest as a result, so a run reports more results than tests):
-  - real `HOME` (Crucible clients installed): **4938 tests, 0 failures, 0 errors, 1 skip** (12,269 results), with `PI_CODING_AGENT_DIR` also pointed at a temp dir — the pi-subagents service-key check, its package absent there (with it unset and pi-subagents installed, that check runs: 0 skips).
-  - empty `HOME` (a fresh temp dir; `PYTHONUSERBASE` keeps user site-packages; `PI_CODING_AGENT_DIR` at a temp dir): **4938 tests, 0 failures, 0 errors, 12 skips** (12,245 results); the temp dir is still empty afterwards.
+- **The suite is expected to be GREEN, and hermetic** — no test writes to or depends on the real home, except to read Crucible's installed clients (CR-MDB-032 §S1/§S2) and one installed Pi package's released source — the pi-subagents service key, under `$PI_CODING_AGENT_DIR`, else `~/.pi/agent` (CR-MDB-039). Baselines for the full suite through the client (`python-crucible.py test`), measured 2026-12-07 by the pre-merge gate at CR-MDB-120's `VERIFY findings (F1–F4)` cycle through the Crucible 0.5.0 client, with `MODELB_HOME`/`XDG_DATA_HOME` pointed at temp dirs (the client counts each passing subtest as a result, so a run reports more results than tests):
+  - real `HOME` (Crucible clients installed): **4968 tests, 0 failures, 0 errors, 1 skip** (12,362 results), with `PI_CODING_AGENT_DIR` also pointed at a temp dir — the pi-subagents service-key check, its package absent there (with it unset and pi-subagents installed, that check runs: 0 skips).
+  - empty `HOME` (a fresh temp dir; `PYTHONUSERBASE` keeps user site-packages; `PI_CODING_AGENT_DIR` at a temp dir): **4968 tests, 0 failures, 0 errors, 12 skips** (12,338 results); the temp dir is still empty afterwards.
 - **Every skip is an absent installed Crucible client, an absent `pi` CLI, an absent `sandesh` CLI, an absent installed pi-subagents, or a shallow clone.** A test that reads Crucible's released surface resolves it through `~/.crucible/crucible-clients.json` and skips, naming that manifest, when the manifest, its entry or the file is missing — the toon conformance oracle (2), the gate-lock read (1), the present-manifest half of `ManifestResolvedOracleS1Test` (1), the scaffolded-key resolution in `test_project_registry_schema` (1), the installed clients' `--help` flag check in `test_skill_bundle_guards` and its bite proof (2) — and `ClientContractS3Test` skips its four checks when the released client files under `~/.crucible/clients/` are absent. The `pi` CLI (with `node` and the jiti it ships) must be on `PATH`: without it the loader-driven classes skip in `setUpClass`, seven in `test_pi_hook_runtime`, four in `test_pi_worktree_isolation` and three in `test_skill_frontmatter` (its Pi skill-loader class, plus the two missing-export proofs that need a real `node`; one with `node` present). Without an installed pi-subagents, `test_pi_worktree_isolation`'s service-key contract check (1) skips, naming the path it looked for (`npm/node_modules/@gotgenes/pi-subagents/src/service/service.ts` under `$PI_CODING_AGENT_DIR`, else `~/.pi/agent`). Without `sandesh` on `PATH`, `test_sandesh_cli_forms`'s `--help` conformance class skips its three checks in `setUpClass`. A shallow clone or an absent `git` skips `test_archive_mapping`'s real-map row check (1) after every other row rule has run, because its Moved-by shas cannot be resolved. Nothing else skips. **A failure is a regression, not a known-bad** — investigate it; `audits/2026-09-21-codebase-review-tests.md` diagnoses the pre-CR-MDB-021 state.
 - The pre-merge gate runs one interpreter, the 3.14 floor: the suite is not run across a matrix of Python versions.
 - TDD is mandatory: RED before GREEN. RED commits its failing tests on their own (a test-only commit); every other commit is on a clean build with its tests passing, and nothing stays red past the cycle's GREEN or across a merge.

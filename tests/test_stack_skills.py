@@ -35,6 +35,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import tomllib
 import unittest
@@ -43,6 +44,7 @@ from unittest import mock
 
 from modelb_axi import agents, project_trust, scaffold, stack_skills
 from tests._helpers import (
+    GIT_ISOLATION_ENV,
     decode_axi,
     md_section,
     repo_git,
@@ -271,9 +273,11 @@ class _StackSkillSandbox(unittest.TestCase):
         )
         return axi
 
-    def agents(self, project: Path, stacks: str | None = None):
+    def agents(
+        self, project: Path, stacks: str | None = None, force_managed: bool = False
+    ):
         """``scaffold.run_agents`` in process from ``project``'s root; ``(rc, axi, stderr)``."""
-        args = argparse.Namespace(stacks=stacks, force_managed=False)
+        args = argparse.Namespace(stacks=stacks, force_managed=force_managed)
         out, err = io.StringIO(), io.StringIO()
         with (
             self._environ(),
@@ -283,8 +287,10 @@ class _StackSkillSandbox(unittest.TestCase):
             rc = scaffold.run_agents(args, self.modelb_home, project_root=project)
         return rc, decode_axi(out.getvalue()), err.getvalue()
 
-    def agents_ok(self, project: Path, stacks: str | None = None) -> dict:
-        rc, axi, err = self.agents(project, stacks)
+    def agents_ok(
+        self, project: Path, stacks: str | None = None, force_managed: bool = False
+    ) -> dict:
+        rc, axi, err = self.agents(project, stacks, force_managed)
         self.assertEqual(
             rc, 0, f"`modelb-axi agents` must succeed; axi={axi!r} stderr={err!r}"
         )
@@ -1443,6 +1449,332 @@ class StackLineNamesEveryDeclaredSkillTest(_StackSkillSandbox):
         )
         for name in ("alpha-stack", "zeta-stack"):
             self.assertIn(f"`{name}`", lines[0], f"§S1.5: the rust line names {name}")
+
+
+# ------------------------------------------------------------------ per-project bundles ----
+#
+# CR-MDB-120 §S2: ``init`` and ``agents`` render each declared per-project bundle of the
+# project's stacks (``generator/project-bundles.toml``; sources in ``skills-src/<name>/``), the
+# whole bundle, into ``<project>/.agents/skills/<name>/`` under CR-MDB-085's markers and ownership
+# rules. Presence and absence checks only (PRD D6, 2026-12-06): no exact bundle list, no prose.
+
+#: The repository's skill-bundle sources, which the real-asset sandbox renders from.
+SKILLS_SRC_DIR = REPO_ROOT / "skills-src"
+REPORT_PYTHON = "crucible-report-python"
+REPORT_RUST = "crucible-report-rust"
+CODE_HEALTH = "code-health"
+RUST_STACK = "rust-stack"
+
+#: Synthetic per-project bundle declaration: bundle name -> the stacks it renders for.
+FIXTURE_BUNDLES = {"delta-bundle": ["rust"], "epsilon-bundle": ["python"]}
+#: Synthetic bundle sources: name -> {path relative to ``skills-src/<name>/``: text}.
+FIXTURE_BUNDLE_SOURCES = {
+    "delta-bundle": {
+        "SKILL.md": skill_md(
+            "delta-bundle",
+            "Synthetic per-project bundle for the rust stack: fixture material only.",
+            "# Delta\n\nRead references/delta-notes.md and references/deep/more.md.\n",
+        ),
+        "references/delta-notes.md": "# Delta notes\n\nA synthetic bundle reference.\n",
+        "references/deep/more.md": "# More\n\nA nested synthetic bundle reference.\n",
+    },
+    "epsilon-bundle": {
+        "SKILL.md": skill_md(
+            "epsilon-bundle",
+            "Synthetic per-project bundle for the python stack: fixture material only.",
+            "# Epsilon\n",
+        ),
+    },
+}
+
+
+def write_bundle_sources(asset_root: Path, declaration: dict, sources: dict) -> None:
+    """``generator/project-bundles.toml`` (one ``[bundles.<name>]`` table per bundle carrying
+    ``stacks``) and each bundle's source under ``skills-src/<name>/``, in ``asset_root``."""
+    lines = []
+    for name, stacks in declaration.items():
+        lines += [f"[bundles.{name}]", "stacks = [" + ", ".join(f'"{s}"' for s in stacks) + "]", ""]
+    generator = asset_root / "generator"
+    generator.mkdir(parents=True, exist_ok=True)
+    (generator / "project-bundles.toml").write_text("\n".join(lines), encoding="utf-8")
+    for name, files in sources.items():
+        for path, text in files.items():
+            dest = asset_root / "skills-src" / name / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(text, encoding="utf-8")
+
+
+def source_files(source_dir: Path) -> list[str]:
+    """Every file of a skill source directory, relative to it (posix), sorted."""
+    return sorted(
+        p.relative_to(source_dir).as_posix() for p in source_dir.rglob("*") if p.is_file()
+    )
+
+
+def bundle_render_findings(project: Path, name: str, source_dir: Path) -> list[str]:
+    """What is wrong with the rendering of the bundle ``name`` (source ``source_dir``) under
+    ``project``: each source file missing from ``.agents/skills/<name>/``, a ``SKILL.md`` without
+    exactly one frontmatter marker over the file without it, a reference without the first-line
+    marker over the rest, or a file whose content differs from its source apart from its marker.
+    Empty when the whole bundle is rendered as CR-MDB-085 renders a stack skill."""
+    findings = []
+    files = source_files(source_dir)
+    if "SKILL.md" not in files:
+        findings.append(f"{source_dir}: the source has no SKILL.md")
+    for path in files:
+        target = rel(name, path)
+        rendered = project / target
+        if not rendered.is_file():
+            findings.append(f"{target}: not rendered")
+            continue
+        text = rendered.read_text(encoding="utf-8")
+        source = (source_dir / path).read_text(encoding="utf-8")
+        if path == "SKILL.md":
+            frontmatter, _body = split_frontmatter(text)
+            markers = [
+                ln for ln in frontmatter.splitlines() if ln.startswith(SKILL_MARKER_PREFIX)
+            ]
+            if len(markers) != 1:
+                findings.append(f"{target}: {len(markers)} frontmatter markers, want 1")
+                continue
+            without = text.replace(markers[0] + "\n", "", 1)
+            if without != source:
+                findings.append(f"{target}: differs from its source apart from the marker")
+            if markers[0][len(SKILL_MARKER_PREFIX):] != sha256_text(without):
+                findings.append(f"{target}: the marker's sha256 is not over the file without it")
+        else:
+            first, _, rest = text.partition("\n")
+            if rest != source:
+                findings.append(f"{target}: differs from its source apart from the marker")
+            if first != f"{REFERENCE_MARKER_PREFIX}{sha256_text(rest)}{REFERENCE_MARKER_SUFFIX}":
+                findings.append(f"{target}: the first line is not the reference marker")
+    return findings
+
+
+def skill_freeze(project: Path) -> str:
+    """The ``## Skill freeze`` section of the ``AGENTS.md`` under ``project``."""
+    return md_section((project / "AGENTS.md").read_text(encoding="utf-8"), "## Skill freeze")
+
+
+class InitRendersProjectBundlesTest(_RepoAssetsSandbox):
+    """CR-MDB-120 §S2.1/§S2.3/§S2.4 / AC2 / AC3 — ``init --stacks python,rust`` (the repository's
+    own assets, with its first commit) renders ``crucible-report-python``,
+    ``crucible-report-rust`` and ``code-health`` beside the ``rust-stack`` skill, each file under
+    its marker; the first commit tracks them, ``.gitignore`` spares them, and the skill freeze
+    names them."""
+
+    def setUp(self):
+        super().setUp()
+        self.target = self.root / "proj"
+        self.axi = self.init_ok(self.target, "python,rust", no_commit=False)
+
+    def test_init_renders_each_bundle_of_the_stacks_whole_under_its_marker(self):
+        for name in (REPORT_PYTHON, REPORT_RUST, CODE_HEALTH):
+            with self.subTest(bundle=name):
+                self.assertEqual(
+                    bundle_render_findings(self.target, name, SKILLS_SRC_DIR / name),
+                    [],
+                    f"§S2.1/AC2: init renders {name} whole, each file under its marker",
+                )
+        self.assertTrue(
+            (self.target / rel(RUST_STACK, "SKILL.md")).is_file(),
+            "AC2: the rust stack skill renders beside the bundles",
+        )
+
+    def test_init_first_commit_tracks_the_bundles_and_gitignore_spares_them(self):
+        tracked = repo_git(self.target, "ls-files").splitlines()
+        emitted = _listed(self.axi, "emitted")
+        env = {**os.environ, **GIT_ISOLATION_ENV}
+        for name in (REPORT_PYTHON, REPORT_RUST, CODE_HEALTH):
+            for path in source_files(SKILLS_SRC_DIR / name):
+                target = rel(name, path)
+                with self.subTest(path=target):
+                    self.assertIn(
+                        target, tracked, "§S2.3/AC2: init's first commit tracks the bundle"
+                    )
+                    self.assertIn(
+                        target, emitted, f"§S2.3: init lists the bundle file it wrote; axi={self.axi!r}"
+                    )
+                    ignored = subprocess.run(
+                        ["git", "-C", str(self.target), "check-ignore", "--no-index", "-q", target],
+                        capture_output=True, text=True, timeout=30, env=env,
+                        stdin=subprocess.DEVNULL,
+                    )
+                    self.assertEqual(
+                        ignored.returncode,
+                        1,
+                        f"§S2.3/AC2: .gitignore does not ignore {target}; stderr={ignored.stderr!r}",
+                    )
+
+    def test_skill_freeze_names_each_stacks_report_bundle_and_code_health_for_rust(self):
+        freeze = skill_freeze(self.target)
+        for name in (REPORT_PYTHON, REPORT_RUST, CODE_HEALTH):
+            with self.subTest(bundle=name):
+                self.assertIn(name, freeze, f"§S2.4/AC3: the skill freeze names {name}")
+
+
+class PythonProjectBundlesTest(_RepoAssetsSandbox):
+    """CR-MDB-120 §S2.1/§S2.2/§S2.4 / AC2 / AC3 — a python-only project gets
+    ``crucible-report-python`` and no rust bundle, from ``init`` and from ``agents``, and its skill
+    freeze names its report bundle and no rust one."""
+
+    def setUp(self):
+        super().setUp()
+        self.target = self.root / "proj-python"
+        self.axi = self.init_ok(self.target, "python")
+
+    def assert_no_rust_bundle(self, why: str) -> None:
+        for name in (CODE_HEALTH, REPORT_RUST):
+            self.assertFalse(
+                (self.target / SKILLS_RELDIR / name).exists(),
+                f"{why}: a python-only project gets no {name}",
+            )
+
+    def test_init_renders_the_python_report_bundle_and_no_rust_bundle(self):
+        self.assertEqual(
+            bundle_render_findings(self.target, REPORT_PYTHON, SKILLS_SRC_DIR / REPORT_PYTHON),
+            [],
+            "§S2.1/AC2: init --stacks python renders crucible-report-python",
+        )
+        self.assert_no_rust_bundle("§S2.2/AC2")
+
+    def test_agents_renders_the_python_report_bundle_and_no_rust_bundle(self):
+        shutil.rmtree(self.target / SKILLS_RELDIR, ignore_errors=True)
+        axi = self.agents_ok(self.target)
+        self.assertIn(
+            rel(REPORT_PYTHON, "SKILL.md"),
+            _listed(axi, "written"),
+            f"§S2.3: agents names the bundle it writes; axi={axi!r}",
+        )
+        self.assertEqual(
+            bundle_render_findings(self.target, REPORT_PYTHON, SKILLS_SRC_DIR / REPORT_PYTHON),
+            [],
+            "§S2.1/AC2: agents renders crucible-report-python",
+        )
+        self.assert_no_rust_bundle("§S2.2/AC2")
+        listed = json.dumps({k: v for k, v in axi.items() if isinstance(v, list)})
+        for name in (CODE_HEALTH, REPORT_RUST):
+            self.assertNotIn(name, listed, f"§S2.2: the envelope names no {name} file")
+
+    def test_the_skill_freeze_names_crucible_report_python_and_no_rust_bundle(self):
+        freeze = skill_freeze(self.target)
+        self.assertIn(REPORT_PYTHON, freeze, "§S2.4/AC3: the freeze names crucible-report-python")
+        for name in (CODE_HEALTH, REPORT_RUST):
+            self.assertNotIn(name, freeze, f"§S2.4: a python-only freeze names no {name}")
+
+
+class AgentsVerbProjectBundlesTest(_RepoAssetsSandbox):
+    """CR-MDB-120 §S2.1/§S2.3 / AC2 — ``modelb-axi agents`` for a python and rust project writes
+    the bundles and names them; a re-run leaves a hand-modified bundle file in place unless
+    ``--force-managed``, and never writes over an unmarked file at a bundle path."""
+
+    def setUp(self):
+        super().setUp()
+        self.target = self.root / "proj"
+        self.init_ok(self.target, "python,rust")
+
+    def test_agents_writes_the_bundles_and_names_them_written(self):
+        shutil.rmtree(self.target / SKILLS_RELDIR, ignore_errors=True)
+        axi = self.agents_ok(self.target)
+        written = _listed(axi, "written")
+        for name in (REPORT_PYTHON, REPORT_RUST, CODE_HEALTH):
+            with self.subTest(bundle=name):
+                self.assertEqual(
+                    bundle_render_findings(self.target, name, SKILLS_SRC_DIR / name),
+                    [],
+                    f"§S2.1/AC2: agents renders {name} whole, each file under its marker",
+                )
+                for path in source_files(SKILLS_SRC_DIR / name):
+                    self.assertIn(
+                        rel(name, path), written, f"§S2.3: agents names it written; axi={axi!r}"
+                    )
+        self.assertIn(rel(RUST_STACK, "SKILL.md"), written, "AC2: the stack skill beside them")
+
+    def test_a_rerun_leaves_a_hand_modified_bundle_file_unless_force_managed(self):
+        target = rel(REPORT_PYTHON, "SKILL.md")
+        path = self.target / target
+        self.assertTrue(path.is_file(), f"precondition (§S2.1): init rendered {target}")
+        hand = path.read_text(encoding="utf-8") + "A hand edit.\n"
+        path.write_text(hand, encoding="utf-8")
+
+        axi = self.agents_ok(self.target)
+        self.assertEqual(
+            path.read_text(encoding="utf-8"), hand, "§S2.1/AC2: a hand-modified file is left"
+        )
+        self.assertIn(target, _listed(axi, "skipped"), f"§S2.1: skipped; axi={axi!r}")
+        self.assertNotIn(target, _listed(axi, "written"), f"axi={axi!r}")
+
+        axi = self.agents_ok(self.target, force_managed=True)
+        self.assertEqual(
+            bundle_render_findings(self.target, REPORT_PYTHON, SKILLS_SRC_DIR / REPORT_PYTHON),
+            [],
+            "§S2.1/AC2: --force-managed rewrites the hand-modified file from its source",
+        )
+        self.assertIn(target, _listed(axi, "written"), f"axi={axi!r}")
+
+    def test_a_rerun_never_writes_over_an_unmarked_file_at_a_bundle_path(self):
+        target = rel(CODE_HEALTH, "SKILL.md")
+        path = self.target / target
+        self.assertTrue(path.is_file(), f"precondition (§S2.1): init rendered {target}")
+        unmarked = "---\nname: code-health\ndescription: mine\n---\n\nUnmarked.\n"
+        path.write_text(unmarked, encoding="utf-8")
+        for forced in (False, True):
+            with self.subTest(force_managed=forced):
+                axi = self.agents_ok(self.target, force_managed=forced)
+                self.assertEqual(
+                    path.read_text(encoding="utf-8"),
+                    unmarked,
+                    "§S2.1/AC2: an unmarked file is never written",
+                )
+                self.assertIn(target, _listed(axi, "unmanaged"), f"§S2.1: axi={axi!r}")
+
+
+class ProjectBundleWholeRenderTest(_StackSkillSandbox):
+    """CR-MDB-120 §S2.1 / AC2 — a synthetic asset root whose declared rust bundle has references
+    (nested too): ``init`` renders the whole bundle under the markers and no bundle of another
+    stack; ``agents`` skips a hand-modified reference unless ``--force-managed``."""
+
+    def setUp(self):
+        super().setUp()
+        write_bundle_sources(self.asset_root, FIXTURE_BUNDLES, FIXTURE_BUNDLE_SOURCES)
+        self.target = self.root / "proj"
+
+    def test_init_renders_the_whole_bundle_with_its_references_and_no_other_stacks(self):
+        self.init_ok(self.target, "rust")
+        self.assertEqual(
+            bundle_render_findings(
+                self.target, "delta-bundle", self.asset_root / "skills-src" / "delta-bundle"
+            ),
+            [],
+            "§S2.1/AC2: the whole bundle, references/ included, each file under its marker",
+        )
+        self.assertFalse(
+            (self.target / SKILLS_RELDIR / "epsilon-bundle").exists(),
+            "§S2.2: a bundle declared for a stack the project lacks is not rendered",
+        )
+        self.assertTrue((self.target / ALPHA_SKILL).is_file(), "the stack skill still renders")
+
+    def test_agents_skips_a_hand_modified_bundle_reference_unless_force_managed(self):
+        self.init_ok(self.target, "rust")
+        target = rel("delta-bundle", "references/delta-notes.md")
+        notes = self.target / target
+        self.assertTrue(notes.is_file(), f"precondition (§S2.1): init rendered {target}")
+        hand = notes.read_text(encoding="utf-8") + "A hand edit.\n"
+        notes.write_text(hand, encoding="utf-8")
+
+        axi = self.agents_ok(self.target)
+        self.assertEqual(notes.read_text(encoding="utf-8"), hand, "§S2.1: left in place")
+        self.assertIn(target, _listed(axi, "skipped"), f"§S2.1: skipped; axi={axi!r}")
+
+        axi = self.agents_ok(self.target, force_managed=True)
+        self.assertEqual(
+            bundle_render_findings(
+                self.target, "delta-bundle", self.asset_root / "skills-src" / "delta-bundle"
+            ),
+            [],
+            "§S2.1: --force-managed rewrites the hand-modified reference from its source",
+        )
+        self.assertIn(target, _listed(axi, "written"), f"axi={axi!r}")
 
 
 if __name__ == "__main__":

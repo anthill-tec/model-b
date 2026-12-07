@@ -49,28 +49,41 @@ def load_declaration(generator_dir: Path) -> dict[str, list[str]]:
     """Skill name -> the stacks it renders for, in declaration order, from
     ``<generator_dir>/stack-skills.toml``. A missing file or ``[skills]`` table declares no
     skill; an unreadable or malformed one raises :class:`StackSkillError`."""
-    path = generator_dir / DECLARATION_NAME
+    return load_stack_table(
+        generator_dir / DECLARATION_NAME, "skills", "skill", StackSkillError
+    )
+
+
+def load_stack_table(
+    path: Path, table: str, noun: str, error: type[ValueError]
+) -> dict[str, list[str]]:
+    """Entry name -> its declared stacks, in declaration order, from the ``[<table>.<name>]``
+    tables of the TOML file ``path``, each carrying ``stacks = ["<stack>", …]`` — the shape
+    ``stack-skills.toml`` (CR-MDB-085 §S1.2) and ``project-bundles.toml`` (CR-MDB-120 §S1)
+    share. A missing file or ``[<table>]`` table declares nothing; an unreadable file, a
+    ``[<table>]`` that is not a table, or an entry (a ``noun``) declaring no stacks raises
+    ``error``."""
     if not path.is_file():
         return {}
     try:
         with path.open("rb") as fh:
             data = tomllib.load(fh)
     except (OSError, tomllib.TOMLDecodeError) as exc:
-        raise StackSkillError(
+        raise error(
             f"{path} cannot be read: {type(exc).__name__}: {exc}"
         ) from exc
-    skills = data.get("skills", {})
-    if not isinstance(skills, dict):
-        raise StackSkillError(f"{path}: [skills] is not a table")
+    entries = data.get(table, {})
+    if not isinstance(entries, dict):
+        raise error(f"{path}: [{table}] is not a table")
     declaration: dict[str, list[str]] = {}
-    for name, entry in skills.items():
+    for name, entry in entries.items():
         stacks = entry.get("stacks") if isinstance(entry, dict) else None
         if not (
             isinstance(stacks, list)
             and stacks
             and all(isinstance(s, str) for s in stacks)
         ):
-            raise StackSkillError(f"{path}: skill {name!r} declares no stacks")
+            raise error(f"{path}: {noun} {name!r} declares no stacks")
         declaration[name] = list(stacks)
     return declaration
 
@@ -113,35 +126,52 @@ def render_skills(generator_dir: Path, stacks: list[str]) -> dict[str, str]:
     for name, declared in declaration.items():
         if not set(declared) & set(stacks):
             continue
-        source = generator_dir / SOURCES_DIRNAME / name
-        skill_md = source / SKILL_FILE
-        if not skill_md.is_file():
-            continue
-        reldir = PROJECT_SKILLS_RELDIR / name
-        try:
-            text = skill_md.read_text(encoding="utf-8")
-            if not text.startswith("---\n"):
-                raise StackSkillError(f"{skill_md}: no frontmatter to carry the marker")
-            declared_name = _frontmatter_name(text)
-            if declared_name != name:
-                raise StackSkillError(
-                    f"the stack skill {name!r}: {skill_md} declares the frontmatter name "
-                    f"{declared_name!r}, not its directory's {name!r}"
-                )
-            rendered[(reldir / SKILL_FILE).as_posix()] = agents.with_marker(
-                text, SKILL_MARKER_PREFIX
+        rendered.update(
+            render_source(generator_dir / SOURCES_DIRNAME / name, name, "stack skill",
+                          StackSkillError)
+        )
+    return rendered
+
+
+def render_source(
+    source: Path, name: str, noun: str, error: type[ValueError]
+) -> dict[str, str]:
+    """Every file of the skill source directory ``source`` — its ``SKILL.md`` under the
+    frontmatter marker, each file of its ``references/`` under the first-line marker — keyed by
+    its project-relative (posix) path under ``.agents/skills/<name>/``; writes nothing. A source
+    without a ``SKILL.md`` renders nothing. The one rendering a stack skill (§S1.3) and a
+    per-project bundle (CR-MDB-120 §S2.1) share; ``noun`` names the kind in the ``error`` it
+    raises when a file cannot be read, a ``SKILL.md`` has no frontmatter to carry its marker, or
+    its frontmatter ``name`` differs from ``name``."""
+    skill_md = source / SKILL_FILE
+    if not skill_md.is_file():
+        return {}
+    reldir = PROJECT_SKILLS_RELDIR / name
+    rendered: dict[str, str] = {}
+    try:
+        text = skill_md.read_text(encoding="utf-8")
+        if not text.startswith("---\n"):
+            raise error(f"{skill_md}: no frontmatter to carry the marker")
+        declared_name = _frontmatter_name(text)
+        if declared_name != name:
+            raise error(
+                f"the {noun} {name!r}: {skill_md} declares the frontmatter name "
+                f"{declared_name!r}, not its directory's {name!r}"
             )
-            references = source / REFERENCES_DIRNAME
-            if references.is_dir():
-                for ref in sorted(p for p in references.rglob("*") if p.is_file()):
-                    rel = reldir / ref.relative_to(source)
-                    rendered[rel.as_posix()] = _reference_marker(
-                        ref.read_text(encoding="utf-8")
-                    )
-        except (OSError, UnicodeDecodeError) as exc:
-            raise StackSkillError(
-                f"the stack skill {name!r} cannot be rendered: {type(exc).__name__}: {exc}"
-            ) from exc
+        rendered[(reldir / SKILL_FILE).as_posix()] = agents.with_marker(
+            text, SKILL_MARKER_PREFIX
+        )
+        references = source / REFERENCES_DIRNAME
+        if references.is_dir():
+            for ref in sorted(p for p in references.rglob("*") if p.is_file()):
+                rel = reldir / ref.relative_to(source)
+                rendered[rel.as_posix()] = _reference_marker(
+                    ref.read_text(encoding="utf-8")
+                )
+    except (OSError, UnicodeDecodeError) as exc:
+        raise error(
+            f"the {noun} {name!r} cannot be rendered: {type(exc).__name__}: {exc}"
+        ) from exc
     return rendered
 
 

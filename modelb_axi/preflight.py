@@ -137,7 +137,7 @@ _CRUCIBLE_ABSENT_WARNING = (
 
 _CRUCIBLE_UNKNOWN_WARNING = (
     "crucible=unknown — ~/.crucible/crucible-clients.json does not parse; "
-    "the crucible-report-* skill bundles may not find their clients. "
+    "a project's crucible-report-* skill bundles may not find their clients. "
     "Reinstall with Crucible's own installer."
 )
 

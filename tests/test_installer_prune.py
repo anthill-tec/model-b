@@ -68,8 +68,11 @@ SKILLS_SRC = REPO_ROOT / "skills-src"
 INSTALL_GUIDE = REPO_ROOT / "docs" / "install-guide.md"
 PI_README = REPO_ROOT / "pi-package" / "README.md"
 
-#: The bundles a ``rust`` selection adds over ``python`` (CR-MDB-036 §S7,
-#: CR-MDB-023 §S4).
+#: The bundles an earlier installer deployed for a ``rust`` selection
+#: (CR-MDB-036 §S7, CR-MDB-023 §S4) and a prior manifest still records.
+#: MIGRATED at CR-MDB-120 (§S1): the installer deploys neither for any stack
+#: selection, so the fixtures seed them (``seed_prior_bundles``) rather than
+#: install them; a ``--reinstall`` removes them through the same prune.
 RUST_ONLY_BUNDLES = ("crucible-report-rust", "code-health")
 RUST_REPORT_SKILL = ".agents/skills/crucible-report-rust/SKILL.md"
 CODE_HEALTH_SKILL = ".agents/skills/code-health/SKILL.md"
@@ -237,6 +240,28 @@ class _PruneSandboxCase(unittest.TestCase):
         return {str(p.relative_to(root)): p.read_bytes()
                 for p in sorted(Path(root).rglob("*")) if p.is_file()}
 
+    def seed_prior_bundles(self, bundles=RUST_ONLY_BUNDLES) -> set[str]:
+        """Record ``bundles`` as an earlier installer deployed them: every
+        source file written at its store path, with a manifest entry carrying
+        its hash unless the manifest already records it. Returns the seeded
+        target-root-relative paths (MIGRATED at CR-MDB-120 §S1)."""
+        data = self.load_install()
+        recorded = {entry["path"] for entry in data.get("files", [])}
+        seeded = set()
+        for bundle in bundles:
+            for src in sorted((SKILLS_SRC / bundle).rglob("*")):
+                if not src.is_file():
+                    continue
+                rel = f".agents/skills/{src.relative_to(SKILLS_SRC).as_posix()}"
+                dest = self.target_root / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(src.read_bytes())
+                if rel not in recorded:
+                    data.setdefault("files", []).append({"path": rel, "sha256": self.sha(src)})
+                seeded.add(rel)
+        self.write_install(data)
+        return seeded
+
     def rust_only_files(self) -> set[str]:
         """Every file the rust-only bundles deploy, target-root-relative;
         each bundle's ``SKILL.md`` is named so none can vanish."""
@@ -275,14 +300,16 @@ class _PruneSandboxCase(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 class NarrowedStacksReinstallPruneTest(_PruneSandboxCase):
-    """Installing ``--stacks python,rust``, then ``--reinstall --stacks
-    python``, removes every ``crucible-report-rust`` and ``code-health``
-    file and their directories; the new manifest records neither; the
-    envelope's ``removed`` lists them."""
+    """A prior manifest recording the ``crucible-report-rust`` and
+    ``code-health`` files (seeded, MIGRATED at CR-MDB-120 §S1), then
+    ``--reinstall --stacks python``, removes every one of them and their
+    directories; the new manifest records neither; the envelope's
+    ``removed`` lists them."""
 
     def setUp(self):
         super().setUp()
-        self.install("--stacks", "python,rust")
+        self.install("--stacks", "python")
+        self.seed_prior_bundles()
         missing = sorted(rel for rel in self.rust_only_files()
                          if not (self.target_root / rel).is_file())
         self.assertEqual(missing, [], "fixture: the rust-only bundles must be deployed")
@@ -333,8 +360,9 @@ class NarrowedStacksReinstallPruneTest(_PruneSandboxCase):
         missing = sorted(p for p in self.manifest_paths()
                          if not (self.target_root / p).is_file())
         self.assertEqual(missing, [], "§S1: a still-deployed file is never pruned")
-        self.assertTrue((self.target_root / ".agents/skills/crucible-report-python/SKILL.md")
-                        .is_file())
+        # MIGRATED at CR-MDB-120 (§S1): a user-scope bundle, not the python
+        # report bundle, which the installer no longer deploys.
+        self.assertTrue((self.target_root / LIVE_SKILL).is_file())
         self.assert_envelope_lists(axi, removed=self.rust_only_files())
 
 
@@ -377,7 +405,8 @@ class PriorManifestWithoutTargetRootPruneTest(_PruneSandboxCase):
 
     def setUp(self):
         super().setUp()
-        self.install("--stacks", "python,rust")
+        self.install("--stacks", "python")
+        self.seed_prior_bundles()
         self.retired = self.record_deployed(RETIRED_SKILL, b"retired\n")
         self.drop_install_keys("target_root", "skills_dir", "hooks_scripts_dir",
                                "tool_scripts_dir")
@@ -400,7 +429,8 @@ class PriorManifestAtAnotherTargetRootPruneTest(_PruneSandboxCase):
 
     def setUp(self):
         super().setUp()
-        self.install("--stacks", "python,rust")
+        self.install("--stacks", "python")
+        self.seed_prior_bundles()
         self.record_deployed(RETIRED_SKILL, b"retired\n")
         self.other_root = self._root / "elsewhere"
         self.before = self.snapshot(self.target_root)
@@ -438,7 +468,8 @@ class HandModifiedLeftoverKeptTest(_PruneSandboxCase):
 
     def setUp(self):
         super().setUp()
-        self.install("--stacks", "python,rust")
+        self.install("--stacks", "python")
+        self.seed_prior_bundles()
         self.edited = self.target_root / RUST_REPORT_SKILL
         self.original_bytes = self.edited.read_bytes()
         self.recorded = self.manifest_hashes(RUST_REPORT_SKILL)
@@ -515,7 +546,8 @@ class UnmanagedAndCorruptEntriesNeverRemovedTest(_PruneSandboxCase):
 
     def setUp(self):
         super().setUp()
-        self.install("--stacks", "python,rust")
+        self.install("--stacks", "python")
+        self.seed_prior_bundles()
         self.record_deployed(RETIRED_SKILL, b"retired\n")
 
     def test_unmanaged_files_survive_even_inside_a_pruned_bundle_directory(self):
@@ -538,12 +570,14 @@ class UnmanagedAndCorruptEntriesNeverRemovedTest(_PruneSandboxCase):
             where.parent.mkdir(parents=True, exist_ok=True)
             where.write_bytes(content)
         self.record_deployed(rel, content, write=False)
-        result, axi = self.reinstall("--stacks", "python,rust")
+        result, axi = self.reinstall("--stacks", "python")
         self.assert_installed(result, axi)
         self.assertEqual(where.read_bytes() if where.is_file() else None,
                          content if on_disk else None,
                          f"§S1: a corrupt entry {rel!r} outside the stores is never touched")
-        self.assert_envelope_lists(axi, removed=[RETIRED_SKILL], kept=())
+        # MIGRATED at CR-MDB-120 (§S1): the seeded prior bundles are removed beside it.
+        self.assert_envelope_lists(axi, removed=self.rust_only_files() | {RETIRED_SKILL},
+                                   kept=())
         self.assertEqual(self.manifest_hashes(rel), [],
                          f"§S1: the corrupt entry {rel!r} is dropped from the new manifest")
         hits = [w for w in axi.get("warnings", []) if rel in w or str(where) in w]
@@ -624,7 +658,8 @@ class FailedRunRemovesNothingTest(_PruneSandboxCase):
 
     def setUp(self):
         super().setUp()
-        self.install("--stacks", "python,rust")
+        self.install("--stacks", "python")
+        self.seed_prior_bundles()
         self.tree_before = self.snapshot(self.target_root)
         self.toml_before = self.install_toml_path.read_bytes()
 
@@ -677,7 +712,8 @@ class PruneOSErrorWritesNoInstallTomlTest(_PruneSandboxCase):
 
     def setUp(self):
         super().setUp()
-        self.install("--stacks", "python,rust")
+        self.install("--stacks", "python")
+        self.seed_prior_bundles()
         self.locked = self.target_root / ".agents/skills/crucible-report-rust"
         self.locked.chmod(stat.S_IRUSR | stat.S_IXUSR)
         self.addCleanup(self._unlock)
@@ -930,7 +966,8 @@ class DeselectedStackKeptReportTest(_PruneSandboxCase):
 
     def setUp(self):
         super().setUp()
-        self.install("--stacks", "python,rust")
+        self.install("--stacks", "python")
+        self.seed_prior_bundles()
         edited = self.target_root / RUST_REPORT_SKILL
         edited.write_bytes(edited.read_bytes() + b"\n# my local notes\n")
         result, axi = self.reinstall("--stacks", "python")
@@ -970,7 +1007,8 @@ class DuplicatePriorEntriesTest(_PruneSandboxCase):
 
     def setUp(self):
         super().setUp()
-        self.install("--stacks", "python,rust")
+        self.install("--stacks", "python")
+        self.seed_prior_bundles()
         self.edited = self.target_root / RUST_REPORT_SKILL
         self.recorded = self.manifest_hashes(RUST_REPORT_SKILL)
 
@@ -1045,8 +1083,7 @@ class ManifestEntriesTest(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 class PruneInstallGuideDocsTest(unittest.TestCase):
-    """VERIFY F4/F7 (§S2): the guide says a ``--reinstall`` naming fewer
-    stacks removes the dropped stacks' unchanged skills, describes the
+    """VERIFY F4/F7 (§S2): the guide describes the
     installed envelope's ``removed`` and ``kept``, lists ``kept`` in the
     ``already_installed`` report, and says a differing recorded target root
     leaves the old root's files unmanaged; ``pi-package/README.md`` follows."""
@@ -1057,13 +1094,6 @@ class PruneInstallGuideDocsTest(unittest.TestCase):
     @staticmethod
     def _paragraphs(text: str) -> list[str]:
         return [" ".join(p.split()) for p in re.split(r"\n\s*\n", text)]
-
-    def test_adding_stacks_later_says_fewer_stacks_removes_the_dropped_unchanged_skills(self):
-        section = md_section(self.guide, "## Adding stacks later")
-        hits = [p for p in self._paragraphs(section)
-                if re.search(r"(?i)fewer stacks", p) and re.search(r"(?i)\bremov", p)
-                and re.search(r"(?i)\bunchanged\b", p)]
-        self.assertEqual(len(hits), 1, f"§S2 F4: section={section!r}")
 
     def test_outcomes_describe_the_installed_envelopes_removed_and_kept(self):
         section = md_section(self.guide, "## Install outcomes")

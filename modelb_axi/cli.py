@@ -34,6 +34,7 @@ from modelb_axi.deploy import (
     default_asset_root,
     deploy_assets,
     deployed_freshness,
+    per_project_bundles,
     prune_assets,
     store_root_of,
 )
@@ -42,6 +43,11 @@ from modelb_axi.harness import (
     detect_harnesses,
     parse_harnesses,
     select_harnesses,
+)
+from modelb_axi.historical import (
+    historical_agents_dir,
+    present_definitions,
+    remove_definitions,
 )
 from modelb_axi.preflight import interpreter_rejection, run_preflight
 from modelb_axi.requirements import requirement
@@ -153,8 +159,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--stacks", metavar="CSV",
         help=(
             "stacks to install for (arduino,bun,python,quarkus,rust,java): "
-            "scopes the crucible-report-* bundles and the toolchain probes; "
-            "rust also deploys the code-health bundle; "
+            "scopes the toolchain probes only, and no bundle deploy; "
             "default: every stack (offered interactively without --yes)"
         ),
     )
@@ -466,6 +471,12 @@ def _deploy_stage(
     config write, what the prior manifest records and the new one does not
     is pruned (:func:`_prune_stage`); ``report`` gains ``removed`` and
     ``kept``. A prune failure is a deploy failure (no install.toml).
+
+    CR-MDB-120 \u00a7S3: after the prune and before the config write, the
+    historical agent definitions are backed up and removed
+    (``historical.remove_definitions``); ``report`` gains
+    ``historical_removed``, ``historical_kept`` and ``historical_backup``.
+    A name that cannot be backed up is kept with a warning, never a failure.
     """
     if warnings is None:
         warnings = []
@@ -484,14 +495,22 @@ def _deploy_stage(
         manifest, skipped = deploy_assets(
             asset_root, target_root,
             prior_hashes=prior_hashes, force_managed=force_managed,
-            unmanaged=unmanaged, stacks=stacks, python=python,
+            unmanaged=unmanaged, python=python,
         )
         removed, kept = _prune_stage(
             prior, prior_files, prior_hashes, target_root, manifest, warnings,
+            per_project_bundles(asset_root),
         )
     except DeployError as exc:
         _warn(str(exc), warnings, level="error")
         return 1
+    # CR-MDB-120 §S3: after the deploy and the prune, before install.toml.
+    historical = remove_definitions(
+        historical_agents_dir(target_root), home, lambda msg: _warn(msg, warnings),
+    )
+    for name in historical["historical_removed"]:
+        _say(f"  removed the historical agent definition {name} "
+             f"(backed up to {historical['historical_backup']})")
     for rel in skipped:
         _warn(
             f"skipping hand-modified managed file {rel} (hash mismatch; "
@@ -544,6 +563,7 @@ def _deploy_stage(
             unmanaged=list(unmanaged),
             removed=list(removed),
             kept=list(kept),
+            **historical,
         )
     return 0
 
@@ -551,6 +571,7 @@ def _deploy_stage(
 def _prune_stage(
     prior: dict, prior_files: list[dict], prior_hashes: dict[str, str],
     target_root: Path, manifest: list[dict], warnings: list[str],
+    per_project: set[str],
 ) -> tuple[list[str], list[str]]:
     """CR-MDB-040 \u00a7S1/\u00a7S2: prune the prior manifest's leftovers and
     report them; returns ``(removed, kept)``.
@@ -561,7 +582,10 @@ def _prune_stage(
     from this run's prunes nothing and warns. A corrupt entry (outside the
     stores) is dropped with one warning. Each kept (hand-modified) entry is
     appended to ``manifest`` with its RECORDED hash so later runs report it
-    again. Raises :class:`DeployError` from :func:`prune_assets`."""
+    again. A kept file of a ``per_project`` bundle (CR-MDB-120 §S1) is
+    warned about once, adding that a project's rendered copy now takes
+    precedence and the two names collide. Raises :class:`DeployError` from
+    :func:`prune_assets`."""
     for entry in prior_files:
         if store_root_of(entry["path"]) is None:
             _warn(
@@ -586,11 +610,29 @@ def _prune_stage(
     for rel in kept:
         _warn(
             f"{rel} is no longer deployed; left in place because it was edited "
-            "(restore or delete it and a later --reinstall prunes it)",
+            "(restore or delete it and a later --reinstall prunes it)"
+            + _per_project_collision(rel, per_project),
             warnings,
         )
         manifest.append({"path": rel, "sha256": prior_hashes[rel]})
     return removed, kept
+
+
+def _per_project_collision(rel: str, per_project: set[str]) -> str:
+    """The CR-MDB-120 §S1 addendum to a kept file's warning when it lies in a
+    per-project bundle: a project's rendered copy now takes precedence, and
+    the two names collide. Empty for any other kept file."""
+    rel_path = Path(rel)
+    if not rel_path.is_relative_to(STORE_RELDIR) or rel_path == STORE_RELDIR:
+        return ""
+    bundle = rel_path.relative_to(STORE_RELDIR).parts[0]
+    if bundle not in per_project:
+        return ""
+    return (
+        f"; {bundle} is now rendered into each project that uses it, and the "
+        "project's rendered copy takes precedence — this user-scope copy's name "
+        "collides with it"
+    )
 
 
 def _run_installer_flow(
@@ -626,6 +668,7 @@ def _run_installer_flow(
             _warn(str(exc), warnings, level="error")
             _emit_install_envelope("harness_rejected", False, warnings, fields)
             return 1
+    _say_historical_plan(target_root)
     if not _confirm("Proceed with installation?", interactive):
         _say("modelb-axi: installer flow aborted by user")
         _emit_install_envelope("aborted", False, warnings, fields)
@@ -689,6 +732,22 @@ def _run_installer_flow(
     return 0
 
 
+def _say_historical_plan(target_root: Path | None) -> None:
+    """CR-MDB-120 \u00a7S3.4: the plan, shown before the proceed prompt, names
+    each historical agent definition the run will back up and remove. Nothing
+    is shown when there is none, or when no deploy will run."""
+    if target_root is None:
+        return
+    agents_dir = historical_agents_dir(target_root)
+    present = present_definitions(agents_dir)
+    if not present:
+        return
+    _say(f"  historical agent definitions to remove from {agents_dir} "
+         "(each backed up under MODELB_HOME first):")
+    for name in present:
+        _say(f"    {name}")
+
+
 def _run_scaffold_mode(home: Path) -> int:
     """SCAFFOLD-mode entry (CR-MDB-013 §S2): banner proposing `init`,
     non-interactive, never re-enters the installer flow. The banner is
@@ -742,8 +801,6 @@ def _freshness_fields(home: Path, warnings: list[str]) -> dict:
         python = None
     found = deployed_freshness(
         default_asset_root(), Path(target_root), manifest_entries(data),
-        stacks if isinstance(stacks, list) and all(isinstance(s, str) for s in stacks)
-        else None,
         python=python,
     )
     _say(
@@ -763,6 +820,11 @@ def _freshness_fields(home: Path, warnings: list[str]) -> dict:
     if found["kept"]:
         _say(f"    kept: no longer deployed, and left because it was edited \u2014 restore or "
              f"delete it, then re-run `{rerun}`")
+    # CR-MDB-120 \u00a7S3.7: report the historical definitions still present; remove nothing.
+    historical = present_definitions(historical_agents_dir(Path(target_root)))
+    if historical:
+        _say(f"    historical: {len(historical)} historical agent definitions remain \u2014 "
+             f"re-run `{rerun}` to back them up and remove them")
     rejection = interpreter_rejection(python) if python is not None else None
     if rejection is not None:
         # CR-MDB-064 §S3: the deployed scripts' shebangs name it, so a
@@ -774,8 +836,10 @@ def _freshness_fields(home: Path, warnings: list[str]) -> dict:
             warnings,
         )
     # CR-MDB-063 §S5: a rejected recorded interpreter alone makes it outdated.
-    outdated = any(found.values()) or rejection is not None
+    outdated = any(found.values()) or bool(historical) or rejection is not None
     fields = {"freshness": "outdated" if outdated else "current", **found}
+    if historical:
+        fields["historical"] = historical
     if rejection is not None:
         fields["interpreter"] = {"path": python, "reason": rejection}
     return fields

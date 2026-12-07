@@ -1,7 +1,7 @@
 # Crucible — Bun / TypeScript stack (thin router)
 
 **Authority:** the Model-B-owned bundled skill `crucible-report-bun`
-(`skills-src/crucible-report-bun/`, deployed by the modelb-axi installer) —
+(in the project's `.agents/skills/crucible-report-bun/`, rendered by `modelb-axi init` or `modelb-axi agents`) —
 the full verb surface (universal verbs + the plan verbs `plan-file`,
 `cycle-activate`/`cycle-done`, `cr-close`), endpoint routing, and report
 locations live THERE. `bun-crucible.py` is the REFERENCE IMPLEMENTATION for

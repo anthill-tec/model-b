@@ -4,9 +4,10 @@ Manifest-driven copy of the package's skill assets into the target root:
 
 - Skill bundles (any ``skills-src/`` subdirectory carrying a ``SKILL.md``
   marker — e.g. ``crucible``) deploy ONCE into the harness-neutral shared store
-  ``<target-root>/.agents/skills/<name>/`` (PRD §D2). Stack-scoped bundles
-  (``crucible-report-*``, CR-MDB-036 §S7; ``code-health`` -> rust,
-  CR-MDB-023 §S4) deploy only for a selected stack or no stack filter.
+  ``<target-root>/.agents/skills/<name>/`` (PRD §D2). The per-project
+  bundles ``generator/project-bundles.toml`` declares (each
+  ``crucible-report-*`` and ``code-health``) never deploy at user scope,
+  whatever stacks are selected (CR-MDB-120 §S1): a project renders them.
 - No per-harness link is written: Pi reads ``~/.agents/skills`` natively
   (DN-multi-harness-deploy-model §D15.1; CR-MDB-031 §S1 retired the
   per-harness link writer).
@@ -40,16 +41,10 @@ import shutil
 import stat
 from pathlib import Path
 
+from modelb_axi import project_bundles
 from modelb_axi._fsutil import atomic_write
 
 SKILL_BUNDLE_MARKER = "SKILL.md"
-#: Stack-scoped skill bundles (CR-MDB-036 §S7) share this name prefix.
-REPORT_BUNDLE_PREFIX = "crucible-report-"
-#: Other stack-scoped skill bundles (CR-MDB-023 §S4): bundle name -> the
-#: stack whose selection deploys it, under the same rule as the
-#: ``crucible-report-*`` bundles (deployed when that stack is selected or
-#: no stack filter is given).
-STACK_SCOPED_BUNDLES: dict[str, str] = {"code-health": "rust"}
 STORE_RELDIR = Path(".agents") / "skills"
 
 #: CR-MDB-015 §S6: the shared protocol scripts deploy ONCE user-scope into
@@ -109,30 +104,28 @@ def render_script(source: bytes, python: str | None) -> bytes:
     return b"#!" + python.encode() + newline + rest
 
 
-def report_bundle(stack: str) -> str:
-    """The ``crucible-report-*`` bundle a stack deploys (CR-MDB-036 §S7):
-    ``crucible-report-<stack>``, except quarkus and java share ``-java``."""
-    return f"{REPORT_BUNDLE_PREFIX}{'java' if stack in ('quarkus', 'java') else stack}"
+def per_project_bundles(asset_root: Path) -> set[str]:
+    """The per-project bundles the asset root's ``generator/project-bundles.toml``
+    declares (CR-MDB-120 §S1), which the installer never deploys. Raises
+    :class:`DeployError` when the declaration cannot be read."""
+    try:
+        return project_bundles.declared_bundles(asset_root)
+    except project_bundles.ProjectBundleError as exc:
+        raise DeployError(str(exc)) from exc
 
 
-def _skill_bundles(asset_root: Path, stacks: list[str] | None = None) -> list[Path]:
-    """The ``skills-src/`` bundles to deploy. ``stacks`` scopes the
-    ``crucible-report-*`` bundles (CR-MDB-036 §S7) and the
-    :data:`STACK_SCOPED_BUNDLES` (CR-MDB-023 §S4) to the selection;
-    ``None`` deploys every bundle."""
+def _skill_bundles(asset_root: Path) -> list[Path]:
+    """The ``skills-src/`` bundles to deploy: the user-scope set — every
+    bundle except a :func:`per_project_bundles` one, whatever stacks are
+    selected (CR-MDB-120 §S1)."""
     skills_src = asset_root / "skills-src"
     if not skills_src.is_dir():
         raise DeployError(f"asset root has no skills-src/ directory: {asset_root}")
-    wanted = None if stacks is None else (
-        {report_bundle(s) for s in stacks}
-        | {name for name, stack in STACK_SCOPED_BUNDLES.items() if stack in stacks}
-    )
+    excluded = per_project_bundles(asset_root)
     return sorted(
         child for child in skills_src.iterdir()
         if child.is_dir() and (child / SKILL_BUNDLE_MARKER).is_file()
-        and (wanted is None or child.name in wanted
-             or not (child.name.startswith(REPORT_BUNDLE_PREFIX)
-                     or child.name in STACK_SCOPED_BUNDLES))
+        and child.name not in excluded
     )
 
 
@@ -221,7 +214,6 @@ def deploy_assets(
     prior_hashes: dict[str, str] | None = None,
     force_managed: bool = False,
     unmanaged: list[str] | None = None,
-    stacks: list[str] | None = None,
     python: str | None = None,
 ) -> tuple[list[dict], list[str]]:
     """Run the §S6 deploy: store copies only (no per-harness links).
@@ -241,9 +233,8 @@ def deploy_assets(
     (CR-MDB-022 §S4): the two skip vocabularies stay distinct without
     breaking existing callers.
 
-    ``stacks`` (CR-MDB-036 §S7) scopes the ``crucible-report-*`` bundles
-    and (CR-MDB-023 §S4) the ``code-health`` bundle to the selection
-    (``None`` = every stack); every other bundle, the
+    The skill bundles deployed are the user-scope set (:func:`_skill_bundles`,
+    CR-MDB-120 §S1): no stack selection deploys a per-project bundle. The
     hook scripts and the tool scripts always deploy.
 
     ``python`` (CR-MDB-064 §S3) is the recorded interpreter each hook and
@@ -254,7 +245,7 @@ def deploy_assets(
     skipped: list[str] = []
     unmanaged_paths = unmanaged if unmanaged is not None else []
     try:
-        bundles = _skill_bundles(asset_root, stacks)
+        bundles = _skill_bundles(asset_root)
         skills_src = asset_root / "skills-src"
         for bundle in bundles:
             for src in sorted(bundle.rglob("*")):
@@ -329,7 +320,6 @@ def _file_hash(path: Path) -> str | None:
 
 def deployed_freshness(
     asset_root: Path, target_root: Path, files: list[dict],
-    stacks: list[str] | None = None,
     python: str | None = None,
 ) -> dict[str, list[str]]:
     """Judge each manifest entry against its deployed copy under
@@ -340,11 +330,10 @@ def deployed_freshness(
     ``current`` entry is in none. ``files`` are ``config.manifest_entries``
     (CR-MDB-040 §S1). Reads only; writes nothing.
 
-    CR-MDB-040 §S2: ``stacks`` (the recorded ``[install].stacks``;
-    ``None`` = every stack) selects the skill bundles a ``--reinstall``
-    would deploy, by the rule :func:`deploy_assets` uses
-    (:func:`_skill_bundles`). A recorded path it would not deploy — no
-    packaged source, or a bundle the stacks do not select — is judged as
+    CR-MDB-040 §S2: the skill bundles a ``--reinstall`` would deploy are
+    selected by the rule :func:`deploy_assets` uses (:func:`_skill_bundles`,
+    the user-scope set, CR-MDB-120 §S1). A recorded path it would not
+    deploy — no packaged source, or a per-project bundle — is judged as
     the prune judges it: ``retired`` when unchanged (or already gone),
     ``kept`` when edited; never ``hand_modified``.
 
@@ -355,7 +344,7 @@ def deployed_freshness(
     found: dict[str, list[str]] = {
         "stale": [], "hand_modified": [], "retired": [], "kept": [],
     }
-    bundles = ({bundle.name for bundle in _skill_bundles(asset_root, stacks)}
+    bundles = ({bundle.name for bundle in _skill_bundles(asset_root)}
                if (asset_root / "skills-src").is_dir() else set())
     for entry in files:
         rel, recorded = entry["path"], entry["sha256"]

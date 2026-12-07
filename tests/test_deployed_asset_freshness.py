@@ -79,7 +79,9 @@ TOOL_REL = ".agents/scripts/gate-lock.sh"
 #: example (a report bundle whose source was deleted, still listed by old
 #: installs); named neutrally so the retired-IDE grep gate stays clean.
 RETIRED_REL = ".agents/skills/crucible-report-retired/SKILL.md"
-#: The bun stack's report skill (CR-MDB-036 §S7) — deployed by the fixture.
+#: The bun stack's report skill (CR-MDB-036 §S7). MIGRATED at CR-MDB-120
+#: (§S1): the installer no longer deploys it, so a prior manifest records it
+#: only because an earlier installer did (seeded by the fixture).
 BUN_REPORT_REL = ".agents/skills/crucible-report-bun/SKILL.md"
 
 _FAKE_UV = (
@@ -387,31 +389,45 @@ class DeployedAssetFreshnessTest(_InstalledMachineCase):
                              f"a report never rewrites {rel}")
 
 
-class DeselectedStackFreshnessTest(_InstalledMachineCase):
-    """CR-MDB-040 §S2 (VERIFY F3): a recorded path the RECORDED
-    ``[install].stacks`` no longer deploy (a deselected stack's bundle) is
-    judged by what a ``--reinstall`` would do with it — unchanged:
+class MovedBundleFreshnessTest(_InstalledMachineCase):
+    """CR-MDB-040 §S2 (VERIFY F3): a recorded path a ``--reinstall`` would
+    not deploy is judged by what that re-run would do with it — unchanged:
     ``retired``; edited: ``kept`` (never ``hand_modified``), with a hint that
-    offers no ``--force-managed``. Installed ``--stacks bun``, then the
-    recorded stacks are rewritten to ``python``."""
+    offers no ``--force-managed``.
+
+    MIGRATED at CR-MDB-120 (§S1): the fixture was a deselected stack's
+    bundle; it is now the report bundle of a stack the recorded
+    ``[install].stacks`` still select (``bun``), which the installer no
+    longer deploys. The prior manifest's record of it is seeded as an earlier
+    installer wrote it."""
 
     def setUp(self):
         super().setUp()
         data = self.load_install()
         self.assertEqual(data["install"].get("stacks"), ["bun"], "fixture: installed for bun")
-        data["install"]["stacks"] = ["python"]
+        recorded = {entry["path"] for entry in data.get("files", [])}
+        skills_src = REPO_ROOT / "skills-src"
+        for src in sorted((skills_src / "crucible-report-bun").rglob("*")):
+            if not src.is_file():
+                continue
+            rel = f".agents/skills/{src.relative_to(skills_src).as_posix()}"
+            dest = self.target_root / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(src.read_bytes())
+            if rel not in recorded:
+                data["files"].append({"path": rel, "sha256": _sha256(src)})
         self.write_install(data)
         self.bun_files = sorted(p for p in self.manifest_paths()
                                 if "/crucible-report-bun/" in p)
         self.assertIn(BUN_REPORT_REL, self.bun_files, "fixture: the bun bundle is recorded")
 
-    def test_unchanged_files_of_a_deselected_stack_are_retired(self):
+    def test_unchanged_files_of_a_moved_bundle_are_retired(self):
         result, axi = self.run_bare()
         self.assert_already_installed(result, axi)
         self.assert_lists(axi, retired=self.bun_files)
         self.assertEqual(axi.get("freshness"), "outdated", f"axi={axi!r}")
 
-    def test_edited_file_of_a_deselected_stack_is_kept_not_hand_modified(self):
+    def test_edited_file_of_a_moved_bundle_is_kept_not_hand_modified(self):
         self.make_hand_modified(BUN_REPORT_REL)
         result, axi = self.run_bare()
         self.assert_already_installed(result, axi)

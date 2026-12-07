@@ -412,9 +412,10 @@ class ChezmoiBundleRetiredTest(unittest.TestCase):
     def test_deploy_engine_discovers_no_chezmoi_bundle(self):
         from modelb_axi import deploy
         names = sorted(b.name for b in deploy._skill_bundles(REPO_ROOT))
+        # MIGRATED at CR-MDB-120 (§S1): the installer's discovery no longer selects every
+        # shipped bundle (the per-project ones are rendered into the project), so its
+        # bundle count is no longer pinned here; only the chezmoi absence is.
         self.assertNotIn("chezmoi", names, f"§S4: the installer must not ship a chezmoi bundle; discovers {names}")
-        self.assertEqual(len(names), EXPECTED_BUNDLE_COUNT,
-                         f"§S4: exactly {EXPECTED_BUNDLE_COUNT} bundles ship; discovers {names}")
 
     def test_zero_chezmoi_in_skills_generator_contracts_and_modelb_axi(self):
         hits = _gate_hits(REPO_ROOT, CHEZMOI_SURFACES, CHEZMOI_RE)
@@ -461,12 +462,13 @@ class AgentsMdBundleListTest(unittest.TestCase):
                          f"{EXPECTED_IMPORTED} imported; "
                          f"states {count}, owned {owned}, imported {imported}")
 
-    def test_bundle_row_matches_what_the_deploy_engine_discovers(self):
+    def test_bundle_row_matches_the_bundles_skills_src_ships(self):
         # Pin: the row and the tree move together (a row edit without the deletion, or the
-        # reverse, fails here).
-        from modelb_axi import deploy
+        # reverse, fails here). MIGRATED at CR-MDB-120 (§S1): the tree is skills-src/'s
+        # bundles, since the installer's discovery no longer selects the per-project ones.
         count, owned, imported = self._row()
-        discovered = sorted(b.name for b in deploy._skill_bundles(REPO_ROOT))
+        discovered = sorted(p.name for p in (REPO_ROOT / "skills-src").iterdir()
+                            if p.is_dir() and (p / "SKILL.md").is_file())
         self.assertEqual(sorted(owned + imported), discovered)
         self.assertEqual(count, len(discovered))
 

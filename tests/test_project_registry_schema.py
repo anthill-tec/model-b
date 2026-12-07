@@ -55,7 +55,8 @@ from modelb_axi import permission_policy as _permission_policy
 from modelb_axi import scaffold, workflows
 from modelb_axi.hooks import compile_wiring
 from tests._helpers import at_line, decode_axi, installed_crucible_file, md_section, parse_env_file
-from tests._helpers import run_module, write_install_toml
+from tests._helpers import run_module, without_project_bundles, write_install_toml
+from tests import test_agents_verb_permission_policy as _policy_pins
 
 # MIGRATED at CR-MDB-069 C1 RED (§S1): the shared isolated wheel build.
 from tests.test_package_publishing import build_wheel
@@ -1004,7 +1005,12 @@ class _Shared:
             # (`.github/workflows/release.yml` and its two scripts), at the root only.
             for sub in self.SUBS:
                 expected |= {f"{sub}/.env", f"{sub}/AGENTS.md", f"{sub}/.envrc"}
-            self.assertEqual(_emitted_files(self._target), expected)
+            # MIGRATED at CR-MDB-120 (§S2.1): init also renders the stack's per-project bundles;
+            # they are filtered out of the pin and the python report bundle checked present.
+            emitted = _emitted_files(self._target)
+            self.assertIn(_policy_pins.PYTHON_BUNDLE_REL, emitted,
+                          "CR-MDB-120 §S2.1: the python report bundle")
+            self.assertEqual(set(without_project_bundles(emitted)), expected)
 
 
 class SoloStandaloneInitAgainstTodayTest(_Shared.InitAgainstToday):

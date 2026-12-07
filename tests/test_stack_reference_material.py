@@ -1367,8 +1367,11 @@ class JavaStackInitTest(skills_gate._RepoAssetsSandbox):
             with self.subTest(stack=stack):
                 target = self.root / f"proj-{stack}"
                 self.init_ok(target, stack)
+                # MIGRATED at CR-MDB-120 (§S2): .agents/skills/ also holds the stack's
+                # per-project bundle, so the check is scoped to java-stack's own files.
+                prefix = skills_gate.rel(JAVA_STACK, "")
                 self.assertEqual(
-                    set(skills_gate.skill_files(target)),
+                    {p for p in skills_gate.skill_files(target) if p.startswith(prefix)},
                     RENDERED_JAVA_STACK,
                     f"AC4: init --stacks {stack} writes .agents/skills/java-stack/ and its "
                     "five references",

@@ -24,7 +24,9 @@ dict with the §S1 fields:
                     §S1.6), or ``path`` — a tier-2 tool
                     resolved by ``shutil.which`` and recorded in
                     ``[capabilities]``; a new ``path`` row needs no code
-``asset_families``  the deployed asset families that are inert without it
+``asset_families``  the asset families that are inert without it: deployed at
+                    user scope, or (each ``crucible-report-*`` bundle, CR-MDB-120
+                    §S1) rendered into a project by ``init`` and ``agents``
 ``remediation``     what the user runs to provide it
 ``tools``           tier 1 only: the tool names the provider supplies
                     (CR-MDB-020 §S5 checks skills against these)
