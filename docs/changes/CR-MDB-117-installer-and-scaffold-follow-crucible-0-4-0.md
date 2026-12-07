@@ -1,6 +1,10 @@
 # CR-MDB-117 — The installer, `init` and the scaffold follow Crucible 0.5.0: no xmlrunner, no default board
 
-**Status:** PENDING — spec written 2026-12-07 from the gap analysis.
+**Status:** COMPLETED (plan 270, cycles 343–345; cycle 344 had no failing test by design, AC3's comment being
+reviewed, not tested; VERIFY found F1–F5, all fixed by the user's ruling at `21948d0`; pre-merge gate 12,269
+results, 0 failed, 1 pending; empty `HOME` 4938 tests, 12 skips, the home left empty; clean runner 4877 tests,
+0 failed, 26 skips; coverage 6327/6842, 92.5%; merge approved by the user 2026-12-07). Spec written
+2026-12-07 from the gap analysis.
 
 - **Filed** 2026-11-30 by the user's ruling on CR-MDB-108's spec pre-review (findings P1 and P2: the code side of
   the 0.4.0 doc-sync).
