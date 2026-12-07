@@ -972,6 +972,198 @@ class SolPiAndPiBuiltinToolsRenderedPolicyWithoutLeanCtxTest(_InitSandbox):
 
 
 # ---------------------------------------------------------------------------
+# CR-MDB-105 §S2 (AC3, AC4) — the reads outside the project
+# ---------------------------------------------------------------------------
+
+#: CR-MDB-105 §S2.1 — the folders Model B's tools read, as the spec names them.
+CR105_READ_FOLDERS = (
+    "~/.agents", "~/.crucible", "~/.pi/agent", "~/.pi-lens", "~/.local/share/lean-ctx/archives",
+    "/tmp",
+)
+#: CR-MDB-105 §S2.1 — the bun-installed Pi's own folder, allowed only for a bun-installed Pi.
+CR105_BUN_FOLDER = "~/.bun/install"
+#: CR-MDB-105 §S2.2 — the keys that would widen the write direction.
+CR105_SUGAR_KEYS = ("external_directory", "path", "path_write")
+
+
+def _folder_patterns(folder: str) -> tuple[str, str]:
+    """AC3's two patterns for one folder: the folder itself and ``<folder>/*``."""
+    return folder, f"{folder}/*"
+
+
+def _unallowed_folder_patterns(reads: dict, folders=CR105_READ_FOLDERS) -> list[str]:
+    """Every AC3 pattern of ``folders`` the read map does not allow, sorted."""
+    return sorted(p for folder in folders for p in _folder_patterns(folder)
+                  if reads.get(p) != "allow")
+
+
+def _overbroad_allowances(reads: dict) -> list[str]:
+    """Every pattern the read map allows that :data:`OVERBROAD_PATTERNS` names, sorted."""
+    return sorted(p for p, action in reads.items() if action == "allow" and p in OVERBROAD_PATTERNS)
+
+
+class ExternalReadFoldersPolicyTest(unittest.TestCase):
+    """CR-MDB-105 §S2 (AC3, AC4), in-process through ``permission_policy.render_policy``,
+    rendered for lean-ctx and without it. ``HOME`` and ``PATH`` are pinned to a sandbox (the
+    render reads both, through ``_harness_code_reads``), shaped as :class:`HarnessCodeReadsTest`
+    shapes them. Presence and absence of the named patterns and keys only — never the exact read
+    map (the spec's Test shape, PRD D6)."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="modelb-cr105-reads-")).resolve()
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.home = self.root / "home"
+        self.home.mkdir()
+        self.empty_bin = self.root / "empty-bin"
+        self.empty_bin.mkdir()
+
+    @staticmethod
+    def _exe(path: Path) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        path.chmod(0o755)
+        return path
+
+    def _permission(self, lean_ctx: bool = True, path_dir: Path | None = None) -> dict:
+        from modelb_axi import permission_policy
+        env = {"HOME": str(self.home), "PATH": str(path_dir or self.empty_bin)}
+        with mock.patch.dict(os.environ, env):
+            text = permission_policy.render_policy(lean_ctx=lean_ctx)
+        return _parsed_policy(self, text)["permission"]
+
+    def _bun_installed_pi_bin(self) -> Path:
+        """A ``pi`` on PATH shaped like bun's global install: ``~/.bun/bin/pi`` ->
+        ``~/.bun/install/global/...``."""
+        cli = self._exe(self.home / ".bun" / "install" / "global" / "node_modules"
+                        / "pi-coding-agent" / "dist" / "cli.js")
+        bin_dir = self.home / ".bun" / "bin"
+        bin_dir.mkdir(parents=True)
+        (bin_dir / "pi").symlink_to(cli)
+        return bin_dir
+
+    def test_each_workflow_folder_and_its_contents_are_readable_in_both_renderings(self):
+        for label, lean_ctx in RENDERINGS:
+            reads = self._permission(lean_ctx)["external_directory_read"]
+            for folder in CR105_READ_FOLDERS:
+                for pattern in _folder_patterns(folder):
+                    with self.subTest(rendering=label, pattern=pattern):
+                        self.assertEqual(
+                            reads.get(pattern), "allow",
+                            f"AC3 (§S2.1): external_directory_read allows {pattern!r}; "
+                            f"got {reads.get(pattern)!r}",
+                        )
+
+    def test_reads_fall_back_to_ask_and_allow_no_overbroad_pattern_in_both_renderings(self):
+        for label, lean_ctx in RENDERINGS:
+            with self.subTest(rendering=label):
+                reads = self._permission(lean_ctx)["external_directory_read"]
+                self.assertEqual(reads.get("*"), "ask", "AC3 (§S2.1): the read fallback is ask")
+                self.assertEqual(_overbroad_allowances(reads), [],
+                                 "AC3 (§S2.1): no over-broad read allowance")
+
+    def test_a_bun_installed_pi_allows_the_bun_install_folder_and_its_contents(self):
+        reads = self._permission(path_dir=self._bun_installed_pi_bin())["external_directory_read"]
+        for pattern in _folder_patterns(CR105_BUN_FOLDER):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(reads.get(pattern), "allow",
+                                 f"AC3 (§S2.1): a bun-installed Pi allows {pattern!r}")
+        self.assertEqual(_unallowed_folder_patterns(reads), [],
+                         "AC3 (§S2.1): the bun folder joins the six, never replaces them")
+
+    def test_a_pi_resolving_elsewhere_allows_neither_bun_install_pattern(self):
+        bin_dir = self.root / "elsewhere" / "bin"
+        self._exe(bin_dir / "pi")
+        (self.home / ".bun" / "install").mkdir(parents=True)
+        reads = self._permission(path_dir=bin_dir)["external_directory_read"]
+        for pattern in _folder_patterns(CR105_BUN_FOLDER):
+            with self.subTest(pattern=pattern):
+                self.assertNotIn(pattern, reads,
+                                 "AC3 (§S2.1): no bun read for a Pi installed elsewhere")
+
+    def test_no_pi_on_path_allows_neither_bun_install_pattern(self):
+        reads = self._permission()["external_directory_read"]
+        for pattern in _folder_patterns(CR105_BUN_FOLDER):
+            with self.subTest(pattern=pattern):
+                self.assertNotIn(pattern, reads, "AC3 (§S2.1): no bun read without a pi")
+
+    def test_writes_ask_and_allow_only_the_contents_of_tmp_in_both_renderings(self):
+        for label, lean_ctx in RENDERINGS:
+            with self.subTest(rendering=label):
+                writes = self._permission(lean_ctx)["external_directory_write"]
+                self.assertEqual(writes.get("*"), "ask", "AC4 (§S2.2): the write fallback is ask")
+                self.assertEqual(sorted(p for p, a in writes.items() if a == "allow"), ["/tmp/*"],
+                                 "AC4 (§S2.2): writing outside the project allows /tmp/* alone")
+
+    def test_writes_stay_ask_and_tmp_only_for_a_bun_installed_pi(self):
+        """The bun folder is a read allowance only: it never reaches the write map."""
+        writes = self._permission(path_dir=self._bun_installed_pi_bin())["external_directory_write"]
+        self.assertEqual(sorted(p for p, a in writes.items() if a == "allow"), ["/tmp/*"],
+                         "AC4 (§S2.2)")
+
+    def test_no_bare_external_directory_path_or_path_write_key_in_both_renderings(self):
+        for label, lean_ctx in RENDERINGS:
+            permission = self._permission(lean_ctx)
+            for key in CR105_SUGAR_KEYS:
+                with self.subTest(rendering=label, key=key):
+                    self.assertNotIn(key, permission,
+                                     "AC4 (§S2.2): a bare key would widen the write direction")
+
+    def test_the_detectors_both_ways(self):
+        """The AC3 detectors catch a missing bare folder, a missing ``<folder>/*`` and an
+        over-broad allowance, and the over-broad set names none of the §S2.1 patterns — so a
+        bare folder such as ``/tmp`` is never itself counted over-broad."""
+        complete = dict.fromkeys(
+            (p for folder in CR105_READ_FOLDERS for p in _folder_patterns(folder)), "allow")
+        self.assertEqual(_unallowed_folder_patterns({"*": "ask", **complete}), [])
+        partial = {**complete, "/tmp": "ask"}
+        del partial["~/.pi-lens/*"]
+        self.assertEqual(_unallowed_folder_patterns(partial), ["/tmp", "~/.pi-lens/*"])
+        self.assertEqual(_overbroad_allowances({"*": "ask", "~/*": "allow", "/": "allow",
+                                                **complete}), ["/", "~/*"])
+        self.assertEqual(_overbroad_allowances({"*": "allow"}), ["*"])
+        self.assertEqual(
+            sorted(OVERBROAD_PATTERNS & {p for folder in (*CR105_READ_FOLDERS, CR105_BUN_FOLDER)
+                                         for p in _folder_patterns(folder)}), [],
+            "no §S2.1 pattern is itself over-broad",
+        )
+
+
+class ExternalReadFoldersRenderedPolicyTest(_InitSandbox):
+    """CR-MDB-105 §S2 (AC3, AC4) in the policy ``init`` renders for Pi, lean-ctx recorded
+    ``detected``."""
+
+    def setUp(self):
+        super().setUp()
+        self.permission = _parsed_policy(self, self.render()[0])["permission"]
+
+    def test_each_workflow_folder_and_its_contents_are_readable(self):
+        reads = self.permission["external_directory_read"]
+        self.assertEqual(_unallowed_folder_patterns(reads), [], "AC3 (§S2.1)")
+        self.assertEqual(reads.get("*"), "ask", "AC3 (§S2.1): the read fallback is ask")
+        self.assertEqual(_overbroad_allowances(reads), [], "AC3 (§S2.1)")
+
+    def test_writes_stay_tmp_only_and_no_bare_key_widens_them(self):
+        writes = self.permission["external_directory_write"]
+        self.assertEqual(writes.get("*"), "ask", "AC4 (§S2.2)")
+        self.assertEqual(sorted(p for p, a in writes.items() if a == "allow"), ["/tmp/*"],
+                         "AC4 (§S2.2)")
+        self.assertEqual(sorted(k for k in CR105_SUGAR_KEYS if k in self.permission), [],
+                         "AC4 (§S2.2)")
+
+
+class ExternalReadFoldersRenderedPolicyWithoutLeanCtxTest(ExternalReadFoldersRenderedPolicyTest):
+    """CR-MDB-105 §S2 (AC3, AC4) in the policy ``init`` renders for Pi, lean-ctx recorded
+    ``absent``."""
+
+    lean_ctx = "absent"
+
+    def setUp(self):
+        _InitSandbox.setUp(self)
+        self.permission = _parsed_policy(self, self.render("no-lean-ctx")[0])["permission"]
+        self.assertEqual(self.permission.get("bash"), "allow", "precondition: lean-ctx absent")
+
+
+# ---------------------------------------------------------------------------
 # §S3 AC3 — ownership, one subtest per rule (ruling P3)
 # ---------------------------------------------------------------------------
 
