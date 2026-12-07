@@ -49,28 +49,41 @@ def load_declaration(generator_dir: Path) -> dict[str, list[str]]:
     """Skill name -> the stacks it renders for, in declaration order, from
     ``<generator_dir>/stack-skills.toml``. A missing file or ``[skills]`` table declares no
     skill; an unreadable or malformed one raises :class:`StackSkillError`."""
-    path = generator_dir / DECLARATION_NAME
+    return load_stack_table(
+        generator_dir / DECLARATION_NAME, "skills", "skill", StackSkillError
+    )
+
+
+def load_stack_table(
+    path: Path, table: str, noun: str, error: type[ValueError]
+) -> dict[str, list[str]]:
+    """Entry name -> its declared stacks, in declaration order, from the ``[<table>.<name>]``
+    tables of the TOML file ``path``, each carrying ``stacks = ["<stack>", …]`` — the shape
+    ``stack-skills.toml`` (CR-MDB-085 §S1.2) and ``project-bundles.toml`` (CR-MDB-120 §S1)
+    share. A missing file or ``[<table>]`` table declares nothing; an unreadable file, a
+    ``[<table>]`` that is not a table, or an entry (a ``noun``) declaring no stacks raises
+    ``error``."""
     if not path.is_file():
         return {}
     try:
         with path.open("rb") as fh:
             data = tomllib.load(fh)
     except (OSError, tomllib.TOMLDecodeError) as exc:
-        raise StackSkillError(
+        raise error(
             f"{path} cannot be read: {type(exc).__name__}: {exc}"
         ) from exc
-    skills = data.get("skills", {})
-    if not isinstance(skills, dict):
-        raise StackSkillError(f"{path}: [skills] is not a table")
+    entries = data.get(table, {})
+    if not isinstance(entries, dict):
+        raise error(f"{path}: [{table}] is not a table")
     declaration: dict[str, list[str]] = {}
-    for name, entry in skills.items():
+    for name, entry in entries.items():
         stacks = entry.get("stacks") if isinstance(entry, dict) else None
         if not (
             isinstance(stacks, list)
             and stacks
             and all(isinstance(s, str) for s in stacks)
         ):
-            raise StackSkillError(f"{path}: skill {name!r} declares no stacks")
+            raise error(f"{path}: {noun} {name!r} declares no stacks")
         declaration[name] = list(stacks)
     return declaration
 

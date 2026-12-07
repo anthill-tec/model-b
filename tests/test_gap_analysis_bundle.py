@@ -150,11 +150,12 @@ class GapAnalysisDeployedTest(_StackSandboxCase):
         self.assert_installed(self.run_installer())
         self._assert_gap_analysis_deployed_and_recorded()
 
-    def test_single_stack_install_deploys_gap_analysis_while_scoping_stack_bundles_out(self):
+    def test_single_stack_install_deploys_gap_analysis_and_no_per_project_bundle(self):
         self.assert_installed(self.run_installer("--stacks", "bun"))
         bundles = self.deployed_bundles()
-        # control: the selection scoped the stack bundles, so gap-analysis is not stack-scoped
-        self.assertIn("crucible-report-bun", bundles)
+        # MIGRATED at CR-MDB-120 (§S1, AC1): the selection no longer deploys the selected
+        # stack's crucible-report-* bundle; no per-project bundle deploys at user scope.
+        self.assertNotIn("crucible-report-bun", bundles)
         self.assertNotIn("crucible-report-rust", bundles)
         self.assertNotIn("code-health", bundles)
         self.assertIn(BUNDLE, bundles)

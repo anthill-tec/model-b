@@ -34,6 +34,7 @@ from modelb_axi.deploy import (
     default_asset_root,
     deploy_assets,
     deployed_freshness,
+    per_project_bundles,
     prune_assets,
     store_root_of,
 )
@@ -153,8 +154,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--stacks", metavar="CSV",
         help=(
             "stacks to install for (arduino,bun,python,quarkus,rust,java): "
-            "scopes the crucible-report-* bundles and the toolchain probes; "
-            "rust also deploys the code-health bundle; "
+            "scopes the toolchain probes only, and no bundle deploy; "
             "default: every stack (offered interactively without --yes)"
         ),
     )
@@ -484,10 +484,11 @@ def _deploy_stage(
         manifest, skipped = deploy_assets(
             asset_root, target_root,
             prior_hashes=prior_hashes, force_managed=force_managed,
-            unmanaged=unmanaged, stacks=stacks, python=python,
+            unmanaged=unmanaged, python=python,
         )
         removed, kept = _prune_stage(
             prior, prior_files, prior_hashes, target_root, manifest, warnings,
+            per_project_bundles(asset_root),
         )
     except DeployError as exc:
         _warn(str(exc), warnings, level="error")
@@ -551,6 +552,7 @@ def _deploy_stage(
 def _prune_stage(
     prior: dict, prior_files: list[dict], prior_hashes: dict[str, str],
     target_root: Path, manifest: list[dict], warnings: list[str],
+    per_project: set[str],
 ) -> tuple[list[str], list[str]]:
     """CR-MDB-040 \u00a7S1/\u00a7S2: prune the prior manifest's leftovers and
     report them; returns ``(removed, kept)``.
@@ -561,7 +563,10 @@ def _prune_stage(
     from this run's prunes nothing and warns. A corrupt entry (outside the
     stores) is dropped with one warning. Each kept (hand-modified) entry is
     appended to ``manifest`` with its RECORDED hash so later runs report it
-    again. Raises :class:`DeployError` from :func:`prune_assets`."""
+    again. A kept file of a ``per_project`` bundle (CR-MDB-120 §S1) is
+    warned about once, adding that a project's rendered copy now takes
+    precedence and the two names collide. Raises :class:`DeployError` from
+    :func:`prune_assets`."""
     for entry in prior_files:
         if store_root_of(entry["path"]) is None:
             _warn(
@@ -586,11 +591,29 @@ def _prune_stage(
     for rel in kept:
         _warn(
             f"{rel} is no longer deployed; left in place because it was edited "
-            "(restore or delete it and a later --reinstall prunes it)",
+            "(restore or delete it and a later --reinstall prunes it)"
+            + _per_project_collision(rel, per_project),
             warnings,
         )
         manifest.append({"path": rel, "sha256": prior_hashes[rel]})
     return removed, kept
+
+
+def _per_project_collision(rel: str, per_project: set[str]) -> str:
+    """The CR-MDB-120 §S1 addendum to a kept file's warning when it lies in a
+    per-project bundle: a project's rendered copy now takes precedence, and
+    the two names collide. Empty for any other kept file."""
+    rel_path = Path(rel)
+    if not rel_path.is_relative_to(STORE_RELDIR) or rel_path == STORE_RELDIR:
+        return ""
+    bundle = rel_path.relative_to(STORE_RELDIR).parts[0]
+    if bundle not in per_project:
+        return ""
+    return (
+        f"; {bundle} is now rendered into each project that uses it, and the "
+        "project's rendered copy takes precedence — this user-scope copy's name "
+        "collides with it"
+    )
 
 
 def _run_installer_flow(
@@ -742,8 +765,6 @@ def _freshness_fields(home: Path, warnings: list[str]) -> dict:
         python = None
     found = deployed_freshness(
         default_asset_root(), Path(target_root), manifest_entries(data),
-        stacks if isinstance(stacks, list) and all(isinstance(s, str) for s in stacks)
-        else None,
         python=python,
     )
     _say(
