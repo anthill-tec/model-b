@@ -65,7 +65,10 @@ under § Filed requests / gaps for filing (§S3).
 1. `ctx_read` over the built-in file read (modes: `full` for a file you will edit,
    `signatures` for API context, `map` for large files, `diff` after an edit, `lines:N-M` for
    a known region; `anchored` when the edit goes through `ctx_patch`); `full` is always fresh
-   on Pi; `raw` for exact bytes.
+   on Pi; `raw` for exact bytes. Outside the project folder, read with the built-in `read`,
+   `grep`, `find` and `ls`. The permission policy lets lean-ctx's file tools read outside the
+   project only where writing is allowed too: pi-permission-system checks an extension tool
+   in both directions. lean-ctx's shell is not path-checked (a known gap) (CR-MDB-105 §S2.3).
 2. `ctx_shell` over the built-in shell for commands with side effects (build, test, git);
    `ctx_search` / `ctx_grep` over the built-in content search; `ctx_tree` / `ctx_ls` /
    `ctx_find` over the built-in listing and file finding.

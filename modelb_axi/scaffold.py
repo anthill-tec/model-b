@@ -983,6 +983,12 @@ def _render_lean_ctx_section(category: str) -> str:
         "sub-agent has only the tools its definition's `tools:` lists; a dispatch "
         "type with none (`general-purpose`) gets Pi's built-ins and no `ctx_*` "
         "tool.\n"
+        # CR-MDB-105 §S2.3: outside the project, the built-in read tools.
+        "- Outside the project folder, read with the built-in `read`, `grep`, "
+        "`find` and `ls`. The permission policy lets lean-ctx's file tools read "
+        "outside the project only where writing is allowed too: "
+        "pi-permission-system checks an extension tool in both directions. "
+        "lean-ctx's shell is not path-checked (a known gap).\n"
         "- Keep this project's execution knowledge in lean-ctx's knowledge "
         f"store under the category `{category}` (`KNOWLEDGE_CATEGORY` in `.env`), "
         "through the session's `ctx_knowledge` tool. Never use the "
