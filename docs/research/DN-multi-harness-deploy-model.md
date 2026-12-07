@@ -1388,6 +1388,27 @@ project stays on ask. lean-ctx's read tools (`ctx_read`, `ctx_grep`, …) are ex
 extension checks in both directions, so allowing the read direction alone does not silence them: how they are
 let read there without letting any tool write there is measured at gap analysis. CR-MDB-105 carries it.
 
+**AMENDED 2026-12-07 (user rulings on the permission investigation): the workflow reads outside the project
+with Pi's built-in read tools, and Model B asks upstream for a per-tool direction.** The extension's review
+log showed that a trusted project's policy does load and is applied: the tools only it allows never asked.
+The asks came from four gaps:
+
+- **Model B's own rendered policy was stale.** It was not re-rendered after CR-MDB-095, so the pi-lens,
+  worktree and `no_mistakes_output` tools still asked.
+- **Tools missing from the policy:** `codemode`, `update_plan` and `obs_recall`.
+- **A folder pattern does not match the folder itself:** `/tmp/*` does not match a search rooted at
+  `/tmp`, and `~/.crucible/*` does not match one rooted at `~/.crucible`.
+- **lean-ctx's tools are checked in both directions,** so they asked even where reading was allowed.
+
+What the user ruled:
+
+- **Reading outside the project:** the workflow's material does it with the built-in `read` and `grep`,
+  which are checked in the read direction only. Writing outside the project stays on ask, for every tool.
+- **Upstream:** Model B asks pi-permission-system for a way to declare an extension tool's direction
+  (lean-ctx's `ctx_read` reads).
+- **Order:** CR-MDB-105 runs next, before CR-MDB-117.
+- **Model B's own policy** was re-rendered the same day. It is left uncommitted under the CR-MDB-094 rule.
+
 ### D28 — SoL-Pi is a Model B prerequisite, reached through its installed entry point
 
 **User rulings 2026-11-04.** SoL-Pi (Pi's context and tool-efficiency extensions; upstream NVlabs/SoL-Pi,

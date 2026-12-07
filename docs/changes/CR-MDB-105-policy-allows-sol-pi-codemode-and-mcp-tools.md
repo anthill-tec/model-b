@@ -2,7 +2,9 @@
 
 **Status:** PENDING — **SEED, not the finished spec** (filed 2026-11-11 by the user's rulings,
 DN-multi-harness-deploy-model §D27, the second 2026-11-11 ruling; widened 2026-11-27 by the user: reads
-outside the project folder). Gap analysis and the spec happen in order
+outside the project folder; amended 2026-12-07 by the user's rulings on the permission investigation, §D27:
+the reads outside the project use the built-in tools, and this CR runs next, before CR-MDB-117). Gap analysis
+and the spec happen in order
 when this CR starts. Pre-review: due (the user's rulings were needed).
 **Type:** feature (the generated permission policy)
 **Priority:** P1 — release 1.0.0, wave 2, right after CR-MDB-095 (user 2026-11-11; board-authoritative: read
@@ -47,6 +49,11 @@ Tools that every Model B session now uses are missing from it, so they prompt:
    `~/.crucible`, `~/.pi-lens` and `~/.agents`, the folders Model B's tools read; writing outside the project
    stays on ask. lean-ctx's read tools are extension tools, checked in both directions, so the read direction
    alone does not silence them: the means is measured at gap analysis, and no tool is let write there.
+   **Ruled 2026-12-07:** the workflow's material reads outside the project with Pi's built-in `read` and
+   `grep`, which are checked in the read direction only. Model B asks pi-permission-system upstream for a
+   per-tool direction (lean-ctx's `ctx_read` reads); the request is drafted at gap analysis for the user to
+   approve before it is filed. A folder's own path is allowed beside its contents (`/tmp` with `/tmp/*`,
+   `~/.crucible` with `~/.crucible/*`): a search rooted at the folder itself asked.
 7. **The guards that pin the policy move with it** (`tests/test_project_permission_policy.py`, the agents
    verb's policy test, Model B's own rendered policy).
 
