@@ -100,6 +100,14 @@ hand-modified destinations rather than clobbering them. Consequences, stated so 
 - "Clean up the agents directory" is not a licence to delete; removal is only ever of a file this
   installer itself previously wrote, and only when the manifest says so.
 
+**One exception, by the user's ruling of 2026-12-07 (CR-MDB-120 §S3).** The installer removes the
+frozen historical set from Pi's global agent directory: `<stack>-<role>-agent.md` for arduino, bun,
+python, quarkus and rust × red, green, verify and fix, the 20 hand-made definitions no manifest
+records. It acts only for the home target root or an explicit `PI_CODING_AGENT_DIR`, copies each
+file into a per-run backup under `MODELB_HOME` first, and checks those names alone. The set is a
+constant, never derived from the stacks, so no later stack's names and no other file
+(`inbox-analyst` among them) are ever touched.
+
 ### D4 — VS Code is owned as an editor overlay, not a stack
 > **SUPERSEDED (user ruling 2026-09-22, CR-MDB-024 §S3).** VS Code is an editor, not a stack —
 > so there is no editor overlay either. The four `vscode-*` definitions are retired outright, not
@@ -626,7 +634,7 @@ per project:
 |---|---|---|
 | Hooks | protocol scripts in `~/.agents/hooks/scripts/` | instances + per-harness wiring (`.pi/extensions/`, `.claude/settings.json`) |
 | **Agents** | neutral stack × role definitions + one emitter per harness | rendered definitions in each targeted harness's project directory (Pi: `.pi/agents/`) for the project's stacks |
-| Skills, tool scripts | `~/.agents/skills/`, `~/.agents/scripts/` | selected by the project's `AGENTS.md` (PRD D10.3) |
+| Skills, tool scripts | the shared workflow skills in `~/.agents/skills/`; `~/.agents/scripts/` | the stack bundles (`crucible-report-<stack>`, `code-health` for rust) and stack skills, rendered into `.agents/skills/` by `init`/`agents` (CR-MDB-120); all selected by the project's `AGENTS.md` (PRD D10.3) |
 
 **Consequences.**
 
@@ -641,6 +649,8 @@ per project:
    re-rendered keep working.
 4. Stack scoping of agents follows the project's stacks, not an installer selection; CR-MDB-036
    §S7's selector scopes skills and report bundles only.
+   *Amended 2026-12-07 (CR-MDB-120):* the selector now scopes the toolchain probes only; skills and
+   report bundles follow the project's stacks too.
 5. Model B dog-foods this first: `model-b/.pi/agents/` holds its python agents (hand-made in the
    interim, 2026-09-23; rendered once CR-MDB-025 lands).
 
@@ -650,7 +660,10 @@ definitions **and skills** are generated into the target project, every time, fi
 settings; only those few ship at user scope, so the table's skills row narrows to them. The
 historical user-scope set (the 20 Model B definitions in `~/.pi/agent/agents/`, and the bundles in
 `~/.agents/skills/` that belong per project) is overwritten or removed by the release: CR-MDB-120,
-which decides the user-scope set at its gap analysis.
+which decides the user-scope set at its gap analysis. **Done by CR-MDB-120 (merged 2026-12-07):** the user-scope set is
+`model-b`, `bootstrap`, `shutdown`, `crucible`, `crucible-register`, `cr-authoring`, `gap-analysis`,
+`git-workflow` and `chrome-ui-relay`; the rest is rendered per project and committed, so worktrees
+carry it; the historical definitions are removed under §D3's exception.
 
 ### D18 — A shared skill names capabilities and CLIs, never a harness's own tools
 
