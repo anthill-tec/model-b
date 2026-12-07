@@ -1115,6 +1115,8 @@ class CanonicalAgentsKeepTheLeanCtxFormTest(unittest.TestCase):
 #: A lean-ctx tool or instruction named in a scaffolded file.
 _LEAN_CTX_NAME_RE = re.compile(r"ctx_|(?i:lean[-_]ctx)")
 POLICY_REL = Path(".pi") / "extensions" / "pi-permission-system" / "config.json"
+#: The policy maps whose keys are path patterns, not tools (CR-MDB-105 §S2.1).
+_PATH_PATTERN_MAPS = ("external_directory_read", "external_directory_write")
 
 
 class ProjectPolicyMatchesToolsTest(_ProjectCase):
@@ -1137,7 +1139,16 @@ class ProjectPolicyMatchesToolsTest(_ProjectCase):
             with self.subTest(lean_ctx=verdict):
                 text, permission = self._policy(verdict, f"proj-{verdict}")
                 self.assertEqual(permission.get(PI_BUILTIN_SHELL), "allow", permission)
-                self.assertIsNone(_LEAN_CTX_NAME_RE.search(text), text)
+                # MIGRATED at CR-MDB-105 (§S2.1): the check looks at tool keys — the
+                # permission map's keys and any per-tool map's keys — never at the path
+                # patterns under external_directory_read/_write, since a read folder such as
+                # ~/.local/share/lean-ctx/archives is not a lean-ctx tool.
+                tool_keys = list(permission)
+                for key, value in permission.items():
+                    if isinstance(value, dict) and key not in _PATH_PATTERN_MAPS:
+                        tool_keys.extend(value)
+                named = [k for k in tool_keys if _LEAN_CTX_NAME_RE.search(k)]
+                self.assertEqual(named, [], text)
                 allowed = {k for k, v in permission.items() if v == "allow"}
                 self.assertTrue(dispatch <= allowed, "the dispatch tools stay allowed")
                 self.assertEqual(permission.get("*"), "ask")
