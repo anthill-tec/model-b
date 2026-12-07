@@ -44,7 +44,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from modelb_axi import agents, permission_policy
+from modelb_axi import agents, permission_policy, project_bundles
 from modelb_axi.cli import _build_parser
 from tests._helpers import SANDESH_ALLOWED_TOOLS, decode_axi
 from tests._helpers import sha256_text as _sha256
@@ -57,6 +57,8 @@ POLICY_REL = str(Path(".pi") / "extensions" / "pi-permission-system" / "config.j
 STACK = "python"
 ROLES = ("red", "green", "verify", "fix")
 AGENT_RELS = tuple(str(Path(".pi") / "agents" / f"{STACK}-{role}-agent.md") for role in ROLES)
+#: CR-MDB-120 §S2.1: the python stack's per-project report bundle, rendered by `init`/`agents`.
+PYTHON_BUNDLE_REL = ".agents/skills/crucible-report-python/SKILL.md"
 #: The definition each "same warning" case seeds beside the policy.
 SKIPPED_AGENT_REL = AGENT_RELS[0]
 UNMANAGED_AGENT_REL = AGENT_RELS[1]
@@ -67,6 +69,17 @@ _CTX_TOOL_RE = re.compile(r"\bctx_\w+")
 
 UNMARKED_POLICY = '{\n  "permission": {\n    "*": "ask"\n  }\n}\n'
 UNMARKED_AGENT = "# the project's own agent\n\nNo marker here.\n"
+
+
+def without_project_bundles(paths) -> list[str]:
+    """``paths`` without any file under ``.agents/skills/<name>/`` for a per-project bundle the
+    repository's ``generator/project-bundles.toml`` declares (CR-MDB-120 §S2.1)."""
+    declared = project_bundles.declared_bundles(REPO_ROOT)
+    return [
+        p for p in paths
+        if not (Path(p).parts[:2] == (".agents", "skills") and len(Path(p).parts) > 2
+                and Path(p).parts[2] in declared)
+    ]
 
 
 def _permission(text: str) -> dict:
@@ -220,6 +233,10 @@ class AgentsVerbPlacesThePolicyTest(_AgentsVerbPolicyCase):
                          "§S3: the written policy is the recorded verdict's render")
         self.assert_listed_once(axi, "written")
         written = axi.get("written") or []
+        # MIGRATED at CR-MDB-120 (§S2.1): the verb also renders the stack's per-project bundles;
+        # they are filtered out of the pin and the python report bundle checked present.
+        self.assertIn(PYTHON_BUNDLE_REL, written, "CR-MDB-120 §S2.1: the python report bundle")
+        written = without_project_bundles(written)
         # MIGRATED at CR-MDB-091 (§S3): the verb also places the project's lean-ctx config,
         # `.lean-ctx.toml`, after the policy (was the agent files and the policy only).
         self.assertEqual(sorted(written), sorted((*AGENT_RELS, POLICY_REL, ".lean-ctx.toml")),
@@ -373,7 +390,12 @@ class AgentsVerbPolicyFailurePathsTest(_AgentsVerbPolicyCase):
         self.assertEqual(len(warnings), 1, f"one warning, the error; {warnings!r}")
         self.assertIn(str(Path(".pi") / "extensions"), warnings[0],
                       "§S3: the warning names the error, on the policy's path")
-        self.assertEqual(sorted(axi.get("written") or []), sorted(AGENT_RELS),
+        # MIGRATED at CR-MDB-120 (§S2.1): the per-project bundles are written with the agents;
+        # filtered out of the pin, the python report bundle checked present.
+        self.assertIn(PYTHON_BUNDLE_REL, axi.get("written") or [],
+                      "CR-MDB-120 §S2.1: the python report bundle")
+        self.assertEqual(sorted(without_project_bundles(axi.get("written") or [])),
+                         sorted(AGENT_RELS),
                          "§S3: the envelope lists the files already written, the agents")
         self.assertEqual(blocker.read_text(encoding="utf-8"), "not a directory\n")
 

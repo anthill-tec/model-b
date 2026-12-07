@@ -608,7 +608,11 @@ class AgentsVerbLeanCtxConfigFailurePathsTest(_AgentsVerbConfigCase):
         warnings = axi.get("warnings") or []
         self.assertEqual(len(warnings), 1, f"one warning, the error; {warnings!r}")
         self.assertIn(CONFIG_RELPATH, warnings[0], "§S3: the warning names the error on that path")
-        self.assertEqual(sorted(axi.get("written") or []),
+        # MIGRATED at CR-MDB-120 (§S2.1): the per-project bundles are written with the agents;
+        # filtered out of the pin, the python report bundle checked present.
+        self.assertIn(_policy.PYTHON_BUNDLE_REL, axi.get("written") or [],
+                      "CR-MDB-120 §S2.1: the python report bundle")
+        self.assertEqual(sorted(_policy.without_project_bundles(axi.get("written") or [])),
                          sorted((*_policy.AGENT_RELS, _policy.POLICY_REL)),
                          "§S3: written lists the agent files and the policy")
         self.assertTrue(self.config.is_dir(), "the directory is left as it was")

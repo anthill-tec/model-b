@@ -43,6 +43,7 @@ from modelb_axi import (
     agents,
     lean_ctx_config,
     permission_policy,
+    project_bundles,
     project_trust,
     requirements,
     stack_skills,
@@ -1036,13 +1037,21 @@ def _render_lean_ctx_section(category: str) -> str:
     )
 
 
-def _stack_skill_clause(names: list[str]) -> str:
+def _stack_skill_clause(names: list[str], bundles: list[str] | None = None) -> str:
     """CR-MDB-085 §S1.5: the stack line's stack-skill clause — the declared
-    skills of the stack, or nothing for a stack that declares none."""
-    if not names:
-        return ""
-    noun = "stack skill" if len(names) == 1 else "stack skills"
-    return f"{', '.join(f'`{n}`' for n in names)} {noun} and "
+    skills of the stack, or nothing for a stack that declares none.
+
+    CR-MDB-120 §S2.4: beside them, the stack's rendered per-project
+    ``bundles`` (its report bundle, and ``code-health`` for rust), named as
+    skills; nothing for a stack that has none."""
+    parts = []
+    if names:
+        noun = "stack skill" if len(names) == 1 else "stack skills"
+        parts.append(f"{', '.join(f'`{n}`' for n in names)} {noun}")
+    if bundles:
+        noun = "skill" if len(bundles) == 1 else "skills"
+        parts.append(f"{', '.join(f'`{n}`' for n in bundles)} {noun}")
+    return "".join(f"{part} and " for part in parts)
 
 
 def _render_agents_md(
@@ -1051,6 +1060,7 @@ def _render_agents_md(
     sandesh_project: str | None = None, states: dict | None = None,
     tools: dict | None = None, release_setup: list[str] | None = None,
     stack_skill_names: dict[str, list[str]] | None = None,
+    bundle_names: dict[str, list[str]] | None = None,
 ) -> str:
     """Project ``AGENTS.md`` override (§S3.3/§S3.8): identity from the
     registry, the design-reference lines (the retired queue README's
@@ -1065,7 +1075,10 @@ def _render_agents_md(
 
     CR-MDB-085 §S1.5: a stack's line names its stack skill only where
     ``stack_skill_names`` (stack -> the declared skills naming it) declares
-    one; a stack without one names no stack skill."""
+    one; a stack without one names no stack skill.
+
+    CR-MDB-120 §S2.4: a stack's line also names the per-project bundles
+    ``bundle_names`` (stack -> its rendered bundles) gives it."""
     label = _orchestrator_label(mode, token)
     sandesh_line = (
         f"- Sandesh project: `{sandesh_project}` (`SANDESH_PROJECT`; addresses "
@@ -1076,7 +1089,9 @@ def _render_agents_md(
         if sandesh_project else ""
     )
     stack_lines = "\n".join(
-        f"- {stack}: use the {_stack_skill_clause((stack_skill_names or {}).get(stack, []))}"
+        f"- {stack}: use the "
+        f"{_stack_skill_clause((stack_skill_names or {}).get(stack, []),
+                               (bundle_names or {}).get(stack, []))}"
         f"generated RED/GREEN/VERIFY/FIX agents, rendered at scaffold time; re-render "
         f"them with `modelb-axi agents`."
         for stack in stacks
@@ -1554,6 +1569,31 @@ def _prerender_stack_skills(
     return texts, names
 
 
+def _prerender_project_bundles(
+    stacks: list[str], agent_sources: tuple[Path, Path],
+) -> tuple[dict[str, str], dict[str, list[str]]]:
+    """The project's per-project bundles (CR-MDB-120 §S2), declared in the
+    ``generator/`` directory of the asset root the agent sources resolved
+    from and read from its ``skills-src/``: every file rendered in memory
+    (keyed by project-relative path, beside the stack skills), and each
+    stack's rendered bundle names for the ``AGENTS.md`` stack line. A
+    declaration or source that cannot be rendered is a :class:`ScaffoldError`,
+    raised before any write."""
+    asset_root = agent_sources[0].parent.parent
+    try:
+        texts = project_bundles.render_bundles(asset_root, stacks)
+        declaration = project_bundles.load_declaration(
+            asset_root / project_bundles.GENERATOR_DIRNAME)
+    except project_bundles.ProjectBundleError as exc:
+        raise ScaffoldError(f"per-project bundles cannot be rendered: {exc}") from exc
+    rendered = {rel.split("/")[2] for rel in texts}
+    names = {
+        stack: [n for n in project_bundles.bundles_for(declaration, [stack]) if n in rendered]
+        for stack in stacks
+    }
+    return texts, names
+
+
 def _git(target: Path, *args: str) -> None:
     """Run git under ``target`` with explicit identity config so commits
     work in bare CI environments (§S4)."""
@@ -1599,6 +1639,7 @@ def _emit_plan(
     release_setup: list[str] | None = None,
     skill_texts: dict[str, str] | None = None,
     skill_names: dict[str, list[str]] | None = None,
+    bundle_names: dict[str, list[str]] | None = None,
 ) -> list[str]:
     """Perform the real §S3/§S4 emission under ``target``; returns the
     emitted file paths (relative to ``target``).
@@ -1639,7 +1680,9 @@ def _emit_plan(
     ``skill_texts`` is the stack skills :func:`run_init` rendered in
     validation, written at the root under the ownership rules; ``skill_names``
     each stack's skills, named by the ``AGENTS.md`` stack line (CR-MDB-085
-    §S1.3/§S1.5)."""
+    §S1.3/§S1.5). ``skill_texts`` carries the per-project bundles too, placed
+    by the same rules and committed with the rest; ``bundle_names`` each
+    stack's bundles, named beside its skills (CR-MDB-120 §S2.1/§S2.3/§S2.4)."""
     if emitted is None:
         emitted = []
     tools = tools or {}
@@ -1705,7 +1748,7 @@ def _emit_plan(
         _render_agents_md(name, token, acronym, mode, owner, stacks, harnesses,
                           knowledge_category, registry.get("SANDESH_PROJECT"),
                           tool_states, tools, release_setup,
-                          stack_skill_names=skill_names),
+                          stack_skill_names=skill_names, bundle_names=bundle_names),
     )
 
     # §S3.7 hooks seam — filled by CR-MDB-015 §S5: stack/mode-derived
@@ -1915,11 +1958,15 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
     agent_texts: dict[str, str] | None = None
     skill_texts: dict[str, str] | None = None
     skill_names: dict[str, list[str]] | None = None
+    bundle_names: dict[str, list[str]] | None = None
     if agent_sources is not None:
         try:
             agent_texts = _prerender_agents(stacks, harnesses, agent_sources, tools)
             # CR-MDB-085 §S1.3: the stack skills too, before the first write.
             skill_texts, skill_names = _prerender_stack_skills(stacks, agent_sources)
+            # CR-MDB-120 §S2.1: and the per-project bundles, placed with them.
+            bundle_texts, bundle_names = _prerender_project_bundles(stacks, agent_sources)
+            skill_texts = {**skill_texts, **bundle_texts}
         except ScaffoldError as exc:
             print(f"modelb-axi: error: {exc}", file=sys.stderr)
             print(envelope("init", False, warnings=[str(exc)], dry_run=dry_run))
@@ -1968,6 +2015,7 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
                 release_setup=release_setup,
                 skill_texts=skill_texts,
                 skill_names=skill_names,
+                bundle_names=bundle_names,
             )
         except (ScaffoldError, OSError) as exc:
             # CR-MDB-033 §S4: a mid-emission failure may leave a partial
@@ -2121,7 +2169,11 @@ def run_agents(args: argparse.Namespace, home: Path, project_root: Path | None =
         agent_texts = _prerender_agents(stacks, harnesses, (templates_dir, stacks_dir), tools)
         # CR-MDB-085 §S1.4: the stack skills, rendered with the agents and
         # before the first write — only where the agent definitions render.
-        skill_texts = (_prerender_stack_skills(stacks, (templates_dir, stacks_dir))[0]
+        # CR-MDB-120 §S2.1/§S2.3: the per-project bundles, by the same rule,
+        # placed with the stack skills and named in the same report.
+        sources = (templates_dir, stacks_dir)
+        skill_texts = ({**_prerender_stack_skills(stacks, sources)[0],
+                        **_prerender_project_bundles(stacks, sources)[0]}
                        if _renders_agents(harnesses) else {})
     except (ScaffoldError, UnknownHarnessError) as exc:
         print(f"modelb-axi: error: {exc}", file=sys.stderr)

@@ -16,16 +16,18 @@ Stdlib only.
 
 from pathlib import Path
 
-from modelb_axi.stack_skills import load_stack_table
+from modelb_axi.stack_skills import load_stack_table, render_source
 
 #: §S1 — the declaration file, beside ``generator/stack-skills.toml``.
 DECLARATION_NAME = "project-bundles.toml"
 #: §S1 — the declaration's directory under an asset root.
 GENERATOR_DIRNAME = "generator"
+#: §S2.1 — the bundles' sources' directory under an asset root.
+SOURCES_DIRNAME = "skills-src"
 
 
 class ProjectBundleError(ValueError):
-    """The per-project bundle declaration cannot be read."""
+    """The per-project bundle declaration, or a declared bundle's source, cannot be read."""
 
 
 def load_declaration(generator_dir: Path) -> dict[str, list[str]]:
@@ -45,3 +47,20 @@ def declared_bundles(asset_root: Path) -> set[str]:
 def bundles_for(declaration: dict[str, list[str]], stacks: list[str]) -> list[str]:
     """The declared bundles any of ``stacks`` names, in declaration order."""
     return [name for name, declared in declaration.items() if set(declared) & set(stacks)]
+
+
+def render_bundles(asset_root: Path, stacks: list[str]) -> dict[str, str]:
+    """Every file of each declared bundle of ``stacks`` (CR-MDB-120 §S2.1), the whole bundle
+    from ``<asset_root>/skills-src/<name>/``, rendered in memory under CR-MDB-085's markers
+    (``stack_skills.render_source``) and keyed by project-relative (posix) path under
+    ``.agents/skills/<name>/``; writes nothing. Stacks naming no declared bundle render none
+    (§S2.2); a declared bundle whose source has no ``SKILL.md`` renders nothing. Raises
+    :class:`ProjectBundleError` when the declaration or a source cannot be rendered."""
+    declaration = load_declaration(asset_root / GENERATOR_DIRNAME)
+    rendered: dict[str, str] = {}
+    for name in bundles_for(declaration, stacks):
+        rendered.update(
+            render_source(asset_root / SOURCES_DIRNAME / name, name, "per-project bundle",
+                          ProjectBundleError)
+        )
+    return rendered
