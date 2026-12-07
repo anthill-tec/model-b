@@ -123,9 +123,10 @@ scripts, the workflow scripts and every other skill but `code-health` are deploy
 stacks you choose, and a project's own stacks are chosen separately, when you create it with
 `modelb-axi init --stacks`.
 
-The python stack's `xmlrunner` and `coverage` are never offered: their route runs in each python
-project, whose tests run under its own `.venv`. In the project, run `uv venv --python 3.14`,
-then `uv pip install unittest-xml-reporting coverage`.
+The python stack checks only `python3` here. A python project's own interpreter (its `.venv`,
+its Python version and its `coverage`) is checked when Model B's bootstrap runs in that
+project, never by the installer. Its route runs in the project: `uv venv --python 3.14`, then
+`uv pip install coverage`.
 <!-- install-guide:end choosing-stacks -->
 
 <!-- install-guide:begin reading-the-pre-flight -->
@@ -138,7 +139,7 @@ typical run with `--stacks python` prints:
 harness: dispatch=detected lean-ctx=detected permissions=detected worktree=detected sandesh-pi=detected processes=detected web-search=detected
 deps: uv=detected sandesh=detected crucible=detected
 python3: /usr/bin/python3 (3.14.0)
-stack python: python3=detected xmlrunner=absent coverage=detected client=detected
+stack python: python3=detected client=detected
 ```
 
 - `harness:` — the seven Pi packages. A package counts as `detected` only when Pi would load
@@ -156,12 +157,11 @@ stack python: python3=detected xmlrunner=absent coverage=detected client=detecte
   ```
 - `stack <name>:` — one line per chosen stack: each toolchain tool, then `client=` for that
   stack's Crucible client, looked up in the same manifest. The tools checked are:
-  `python` — `python3`, `xmlrunner`, `coverage`; `rust` — `python3`, `cargo`,
+  `python` — `python3`; `rust` — `python3`, `cargo`,
   `cargo-nextest`, `cargo-llvm-cov`; `bun` — `python3`, `bun`, `node`; `arduino` —
   `python3`, `arduino-cli`, `g++`; `quarkus` and `java` — `python3`, `mvn`, `java`.
-  `xmlrunner` and `coverage` are checked by importing them in the `python3` on your `PATH`,
-  the interpreter the client falls back to; a python project's tests run under its own `.venv`
-  when it has one, so `absent` here does not stop such a project's tests.
+  Nothing is imported: a python project's tests run under its own `.venv` when it has one, and
+  that interpreter is checked when Model B's bootstrap runs in the project.
 
 `stack <name>: python3=` is a `PATH` presence check for that stack's Crucible client, which is a
 Python script run by the `python3` on your `PATH`. It is distinct from the `python3:` line, the
@@ -175,8 +175,8 @@ Each check ends in one of these verdicts:
 - `absent` — not found. What that costs is in
   [Warnings: what stops working](#warnings-what-stops-working).
 - `unknown` — the installer could not tell: Pi's settings file cannot be read or lists a
-  package from a source other than npm; the Crucible manifest does not parse; or an import
-  check could not run. The installer warns and carries on.
+  package from a source other than npm; or the Crucible manifest does not parse. The installer
+  warns and carries on.
 - `outdated` — for `sandesh`: older than 0.4.0. It counts as `absent`; upgrade it with
   `uv tool upgrade sandesh-relay`. A version that cannot be read is `outdated` too: the floor
   cannot be confirmed, so upgrade it, or reinstall it with
@@ -217,7 +217,7 @@ provides it. By requirement:
 | `gh` | the git-workflow skill cannot reach GitHub (pull requests, releases). |
 | `jq` | the tool scripts that call it will not run. |
 | `direnv` | the project .envrc, which loads .env into the environment, never runs: a session started in the project does not get its Sandesh identity (`SANDESH_ADDRESS`, `SANDESH_PROJECT`) from the environment. |
-| `toolchain` | that stack's tests cannot run on this machine, so its agent definitions cannot carry out test-first work there; shown as `<tool>=absent` on the `stack <name>:` line. An absent `xmlrunner` or `coverage` means the `PATH` `python3` cannot run python tests; a python project runs them under its own `.venv`. |
+| `toolchain` | that stack's tests cannot run on this machine, so its agent definitions cannot carry out test-first work there; shown as `<tool>=absent` on the `stack <name>:` line. A python project's own interpreter is not checked here: it is checked when Model B's bootstrap runs in the project. |
 
 Only `uv`, `dispatch`, `lean-ctx`, `sandesh-pi`, `sandesh` and `python3` stop an install. Every other warning is recorded and the
 install continues, so you can fix it later and re-run.
@@ -241,8 +241,9 @@ offer to run that command for you:
   stacks you choose. Tools that need elevated privileges (`mvn`, `java`, `node`, `g++`) are only
   named, never run.
 
-`xmlrunner` and `coverage` are never offered, because their route runs in each python project:
-in the project, `uv venv --python 3.14`, then `uv pip install unittest-xml-reporting coverage`.
+A python project's interpreter is never offered, because its route runs in each python
+project: in the project, `uv venv --python 3.14`, then `uv pip install coverage`. It is checked
+when Model B's bootstrap runs in the project.
 
 These offers need an explicit `y` or `yes`; pressing Enter declines, and a decline is recorded
 as a warning. A command you accept runs in your terminal, so you see its output and answer its
