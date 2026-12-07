@@ -676,41 +676,31 @@ class CodeHealthDetectorProofS3Test(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 class CodeHealthBundleScopeS4Test(unittest.TestCase):
-    """§S4 -- deploy's bundle discovery scopes code-health to the Rust
-    stack (CR-MDB-036 §S7 rule), measured on a fixture asset root so the
-    rule is proven independently of the repo's own bundle set."""
+    """§S4 -- deploy's bundle discovery and code-health.
 
-    def setUp(self):
-        self.root = Path(tempfile.mkdtemp(prefix="modelb-cr023-assets-"))
-        for name in ("code-health", "model-b", "crucible-report-python",
-                     "crucible-report-rust"):
-            d = self.root / "skills-src" / name
-            d.mkdir(parents=True)
-            (d / "SKILL.md").write_text(f"---\nname: {name}\n---\n", encoding="utf-8")
+    MIGRATED at CR-MDB-120 (§S1): the rust-scoped rule this class pinned on a
+    fixture asset root (exact sets per selection) is gone -- code-health is
+    rendered per project, so the discovery over the real asset root (where
+    the per-project declaration lives) never selects it, and still selects
+    the user-scope bundles. Per-selection behaviour is checked through the
+    installer below."""
 
-    def tearDown(self):
-        shutil.rmtree(self.root, ignore_errors=True)
-
-    def _names(self, stacks):
-        return {p.name for p in deploy._skill_bundles(self.root, stacks)}
-
-    def test_s4_python_selection_excludes_code_health(self):
-        self.assertEqual(self._names(["python"]), {"model-b", "crucible-report-python"})
-
-    def test_s4_rust_selection_includes_code_health(self):
-        self.assertEqual(self._names(["rust"]),
-                         {"code-health", "model-b", "crucible-report-rust"})
-
-    def test_s4_no_stack_filter_includes_code_health(self):
-        self.assertEqual(self._names(None), {"code-health", "model-b",
-                                             "crucible-report-python", "crucible-report-rust"})
+    def test_s4_bundle_discovery_never_selects_code_health(self):
+        names = {p.name for p in deploy._skill_bundles(REPO_ROOT)}
+        self.assertIn("model-b", names, "control: a user-scope bundle is discovered")
+        self.assertNotIn(BUNDLE_NAME, names,
+                         "CR-MDB-120 §S1: code-health is never deployed at user scope")
 
 
 class CodeHealthInstallS4Test(_StackSandboxCase):
     """§S4 AC1 -- sandboxed installer runs (HOME, PATH, agent dir,
     --modelb-home, --target-root all sandboxed), for the Pi-only roster
     (CR-MDB-031 §S1: flipped from claude-code; the per-harness skills-dir
-    link asserts are retired with the link writer)."""
+    link asserts are retired with the link writer).
+
+    MIGRATED at CR-MDB-120 (§S1): the rust and no-filter runs deployed
+    code-health; now no selection deploys it, and a re-run leaves it
+    undeployed."""
 
     STORE_REL = f".agents/skills/{BUNDLE_NAME}/SKILL.md"
 
@@ -721,36 +711,26 @@ class CodeHealthInstallS4Test(_StackSandboxCase):
     def _manifest(self) -> dict[str, str]:
         return {f["path"]: f["sha256"] for f in self.install_toml().get("files", [])}
 
-    def _assert_code_health_deployed(self):
-        store_md = self.target_root / self.STORE_REL
-        self.assertTrue(store_md.is_file(), f"§S4: {self.STORE_REL} must be deployed to the store")
-        self.assertTrue(SKILL_MD.is_file(), "§S4: the source bundle must exist")
-        self.assertEqual(store_md.read_bytes(), SKILL_MD.read_bytes(),
-                         "§S4: the store copy is the source bundle, byte for byte")
-        self.assertEqual(self._manifest().get(self.STORE_REL), deploy.sha256_file(SKILL_MD),
-                         "§S4: install.toml records the bundle's sha256")
+    def _assert_code_health_not_deployed(self):
+        self.assertTrue(SKILL_MD.is_file(), "the source bundle stays in skills-src/")
+        self.assertFalse((self.target_root / ".agents" / "skills" / BUNDLE_NAME).exists(),
+                         "CR-MDB-120 §S1: code-health is not deployed at user scope")
+        self.assertEqual([p for p in self._manifest()
+                          if p.startswith(f".agents/skills/{BUNDLE_NAME}/")], [],
+                         "CR-MDB-120 §S1: install.toml records no code-health file")
 
-    def test_s4_rust_selection_deploys_code_health_with_link_and_manifest(self):
+    def test_s4_rust_selection_does_not_deploy_code_health(self):
         self.assert_installed(self.run_installer("--stacks", "rust"))
-        self._assert_code_health_deployed()
+        self._assert_code_health_not_deployed()
 
-    def test_s4_no_stack_filter_deploys_code_health_with_link_and_manifest(self):
+    def test_s4_no_stack_filter_does_not_deploy_code_health(self):
         self.assert_installed(self.run_installer())
-        self._assert_code_health_deployed()
+        self._assert_code_health_not_deployed()
 
-    def test_s4_second_rust_run_reports_code_health_unchanged(self):
+    def test_s4_second_rust_run_still_does_not_deploy_code_health(self):
         self.assert_installed(self.run_installer("--stacks", "rust"))
-        store_md = self.target_root / self.STORE_REL
-        self.assertTrue(store_md.is_file(), f"§S4: {self.STORE_REL} must be deployed on the first run")
-        before_sha = self._manifest().get(self.STORE_REL)
-        before_mtime = store_md.stat().st_mtime_ns
-
-        result = self.run_installer("--reinstall", "--stacks", "rust")
-        axi = self.assert_installed(result)
-        self.assertEqual(self._manifest().get(self.STORE_REL), before_sha,
-                         "§S4: the second run records the same sha256")
-        self.assertEqual(store_md.stat().st_mtime_ns, before_mtime,
-                         "§S4: the second run leaves the deployed file untouched")
+        axi = self.assert_installed(self.run_installer("--reinstall", "--stacks", "rust"))
+        self._assert_code_health_not_deployed()
         flagged = [p for p in list(axi.get("skipped", [])) + list(axi.get("unmanaged", []))
                    if BUNDLE_NAME in str(p)]
         self.assertEqual(flagged, [], "§S4: nothing of code-health is skipped or unmanaged")
@@ -843,10 +823,11 @@ class ModelBOwnedTestSetS4Test(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# C3 VERIFY findings F2 / F3 / F5 -- pinned before the fix
+# C3 VERIFY findings F3 / F5 -- pinned before the fix (F2's install-guide and
+# --stacks help prose guards removed at CR-MDB-120 §S4.3: the change makes
+# their claim, that `rust` also deploys code-health, false)
 # ---------------------------------------------------------------------------
 
-INSTALL_GUIDE = REPO_ROOT / "docs" / "install-guide.md"
 #: MIGRATED (CR-MDB-060 §S1.1): rust-stack's orchestration reference, the template it was.
 RUST_ORCHESTRATION = REPO_ROOT / ORCHESTRATION_REFERENCES["rust"]
 
@@ -856,23 +837,6 @@ RUST_ORCHESTRATION = REPO_ROOT / ORCHESTRATION_REFERENCES["rust"]
 #: plan being closed). Pinned, not read from the installed client, so no test
 #: reads the real home.
 CR_CLOSE_FLAGS = ("--cr", "--commit", "--agent")
-
-#: F2 -- `rust` paired with `code-health` inside one sentence.
-_RUST_CODE_HEALTH_PAIR_RE = re.compile(r"`rust`[^.]{0,80}`code-health`")
-
-
-def _guide_region(test: unittest.TestCase, name: str) -> str:
-    """The body of one ``install-guide:begin/end <name>`` region."""
-    text = INSTALL_GUIDE.read_text(encoding="utf-8")
-    match = re.search(
-        rf"<!-- install-guide:begin {re.escape(name)} -->\n(.*?)"
-        rf"<!-- install-guide:end {re.escape(name)} -->",
-        text, re.DOTALL,
-    )
-    if match is None:
-        test.fail(f"precondition: docs/install-guide.md carries the `{name}` region")
-    return match.group(1)
-
 
 def _sentences(text: str) -> list[str]:
     """Sentences of prose, line breaks folded."""
@@ -894,33 +858,6 @@ class CodeHealthCrCloseFlagsTest(unittest.TestCase):
         ]
         self.assertEqual([m for m in missing if m[1]], [],
                          f"F3: every cr-close invocation carries {CR_CLOSE_FLAGS} with a value")
-
-
-class CodeHealthStackScopeDocsTest(unittest.TestCase):
-    """F2 -- the install guide and the ``--stacks`` help say that `rust`
-    also deploys the ``code-health`` bundle."""
-
-    def test_choosing_stacks_pairs_rust_with_code_health(self):
-        self.assertRegex(_guide_region(self, "choosing-stacks"), _RUST_CODE_HEALTH_PAIR_RE,
-                         "F2: `Choosing stacks` says selecting `rust` also deploys `code-health`")
-
-    def test_adding_stacks_later_pairs_rust_with_code_health(self):
-        self.assertRegex(_guide_region(self, "adding-stacks-later"), _RUST_CODE_HEALTH_PAIR_RE,
-                         "F2: `Adding stacks later` says adding `rust` also deploys `code-health`")
-
-    def test_guide_no_longer_deploys_every_other_skill_whatever_the_stacks(self):
-        text = INSTALL_GUIDE.read_text(encoding="utf-8")
-        offenders = [s for s in _sentences(text)
-                     if re.search(r"\bskills?\b", s) and re.search(r"whatever stacks", s)
-                     and "code-health" not in s]
-        self.assertEqual(offenders, [], "F2: code-health is stack-scoped; no sentence may say "
-                                        "every non-report skill deploys whatever stacks are chosen")
-
-    def test_stacks_help_pairs_rust_with_code_health(self):
-        from modelb_axi.cli import _build_parser
-        action = next(a for a in _build_parser()._actions if "--stacks" in a.option_strings)
-        self.assertRegex(action.help or "", re.compile(r"\brust\b[^()]{0,40}\bcode-health\b"),
-                         "F2: the --stacks help says `rust` also deploys code-health")
 
 
 class RustOrchestrationLedgerTemplateTest(unittest.TestCase):

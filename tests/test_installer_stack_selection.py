@@ -1,10 +1,12 @@
 """Installer stack selection and per-stack toolchain probes
 (CR-MDB-036 §S7, §S8, and the §S4 ``"<stack>.<probe>"`` verdict keys).
 
-- §S7: ``--stacks CSV`` (``init``'s vocabulary) scopes the
-  ``crucible-report-*`` bundles; omitting it selects all; interactively the
-  list is offered; the selection round-trips through ``install.toml`` and
-  a wider re-run adds only the new stack's bundle.
+- §S7: ``--stacks CSV`` (``init``'s vocabulary) is the installer's stack
+  selection; omitting it selects all; interactively the list is offered;
+  the selection round-trips through ``install.toml``. MIGRATED at
+  CR-MDB-120 (§S1): the selection scopes no skill bundle any more — no
+  selection deploys a ``crucible-report-*`` or ``code-health`` bundle, and a
+  wider re-run adds none.
 - §S8: only selected stacks are probed, by ``shutil.which`` resolution —
   never execution (CR-MDB-117 §S1.2: python's toolchain is ``python3``
   alone, so no module is imported); an absent toolchain WARNs, records
@@ -42,6 +44,7 @@ from tests._helpers import (
     write_interpreter_fixture,
 )
 from tests._helpers import decode_axi as _decode
+from tests._helpers import is_per_project_bundle as _is_per_project_bundle
 from tests._helpers import write_executable as _write_exe
 from tests.pi_capability_sandbox import (
     AGENT_DIR_ENV,
@@ -190,24 +193,10 @@ def _recording_shim(marker: Path, exit_code: int = 0) -> str:
     )
 
 
-def _report_bundles() -> set[str]:
-    return {
-        p.name for p in SKILLS_SRC.iterdir()
-        if p.is_dir() and p.name.startswith("crucible-report-") and (p / "SKILL.md").is_file()
-    }
-
-#: Non-report bundles that are nevertheless STACK-SCOPED (CR-MDB-023 \u00a7S4):
-#: ``code-health`` drives Rust-only tools, so it deploys only when ``rust``
-#: is selected (or no stack filter is given) -- the same CR-MDB-036 \u00a7S7
-#: rule the ``crucible-report-*`` bundles follow. It is therefore NOT an
-#: always-deployed bundle.
-STACK_SCOPED_NON_REPORT_BUNDLES = {"code-health": "rust"}
-
 def _always_bundles() -> set[str]:
     return {
         p.name for p in SKILLS_SRC.iterdir()
-        if p.is_dir() and not p.name.startswith("crucible-report-")
-        and p.name not in STACK_SCOPED_NON_REPORT_BUNDLES
+        if p.is_dir() and not _is_per_project_bundle(p.name)
         and (p / "SKILL.md").is_file()
     }
 
@@ -367,9 +356,10 @@ def _declined_record(axi: dict, toml_text: str, name: str) -> bool:
 # ---------------------------------------------------------------------------
 
 class StackSelectorBundleScopeTest(_StackSandboxCase):
-    """§S7 AC1/AC2: ``--stacks`` scopes the ``crucible-report-*`` bundles;
-    every other bundle, the hook scripts and the tool scripts always
-    deploy; no agent definition is written."""
+    """§S7 AC1/AC2: every user-scope bundle, the hook scripts and the tool
+    scripts always deploy; no agent definition is written. MIGRATED at
+    CR-MDB-120 (§S1): ``--stacks`` no longer scopes the ``crucible-report-*``
+    bundles — no selection deploys one, nor ``code-health``."""
 
     def _assert_always_assets_deployed(self):
         bundles = self.deployed_bundles()
@@ -393,44 +383,45 @@ class StackSelectorBundleScopeTest(_StackSandboxCase):
         manifest = [f["path"] for f in self.install_toml().get("files", [])]
         self.assertEqual([m for m in manifest if m.endswith("-agent.md")], [])
 
-    def _report_bundles_for(self, stacks_csv: str) -> set[str]:
+    def _per_project_bundles_for(self, stacks_csv: str) -> set[str]:
         result = self.run_installer("--stacks", stacks_csv)
         self.assert_installed(result)
         self._assert_always_assets_deployed()
         self._assert_no_agent_definitions()
-        return {b for b in self.deployed_bundles() if b.startswith("crucible-report-")}
+        return {b for b in self.deployed_bundles() if _is_per_project_bundle(b)}
 
-    def test_python_selection_deploys_only_the_python_report_bundle(self):
-        self.assertEqual(self._report_bundles_for("python"), {"crucible-report-python"})
+    # MIGRATED at CR-MDB-120 (§S1): each selection deployed its report bundle;
+    # now none deploys a per-project bundle.
+    def test_python_selection_deploys_no_per_project_bundle(self):
+        self.assertEqual(self._per_project_bundles_for("python"), set())
 
-    def test_quarkus_selection_deploys_the_java_report_bundle(self):
-        self.assertEqual(self._report_bundles_for("quarkus"), {"crucible-report-java"})
+    def test_quarkus_selection_deploys_no_per_project_bundle(self):
+        self.assertEqual(self._per_project_bundles_for("quarkus"), set())
 
-    def test_java_selection_deploys_the_java_report_bundle(self):
-        self.assertEqual(self._report_bundles_for("java"), {"crucible-report-java"})
+    def test_java_selection_deploys_no_per_project_bundle(self):
+        self.assertEqual(self._per_project_bundles_for("java"), set())
 
-    def test_rust_and_bun_selection_deploys_exactly_their_two_report_bundles(self):
-        self.assertEqual(
-            self._report_bundles_for("rust,bun"),
-            {"crucible-report-rust", "crucible-report-bun"},
-        )
+    def test_rust_and_bun_selection_deploys_no_per_project_bundle(self):
+        self.assertEqual(self._per_project_bundles_for("rust,bun"), set())
 
-    def test_selection_scopes_the_manifest_not_just_the_tree(self):
+    def test_selection_records_no_per_project_bundle_in_the_manifest(self):
         self.assert_installed(self.run_installer("--stacks", "python"))
-        report_paths = {
-            f["path"].split("/")[2] for f in self.install_toml().get("files", [])
-            if f["path"].startswith(".agents/skills/crucible-report-")
-        }
-        self.assertEqual(report_paths, {"crucible-report-python"})
+        recorded = sorted(
+            f["path"] for f in self.install_toml().get("files", [])
+            if f["path"].startswith(".agents/skills/")
+            and _is_per_project_bundle(f["path"].split("/")[2])
+        )
+        self.assertEqual(recorded, [], "CR-MDB-120 §S1: the manifest records no "
+                                       "per-project bundle")
 
-    def test_omitting_stacks_selects_all_and_deploys_every_report_bundle(self):
-        """Regression pin: current behaviour unchanged when ``--stacks``
-        is omitted (would fail if the default narrowed)."""
+    def test_omitting_stacks_selects_all_and_deploys_no_per_project_bundle(self):
+        """Regression pin: ``--stacks`` omitted still selects every stack
+        (would fail if the default narrowed); the selection deploys no
+        per-project bundle (MIGRATED at CR-MDB-120 §S1)."""
         result = self.run_installer()
         self.assert_installed(result)
         self.assertEqual(
-            {b for b in self.deployed_bundles() if b.startswith("crucible-report-")},
-            _report_bundles(),
+            {b for b in self.deployed_bundles() if _is_per_project_bundle(b)}, set(),
         )
         self.assertEqual(sorted(self.install_toml()["install"]["stacks"]), sorted(ALL_STACKS))
         self._assert_always_assets_deployed()
@@ -483,9 +474,11 @@ class StackSelectionOfferTest(_StackSandboxCase):
                          f"reads={result.reads!r}")
         self.assert_installed(result)
         self.assertEqual(self.install_toml()["install"]["stacks"], ["python"])
+        # MIGRATED at CR-MDB-120 (§S1): the answer selects the stack and
+        # deploys no per-project bundle for it.
+        self.assertIn("model-b", self.deployed_bundles())
         self.assertEqual(
-            {b for b in self.deployed_bundles() if b.startswith("crucible-report-")},
-            {"crucible-report-python"},
+            {b for b in self.deployed_bundles() if _is_per_project_bundle(b)}, set(),
         )
 
     def test_explicit_stacks_flag_suppresses_the_offer(self):
@@ -509,8 +502,9 @@ class StackSelectionOfferTest(_StackSandboxCase):
 
 class StackSelectionPersistenceTest(_StackSandboxCase):
     """§S7 AC4: the selection round-trips through ``install.toml``; a
-    re-run with a wider ``--stacks`` adds the new stack's bundle and leaves
-    every other manifest entry unchanged."""
+    re-run with a wider ``--stacks`` records the wider selection and leaves
+    every other manifest entry unchanged. MIGRATED at CR-MDB-120 (§S1): it
+    adds no bundle for the new stack."""
 
     def _manifest(self) -> dict[str, str]:
         return {f["path"]: f["sha256"] for f in self.install_toml().get("files", [])}
@@ -521,7 +515,7 @@ class StackSelectionPersistenceTest(_StackSandboxCase):
         self.assertEqual(sorted(load_install_toml(self.modelb_home)["install"]["stacks"]),
                          ["python", "rust"])
 
-    def test_wider_rerun_adds_only_the_new_stack_bundle(self):
+    def test_wider_rerun_records_the_new_stack_and_adds_no_per_project_bundle(self):
         self.assert_installed(self.run_installer("--stacks", "python"))
         before = self._manifest()
         self.assertFalse(any("crucible-report-rust" in p for p in before), before)
@@ -531,22 +525,14 @@ class StackSelectionPersistenceTest(_StackSandboxCase):
         self.assertEqual(sorted(self.install_toml()["install"]["stacks"]), ["python", "rust"])
         changed = {p: (before[p], after.get(p)) for p in before if after.get(p) != before[p]}
         self.assertEqual(changed, {}, "§S7: prior manifest entries must be unchanged")
-        added = sorted(set(after) - set(before))
-        # MIGRATED (CR-MDB-023 §S4): selecting rust adds every rust-scoped
-        # bundle -- its report bundle AND code-health. Each bundle's SKILL.md
-        # is expected by name, so an absent bundle cannot vanish from the
-        # expectation.
-        rust_bundles = ("crucible-report-rust", *sorted(
-            name for name, stack in STACK_SCOPED_NON_REPORT_BUNDLES.items() if stack == "rust"
-        ))
-        rust_files = sorted(
-            {f".agents/skills/{p.relative_to(SKILLS_SRC)}"
-             for bundle in rust_bundles if (SKILLS_SRC / bundle).is_dir()
-             for p in (SKILLS_SRC / bundle).rglob("*") if p.is_file()}
-            | {f".agents/skills/{bundle}/SKILL.md" for bundle in rust_bundles}
-        )
-        self.assertEqual(added, rust_files, "§S7: exactly the rust-scoped bundles are added")
-        self.assertIn("crucible-report-rust", self.deployed_bundles())
+        # MIGRATED at CR-MDB-120 (§S1): selecting rust added its report bundle
+        # and code-health; now it adds no per-project bundle.
+        added = sorted(p for p in set(after) - set(before)
+                       if p.startswith(".agents/skills/")
+                       and _is_per_project_bundle(p.split("/")[2]))
+        self.assertEqual(added, [], "CR-MDB-120 §S1: a wider re-run adds no per-project bundle")
+        self.assertNotIn("crucible-report-rust", self.deployed_bundles())
+        self.assertNotIn("code-health", self.deployed_bundles())
 
 # ---------------------------------------------------------------------------
 # §S8 — toolchains: probed cheaply, installed only on confirmation

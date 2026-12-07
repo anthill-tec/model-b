@@ -64,6 +64,7 @@ from tests._helpers import (
     render_script,
     write_interpreter_fixture,
 )
+from tests._helpers import is_per_project_bundle as _is_per_project_bundle
 from tests._helpers import write_executable as _write_fake_executable
 from tests.pi_capability_sandbox import with_agent_dir
 
@@ -121,6 +122,14 @@ MODELB_OWNED_BUNDLE_NAMES = frozenset(IMPORTED_BUNDLE_NAMES) | {
     CRUCIBLE_BUNDLE_NAME, CODE_HEALTH_BUNDLE_NAME, GAP_ANALYSIS_BUNDLE_NAME,
     CHROME_UI_RELAY_BUNDLE_NAME,
 }
+# CR-MDB-120 §S1 (the user's ruling 1): the bundles the installer deploys at
+# user scope, each checked for presence; the per-project bundles below are
+# checked for absence. Neither is an exact list of what deploys.
+USER_SCOPE_BUNDLE_NAMES = (
+    "model-b", "bootstrap", "shutdown", "crucible", "crucible-register",
+    "cr-authoring", "gap-analysis", "git-workflow", "chrome-ui-relay",
+)
+
 
 # CR-MDB-024 \u00a7S2 -- rust joined the generator as a fifth stack (16 -> 20).
 STACKS = ("arduino", "bun", "python", "quarkus", "rust")
@@ -205,24 +214,25 @@ class CrucibleHandoverBundleFidelityTest(unittest.TestCase):
     (ImportedSkillBundleFidelityTest) is deleted too (CR-MDB-032 §S2):
     CR-MDB-025's rendering tests and the sandboxed installer e2e prove it."""
 
-    def test_deploy_module_discovers_all_six_handover_bundle_names(self):
+    # MIGRATED at CR-MDB-120 (§S1): the sources stay in skills-src/ (ruling 2),
+    # so packaging carries them; the deploy engine discovers crucible-register
+    # for user scope and none of the per-project report bundles.
+    def test_handover_bundles_stay_sourced_and_only_crucible_register_is_discovered(self):
         sys.path.insert(0, str(REPO_ROOT))
         try:
             from modelb_axi import deploy as deploy_module
         finally:
             sys.path.remove(str(REPO_ROOT))
-        bundles = deploy_module._skill_bundles(REPO_ROOT)
-        bundle_names = {b.name for b in bundles}
-        missing = sorted(set(CRUCIBLE_HANDOVER_BUNDLE_NAMES) - bundle_names)
-        # POSITIVE -- the deploy engine's own discovery must find every
-        # handover bundle (additive to the pre-existing 7 -- 13 total,
-        # CR-MDB-024 \u00a7S3 this cycle narrows the handover half from 7 to 6),
-        # so wheel/_assets packaging carries them.
-        self.assertEqual(
-            missing, [],
-            f"deploy._skill_bundles(REPO_ROOT) must discover every handover "
-            f"bundle {sorted(CRUCIBLE_HANDOVER_BUNDLE_NAMES)}; missing: {missing}",
-        )
+        unsourced = sorted(name for name in CRUCIBLE_HANDOVER_BUNDLE_NAMES
+                           if not (SKILLS_SRC_DIR / name / "SKILL.md").is_file())
+        self.assertEqual(unsourced, [], "CR-MDB-120 ruling 2: every handover bundle's "
+                                        "source stays in skills-src/")
+        bundle_names = {b.name for b in deploy_module._skill_bundles(REPO_ROOT)}
+        self.assertIn("crucible-register", bundle_names)
+        discovered_reports = sorted(n for n in bundle_names if _is_per_project_bundle(n))
+        self.assertEqual(discovered_reports, [],
+                         "CR-MDB-120 §S1: the deploy engine discovers no per-project "
+                         f"bundle; found {discovered_reports}")
 
 
 class SkillBundleDiscoveryGuardTest(unittest.TestCase):
@@ -241,21 +251,16 @@ class SkillBundleDiscoveryGuardTest(unittest.TestCase):
             sys.path.remove(str(REPO_ROOT))
         bundles = deploy_module._skill_bundles(REPO_ROOT)
         bundle_names = {b.name for b in bundles}
-        # POSITIVE/EXACT -- the Model B-owned bundles (code-health joined
-        # them at CR-MDB-023 \u00a7S4; with no stack filter it is discovered)
-        # UNION the six imported handover bundles (CR-MDB-024 \u00a7S3 -- the
-        # VS Code crucible-report bundle is retired outright), no more (e.g.
-        # memory-templates/, which has no SKILL.md, must never be picked
-        # up) and no fewer.
-        expected_bundle_names = (
-            set(MODELB_OWNED_BUNDLE_NAMES) | set(CRUCIBLE_HANDOVER_BUNDLE_NAMES)
-        )
-        self.assertEqual(
-            bundle_names, expected_bundle_names,
-            f"deploy._skill_bundles(REPO_ROOT) must discover exactly the "
-            f"skill bundles {sorted(expected_bundle_names)}; "
-            f"found {sorted(bundle_names)}",
-        )
+        # MIGRATED at CR-MDB-120 (§S1): an exact set became presence and
+        # absence -- every user-scope bundle is discovered; no per-project
+        # bundle is, and neither is memory-templates/ (no SKILL.md).
+        missing = sorted(set(USER_SCOPE_BUNDLE_NAMES) - bundle_names)
+        self.assertEqual(missing, [], f"every user-scope bundle is discovered; "
+                                      f"missing {missing}")
+        per_project = sorted(n for n in bundle_names if _is_per_project_bundle(n))
+        self.assertEqual(per_project, [], f"CR-MDB-120 §S1: no per-project bundle is "
+                                          f"discovered; found {per_project}")
+        self.assertNotIn("memory-templates", bundle_names)
         crucible_skill_md = SKILLS_SRC_DIR / CRUCIBLE_BUNDLE_NAME / "SKILL.md"
         self.assertTrue(
             crucible_skill_md.is_file(),
@@ -1099,7 +1104,7 @@ class DeployEngineAllBundlesEndToEndTest(unittest.TestCase):
         shutil.rmtree(self._tmp_bin, ignore_errors=True)
         shutil.rmtree(self._tmp_target_root, ignore_errors=True)
 
-    def test_end_to_end_install_deploys_every_skill_bundle_with_manifest_and_symlinks(self):
+    def test_end_to_end_install_deploys_every_user_scope_bundle_and_no_per_project_bundle(self):
         result = _run_module(
             "--yes", "--harnesses", "pi",
             "--modelb-home", self._tmp_home,
@@ -1125,24 +1130,26 @@ class DeployEngineAllBundlesEndToEndTest(unittest.TestCase):
             parts = Path(path).parts
             if len(parts) >= 2 and parts[-1] == "SKILL.md":
                 skill_md_names.add(parts[-2])
-        # POSITIVE/EXACT -- a manifest entry for every Model B-owned skill
-        # bundle's SKILL.md (code-health included -- no stack filter
-        # selects every stack, CR-MDB-023 \u00a7S4) UNION the six imported
-        # handover bundles' SKILL.md, exactly (CR-MDB-024 \u00a7S3 narrowed the
-        # handover half from 7 to 6, the VS Code crucible-report bundle
-        # retired outright).
-        expected_skill_md_names = (
-            set(MODELB_OWNED_BUNDLE_NAMES) | set(CRUCIBLE_HANDOVER_BUNDLE_NAMES)
-        )
-        self.assertEqual(
-            skill_md_names, expected_skill_md_names,
-            f"install.toml [[files]] must record a SKILL.md entry for "
-            f"exactly the bundles {sorted(expected_skill_md_names)}; "
-            f"found {sorted(skill_md_names)}",
-        )
+        # MIGRATED at CR-MDB-120 (§S1): an exact set became presence and
+        # absence -- a SKILL.md entry for every user-scope bundle, none for a
+        # per-project bundle, whatever the (omitted = every) stack selection.
+        unrecorded = sorted(set(USER_SCOPE_BUNDLE_NAMES) - skill_md_names)
+        self.assertEqual(unrecorded, [], f"install.toml [[files]] must record a SKILL.md "
+                                         f"entry for every user-scope bundle; missing "
+                                         f"{unrecorded}")
+        recorded_per_project = sorted(n for n in skill_md_names if _is_per_project_bundle(n))
+        self.assertEqual(recorded_per_project, [],
+                         f"CR-MDB-120 §S1: install.toml records no per-project bundle; "
+                         f"found {recorded_per_project}")
         store_root = Path(self._tmp_target_root) / ".agents" / "skills"
+        deployed_per_project = sorted(
+            p.name for p in store_root.iterdir() if p.is_dir() and _is_per_project_bundle(p.name)
+        ) if store_root.is_dir() else []
+        self.assertEqual(deployed_per_project, [],
+                         f"CR-MDB-120 §S1: the store holds no per-project bundle; "
+                         f"found {deployed_per_project}")
         missing_store = [
-            name for name in MODELB_OWNED_BUNDLE_NAMES
+            name for name in USER_SCOPE_BUNDLE_NAMES
             if not (store_root / name / "SKILL.md").is_file()
         ]
         # POSITIVE/EXACT -- every bundle physically deployed once into the
@@ -1273,10 +1280,18 @@ class InstalledPackageAssetRootEndToEndTest(unittest.TestCase):
         )
 
         store_root = Path(self._tmp_target_root) / ".agents" / "skills"
+        # MIGRATED at CR-MDB-120 (§S1): the user-scope bundles, not every
+        # Model B-owned one (code-health is rendered per project now).
         missing_store = [
-            name for name in sorted(MODELB_OWNED_BUNDLE_NAMES)
+            name for name in USER_SCOPE_BUNDLE_NAMES
             if not (store_root / name / "SKILL.md").is_file()
         ]
+        deployed_per_project = sorted(
+            p.name for p in store_root.iterdir() if p.is_dir() and _is_per_project_bundle(p.name)
+        ) if store_root.is_dir() else []
+        self.assertEqual(deployed_per_project, [],
+                         f"CR-MDB-120 §S1: the installed package deploys no per-project "
+                         f"bundle; found {deployed_per_project}")
         # POSITIVE/EXACT -- every bundle (crucible included) physically
         # deployed into the sandbox Vercel store FROM THE PACKAGED ASSETS.
         self.assertEqual(

@@ -239,6 +239,12 @@ def provenance_header(text: str) -> str:
     return "\n".join(lines)
 
 
+def is_per_project_bundle(name: str) -> bool:
+    """A bundle rendered into the project, never deployed at user scope:
+    each ``crucible-report-<stack>`` and ``code-health`` (CR-MDB-120 §S1)."""
+    return name.startswith("crucible-report-") or name == "code-health"
+
+
 def parse_env_file(path: Path) -> dict:
     """Minimal ``KEY=VALUE`` parser for an emitted ``.env``/``.env.local``
     (values may be bare or double-quoted; blank lines and ``#``-comments are

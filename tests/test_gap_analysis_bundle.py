@@ -18,7 +18,7 @@ Class map:
   ``skills-src/<name>/SKILL.md`` — ``gap-analysis`` among them.
 - ``GapAnalysisPackagedTest`` — ``skills-src`` is force-included wholesale into the wheel's asset
   map, the resolved asset root carries the bundle, and the deploy engine's discovery selects it
-  for every ``--stacks`` selection (no stack scope).
+  (a user-scope bundle; MIGRATED at CR-MDB-120 §S1, no selection scopes a bundle).
 - ``GapAnalysisDeployedTest`` — a sandboxed installer run (``--modelb-home`` / ``--target-root``
   under a temp dir; ``HOME``, ``MODELB_HOME``, ``XDG_DATA_HOME``, ``PI_CODING_AGENT_DIR`` and
   ``PATH`` all sandboxed) deploys ``.agents/skills/gap-analysis/SKILL.md`` byte-identical to the
@@ -40,7 +40,7 @@ import unittest
 
 from modelb_axi import deploy
 from tests._helpers import REPO_ROOT, files_under, read_text, split_frontmatter
-from tests.test_installer_stack_selection import ALL_STACKS, _StackSandboxCase
+from tests.test_installer_stack_selection import _StackSandboxCase
 
 BUNDLE = "gap-analysis"
 BUNDLE_DIR = REPO_ROOT / "skills-src" / BUNDLE
@@ -121,17 +121,14 @@ class GapAnalysisPackagedTest(unittest.TestCase):
         self.assertTrue(asset_skill.is_file(), f"the asset root carries no {asset_skill}")
         self.assertEqual(asset_skill.read_bytes(), SKILL_MD.read_bytes())
 
-    def test_bundle_discovery_selects_gap_analysis_for_every_stack_selection(self):
-        self.assertNotIn(BUNDLE, deploy.STACK_SCOPED_BUNDLES, "§S4: no stack scope")
-        root = deploy.default_asset_root()
-        missing = []
-        for stacks in [None] + [[s] for s in ALL_STACKS]:
-            names = {p.name for p in deploy._skill_bundles(root, stacks)}
-            if BUNDLE not in names:
-                missing.append(stacks)
-        self.assertEqual(missing, [], "selections whose bundle discovery lacks gap-analysis")
-        # control: the selection really scopes — code-health is rust-only
-        self.assertNotIn("code-health", {p.name for p in deploy._skill_bundles(root, ["bun"])})
+    # MIGRATED at CR-MDB-120 (§S1): the stack-scoped bundle map and the per-selection
+    # discovery are gone -- gap-analysis is a user-scope bundle the installer's
+    # discovery selects, and the per-project code-health is never selected.
+    def test_bundle_discovery_selects_gap_analysis_and_never_code_health(self):
+        names = {p.name for p in deploy._skill_bundles(deploy.default_asset_root())}
+        self.assertIn(BUNDLE, names, "the installer's bundle discovery selects gap-analysis")
+        # control: a per-project bundle is never selected
+        self.assertNotIn("code-health", names)
 
 
 class GapAnalysisDeployedTest(_StackSandboxCase):
