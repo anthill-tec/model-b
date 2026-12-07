@@ -72,10 +72,20 @@ PI_BUILTIN_MCP_TOOLS: tuple[str, ...] = (
     "read_mcp_resource",
 )
 
-#: External-directory reads allowed for every project (the installed
-#: harness's own code is added by :func:`_harness_code_reads`).
-_EXTERNAL_READS: tuple[str, ...] = ("~/.agents/*", "~/.crucible/*", "~/.pi/agent/*")
+#: The folders Model B's tools read outside the project, for every project
+#: (the installed harness's own code is added by :func:`_harness_code_reads`);
+#: each is allowed as the folder itself and its contents (CR-MDB-105 §S2.1).
+_EXTERNAL_READ_FOLDERS: tuple[str, ...] = (
+    "~/.agents", "~/.crucible", "~/.pi/agent", "~/.pi-lens",
+    "~/.local/share/lean-ctx/archives", "/tmp",  # noqa: S108 -- a read pattern
+)
 _TMP = "/tmp/*"  # noqa: S108 -- the spec's pattern, not a temp file
+
+
+def _folder_reads(folders: tuple[str, ...] | list[str]) -> list[str]:
+    """Each folder's two read patterns, the folder and ``<folder>/*``
+    (CR-MDB-105 §S2.1)."""
+    return [pattern for folder in folders for pattern in (folder, f"{folder}/*")]
 
 
 def workflow_tools(*, lean_ctx: bool = True) -> list[str]:
@@ -97,14 +107,15 @@ def workflow_tools(*, lean_ctx: bool = True) -> list[str]:
 
 
 def _harness_code_reads() -> list[str]:
-    """``~/.bun/install/*`` when the ``pi`` on PATH is a bun-installed Pi
-    (§S3: the installed harness's own code); else nothing."""
+    """``~/.bun/install`` and ``~/.bun/install/*`` when the ``pi`` on PATH
+    is a bun-installed Pi (§S3: the installed harness's own code; CR-MDB-105
+    §S2.1); else nothing."""
     found = shutil.which("pi")
     if found is None:
         return []
     bun_install = Path.home() / ".bun" / "install"
     if Path(found).resolve().is_relative_to(bun_install.resolve()):
-        return ["~/.bun/install/*"]
+        return _folder_reads(["~/.bun/install"])
     return []
 
 
@@ -116,7 +127,8 @@ def render_policy(*, lean_ctx: bool = True) -> str:
     permission.update(dict.fromkeys(workflow_tools(lean_ctx=lean_ctx), "allow"))
     permission["skill"] = "allow"
     reads = {"*": "ask"}
-    reads.update(dict.fromkeys((*_EXTERNAL_READS, *_harness_code_reads(), _TMP), "allow"))
+    reads.update(dict.fromkeys(
+        (*_folder_reads(_EXTERNAL_READ_FOLDERS), *_harness_code_reads()), "allow"))
     permission["external_directory_read"] = reads
     permission["external_directory_write"] = {"*": "ask", _TMP: "allow"}
     body = json.dumps({"permission": permission}, indent=2) + "\n"
