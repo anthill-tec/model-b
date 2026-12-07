@@ -614,8 +614,10 @@ class PermissionPolicyReadsRequirementsDataTest(unittest.TestCase):
             # no_mistakes_output.
             | set(CR095_ALLOWED_TOOLS)
         )
+        # MIGRATED at CR-MDB-105 (§S1, PRD D6 2026-12-06): a presence check, never the exact set,
+        # so a newly allowed fixed tool does not break it; the replaced names' absence is below.
         self.assertEqual(
-            sorted(allowed), sorted(expected),
+            sorted(expected - allowed), [],
             "§S3: the dispatch and lean-ctx allows are derived from REQUIREMENTS "
             "at render time, never restated",
         )
@@ -641,8 +643,10 @@ class PermissionPolicyReadsRequirementsDataTest(unittest.TestCase):
             # no_mistakes_output.
             | set(CR095_ALLOWED_TOOLS)
         )
+        # MIGRATED at CR-MDB-105 (§S1, PRD D6 2026-12-06): a presence check, never the exact set;
+        # the archive sentinel's and the replaced names' absence is pinned below.
         self.assertEqual(
-            sorted(self._allowed(permission)), sorted(expected),
+            sorted(expected - self._allowed(permission)), [],
             "CR-MDB-077 §S2: the sandesh-pi allows are read from REQUIREMENTS at render "
             "time, less the ask-set",
         )
@@ -674,8 +678,10 @@ class PermissionPolicyReadsRequirementsDataTest(unittest.TestCase):
             # no_mistakes_output.
             | set(CR095_ALLOWED_TOOLS)
         )
+        # MIGRATED at CR-MDB-105 (§S1, PRD D6 2026-12-06): a presence check, never the exact set;
+        # the archive sentinel's absence is pinned above.
         self.assertEqual(
-            sorted(self._allowed(permission)), sorted(expected),
+            sorted(expected - self._allowed(permission)), [],
             "CR-MDB-077 §S2: the dispatch sentinel stays allowed beside the sandesh-pi one",
         )
         self.assertEqual(permission.get("*"), "ask", "the fallback the ask-set resolves to")
@@ -710,8 +716,10 @@ class PermissionPolicyReadsRequirementsDataTest(unittest.TestCase):
                     # no_mistakes_output.
                     | set(CR095_ALLOWED_TOOLS)
                 )
+                # MIGRATED at CR-MDB-105 (§S1, PRD D6 2026-12-06): a presence check, never the
+                # exact set; the replaced names' absence is pinned below.
                 self.assertEqual(
-                    sorted(self._allowed(permission)), sorted(expected),
+                    sorted(expected - self._allowed(permission)), [],
                     f"CR-MDB-089 §S2: the {label} allows are read from REQUIREMENTS at render time")
                 self.assertEqual(sorted(replaced & set(permission)), [],
                                  "CR-MDB-089 §S2: the replaced names are gone")
