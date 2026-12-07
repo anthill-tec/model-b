@@ -20,9 +20,9 @@ Over a prior manifest that recorded ``crucible-report-python`` and
   and keeps a hand-modified one with a warning naming it.
 
 Test shape (PRD D6, 2026-12-06): presence and absence only -- never an exact
-list of bundles, never a sentence of the warning's prose. Where the
-installer declares the per-project bundles is GREEN's choice; nothing here
-reads that declaration.
+list of bundles, never a sentence of the warning's prose. A per-project
+bundle is one ``generator/project-bundles.toml`` declares, read through
+``tests._helpers.is_per_project_bundle``.
 
 Isolation (NON-NEGOTIABLE): the sandbox of ``tests.test_installer_prune``
 pins ``HOME``, ``PATH``, ``MODELB_HOME``, ``XDG_DATA_HOME`` and

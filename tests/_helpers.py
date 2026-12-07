@@ -240,9 +240,21 @@ def provenance_header(text: str) -> str:
 
 
 def is_per_project_bundle(name: str) -> bool:
-    """A bundle rendered into the project, never deployed at user scope:
-    each ``crucible-report-<stack>`` and ``code-health`` (CR-MDB-120 §S1)."""
-    return name.startswith("crucible-report-") or name == "code-health"
+    """A bundle rendered into the project, never deployed at user scope: one the
+    repository's ``generator/project-bundles.toml`` declares (CR-MDB-120 §S1)."""
+    from modelb_axi import project_bundles
+
+    return name in project_bundles.declared_bundles(REPO_ROOT)
+
+
+def without_project_bundles(paths) -> list[str]:
+    """``paths`` without any file under ``.agents/skills/<name>/`` for a per-project bundle the
+    repository's ``generator/project-bundles.toml`` declares (CR-MDB-120 §S2.1)."""
+    return [
+        p for p in paths
+        if not (Path(p).parts[:2] == (".agents", "skills") and len(Path(p).parts) > 2
+                and is_per_project_bundle(Path(p).parts[2]))
+    ]
 
 
 def parse_env_file(path: Path) -> dict:

@@ -55,7 +55,7 @@ from modelb_axi import permission_policy as _permission_policy
 from modelb_axi import scaffold, workflows
 from modelb_axi.hooks import compile_wiring
 from tests._helpers import at_line, decode_axi, installed_crucible_file, md_section, parse_env_file
-from tests._helpers import run_module, write_install_toml
+from tests._helpers import run_module, without_project_bundles, write_install_toml
 from tests import test_agents_verb_permission_policy as _policy_pins
 
 # MIGRATED at CR-MDB-069 C1 RED (§S1): the shared isolated wheel build.
@@ -1010,7 +1010,7 @@ class _Shared:
             emitted = _emitted_files(self._target)
             self.assertIn(_policy_pins.PYTHON_BUNDLE_REL, emitted,
                           "CR-MDB-120 §S2.1: the python report bundle")
-            self.assertEqual(set(_policy_pins.without_project_bundles(emitted)), expected)
+            self.assertEqual(set(without_project_bundles(emitted)), expected)
 
 
 class SoloStandaloneInitAgainstTodayTest(_Shared.InitAgainstToday):

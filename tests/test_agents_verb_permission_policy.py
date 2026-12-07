@@ -44,9 +44,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from modelb_axi import agents, permission_policy, project_bundles
+from modelb_axi import agents, permission_policy
 from modelb_axi.cli import _build_parser
-from tests._helpers import SANDESH_ALLOWED_TOOLS, decode_axi
+from tests._helpers import SANDESH_ALLOWED_TOOLS, decode_axi, without_project_bundles
 from tests._helpers import sha256_text as _sha256
 from tests.pi_capability_sandbox import AGENT_DIR_ENV, make_agent_dir, make_home
 
@@ -69,17 +69,6 @@ _CTX_TOOL_RE = re.compile(r"\bctx_\w+")
 
 UNMARKED_POLICY = '{\n  "permission": {\n    "*": "ask"\n  }\n}\n'
 UNMARKED_AGENT = "# the project's own agent\n\nNo marker here.\n"
-
-
-def without_project_bundles(paths) -> list[str]:
-    """``paths`` without any file under ``.agents/skills/<name>/`` for a per-project bundle the
-    repository's ``generator/project-bundles.toml`` declares (CR-MDB-120 §S2.1)."""
-    declared = project_bundles.declared_bundles(REPO_ROOT)
-    return [
-        p for p in paths
-        if not (Path(p).parts[:2] == (".agents", "skills") and len(Path(p).parts) > 2
-                and Path(p).parts[2] in declared)
-    ]
 
 
 def _permission(text: str) -> dict:
