@@ -28,12 +28,40 @@ Isolation (NON-NEGOTIABLE): the sandbox of ``tests.test_installer_prune``
 pins ``HOME``, ``PATH``, ``MODELB_HOME``, ``XDG_DATA_HOME`` and
 ``PI_CODING_AGENT_DIR`` and deploys only under a temp target root.
 
+The installer removes the historical definitions (CR-MDB-120 §S3, AC4).
+The frozen 1.0.0 set of ``<stack>-<role>-agent.md`` names is removed from
+Pi's global agent directory -- ``$PI_CODING_AGENT_DIR/agents/``, else
+``~/.pi/agent/agents/`` -- only when that variable is set explicitly or the
+target root is the home directory (the user's ruling 5). Each file is first
+copied into a new per-run backup directory under ``MODELB_HOME``, a symlink
+as a link, then removed; a file that cannot be backed up is kept with a
+warning. The installed envelope carries ``historical_removed``,
+``historical_kept`` and ``historical_backup`` (a path, or null when nothing
+was backed up). A plain run (scaffold mode) reports a historical definition
+still present, with the ``--reinstall`` re-run, and removes nothing; the
+interactive installer's plan, shown before the proceed prompt, names each
+file it will remove. The frozen set is data these tests exercise -- a few of
+its names -- never a list they pin.
+
 Stdlib only.
 """
 
+import json
+import os
+import subprocess
+import sys
 import unittest
+from pathlib import Path
 
+from tests._helpers import decode_axi as _decode
 from tests._helpers import is_per_project_bundle as _is_per_project_bundle
+from tests.pi_capability_sandbox import AGENT_DIR_ENV, make_provisioned_agent_dir
+from tests.scripted_terminal import (
+    PROCEED_PROMPT,
+    last_line,
+    make_responder,
+    run_installer_interactive,
+)
 from tests.test_installer_prune import SKILLS_SRC, _PruneSandboxCase
 from tests.test_installer_stack_selection import ALL_STACKS
 
@@ -180,6 +208,330 @@ class MovedBundlesReinstallPruneTest(_PriorManifestWithMovedBundlesCase):
                                   f"warnings={axi.get('warnings')!r}")
         self.assertFalse((self.target_root / CODE_HEALTH_SKILL).exists(),
                          "AC1: the unchanged moved bundle beside it is still removed")
+
+
+# ---------------------------------------------------------------------------
+# §S3 AC4 — the historical definitions removed, backed up
+# ---------------------------------------------------------------------------
+
+#: Two names of the frozen historical set (§S3.1), as data.
+HISTORICAL_FILE = "python-red-agent.md"
+HISTORICAL_LINK = "rust-verify-agent.md"
+#: A third name of the frozen set, for the per-file backup failure case.
+HISTORICAL_OTHER = "rust-green-agent.md"
+#: Names outside the frozen set: never read, moved or removed (§S3.5).
+LEFT_ALONE = ("inbox-analyst.md", "my-own-agent.md", "eda-red-agent.md")
+
+
+class _HistoricalDefinitionsCase(_PruneSandboxCase):
+    """Helpers over the shared installer sandbox for Pi's global agent
+    directory and the per-run backup under ``MODELB_HOME``."""
+
+    def agents_dir(self, agent_dir: Path | None = None) -> Path:
+        return (agent_dir or self.agent_dir) / "agents"
+
+    def write_definition(self, name: str, agent_dir: Path | None = None) -> Path:
+        path = self.agents_dir(agent_dir) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(f"---\nname: {name}\n---\n# hand-made {name}\n".encode())
+        return path
+
+    def tree_state(self, root: Path) -> dict:
+        """Every entry under ``root``: a link by its target, a file by its
+        bytes, a directory as such -- links never followed."""
+        state = {}
+        for dirpath, dirnames, filenames in os.walk(root):
+            for name in dirnames + filenames:
+                path = Path(dirpath) / name
+                rel = str(path.relative_to(root))
+                if path.is_symlink():
+                    state[rel] = ("link", os.readlink(path))
+                elif path.is_dir():
+                    state[rel] = ("dir",)
+                else:
+                    state[rel] = ("file", path.read_bytes())
+        return state
+
+    def backup_entries(self, backup: Path) -> dict[str, Path]:
+        """Each entry of ``backup`` (at any depth, links not followed) by name."""
+        return {name: Path(dirpath) / name
+                for dirpath, _dirs, files in os.walk(backup) for name in files}
+
+    def historical(self, axi, key: str) -> list:
+        return list(axi.get(key) or [])
+
+    def assert_backup_under_modelb_home(self, axi) -> Path:
+        backup = axi.get("historical_backup")
+        if not isinstance(backup, str) or not backup:
+            self.fail(f"§S3.4: the envelope's `historical_backup` names this run's backup "
+                      f"directory; axi={axi!r}")
+        path = Path(backup)
+        self.assertTrue(path.is_dir(), f"§S3.3: the backup directory {backup} exists")
+        self.assertTrue(path.resolve().is_relative_to(self.modelb_home.resolve()),
+                        f"§S3.3: the backup directory {backup} is under MODELB_HOME")
+        self.assertNotEqual(path.resolve(), self.modelb_home.resolve(),
+                            "§S3.3: the backup is a directory of its own under MODELB_HOME")
+        return path
+
+
+class HistoricalDefinitionsRemovedTest(_HistoricalDefinitionsCase):
+    """AC4: with ``PI_CODING_AGENT_DIR`` set explicitly, an installer run
+    removes the historical names with a backup -- the symlink as a link, never
+    its target -- leaves every other name byte-identical and reports both."""
+
+    def setUp(self):
+        super().setUp()
+        self.historical_file = self.write_definition(HISTORICAL_FILE)
+        self.historical_bytes = self.historical_file.read_bytes()
+        self.link_target = self._root / "elsewhere" / HISTORICAL_LINK
+        self.link_target.parent.mkdir(parents=True)
+        self.link_target.write_bytes(b"# the symlink's target, outside the agent directory\n")
+        self.link_target_bytes = self.link_target.read_bytes()
+        self.link = self.agents_dir() / HISTORICAL_LINK
+        self.link.symlink_to(self.link_target)
+        self.left_alone = {name: self.write_definition(name).read_bytes()
+                           for name in LEFT_ALONE}
+
+    def run_install(self):
+        result, axi = self.run_installer("--stacks", "python")
+        self.assert_installed(result, axi)
+        return result, axi
+
+    def test_installer_run_removes_both_historical_names_and_the_symlink_not_its_target(self):
+        self.run_install()
+        self.assertFalse(os.path.lexists(self.historical_file),
+                         f"§S3.3: {HISTORICAL_FILE} is removed")
+        self.assertFalse(os.path.lexists(self.link), f"§S3.3: the symlink {HISTORICAL_LINK} "
+                                                     "is removed as a link")
+        self.assertTrue(self.link_target.is_file(), "§S3.3: the symlink's target is never removed")
+        self.assertEqual(self.link_target.read_bytes(), self.link_target_bytes,
+                         "§S3.3: the symlink's target is unchanged")
+        self.assertTrue(self.agents_dir().is_dir(), "§S3.5: the directory itself is never removed")
+
+    def test_installer_run_leaves_every_other_definition_byte_identical(self):
+        _result, axi = self.run_install()
+        for name, content in self.left_alone.items():
+            with self.subTest(name=name):
+                path = self.agents_dir() / name
+                self.assertTrue(path.is_file(), f"§S3.5: {name} is left in place")
+                self.assertEqual(path.read_bytes(), content, f"§S3.5: {name} is byte-identical")
+                self.assertNotIn(name, self.historical(axi, "historical_removed"))
+        # The run did act on the directory: what is left alone is a choice.
+        self.assertFalse(os.path.lexists(self.historical_file),
+                         f"§S3.3: {HISTORICAL_FILE} beside them is removed")
+
+    def test_installer_run_backs_up_both_names_in_a_new_directory_under_modelb_home(self):
+        _result, axi = self.run_install()
+        backup = self.assert_backup_under_modelb_home(axi)
+        entries = self.backup_entries(backup)
+        for name in (HISTORICAL_FILE, HISTORICAL_LINK):
+            with self.subTest(name=name):
+                self.assertIn(name, entries, f"§S3.3: {name} is in the backup; found "
+                                             f"{sorted(entries)}")
+        self.assertEqual(entries[HISTORICAL_FILE].read_bytes(), self.historical_bytes,
+                         "§S3.3: the backed-up file is the removed one")
+        saved_link = entries[HISTORICAL_LINK]
+        self.assertTrue(saved_link.is_symlink(), "§S3.3: a symlink is backed up as a link")
+        self.assertEqual(os.readlink(saved_link), str(self.link_target),
+                         "§S3.3: the backed-up link points where the removed one did")
+        for name in LEFT_ALONE:
+            with self.subTest(left_alone=name):
+                self.assertNotIn(name, entries, f"§S3.5: {name} is never backed up")
+
+    def test_installer_run_reports_the_removed_names_and_the_backup_directory(self):
+        _result, axi = self.run_install()
+        removed = self.historical(axi, "historical_removed")
+        for name in (HISTORICAL_FILE, HISTORICAL_LINK):
+            with self.subTest(name=name):
+                self.assertIn(name, removed, f"§S3.4: `historical_removed` names {name}; "
+                                             f"axi={axi!r}")
+                self.assertNotIn(name, self.historical(axi, "historical_kept"))
+        self.assertEqual(len(removed), len(set(removed)), "a removed name is listed once")
+        self.assert_backup_under_modelb_home(axi)
+
+    def test_second_run_removes_and_reports_nothing_and_leaves_the_first_backup_unchanged(self):
+        _result, first = self.run_install()
+        backup = self.assert_backup_under_modelb_home(first)
+        backup_state = self.tree_state(backup)
+        left_state = self.tree_state(self.agents_dir())
+        result, second = self.reinstall("--stacks", "python")
+        self.assert_installed(result, second)
+        self.assertEqual(self.historical(second, "historical_removed"), [],
+                         f"§S3.6: a second run removes nothing; axi={second!r}")
+        self.assertEqual(self.historical(second, "historical_kept"), [],
+                         f"§S3.6: a second run keeps nothing; axi={second!r}")
+        self.assertIsNone(second.get("historical_backup"),
+                          f"§S3.6: a second run backs nothing up; axi={second!r}")
+        self.assertEqual(self.tree_state(backup), backup_state,
+                         "§S3.3: no run overwrites an earlier run's backup")
+        self.assertEqual(self.tree_state(self.agents_dir()), left_state,
+                         "§S3.6: the second run leaves the agent directory as it was")
+
+
+class HistoricalDefinitionsAloneInTheDirectoryTest(_HistoricalDefinitionsCase):
+    """§S3.5: the directory itself is never removed, even once emptied."""
+
+    def test_emptied_agent_directory_is_kept(self):
+        definition = self.write_definition(HISTORICAL_FILE)
+        result, axi = self.run_installer("--stacks", "python")
+        self.assert_installed(result, axi)
+        self.assertFalse(os.path.lexists(definition), f"§S3.3: {HISTORICAL_FILE} is removed")
+        self.assertTrue(self.agents_dir().is_dir(), "§S3.5: the emptied directory is kept")
+
+
+class HistoricalDefinitionsHomeRuleTest(_HistoricalDefinitionsCase):
+    """AC4 and the user's ruling 5: with ``PI_CODING_AGENT_DIR`` unset the
+    step acts on ``~/.pi/agent/agents/`` only when the target root is the home
+    directory."""
+
+    def setUp(self):
+        super().setUp()
+        self.home_agent_dir = make_provisioned_agent_dir(self.home / ".pi" / "agent")
+        self.definition = self.write_definition(HISTORICAL_FILE, self.home_agent_dir)
+        self.definition_bytes = self.definition.read_bytes()
+
+    def run_with_agent_dir_unset(self, target_root: Path):
+        env = self.env()
+        env.pop(AGENT_DIR_ENV, None)
+        result = subprocess.run(
+            [sys.executable, "-m", "modelb_axi", "--yes", "--harnesses", "pi",
+             "--modelb-home", str(self.modelb_home), "--target-root", str(target_root),
+             "--stacks", "python"],
+            capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL,
+            env=env, cwd=str(self.cwd),
+        )
+        axi = _decode(result.stdout)
+        self.assert_installed(result, axi)
+        return result, axi
+
+    def test_other_target_root_with_agent_dir_unset_touches_no_agent_directory(self):
+        _result, axi = self.run_with_agent_dir_unset(self.target_root)
+        self.assertTrue(self.definition.is_file(),
+                        "ruling 5: a non-home target root never reaches ~/.pi/agent/agents/")
+        self.assertEqual(self.definition.read_bytes(), self.definition_bytes)
+        self.assertEqual(self.historical(axi, "historical_removed"), [], f"axi={axi!r}")
+        self.assertEqual(self.historical(axi, "historical_kept"), [], f"axi={axi!r}")
+        self.assertIsNone(axi.get("historical_backup"), f"axi={axi!r}")
+
+    def test_home_target_root_with_agent_dir_unset_removes_and_backs_up_the_definition(self):
+        _result, axi = self.run_with_agent_dir_unset(self.home)
+        self.assertFalse(os.path.lexists(self.definition),
+                         "ruling 5: the home target root removes from ~/.pi/agent/agents/")
+        self.assertIn(HISTORICAL_FILE, self.historical(axi, "historical_removed"),
+                      f"§S3.4: axi={axi!r}")
+        backup = self.assert_backup_under_modelb_home(axi)
+        entries = self.backup_entries(backup)
+        self.assertIn(HISTORICAL_FILE, entries, "§S3.3: the removed file is backed up")
+        self.assertEqual(entries[HISTORICAL_FILE].read_bytes(), self.definition_bytes)
+
+
+class HistoricalDefinitionsMissingAgentDirectoryTest(_HistoricalDefinitionsCase):
+    """AC4: a missing agent directory means nothing to remove -- the run
+    succeeds, creates no ``agents/`` and warns nothing about it."""
+
+    def test_missing_agent_directory_is_neither_created_nor_warned_about(self):
+        self.assertFalse(self.agents_dir().exists(), "fixture: no agents/ directory")
+        result, axi = self.run_installer("--stacks", "python")
+        self.assert_installed(result, axi)
+        self.assertFalse(os.path.lexists(self.agents_dir()),
+                         "§S3.2: the agent directory is never created")
+        self.assertEqual(self.warnings_naming(axi, str(self.agent_dir)), [],
+                         "§S3.2: a missing agent directory is not warned about")
+        self.assertEqual(self.historical(axi, "historical_removed"), [], f"axi={axi!r}")
+        self.assertIsNone(axi.get("historical_backup"), f"axi={axi!r}")
+
+
+@unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0,
+                 "root reads a mode-000 file, so its backup cannot be made to fail")
+class HistoricalDefinitionBackupFailureTest(_HistoricalDefinitionsCase):
+    """AC4: a file that cannot be backed up (unreadable, mode 000) is kept,
+    with a warning naming it; ``ok`` and the exit code are unchanged."""
+
+    def setUp(self):
+        super().setUp()
+        self.unreadable = self.write_definition(HISTORICAL_FILE)
+        self.unreadable.chmod(0)
+        self.addCleanup(self.unreadable.chmod, 0o644)
+        self.other = self.write_definition(HISTORICAL_OTHER)
+
+    def test_unbackupable_file_is_kept_with_a_warning_and_the_run_succeeds(self):
+        result, axi = self.run_installer("--stacks", "python")
+        self.assert_installed(result, axi)
+        self.assertIs(axi.get("ok"), True, f"§S3.3: ok is unchanged; axi={axi!r}")
+        self.assertTrue(os.path.lexists(self.unreadable),
+                        f"§S3.3: {HISTORICAL_FILE}, which cannot be backed up, is kept")
+        self.assertIn(HISTORICAL_FILE, self.historical(axi, "historical_kept"),
+                      f"§S3.4: `historical_kept` names it; axi={axi!r}")
+        self.assertNotIn(HISTORICAL_FILE, self.historical(axi, "historical_removed"))
+        self.assertTrue(self.warnings_naming(axi, HISTORICAL_FILE),
+                        f"§S3.3: a warning names the kept file; "
+                        f"warnings={axi.get('warnings')!r}")
+
+    def test_unbackupable_file_does_not_stop_the_next_name_being_removed(self):
+        result, axi = self.run_installer("--stacks", "python")
+        self.assert_installed(result, axi)
+        self.assertFalse(os.path.lexists(self.other),
+                         f"§S3.3: {HISTORICAL_OTHER}, which can be backed up, is removed")
+        self.assertIn(HISTORICAL_OTHER, self.historical(axi, "historical_removed"),
+                      f"axi={axi!r}")
+        entries = self.backup_entries(self.assert_backup_under_modelb_home(axi))
+        self.assertIn(HISTORICAL_OTHER, entries)
+
+
+class HistoricalDefinitionsScaffoldModeTest(_HistoricalDefinitionsCase):
+    """AC4 and §S3.7: a plain run over an existing ``install.toml`` (scaffold
+    mode) reports a historical definition still present, with the
+    ``--reinstall`` re-run, and removes nothing."""
+
+    def setUp(self):
+        super().setUp()
+        self.install("--stacks", "python")
+        self.definition = self.write_definition(HISTORICAL_FILE)
+        self.definition_bytes = self.definition.read_bytes()
+
+    def test_plain_run_reports_the_historical_definition_with_the_reinstall_re_run(self):
+        result, axi = self.run_bare()
+        self.assertEqual(result.returncode, 0, f"stderr={result.stderr!r}")
+        self.assertEqual(axi.get("outcome"), "already_installed", f"axi={axi!r}")
+        self.assertIn(HISTORICAL_FILE, json.dumps(axi),
+                      f"§S3.7: the envelope reports the definition still present; axi={axi!r}")
+        reported = [ln for ln in [*result.stderr.splitlines(), *axi.get("warnings", [])]
+                    if "--reinstall" in ln]
+        self.assertTrue(reported, f"§S3.7: the report names the `--reinstall` re-run; "
+                                  f"stderr={result.stderr!r}")
+
+    def test_plain_run_removes_nothing_and_backs_nothing_up(self):
+        before = self.tree_state(self.modelb_home)
+        self.run_bare()
+        self.assertTrue(self.definition.is_file(), "§S3.7: a plain run only reports")
+        self.assertEqual(self.definition.read_bytes(), self.definition_bytes)
+        self.assertEqual(self.tree_state(self.modelb_home), before,
+                         "§S3.7: a plain run writes no backup under MODELB_HOME")
+
+
+class HistoricalDefinitionsInteractivePlanTest(_HistoricalDefinitionsCase):
+    """§S3.4: the interactive installer's plan, shown before the proceed
+    prompt, names the file it will remove."""
+
+    def test_plan_before_the_proceed_prompt_names_the_file_it_will_remove(self):
+        self.write_definition(HISTORICAL_FILE)
+        env = {
+            "HOME": str(self.home),
+            "PATH": str(self.bin_dir),
+            AGENT_DIR_ENV: str(self.agent_dir),
+            "MODELB_HOME": str(self.modelb_home),
+            "XDG_DATA_HOME": str(self.xdg_data_home),
+        }
+        argv = ["--harnesses", "pi", "--modelb-home", str(self.modelb_home),
+                "--target-root", str(self.target_root), "--stacks", "python"]
+        result = run_installer_interactive(argv, env, make_responder([]))
+        prompts = [chunk for chunk, _answer in result.reads
+                   if PROCEED_PROMPT in last_line(chunk)]
+        self.assertEqual(len(prompts), 1, f"the proceed prompt is shown once; "
+                                          f"reads={result.reads!r}")
+        self.assertIn(HISTORICAL_FILE, prompts[0],
+                      f"§S3.4: the plan shown before the prompt names the file; "
+                      f"shown={prompts[0]!r}")
 
 
 if __name__ == "__main__":
