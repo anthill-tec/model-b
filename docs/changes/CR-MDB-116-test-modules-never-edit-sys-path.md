@@ -1,9 +1,19 @@
 # CR-MDB-116 — Model B's own test modules never edit `sys.path` (Crucible 0.4.0's python tier dispatch)
 
-**Status:** PENDING — **SEED, not the finished spec** (filed 2026-11-30 by the user's ruling at CR-MDB-108's gap
-analysis: CR-MDB-108's scope item 2, Model B's own suite conforming to Crucible's #1619 A3, split out of it).
-Gap analysis and the spec happen in order when this CR starts. Pre-review: none due unless gap analysis finds a
-trigger.
+**Status:** VOIDED 2026-12-07 → a chore, by the user's ruling at its gap analysis.
+
+- **Why a chore:** the work touches only `tests/`, and PRD D6 (2026-11-27) says a standalone refactor of
+  existing tests is a chore. It is done on develop by the python red agent with a chore brief, under the
+  `test(chore)` scope.
+- **Gap analysis measured six modules, not eight:**
+  - `test_ambient_manifest_discovery`, `test_ambient_status_contract`, `test_hooks`, `test_installer_assets`,
+    `test_toon_codec` and `test_worktree_flow_dbless` each insert the repository root. The client's working
+    directory already puts that on `sys.path`, so each edit is redundant.
+  - In `test_suite_hermeticity` and `test_tooling_detachment`, `sys.path` appears only in fixture text or in
+    a program a separate interpreter runs, so they stay. So does the interpreter stub in `tests/_helpers.py`.
+
+Filed 2026-11-30 as a seed by the user's ruling at CR-MDB-108's gap analysis: CR-MDB-108's scope item 2, Model
+B's own suite conforming to Crucible's #1619 A3, split out of it.
 **Type:** refactor (Model B's own test suite)
 **Priority:** P2 — release 1.0.0, wave 2, right after CR-MDB-108 (board-authoritative: read `queue`).
 **Depends on:** CR-MDB-108 (it states the rule in the python stack's material).
