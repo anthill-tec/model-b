@@ -3,14 +3,16 @@
 **Status:** PENDING — spec drafted 2026-12-07 from the gap analysis (filed 2026-11-11 by the user's rulings,
 DN-multi-harness-deploy-model §D27, the second 2026-11-11 ruling; widened 2026-11-27 by the user: reads outside
 the project folder; amended 2026-12-07 by the user's rulings on the permission investigation, §D27: the reads
-outside the project use the built-in tools, and this CR runs next, before CR-MDB-117). Pre-review: due — the gap
-analysis needed the user's rulings (2026-12-07), and the CR touches a contract (`contracts/lean-ctx.md`).
-**Type:** feature (the generated permission policy, the scaffolded `AGENTS.md`, the generated agent definitions)
+outside the project use the built-in tools, and this CR runs next, before CR-MDB-117). Pre-review: ran — the gap
+analysis needed the user's rulings (2026-12-07), and the CR touches a contract (`contracts/lean-ctx.md`); it ran
+2026-12-07 (`CR-MDB-105-SPEC-REVIEW`), and its findings P1–P8 were folded the same day, with the user's rulings on
+P3 and P8.
+**Type:** feature (the generated permission policy, the scaffolded `AGENTS.md`, the install guide)
 **Priority:** P1 — release 1.0.0, wave 2, next (user 2026-12-07; board-authoritative: read `queue`).
 **Depends on:** none on the board.
 **Labels:** permission-policy, pi, sol-pi, mcp, codemode, lean-ctx
 **Points:** 5 (filed 5; re-scored 5 at gap analysis 2026-12-07: two fixed tool tuples, the read map, one rule
-sentence rendered in three places, and their guards).
+sentence in three places, the install guide and its copy, and their guards).
 **Design reference:** DN-multi-harness-deploy-model §D27 (with its 2026-11-27 and 2026-12-07 amendments),
 §D24 (tools from requirement rows), §D28 (SoL-Pi), §D26 and PRD D6 (2026-12-06: tests test features, never
 guard); CR-MDB-095 §S1; CR-MDB-089; CR-MDB-098 item 3.
@@ -44,7 +46,9 @@ the extension's review log (`~/.pi/agent/extensions/pi-permission-system/logs/`)
 - **A folder pattern does not match the folder itself.** A `<folder>/*` rule allows the folder's contents
   only; a search rooted at `/tmp` or at `~/.crucible` asked (configuration.md § `external_directory`). The
   policy allows `~/.agents/*`, `~/.crucible/*`, `~/.pi/agent/*`, `/tmp/*` and, for a bun-installed Pi,
-  `~/.bun/install/*`. It does not allow `~/.pi-lens`, which §D27's 2026-11-27 amendment names.
+  `~/.bun/install/*`. It does not allow `~/.pi-lens`, which §D27's 2026-11-27 amendment names, nor lean-ctx's
+  archive folder (`~/.local/share/lean-ctx/archives`), whose files the built-in `read` opened, asking each time,
+  from 2026-10-06 to 2026-12-06.
 - **lean-ctx's tools are checked in both directions.**
   - The extension decides direction by the tool:
     - `read`, `grep`, `find` and `ls` consult `external_directory_read` only;
@@ -54,14 +58,26 @@ the extension's review log (`~/.pi/agent/extensions/pi-permission-system/logs/`)
   - The configuration has no way to declare an extension tool's direction.
   - Pi does carry tool annotations, including `readOnlyHint` (`docs/extensions.md` § Tool Exposure). The
     extension does not read them, and pi-lean-ctx does not declare them.
+- **lean-ctx's shell is not path-checked at all** (pre-review P3).
+  - The extension checks a path only through a tool's top-level `path` argument.
+  - It checks a shell-like extension tool as a shell only when its `shellTools` setting names that tool, and
+    nothing names `ctx_shell`.
+  - The log holds no path check of `ctx_shell` in over 20,000 records.
+  - So `ctx_shell`, allowed by name, reads and writes outside the project unchecked.
+- **The agent definitions already carry the rule.** Every role template opens with "Reading outside the
+  repository (NON-NEGOTIABLE) … use the built-in `read`, `grep`, `find` or `ls`, never a `ctx_*` tool"
+  (`generator/templates/*.md.tmpl`, CR-MDB-025). The orchestrator's material, the scaffolded `AGENTS.md`, does
+  not.
 - **Model B's own rendered policy was stale.** It was not re-rendered after CR-MDB-095. It was re-rendered on
   2026-12-07 and left uncommitted under the CR-MDB-094 rule.
 
 **The user's rulings, 2026-12-07 (§D27):**
 
 - The workflow reads outside the project with the built-in `read` and `grep`. Writing outside the project
-  stays on ask for every tool.
-- Model B asks the upstream projects for a per-tool direction.
+  stays on ask for every file tool.
+- Model B asks pi-permission-system for a way to declare a tool's direction in the policy (P8: one request,
+  config-side).
+- `ctx_shell`'s missing path check is stated as a known gap, and a follow-up CR measures gating it (P3).
 - This CR runs next.
 
 ## Scope
@@ -84,35 +100,39 @@ the extension's review log (`~/.pi/agent/extensions/pi-permission-system/logs/`)
 
 1. **`external_directory_read` allows each folder Model B's tools read, both the folder itself and its
    contents** (`<folder>` and `<folder>/*`):
-   - `~/.agents`, `~/.crucible`, `~/.pi/agent`, `~/.pi-lens` and `/tmp`;
+   - `~/.agents`, `~/.crucible`, `~/.pi/agent`, `~/.pi-lens`, `~/.local/share/lean-ctx/archives` and `/tmp`;
    - `~/.bun/install`, only for a bun-installed Pi, as today.
 2. **Writing stays as it is.** `external_directory_write` stays `{"*": "ask", "/tmp/*": "allow"}`. The policy
    adds no bare `external_directory`, `path` or `path_write` key, since those would widen the write direction.
-3. **The rule, stated where the tool preference is stated:**
+3. **The rule, stated where the orchestrator's tool preference is stated:**
    > Outside the project folder, read with the built-in `read`, `grep`, `find` and `ls`. The permission policy
-   > lets lean-ctx's tools read outside the project only where writing is allowed too: pi-permission-system
-   > checks an extension tool in both directions.
+   > lets lean-ctx's file tools read outside the project only where writing is allowed too: pi-permission-system
+   > checks an extension tool in both directions. lean-ctx's shell is not path-checked (a known gap).
 
    It is stated in:
-   - the lean-ctx section of the scaffolded `AGENTS.md` (`_render_lean_ctx_section`);
-   - the lean variant of the agent definitions' tool-discipline line (`generator/templates/builtin-tools.toml`),
-     so every generated agent definition carries it. They are re-rendered with `generator/build.py`, and
-     Model B's tracked `.pi/agents/python-*` copies are kept byte-identical (the orchestrator's minor
-     correction, PRD D6 2026-12-06; the byte-identity checks read them);
+   - the lean-ctx section of the scaffolded `AGENTS.md` (`_render_lean_ctx_section`), as its own bullet after
+     the reach-tools bullet. The tool-form and reach bullets stay adjacent, because
+     `tests/test_project_tools_setup.py` expects them together;
    - Model B's own `AGENTS.md` (§ Runtime/Tooling Preferences);
    - `contracts/lean-ctx.md` (§ Preference order, item 1).
 
-### §S3 — Upstream requests
+   The agent definitions are not touched: their templates already state it (CR-MDB-025).
+4. **The install guide and its copy follow the policy.** `docs/install-guide.md` (the trusted-project
+   section, which lists what the policy allows and which outside folders it reads) and `pi-package/README.md`,
+   which copies it, are updated as CR-MDB-089 updated them.
 
-The direction gap is closed upstream, not in Model B. The orchestrator drafts two requests, and the user
-approves each before it is filed:
+### §S3 — The upstream request
 
-- **pi-permission-system** (gotgenes/pi-packages): let an extension tool's `readOnlyHint` annotation (Pi's
-  tool exposure) give it the read direction.
-- **lean-ctx** (pi-lean-ctx): declare `readOnlyHint` on its read-only tools (`ctx_read`, `ctx_grep`,
-  `ctx_find`, `ctx_ls`, `ctx_search`, `ctx_tree` and the rest).
+The direction gap is closed upstream, not in Model B. The orchestrator drafts one request to
+pi-permission-system (gotgenes/pi-packages): a way to declare a tool's direction in the policy, in the spirit of
+`commandEffects` (for example `toolEffects: {"ctx_read": "read"}`), naming Pi's `readOnlyHint` annotation as an
+alternative. The user approves it before it is filed.
 
-When both land, a later CR may drop the built-in-read rule. This CR does not.
+- **Filed:** a develop chore records its link in §D27.
+- **Declined or deferred by the user:** the chore records that instead.
+
+Either way, the built-in-read rule stands. A later CR may let the policy declare lean-ctx's read tools once the
+extension supports it. This CR does not.
 
 ### §S4 — Already done
 
@@ -130,19 +150,36 @@ When both land, a later CR may drop the built-in-read rule. This CR does not.
   - `sandesh_archive`, `sandesh_unarchive`, `ast_grep_replace`, `lsp_navigation` and `lens_diagnostic_mark`
     are still absent, so they ask.
 - **AC3 (§S2.1).** `external_directory_read` allows each of `~/.agents`, `~/.crucible`, `~/.pi/agent`,
-  `~/.pi-lens` and `/tmp`, both the folder and `<folder>/*`.
+  `~/.pi-lens`, `~/.local/share/lean-ctx/archives` and `/tmp`, both the folder and `<folder>/*`.
   - It allows `~/.bun/install` and `~/.bun/install/*` only when `pi` resolves under `~/.bun/install`.
   - Its fallback is `ask`, and it allows no over-broad pattern (the existing set: `*`, `~`, `~/*`, `/`, …).
 - **AC4 (§S2.2).** `external_directory_write` is `{"*": "ask", "/tmp/*": "allow"}`, and the permission map
   allows no bare `external_directory`, `path` or `path_write` key.
-- **AC5 (§S2.3) — reviewed, not tested** (PRD D6 2026-12-06: no prose guard). The rule is stated in each place
-  §S2.3 lists. `generator/build.py --check` is clean, and Model B's `.pi/agents/python-*` copies match the
-  re-rendered definitions byte for byte.
-- **AC6 (§S3) — reviewed, not tested.** Both requests are drafted and put to the user before the merge
-  sign-off. Each is filed only on the user's approval, and its link is recorded in §D27.
+- **AC5 (§S2.3, §S2.4) — reviewed, not tested** (PRD D6 2026-12-06: no prose guard).
+  - The rule is stated in each place §S2.3 lists.
+  - The install guide and `pi-package/README.md` list the tools and folders AC1 and AC3 add.
+  - The install guide's own module still passes.
+- **AC6 (§S3) — the orchestrator's check at the merge sign-off, not VERIFY's.** The request is drafted and
+  put to the user. Filing, declining or deferring it is recorded in §D27 by a develop chore.
 
-**Test shape (PRD D6, 2026-12-06):** AC1–AC4 are tested through `render_policy` and `init`'s rendered file. A
-test asserts the presence or absence of the keys each AC names, and never the exact key set.
+**Test shape (user, 2026-12-07, at gap analysis; PRD D6, 2026-12-06):**
+
+- AC1–AC4 are tested through `render_policy` and `init`'s rendered file.
+- A test asserts the presence or absence of the keys each AC names, and never the exact key set. No test loads
+  the installed pi-permission-system.
+- RED loosens the two existing exact-set tests to presence checks rather than adding the new names to their
+  sets: `test_policy_allows_exactly_the_workflow_tools_and_skill` and
+  `test_the_allow_set_is_the_lean_ctx_absent_set_with_the_fourteen`. The fixtures built from
+  `expected_allow_tools()` keep working.
+
+**The live check (orchestrator, reviewed).** After GREEN, the orchestrator re-renders Model B's own policy and
+starts a new session. It uses the seven tools of AC1 and the built-in `read`, `grep`, `find` and `ls` on each
+§S2.1 folder, then reads that session's review log.
+
+- **Pass:** no `permission_request.waiting` entry for any of them.
+- **Expected asks, by design:** `ctx_*` file tools outside the project, and `bash`.
+
+The result goes into the merge sign-off.
 
 ## Non-goals
 
@@ -152,6 +189,11 @@ test asserts the presence or absence of the keys each AC names, and never the ex
 - The machine-local `config.local.json` and Model B's own scratch folders (`~/.cache/mdb-clean`): the
   user's file, not the generated policy.
 - Removing the 2026-11-27 rule that lean-ctx's tools are not let write outside the project: it stands.
+- Gating `ctx_shell` (pre-review P3, user 2026-12-07): stated here as a known gap. The follow-up CR,
+  CR-MDB-121, measures a `shellTools` entry and what it would prompt.
+- `~/.pi/agent/*` lets the agent read Pi's `auth.json` and the global policy, and a non-default
+  `PI_CODING_AGENT_DIR` is not covered (pre-review N4). These already exist and are not widened here beyond
+  the folder entry.
 
 ## Cycle plan
 
@@ -159,8 +201,8 @@ test asserts the presence or absence of the keys each AC names, and never the ex
 | --- | --- | --- | --- |
 | 1 | The tools (§S1) | red-green | AC1, AC2 |
 | 2 | Reads outside the project (§S2) | red-green | AC3, AC4; AC5 at GREEN |
-| 3 | Verify | verify | AC1–AC6 |
+| 3 | Verify | verify | AC1–AC5 |
 
-The re-renders (`generator/build.py build`, the `.pi/agents/python-*` copies) are cycle 2's GREEN. There are no
-line-number citations into the touched files (`permission_policy.py`, `scaffold.py`, `builtin-tools.toml`,
-`contracts/lean-ctx.md`), so nothing is re-pinned.
+No generated agent definition changes, so nothing is re-rendered. The touched files (`permission_policy.py`,
+`scaffold.py`, `contracts/lean-ctx.md` and the install guide) have no line-number citations into them, so
+nothing is re-pinned. AC6 is the orchestrator's, at the sign-off.

@@ -1409,6 +1409,16 @@ What the user ruled:
 - **Order:** CR-MDB-105 runs next, before CR-MDB-117.
 - **Model B's own policy** was re-rendered the same day. It is left uncommitted under the CR-MDB-094 rule.
 
+**Further rulings the same day, on CR-MDB-105's spec pre-review (P3, P8):**
+
+- **The upstream request is one, and config-side.** pi-permission-system is asked for a policy declaration of a
+  tool's direction, in the spirit of its `commandEffects` (`toolEffects`), with Pi's unverified `readOnlyHint`
+  named as an alternative. Nothing is asked of lean-ctx.
+- **lean-ctx's shell is not path-checked, a known gap.** The extension checks a shell-like extension tool as a
+  shell only when its `shellTools` setting names it, and no policy names `ctx_shell`. So "for every tool"
+  above holds for the file tools only. CR-MDB-105 states the gap, and CR-MDB-121 measures a `shellTools` entry
+  for `ctx_shell` and what it would prompt.
+
 ### D28 — SoL-Pi is a Model B prerequisite, reached through its installed entry point
 
 **User rulings 2026-11-04.** SoL-Pi (Pi's context and tool-efficiency extensions; upstream NVlabs/SoL-Pi,
