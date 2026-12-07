@@ -44,6 +44,11 @@ from modelb_axi.harness import (
     parse_harnesses,
     select_harnesses,
 )
+from modelb_axi.historical import (
+    historical_agents_dir,
+    present_definitions,
+    remove_definitions,
+)
 from modelb_axi.preflight import interpreter_rejection, run_preflight
 from modelb_axi.requirements import requirement
 from modelb_axi.scaffold import (
@@ -466,6 +471,12 @@ def _deploy_stage(
     config write, what the prior manifest records and the new one does not
     is pruned (:func:`_prune_stage`); ``report`` gains ``removed`` and
     ``kept``. A prune failure is a deploy failure (no install.toml).
+
+    CR-MDB-120 \u00a7S3: after the prune and before the config write, the
+    historical agent definitions are backed up and removed
+    (``historical.remove_definitions``); ``report`` gains
+    ``historical_removed``, ``historical_kept`` and ``historical_backup``.
+    A name that cannot be backed up is kept with a warning, never a failure.
     """
     if warnings is None:
         warnings = []
@@ -493,6 +504,13 @@ def _deploy_stage(
     except DeployError as exc:
         _warn(str(exc), warnings, level="error")
         return 1
+    # CR-MDB-120 §S3: after the deploy and the prune, before install.toml.
+    historical = remove_definitions(
+        historical_agents_dir(target_root), home, lambda msg: _warn(msg, warnings),
+    )
+    for name in historical["historical_removed"]:
+        _say(f"  removed the historical agent definition {name} "
+             f"(backed up to {historical['historical_backup']})")
     for rel in skipped:
         _warn(
             f"skipping hand-modified managed file {rel} (hash mismatch; "
@@ -545,6 +563,7 @@ def _deploy_stage(
             unmanaged=list(unmanaged),
             removed=list(removed),
             kept=list(kept),
+            **historical,
         )
     return 0
 
@@ -649,6 +668,7 @@ def _run_installer_flow(
             _warn(str(exc), warnings, level="error")
             _emit_install_envelope("harness_rejected", False, warnings, fields)
             return 1
+    _say_historical_plan(target_root)
     if not _confirm("Proceed with installation?", interactive):
         _say("modelb-axi: installer flow aborted by user")
         _emit_install_envelope("aborted", False, warnings, fields)
@@ -710,6 +730,22 @@ def _run_installer_flow(
     _say("modelb-axi: installer flow complete")
     _emit_install_envelope("installed", True, warnings, fields)
     return 0
+
+
+def _say_historical_plan(target_root: Path | None) -> None:
+    """CR-MDB-120 \u00a7S3.4: the plan, shown before the proceed prompt, names
+    each historical agent definition the run will back up and remove. Nothing
+    is shown when there is none, or when no deploy will run."""
+    if target_root is None:
+        return
+    agents_dir = historical_agents_dir(target_root)
+    present = present_definitions(agents_dir)
+    if not present:
+        return
+    _say(f"  historical agent definitions to remove from {agents_dir} "
+         "(each backed up under MODELB_HOME first):")
+    for name in present:
+        _say(f"    {name}")
 
 
 def _run_scaffold_mode(home: Path) -> int:
@@ -784,6 +820,11 @@ def _freshness_fields(home: Path, warnings: list[str]) -> dict:
     if found["kept"]:
         _say(f"    kept: no longer deployed, and left because it was edited \u2014 restore or "
              f"delete it, then re-run `{rerun}`")
+    # CR-MDB-120 \u00a7S3.7: report the historical definitions still present; remove nothing.
+    historical = present_definitions(historical_agents_dir(Path(target_root)))
+    if historical:
+        _say(f"    historical: {len(historical)} historical agent definitions remain \u2014 "
+             f"re-run `{rerun}` to back them up and remove them")
     rejection = interpreter_rejection(python) if python is not None else None
     if rejection is not None:
         # CR-MDB-064 §S3: the deployed scripts' shebangs name it, so a
@@ -795,8 +836,10 @@ def _freshness_fields(home: Path, warnings: list[str]) -> dict:
             warnings,
         )
     # CR-MDB-063 §S5: a rejected recorded interpreter alone makes it outdated.
-    outdated = any(found.values()) or rejection is not None
+    outdated = any(found.values()) or bool(historical) or rejection is not None
     fields = {"freshness": "outdated" if outdated else "current", **found}
+    if historical:
+        fields["historical"] = historical
     if rejection is not None:
         fields["interpreter"] = {"path": python, "reason": rejection}
     return fields
