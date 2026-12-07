@@ -22,8 +22,8 @@ Class map — one class per acceptance criterion:
   ``init --harnesses pi`` produces (NO installer run); a ``.agents/skills/<name>/`` placeholder
   resolves to each skill ``init`` rendered (MIGRATED, CR-MDB-060 §S4.1: was the
   ``<stack>-stack`` path form, resolved by stack).
-- ``IdentityFromRegistryTest`` — ``SANDESH_PROJECT`` / ``ORCHESTRATOR_LABEL`` /
-  ``track<N>-<PROJECT_TOKEN>`` / ``PROJECT_STACKS``; every ``sandesh`` example passes
+- ``IdentityFromRegistryTest`` — ``SANDESH_PROJECT`` / ``PROJECT_STACKS`` (the
+  ``WORKFLOW_ORCHESTRATOR`` own-run-id prose guard removed at CR-MDB-118 §S4); every ``sandesh`` example passes
   ``--project`` built from ``SANDESH_PROJECT``; no ``python-crucible.py`` for every project;
   no literal ``vidushi`` id; every key named is declared in the schema (its loader).
 - ``RegistryFallbackTest`` — no registry / missing key → ``AGENTS.md`` → ask once; the Fallback
@@ -683,13 +683,6 @@ class IdentityFromRegistryTest(unittest.TestCase):
         bad = "Casing: `Mainline - <Project>` and `Track <N> - <Project>`."
         self.assertEqual(address_findings(bad, "Mainline"), ["Mainline - <Project>"])
         self.assertEqual(address_findings("no address", "Track"), ["none"])
-
-    def test_own_run_id_is_orchestrator_label_and_a_tracks_is_track_n_project_token(self):
-        for name in SKILLS:
-            with self.subTest(skill=name):
-                text = _skill_text(name)
-                self.assertIn("ORCHESTRATOR_LABEL", text)
-                self.assertIn("track<n>-<project_token>", normalise(text))
 
     def test_crucible_client_is_the_stack_client_from_project_stacks(self):
         # Migrated at CR-MDB-041 C3 (F1/F7): the client is resolved through Crucible's manifest,

@@ -402,10 +402,22 @@ RELEASE_FILES: tuple[str, ...] = (
 RELEASE_TARGETS_KEY = "RELEASE_TARGETS"
 
 
-def _orchestrator_label(mode: str, token: str) -> str:
-    """Mode-aware orchestrator label (§S3.1): ``vidushi-<token>`` solo,
-    ``Mainline-<token>`` multi."""
+#: The registry key naming the session's orchestrator, which every
+#: orchestrator uses in every client and Sandesh call (CR-MDB-118 §S1).
+ORCHESTRATOR_KEY = "WORKFLOW_ORCHESTRATOR"
+
+
+def _workflow_orchestrator(mode: str, token: str) -> str:
+    """Derive rule: the mode-aware ``WORKFLOW_ORCHESTRATOR`` value (§S3.1;
+    CR-MDB-118 §S1.1): ``vidushi-<token>`` solo, ``Mainline-<token>`` multi."""
     return f"vidushi-{token}" if mode == "solo" else f"Mainline-{token}"
+
+
+def _track_launch(token: str, sandesh_project: str) -> str:
+    """The Track launch command (CR-MDB-118 §S1.2): it sets the Track's
+    orchestrator, ``track<N>-<token>``, beside its Sandesh address."""
+    return (f"`env {ORCHESTRATOR_KEY}=track<N>-{token} "
+            f'SANDESH_ADDRESS="Track <N> - {sandesh_project}" pi`')
 
 
 # --- CR-MDB-043 §S1/§S2: the project-settings schema -----------------------
@@ -436,7 +448,7 @@ def _sandesh_address(sandesh_project: str) -> str:
 #: Named derive rules a schema entry's ``rule`` refers to; each takes the
 #: entry's ``inputs`` values positionally (CR-MDB-043 §S2).
 DERIVE_RULES: dict = {
-    "orchestrator_label": _orchestrator_label,
+    "workflow_orchestrator": _workflow_orchestrator,
     "remove_whitespace": _remove_whitespace,
     "knowledge_category": _knowledge_category,
     "sandesh_address": _sandesh_address,
@@ -795,12 +807,12 @@ def _remediation_first(tools: dict, rid: str, label: str) -> str:
 
 
 def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = None,
-                          label: str = "", stacks: tuple[str, ...] | list[str] = (),
+                          token: str = "", stacks: tuple[str, ...] | list[str] = (),
                           release_setup: tuple[str, ...] | list[str] = ()) -> str:
     """The root ``AGENTS.md``'s ``## Setup`` section (CR-MDB-048 §S2): the
     setup tasks the retired queue README carried, as they stood — the dated
     scaffold line, the manual Crucible registration (registrations are
-    manual in scaffold v1), in multi mode the Sandesh and direnv task naming
+    manual in scaffold v1), in multi mode the Sandesh task naming
     the project's Sandesh id and Mainline address from ``SANDESH_PROJECT``
     (CR-MDB-043 §S2, CR-MDB-047), and the ``REPO_OWNER`` check. Where
     ``tools`` records Sandesh or Crucible absent, its setup task names the
@@ -808,10 +820,16 @@ def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = 
 
     CR-MDB-057 §S3: directly after the Crucible registration task (and
     before the Sandesh task in multi mode), the ``project-meta`` task —
-    register the orchestrator ``label`` (:func:`_orchestrator_label`) as
-    ``ORCHESTRATOR``, then mirror the root ``.env``'s keys but
+    register the orchestrator, ``"$WORKFLOW_ORCHESTRATOR"`` (CR-MDB-118
+    §S1.2), as ``ORCHESTRATOR``, then mirror the root ``.env``'s keys but
     ``CRUCIBLE_PROJECT_KEY`` with ``project-meta --set``, re-run whenever
     ``.env`` changes; Crucible's remediation first when it is absent.
+
+    CR-MDB-118 §S1.2 (ruling 5): in every mode, after the ``project-meta``
+    task, the direnv task — install direnv and its shell hook, then
+    ``direnv allow`` in each directory with an ``.envrc``. The multi-mode
+    Sandesh task's Track launch (:func:`_track_launch`) sets the Track's
+    ``WORKFLOW_ORCHESTRATOR`` beside its ``SANDESH_ADDRESS``.
 
     CR-MDB-063 §S4: when ``stacks`` include ``python``, one unchecked task
     to create the python test interpreter, after the ``project-meta`` task
@@ -823,23 +841,27 @@ def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = 
     unchecked task, after the python task, before the ``REPO_OWNER`` check."""
     today = datetime.date.today().isoformat()
     tools = tools or {}
+    orchestrator = f'"${ORCHESTRATOR_KEY}"'
     project_meta_task = (
         f"- [ ] {_remediation_first(tools, 'crucible', 'Crucible')}"
         "Once the key is filled, register the orchestrator "
-        f"(`register --agent {label} --role ORCHESTRATOR`), then mirror the root "
+        f"(`register --agent {orchestrator} --role ORCHESTRATOR`), then mirror the root "
         "`.env`'s keys, except `CRUCIBLE_PROJECT_KEY`, with "
-        f"`project-meta --set KEY=VALUE … --agent {label}`; re-run it whenever "
+        f"`project-meta --set KEY=VALUE … --agent {orchestrator}`; re-run it whenever "
         "`.env` changes\n"
+    )
+    direnv_task = (
+        "- [ ] Install direnv and its shell hook (`direnv hook fish | source`, or "
+        '`eval "$(direnv hook bash)"`), then run `direnv allow` in each '
+        "directory with an `.envrc` (it loads `.env`, exporting "
+        f"`{ORCHESTRATOR_KEY}` and `SANDESH_ADDRESS`)\n"
     )
     sandesh_task = (
         f"- [ ] {_remediation_first(tools, 'sandesh', 'Sandesh')}"
         f"Sandesh setup + register (`{sandesh_project}`, "
         f"`Mainline - {sandesh_project}`) — "
-        "manual step (registrations are manual in scaffold v1). Install direnv "
-        "and its shell hook (`direnv hook fish | source`, or "
-        '`eval "$(direnv hook bash)"`), then run `direnv allow` in each '
-        "directory with an `.envrc` (it exports `SANDESH_ADDRESS` from `.env`); "
-        f'launch a Track with `env SANDESH_ADDRESS="Track <N> - {sandesh_project}" pi`\n'
+        "manual step (registrations are manual in scaffold v1); "
+        f"launch a Track with {_track_launch(token, sandesh_project)}\n"
         if mode != "solo" else ""
     )
     release_tasks = "".join(f"- [ ] {task}\n" for task in release_setup)
@@ -862,6 +884,7 @@ def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = 
         "`.env` (`CRUCIBLE_PROJECT_KEY=`) — manual step "
         "(registrations are manual in scaffold v1)\n"
         f"{project_meta_task}"
+        f"{direnv_task}"
         f"{sandesh_task}"
         f"{python_task}"
         f"{release_tasks}"
@@ -1079,13 +1102,13 @@ def _render_agents_md(
 
     CR-MDB-120 §S2.4: a stack's line also names the per-project bundles
     ``bundle_names`` (stack -> its rendered bundles) gives it."""
-    label = _orchestrator_label(mode, token)
+    orchestrator = _workflow_orchestrator(mode, token)
     sandesh_line = (
         f"- Sandesh project: `{sandesh_project}` (`SANDESH_PROJECT`; addresses "
         f"`Mainline - {sandesh_project}` / `Track <N> - {sandesh_project}`).\n"
         f"- Sandesh address: `SANDESH_ADDRESS` in `.env` is `Mainline - {sandesh_project}`, "
         "loaded by direnv through `.envrc`; a Track launches with "
-        f'`env SANDESH_ADDRESS="Track <N> - {sandesh_project}" pi`.\n'
+        f"{_track_launch(token, sandesh_project)}.\n"
         if sandesh_project else ""
     )
     stack_lines = "\n".join(
@@ -1111,8 +1134,9 @@ def _render_agents_md(
         "## Identity & naming (registry: `.env` at the project root)\n"
         f"- Project **{name}** · token `{token}` · acronym `{acronym}` · "
         f"owner `{owner}`.\n"
-        f"- Orchestrator label: `{label}` (mode: {mode}; mode-aware — "
-        "solo `vidushi-<token>`, multi `Mainline-<token>`).\n"
+        f"- Orchestrator: `{ORCHESTRATOR_KEY}` in `.env` is `{orchestrator}` "
+        f"(mode: {mode}; mode-aware — solo `vidushi-<token>`, multi "
+        "`Mainline-<token>`; a Track sets `track<N>-<token>` at launch).\n"
         f"- CR ids: `CR-{acronym}-NNN`. Crucible agentIds follow the stack "
         "client's agent-naming header — never improvised; see the "
         "`crucible` skill's Identity section.\n"
@@ -1129,7 +1153,7 @@ def _render_agents_md(
         "- Registrations are manual in scaffold v1 — complete them from "
         "the Setup section below.\n"
         "\n"
-        + _render_setup_section(mode, sandesh_project or "", tools, label, stacks,
+        + _render_setup_section(mode, sandesh_project or "", tools, token, stacks,
                                 release_setup or ())
         + "\n"
         f"## Skill freeze (derived from --stacks: {', '.join(stacks)})\n"

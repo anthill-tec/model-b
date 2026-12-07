@@ -749,10 +749,12 @@ CONCRETE_CYCLE_ID = r"\bcr-[a-z]+-\d{3}-\d+-(?:red|green|verify|fix)\b"
 #: §S4 — a cycle label is ``<label> (§S…)``, with no number before it.
 LABEL_FORM = r"\blabels?(?::| is| are)? <label> \(§s"
 
-#: §S4 — ``model-b`` SKILL §4.1: the TDD form beside the orchestrator form, the role by ``--role``.
+#: §S4 — ``model-b`` SKILL §4.1: the TDD form, the role by ``--role``.
+# MIGRATED at CR-MDB-118 (§S1.3, PRD D6): the orchestrator-form requirement
+# (``<agent-type>-<project>``) is removed, not rewritten; the TDD-form check stays.
 S4_MODEL_B_41 = (
-    ("§4.1 gives the TDD form CR-<ACRONYM>-NNN-<cycle id>-<ROLE> beside the orchestrator form",
-     (r"<agent-type>-<project>", ID_FORM_ACRONYM)),
+    ("§4.1 gives the TDD form CR-<ACRONYM>-NNN-<cycle id>-<ROLE>",
+     (ID_FORM_ACRONYM,)),
     ("§4.1: the role is declared with --role; the suffix is a readability habit, never parsed",
      (r"--role\b", r"\breadability habit\b", r"\bnever parsed\b")),
 )
@@ -1012,7 +1014,9 @@ class CycleLabelsAndAgentIdsTest(unittest.TestCase):
                           or r.startswith("skills-src/crucible-register/")], [])
         self.assertEqual([r for r in files if r.startswith(("tests/", "docs/"))], [])
 
-    def test_model_b_section_4_1_gives_the_tdd_form_beside_the_orchestrator_form(self):
+    def test_model_b_section_4_1_gives_the_tdd_form(self):
+        # MIGRATED at CR-MDB-118 (was ..._gives_the_tdd_form_beside_the_orchestrator_form):
+        # the orchestrator-form requirement is removed; the TDD form is still checked.
         self.assertEqual(surface_findings("S4 model-b 4.1"), [])
 
     def test_model_b_section_4_1_stays_on_its_single_line(self):

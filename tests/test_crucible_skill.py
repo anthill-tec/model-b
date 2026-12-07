@@ -163,7 +163,9 @@ class CrucibleSkillS2Test(unittest.TestCase):
         content = _read(SKILL_MD)
 
         required_terms = [
-            "<agent-type>-<project>",
+            # MIGRATED at CR-MDB-118 (§S1.3, PRD D6): the orchestrator name pattern
+            # `<agent-type>-<project>` is no longer required -- a prose pin, removed;
+            # the orchestrator's id is the project's $WORKFLOW_ORCHESTRATOR.
             # CR-MDB-017 §S1 (sanctioned amendment): Crucible retired `--phase`
             # in their 0.1.0 clean break, with no alias, so the pinned term was
             # superseded upstream. Inverted to the released register surface --

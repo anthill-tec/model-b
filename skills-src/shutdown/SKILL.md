@@ -81,7 +81,8 @@ it. Mandatory, not a skim. In order:
    - **Sandesh project** — `SANDESH_PROJECT`. `<Project>` in this skill is the value of `SANDESH_PROJECT`, exactly as written (case- and space-sensitive).
      Your address is `Mainline - <Project>` or `Track <N> - <Project>`, and every `sandesh`
      CLI call (`addressbook`, `fetch`, `send`, `reply`, `unregister`, …) passes `--project <Project>`.
-   - **Crucible own-run id** — Mainline (or Solo): `ORCHESTRATOR_LABEL`; Track N:
+   - **Crucible own-run id** — the project's `$WORKFLOW_ORCHESTRATOR`, for every role: `.env`
+     holds the Mainline (or Solo) value, and a Track's launch sets its own,
      `track<N>-<PROJECT_TOKEN>`.
    - **Crucible client** — the project's stack client, resolved through Crucible's installed
      manifest `~/.crucible/crucible-clients.json`: its `clients` entry for a stack in

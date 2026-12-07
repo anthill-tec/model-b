@@ -82,7 +82,8 @@ Read — in this order:
    - **Sandesh project** — `SANDESH_PROJECT`. `<Project>` in this skill is the value of `SANDESH_PROJECT`, exactly as written (case- and space-sensitive).
      Your address is `Mainline - <Project>` or `Track <N> - <Project>`, and every `sandesh`
      CLI call (`addressbook`, `notify`, `fetch`, `send`, …) passes `--project <Project>`.
-   - **Crucible own-run id** — Mainline (or Solo): `ORCHESTRATOR_LABEL`; Track N:
+   - **Crucible own-run id** — the project's `$WORKFLOW_ORCHESTRATOR`, for every role: `.env`
+     holds the Mainline (or Solo) value, and a Track's launch sets its own,
      `track<N>-<PROJECT_TOKEN>`. (Never used for sub-agents — those are CR-scoped.)
    - **Crucible client** — the project's stack client, resolved through Crucible's installed
      manifest `~/.crucible/crucible-clients.json`: its `clients` entry for a stack in
@@ -199,8 +200,9 @@ minimum:
    - **When the environment disagrees** — `$SANDESH_ADDRESS` is unset, or names another
      address than your role's — say so in your status.
    - For a Track this usually means the session was launched without its
-     `env SANDESH_ADDRESS="<your Track address>" pi` override: direnv exports the Mainline
-     address in every session started from the project directory.
+     `env SANDESH_ADDRESS="<your Track address>" WORKFLOW_ORCHESTRATOR="<your Track id>" pi`
+     override, the id being `track<N>-<PROJECT_TOKEN>`: direnv exports the Mainline address in
+     every session started from the project directory.
    - The remediation: load direnv (`direnv allow` where the `.envrc` is), or relaunch the
      session with the override. A project scaffolded without `SANDESH_ADDRESS` or `.envrc`
      adds them by hand: a `SANDESH_ADDRESS` line in `.env` holding `Mainline - <Project>` in

@@ -15,7 +15,7 @@ Model B deltas only:
   client, listed in `~/.crucible/crucible-clients.json`; a project runs the
   installed client (see the `crucible` skill).
 - Agent naming: `CR-<ACRONYM>-NNN-<cycle id>-<ROLE>` for TDD-role agents;
-  `<agent-type>-<project>` for orchestrators. Pass `--agent` explicitly.
+  the project's `$WORKFLOW_ORCHESTRATOR` for orchestrators. Pass `--agent` explicitly.
 - Tier verbs: `unit` runs the lib, bin and proc-macro tests and
   `integration` only the `tests/` targets; a declared `[profile.unit]` or
   `[profile.integration]` runs instead, and an explicit `--profile` against it

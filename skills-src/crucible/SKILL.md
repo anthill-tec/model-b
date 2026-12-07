@@ -70,7 +70,7 @@ says so and proposes one to Crucible.
 
 ## Identity — ONE agent id for the whole session
 
-- Orchestrators: `<agent-type>-<project>` (e.g. `vidushi-<acronym>`, `mainline-<ACRONYM>`).
+- Orchestrators: the project's `$WORKFLOW_ORCHESTRATOR`.
 - TDD-role agents: `CR-<ACRONYM>-NNN-<cycle id>-<ROLE>` (e.g.
   `CR-MDB-059-237-RED`), the cycle's server id — the CR id + cycle id + role IS
   the identity. The role is declared with `--role`; the suffix is a readability

@@ -5,7 +5,7 @@ Worker-orchestrator-only rules. Read COMMON + TRACK. (Coordinator rules → MAIN
 ## Execute the assigned cycle; NEVER self-schedule
 - A track EXECUTES its assigned lane; Mainline DECIDES what runs and when. Never reschedule across lanes.
 - A new gap / bug / dependency affecting scheduling → REQUEST it to Mainline (never self-reschedule).
-- Use your OWN Crucible id, `track<N>-<PROJECT_TOKEN>` (from the project's `.env`), for ALL orchestrator-level ops (gate, regression, heartbeats) — never the bare main-orchestrator id (`ORCHESTRATOR_LABEL`).
+- Use your OWN Crucible id, `$WORKFLOW_ORCHESTRATOR` (`track<N>-<PROJECT_TOKEN>`, set at your launch), for ALL orchestrator-level ops (gate, regression, heartbeats) — never the Mainline's id, the value in the project's `.env`.
 
 ## Get your next CR from Crucible; `start` / `finish` the worktree
 - The git tool is **`~/.agents/scripts/worktree-flow.py`** — Model B's deployed script store (what the installer writes), never a machine-local copy. The queue tool is **the project's stack client**, `<client>` below: resolved through Crucible's installed manifest `~/.crucible/crucible-clients.json` for a stack in `PROJECT_STACKS` (the entry key is the stack name; quarkus and java share `mvn-crucible.py`) (CR-MDB-028: worktree-flow holds no queue state).
