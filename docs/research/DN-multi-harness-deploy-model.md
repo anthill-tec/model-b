@@ -644,6 +644,14 @@ per project:
 5. Model B dog-foods this first: `model-b/.pi/agents/` holds its python agents (hand-made in the
    interim, 2026-09-23; rendered once CR-MDB-025 lands).
 
+**AMENDED 2026-12-07 (user ruling; PRD D6).** Consequence 3's "left in place" ends at release 1.0.0.
+Apart from the orchestrator's definition and a few skills every project shares, Model B's agent
+definitions **and skills** are generated into the target project, every time, filtered by its
+settings; only those few ship at user scope, so the table's skills row narrows to them. The
+historical user-scope set (the 20 Model B definitions in `~/.pi/agent/agents/`, and the bundles in
+`~/.agents/skills/` that belong per project) is overwritten or removed by the release: CR-MDB-120,
+which decides the user-scope set at its gap analysis.
+
 ### D18 — A shared skill names capabilities and CLIs, never a harness's own tools
 
 **User ruling 2026-09-23: options A + D below.** Skills describe the capability ("record it in
