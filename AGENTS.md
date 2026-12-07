@@ -11,7 +11,7 @@ Project-level contract for every agent/session in this repo. `CLAUDE.md` is a sy
 - **Portable lifecycle hooks** (`hooks-src/`) — one neutral schema compiled into per-harness wiring.
 - **`modelb_axi`** — the `modelb-axi` CLI: universal installer (deploys the above into a user's harness dirs) + project scaffolder (`init`), and `modelb-axi release-check`, a read-only verb that reports a project's release readiness (its rendered workflow, version sources, prerequisites and, through `gh`, its environments and secrets).
 
-Design contract: `docs/research/PRD-model-b-rationalization.md` (decisions **D1–D10**). Evidence base: `audits/2026-07-20-*.md` + `docs/research/DN-rationalization-plan-review.md`. Ontology: `docs/research/DN-model-b-language.md` (LOCKED, see Workflow Rules). Everything is authored repo-locally and reaches a user's machine only through the installer (D9/D10), which writes under `~/.agents`.
+Design contract: `docs/research/PRD-model-b-rationalization.md` (decisions **D1–D10**). Evidence base: `audits/2026-07-20-*.md` + `docs/research/DN-rationalization-plan-review.md`. Ontology: `docs/research/DN-model-b-language.md` (LOCKED, see Workflow Rules). Everything is authored repo-locally and reaches a user's machine only through Model B's CLI: the installer (D9/D10) writes the user-scope set under `~/.agents`, and `init` and `agents` render the per-project bundles into the project.
 
 ## Architecture & Data Flow
 
@@ -21,14 +21,17 @@ Two flows, one CLI (`modelb_axi/cli.py:main`), selected by whether `$MODELB_HOME
 INSTALLER (no install.toml)
   preflight.run_preflight()      # probe uv / Crucible / Sandesh -> deps verdicts
   -> harness.detect|select()     # roster: pi alone (shutil.which("pi"))
-  -> deploy.deploy_assets()      # skills-src/* -> <target>/.agents/skills (store; no per-harness links)
+  -> deploy.deploy_assets()      # skills-src/* minus the per-project bundles generator/project-bundles.toml
+                                 # declares -> <target>/.agents/skills (store; no per-harness links)
                                  # hooks-src/scripts/* -> <target>/.agents/hooks/scripts
+  -> historical.remove_definitions() # the frozen old agent definitions: backed up under MODELB_HOME, then removed
   -> config.write_install_toml() # LAST, atomic (tmp + os.replace); sha256 manifest
 
 SCAFFOLD (`modelb-axi init`, scaffold.run_init)
   validate flags -> plan_files() -> render templates (_render_env, _render_agents_md incl. its
   Setup section, ...) -> docs/changes/.gitkeep  # the Crucible board holds the queue; no queue README
   -> _hook_instances(stacks, mode) -> hooks.compile_wiring()
+  -> per-project bundles + stack skills -> <project>/.agents/skills/
   -> git init (+ optional commit) -> axi.envelope("init", ok, ...) on stdout
   # Model B's own docs/changes/README.md is read-only history, frozen at CR-MDB-048's merge
 ```
