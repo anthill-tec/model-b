@@ -6,8 +6,8 @@
   list is offered; the selection round-trips through ``install.toml`` and
   a wider re-run adds only the new stack's bundle.
 - §S8: only selected stacks are probed, by ``shutil.which`` resolution —
-  never execution — except python's ``xmlrunner``/``coverage`` checked by
-  the PATH ``python3 -c "import …"``; an absent toolchain WARNs, records
+  never execution (CR-MDB-117 §S1.2: python's toolchain is ``python3``
+  alone, so no module is imported); an absent toolchain WARNs, records
   ``absent`` and names the provider's installer; a provider installer runs
   only on an explicit interactive yes, never under ``--yes``, and never
   when it needs elevated privileges.
@@ -50,7 +50,6 @@ from tests.pi_capability_sandbox import (
     parse_group_line,
 )
 from tests.scripted_terminal import (
-    PROCEED_PROMPT,
     last_line,
     make_responder,
     run_installer_interactive,
@@ -62,12 +61,13 @@ SKILLS_SRC = REPO_ROOT / "skills-src"
 #: ``init``'s stack vocabulary (§S7).
 ALL_STACKS = ("arduino", "bun", "python", "quarkus", "rust", "java")
 
-#: §S8 table: stack -> the binaries/modules probed, in table order.
+#: §S8 table: stack -> the binaries probed, in table order.
 #: MIGRATED at CR-MDB-063 C1 RED (§S1): every stack's probes begin with
 #: ``python3`` — each stack's Crucible client is a python script run as
 #: ``python3 <client>``.
+#: MIGRATED at CR-MDB-117: python has no row here — its group is judged by
+#: presence/absence (``PythonToolchainIsPython3AloneTest``), never an exact list.
 STACK_PROBES = {
-    "python": ("python3", "xmlrunner", "coverage"),
     "rust": ("python3", "cargo", "cargo-nextest", "cargo-llvm-cov"),
     "quarkus": ("python3", "mvn", "java"),
     "java": ("python3", "mvn", "java"),
@@ -85,24 +85,17 @@ PYTHON3_EXPECTED = (
     "XDG_BIN_HOME names another), which must be on PATH"
 )
 
-#: CR-MDB-063 §S2: the project ``.venv`` route for ``xmlrunner`` and
-#: ``coverage``, in order.
-ROUTE_COMMANDS = ("uv venv --python 3.14", "uv pip install unittest-xml-reporting coverage")
-
 #: CR-MDB-063 §S2: why a probe has no install argv — each such probe
 #: declares exactly one, as data.
+#: MIGRATED at CR-MDB-117: ``per-project`` stays readable here only so a probe
+#: still declaring it is counted; no assertion requires it (§S1.2 retires it).
 NO_INSTALL_REASONS = ("elevated", "per-project")
 ELEVATED_PROBES = ("mvn", "java", "node", "g++")
-PER_PROJECT_PROBES = ("xmlrunner", "coverage")
 
-
-def _module_route_warning(name: str, verdict: str) -> str:
-    """§S2's exact warning for an absent (or unknown) python module."""
-    return (
-        f"stack python: {name}={verdict} — the PATH python3 cannot run python tests; "
-        "a python project's tests run under its own .venv: in the project, run "
-        "`uv venv --python 3.14`, then `uv pip install unittest-xml-reporting coverage`"
-    )
+#: CR-MDB-117 §S1: the package the Crucible 0.5.0 python client no longer needs.
+RETIRED_PACKAGE = "unittest-xml-reporting"
+#: CR-MDB-117 §S1.2: the python module probes the python toolchain drops.
+RETIRED_PYTHON_PROBES = ("xmlrunner", "coverage")
 
 
 def _declared_reasons(probe: dict) -> list[str]:
@@ -112,29 +105,11 @@ def _declared_reasons(probe: dict) -> list[str]:
     return [v for v in probe.values() if isinstance(v, str) and v in NO_INSTALL_REASONS]
 
 
-def _as_commands(value) -> tuple[str, ...] | None:
-    """``value`` read as a sequence of commands — each item a command string
-    or an argv of strings, joined — else ``None``."""
-    if not isinstance(value, (tuple, list)) or not value:
-        return None
-    commands = []
-    for item in value:
-        if isinstance(item, str):
-            commands.append(item)
-        elif isinstance(item, (tuple, list)) and item and all(isinstance(p, str) for p in item):
-            commands.append(" ".join(item))
-        else:
-            return None
-    return tuple(commands)
-
-
-def _declared_route() -> dict[str, tuple[str, ...]]:
-    """Every module-level attribute of ``modelb_axi.requirements`` whose value
-    is §S2's route — exactly :data:`ROUTE_COMMANDS`, in order. §S2 declares
-    the route as data there without naming the attribute."""
-    from modelb_axi import requirements
-    return {name: ROUTE_COMMANDS for name, value in vars(requirements).items()
-            if _as_commands(value) == ROUTE_COMMANDS}
+def _route_packages(route) -> list[str]:
+    """The packages the route's ``uv pip install`` commands install, in order."""
+    prefix = "uv pip install "
+    return [package for command in route if command.startswith(prefix)
+            for package in command[len(prefix):].split()]
 
 
 class _RecordingOffer:
@@ -148,7 +123,7 @@ class _RecordingOffer:
         self.prompts.append(prompt)
         return self.answer
 
-#: Every toolchain BINARY in the §S8 table (xmlrunner/coverage are modules).
+#: Every toolchain BINARY in the §S8 table besides ``python3``.
 TOOLCHAIN_BINARIES = (
     "cargo", "cargo-nextest", "cargo-llvm-cov", "mvn", "java",
     "bun", "node", "arduino-cli", "g++",
@@ -579,8 +554,8 @@ class StackSelectionPersistenceTest(_StackSandboxCase):
 
 class ToolchainProbeScopeTest(_StackSandboxCase):
     """§S8 AC1/AC2: only the selected stack's row is probed (counted), by
-    resolution, never execution; the only probe subprocess is the PATH
-    ``python3`` import check, and only when python is selected."""
+    resolution, never execution. MIGRATED at CR-MDB-117 (§S1.2): no toolchain
+    probe runs a subprocess — python's module import checks are gone."""
 
     def setUp(self):
         super().setUp()
@@ -636,46 +611,45 @@ class ToolchainProbeScopeTest(_StackSandboxCase):
                 f"§S8: unselected stack tool {tool!r} mentioned; warnings={warnings!r}",
             )
 
-    def test_python_selection_runs_only_the_path_python3_import_check(self):
-        # MIGRATED at CR-MDB-064 C2 RED (§S7): the fixture's python3, recording its runs;
-        # besides the module checks the interpreter probe runs it (§S2), and that is no
-        # toolchain probe.
+    def test_python_selection_runs_no_module_import_check(self):
+        # MIGRATED at CR-MDB-117 (§S1.2), was
+        # test_python_selection_runs_only_the_path_python3_import_check: the python
+        # toolchain is python3 alone, so the PATH python3 imports no module; it still runs
+        # for the installer's interpreter probe (CR-MDB-064 §S2), which is no toolchain probe.
         write_interpreter_fixture(self.bin_dir, uv_body=_FAKE_UV, python3_log=self.marker)
         result, log = self.run_counting("--stacks", "python")
         self.assert_installed(result)
         runs = self.executions()
-        self.assertTrue(runs, "§S8: the PATH python3 import check must run for python")
         self.assertEqual(
             [r for r in runs if not r.startswith("python3 ")], [],
-            f"§S8: python3 is the only executable a probe runs; ran={runs!r}",
+            f"§S8: python3 is the only executable run; ran={runs!r}",
         )
         checks = [r for r in runs if _LOGGED_IMPORT_CHECK_RE.fullmatch(r)]
-        self.assertEqual(sorted(r.split()[-1] for r in checks), ["coverage", "xmlrunner"],
-                         f"§S8: one `python3 -c import <module>` per module; ran={runs!r}")
+        self.assertEqual(checks, [],
+                         f"CR-MDB-117 §S1.2: no `python3 -c import <module>` runs; ran={runs!r}")
         # MIGRATED at CR-MDB-047 C1 RED (§S1): `sandesh --version` is the
         # sandesh probe's own run, not a toolchain probe's.
         version_runs = [a for a in log["popen"] if _is_sandesh_version(a)]
         self.assertEqual(len(version_runs), 1, f"one `sandesh --version`; popen={log['popen']!r}")
         toolchain_popen = [a for a in log["popen"]
                            if not _is_sandesh_version(a) and not _is_interpreter_probe(a)]
-        popen_bins = [Path(a[0] if isinstance(a, list) else a.split()[0]).name
-                      for a in toolchain_popen]
-        self.assertEqual(set(popen_bins), {"python3"}, f"popen={log['popen']!r}")
-        self.assertTrue(all(_is_import_check(a) for a in toolchain_popen), toolchain_popen)
-        self.assertLessEqual(len(toolchain_popen), 2, "§S8: at most one check per module")
+        self.assertEqual(toolchain_popen, [],
+                         f"CR-MDB-117 §S1.2: no toolchain probe subprocess; popen={log['popen']!r}")
         self.assertGreaterEqual(len([a for a in log["popen"] if _is_interpreter_probe(a)]), 1,
                                 f"§S2: the interpreter is read by running it; "
                                 f"popen={log['popen']!r}")
-        self.assertEqual(self.stack_lines(result.stderr), [
-            "stack python: python3=detected xmlrunner=detected coverage=detected client=absent",
-        ])
+        group = self.stack_group(result.stderr, "python")
+        self.assertEqual(group.get("python3"), "detected", result.stderr)
+        for probe in RETIRED_PYTHON_PROBES:
+            self.assertNotIn(probe, group, f"CR-MDB-117 §S1.2: no {probe}=; {result.stderr!r}")
         others = sorted({t for t in log["which"] if t in TOOLCHAIN_BINARIES})
         self.assertEqual(others, [], f"§S8: python selection probes no other stack; which={log['which']}")
 
 class ToolchainAbsentWarningTest(_StackSandboxCase):
     """§S8 AC3: an absent toolchain WARNs, records ``absent``, names the
-    provider's installer, and the install succeeds; ``xmlrunner``/
-    ``coverage`` absence names the exact install command."""
+    provider's installer, and the install succeeds. MIGRATED at CR-MDB-117
+    (§S1.2): python records and warns about neither ``xmlrunner`` nor
+    ``coverage``."""
 
     def test_absent_rust_toolchain_warns_names_installers_and_installs(self):
         result = self.run_installer("--stacks", "rust")
@@ -695,30 +669,26 @@ class ToolchainAbsentWarningTest(_StackSandboxCase):
         self.assertEqual(caps.get("rust.cargo"), "absent")
         self.assertEqual(caps.get("rust.cargo-nextest"), "absent")
 
-    def test_absent_python_modules_name_the_project_venv_route(self):
-        # MIGRATED at CR-MDB-063 C1 RED (§S2), was
-        # test_absent_python_modules_name_the_install_command: each module's warning
-        # is §S2's exact route warning, and no `python3 -m pip install` is named.
-        # MIGRATED at CR-MDB-064 C2 RED (§S7): the fixture's python3 at the floor,
-        # every import check failing.
+    def test_python_preflight_records_and_warns_about_neither_xmlrunner_nor_coverage(self):
+        # CR-MDB-117 AC1 (§S1.2), replacing test_absent_python_modules_name_the_project_venv_route
+        # (its subject, the module probes, is retired): the fixture's PATH python3 is at the
+        # floor and fails every import, so a module probe still present would record and warn.
         write_interpreter_fixture(self.bin_dir, uv_body=_FAKE_UV, imports_ok=False)
         result = self.run_installer("--stacks", "python")
         axi = self.assert_installed(result)
         group = self.stack_group(result.stderr, "python")
         self.assertEqual(group.get("python3"), "detected", result.stderr)
-        self.assertEqual(group.get("xmlrunner"), "absent", result.stderr)
-        self.assertEqual(group.get("coverage"), "absent", result.stderr)
-        warnings = axi.get("warnings", [])
-        for module in ("xmlrunner", "coverage"):
-            with self.subTest(module=module):
-                own = [w for w in warnings if w.startswith(f"stack python: {module}=")]
-                self.assertEqual(own, [_module_route_warning(module, "absent")],
-                                 f"§S2: {module}'s warning names the .venv route; {warnings!r}")
-        self.assertEqual([w for w in warnings if "-m pip" in w], [],
-                         f"§S2: no pip install into the PATH python3 is named; {warnings!r}")
         caps = self.install_toml().get("capabilities", {})
-        self.assertEqual(caps.get("python.xmlrunner"), "absent")
-        self.assertEqual(caps.get("python.coverage"), "absent")
+        self.assertEqual(caps.get("python.python3"), "detected", f"caps={caps!r}")
+        warnings = axi.get("warnings", [])
+        for probe in RETIRED_PYTHON_PROBES:
+            with self.subTest(probe=probe):
+                self.assertNotIn(probe, group, f"the `stack python:` line; {result.stderr!r}")
+                self.assertNotIn(f"python.{probe}", caps, f"caps={caps!r}")
+                self.assertEqual([w for w in warnings if probe in w], [],
+                                 f"no warning names {probe}; warnings={warnings!r}")
+        self.assertEqual([w for w in warnings if RETIRED_PACKAGE in w], [],
+                         f"no warning names {RETIRED_PACKAGE}; warnings={warnings!r}")
 
 class ToolchainInstallerConfirmationTest(_StackSandboxCase):
     """§S8 AC4: under ``--yes`` no toolchain installer runs; interactively
@@ -802,11 +772,10 @@ class StackVerdictKeysTest(_StackSandboxCase):
         self.shim("cargo", "cargo-nextest")
         self.assert_installed(self.run_installer("--stacks", "python,rust"))
         caps = self.install_toml().get("capabilities", {})
-        stack_keys = {k: v for k, v in caps.items() if k.split(".", 1)[0] in ALL_STACKS}
-        self.assertEqual(stack_keys, {
+        # MIGRATED at CR-MDB-117 (§S1.2): each key below is recorded flat with its verdict —
+        # a presence check, never the exact key set (the python module keys go; AC1 pins that).
+        expected = {
             "python.python3": "detected",
-            "python.xmlrunner": "detected",
-            "python.coverage": "detected",
             "python.client": "detected",
             # MIGRATED at CR-MDB-063 C1 GREEN (§S1, orchestrator-approved): rust records its python3.
             "rust.python3": "detected",
@@ -814,7 +783,14 @@ class StackVerdictKeysTest(_StackSandboxCase):
             "rust.cargo-nextest": "detected",
             "rust.cargo-llvm-cov": "absent",
             "rust.client": "absent",
-        }, f"§S4: flat quoted keys expected (a dotted bare key nests); caps={caps!r}")
+        }
+        for key, verdict in expected.items():
+            with self.subTest(key=key):
+                self.assertEqual(caps.get(key), verdict,
+                                 f"§S4: flat quoted keys expected (a dotted bare key nests); "
+                                 f"caps={caps!r}")
+        self.assertNotIn("python", caps, "§S4: a dotted bare key would nest under `python`")
+        self.assertNotIn("rust", caps, "§S4: a dotted bare key would nest under `rust`")
 
     def test_quarkus_and_java_each_record_their_own_keys(self):
         make_home(self.home, crucible_manifest=True, clients=("mvn",))
@@ -1106,43 +1082,8 @@ class ProviderInstallerReprobeTest(_StackSandboxCase):
             local.chmod(0o700)
 
 
-class ModuleRouteWarningTest(_StackSandboxCase):
-    """Finding 5 (§S8), as CR-MDB-063 §S2 changes it: ``xmlrunner`` and
-    ``coverage`` are never offered anything — their route, the project
-    ``.venv``, runs in each python project — and each keeps its OWN warning
-    naming that route. Fixture: the PATH ``python3`` (at the floor, so the
-    interpreter probe accepts it, and on PATH, so no ``uv python install
-    --default`` offer is met) fails every import check, recording every run.
-
-    MIGRATED at CR-MDB-063 C1 RED (§S2), was SharedInstallCommandWarningTest
-    (the shared ``python3 -m pip install`` offer, accepted or declined): the run
-    answers yes to everything, and nothing but the proceed gate is asked.
-    MIGRATED at CR-MDB-064 C2 RED (§S7): the shared fixture's python3."""
-
-    def setUp(self):
-        super().setUp()
-        write_interpreter_fixture(self.bin_dir, uv_body=_FAKE_UV, imports_ok=False,
-                                  python3_log=self.marker)
-
-    def test_an_all_yes_run_asks_nothing_for_the_modules_and_installs_nothing(self):
-        result = self.run_interactive(make_responder([], default="y"), "--stacks", "python")
-        axi = self.assert_installed(result)
-        prompts = [last_line(chunk) for chunk, _ in result.reads]
-        self.assertEqual([p for p in prompts if PROCEED_PROMPT not in p], [],
-                         f"§S2: neither module is offered anything, and python3 is on "
-                         f"PATH so no `{PYTHON3_INSTALL_DISPLAY}` offer is met; "
-                         f"prompts={prompts!r}")
-        installs = [r for r in self.executions() if " -m " in f"{r} "]
-        self.assertEqual(installs, [], f"§S2: nothing is installed; ran={self.executions()!r}")
-        warnings = axi.get("warnings", [])
-        for module in ("xmlrunner", "coverage"):
-            with self.subTest(module=module):
-                own = [w for w in warnings if w.startswith(f"stack python: {module}=")]
-                self.assertEqual(own, [_module_route_warning(module, "absent")],
-                                 f"finding 5: {module} keeps its own route warning; {warnings!r}")
-        caps = self.install_toml()["capabilities"]
-        self.assertEqual((caps.get("python.xmlrunner"), caps.get("python.coverage")),
-                         ("absent", "absent"))
+# REMOVED at CR-MDB-117 (§S1.2): ModuleRouteWarningTest — its sole subject was the
+# xmlrunner/coverage module warnings, which the python toolchain no longer probes.
 
 
 def _non_command_spans(warnings: list[str], commands: set[str]) -> list[str]:
@@ -1158,20 +1099,18 @@ class WarningCommandShapeTest(_StackSandboxCase):
 
     MIGRATED at CR-MDB-063 C1 RED (§S2): the invariant is widened — a span is
     an install argv's display OR one of the route commands declared in
-    ``modelb_axi.requirements`` — and still fails on any other span. The run's
-    import checks fail, so the module warnings (and their route) are exercised."""
+    ``modelb_axi.requirements`` — and still fails on any other span.
+    MIGRATED at CR-MDB-117 (§S1): the route commands are read from
+    ``requirements.PYTHON_VENV_ROUTE`` whatever they hold, and no warning is
+    required to name them (no module probe carries the route any more)."""
 
     def _commands(self) -> set[str]:
-        from modelb_axi.requirements import STACK_TOOLCHAINS
-        route = _declared_route()
-        self.assertEqual(len(route), 1,
-                         f"§S2: the route {ROUTE_COMMANDS!r} is declared once in "
-                         f"modelb_axi.requirements; found {sorted(route)!r}")
+        from modelb_axi.requirements import PYTHON_VENV_ROUTE, STACK_TOOLCHAINS
         displays = {
             _install_display(p["install"])
             for probes in STACK_TOOLCHAINS.values() for p in probes if p["install"]
         }
-        return displays | set(next(iter(route.values())))
+        return displays | set(PYTHON_VENV_ROUTE)
 
     def test_backticked_spans_in_toolchain_warnings_are_commands_only(self):
         write_interpreter_fixture(self.bin_dir, uv_body=_FAKE_UV, imports_ok=False)
@@ -1179,18 +1118,18 @@ class WarningCommandShapeTest(_StackSandboxCase):
         axi = self.assert_installed(self.run_installer())
         warnings = axi.get("warnings", [])
         spans = [s for w in warnings for s in _backticked(w)]
-        self.assertTrue(set(ROUTE_COMMANDS) <= set(spans),
-                        f"precondition: the module warnings name the route; spans={spans!r}")
+        self.assertTrue(spans, f"precondition: some toolchain warning names a command; "
+                               f"warnings={warnings!r}")
         self.assertEqual(_non_command_spans(warnings, commands), [],
                          f"finding 7: backticks hold a command only; spans={spans!r}")
 
     def test_the_shape_check_fails_on_any_other_span(self):
         """The check proved on synthetic warnings: a declared command passes;
         prose, a truncated command and a retired command each fail."""
-        commands = {"cargo install cargo-nextest", *ROUTE_COMMANDS}
+        commands = {"cargo install cargo-nextest", "uv venv --python 3.14"}
         clean = ["stack rust: cargo-nextest=absent — install it with cargo: "
                  "`cargo install cargo-nextest`",
-                 _module_route_warning("coverage", "absent")]
+                 "stack python: x — in the project, run `uv venv --python 3.14`"]
         self.assertEqual(_non_command_spans(clean, commands), [])
         for span in ("install Rust with rustup: cargo install cargo-nextest", "uv venv",
                      "python3 -m pip install unittest-xml-reporting coverage"):
@@ -1214,7 +1153,10 @@ class Python3ProbeDataTest(unittest.TestCase):
         for stack in ALL_STACKS:
             with self.subTest(stack=stack):
                 probes = STACK_TOOLCHAINS[stack]
-                self.assertEqual(tuple(p["name"] for p in probes), STACK_PROBES[stack])
+                # MIGRATED at CR-MDB-117: python's group is judged by
+                # PythonToolchainIsPython3AloneTest, never an exact list here.
+                if stack in STACK_PROBES:
+                    self.assertEqual(tuple(p["name"] for p in probes), STACK_PROBES[stack])
                 first = probes[0]
                 self.assertEqual(
                     (first["name"], first["kind"], first["remediation"], first["install"],
@@ -1588,14 +1530,15 @@ class Python3OfferOnAUvOnlyMachineTest(_StackSandboxCase):
 # ---------------------------------------------------------------------------
 
 class NoInstallReasonDataTest(unittest.TestCase):
-    """§S2 AC: every probe without an install argv declares why, as data —
-    ``elevated`` (mvn, java, node, g++) or ``per-project`` (xmlrunner,
-    coverage) — and a probe with one declares neither."""
+    """§S2 AC: every probe without an install argv declares why, as data,
+    and a probe with one declares none; the elevated tools (mvn, java, node,
+    g++) declare ``elevated``.
 
-    def test_every_probe_without_an_installer_declares_elevated_or_per_project(self):
+    MIGRATED at CR-MDB-117 (§S1.2): loosened from the exact reason map — the
+    ``per-project`` probes (xmlrunner, coverage) are retired."""
+
+    def test_every_probe_without_an_installer_declares_one_reason(self):
         from modelb_axi.requirements import STACK_TOOLCHAINS
-        expected = {**dict.fromkeys(ELEVATED_PROBES, "elevated"),
-                    **dict.fromkeys(PER_PROJECT_PROBES, "per-project")}
         seen: dict[str, str] = {}
         for stack, probes in STACK_TOOLCHAINS.items():
             for probe in probes:
@@ -1606,23 +1549,27 @@ class NoInstallReasonDataTest(unittest.TestCase):
                     else:
                         self.assertEqual(len(reasons), 1, f"exactly one reason: {probe!r}")
                         seen[probe["name"]] = reasons[0]
-        self.assertEqual(seen, expected)
+        for name in ELEVATED_PROBES:
+            with self.subTest(elevated=name):
+                self.assertEqual(seen.get(name), "elevated", f"seen={seen!r}")
 
 
 class ModuleRouteDeclarationTest(unittest.TestCase):
     """§S2 AC: the route's commands are declared once, as data, in
     ``modelb_axi.requirements`` — no other module, and no second literal
-    there, carries either command."""
+    there, carries either command.
+
+    MIGRATED at CR-MDB-117 (§S1.1): the route is read from
+    ``requirements.PYTHON_VENV_ROUTE``, whatever commands it holds."""
 
     def test_the_route_is_declared_once_in_requirements(self):
-        found = _declared_route()
-        self.assertEqual(len(found), 1,
-                         f"one declaration of {ROUTE_COMMANDS!r}; found {sorted(found)!r}")
+        from modelb_axi.requirements import PYTHON_VENV_ROUTE
+        self.assertTrue(PYTHON_VENV_ROUTE, "the route declares its commands")
         package = REPO_ROOT / "modelb_axi"
         for path in sorted(package.rglob("*.py")):
             literals = code_string_literals(path.read_text(encoding="utf-8"))
             bound = 1 if path == package / "requirements.py" else 0
-            for command in ROUTE_COMMANDS:
+            for command in PYTHON_VENV_ROUTE:
                 with self.subTest(module=path.name, command=command):
                     hits = [lit for lit in literals if command in lit]
                     self.assertLessEqual(len(hits), bound,
@@ -1630,11 +1577,56 @@ class ModuleRouteDeclarationTest(unittest.TestCase):
                                          f"{path.relative_to(REPO_ROOT)}: {hits!r}")
 
 
-class ModuleRouteRemediationTest(unittest.TestCase):
-    """§S2 AC through the real ``remediate_toolchains``: with both modules
-    absent and a recording ``offer`` there are zero prompts and each module
-    gets §S2's exact warning; ``_ELEVATED_NOTE`` rides an ``elevated``
-    warning (node) and never a ``per-project`` one (xmlrunner)."""
+class PythonVenvRouteTest(unittest.TestCase):
+    """CR-MDB-117 AC1 (§S1.1): the project ``.venv`` route still creates the
+    venv, and installs ``coverage`` — never ``unittest-xml-reporting``, which
+    the Crucible 0.5.0 python client no longer uses."""
+
+    def test_the_route_installs_coverage_and_not_unittest_xml_reporting(self):
+        from modelb_axi.requirements import PYTHON_VENV_ROUTE
+        packages = _route_packages(PYTHON_VENV_ROUTE)
+        self.assertIn("coverage", packages, f"route={PYTHON_VENV_ROUTE!r}")
+        self.assertNotIn(RETIRED_PACKAGE, packages, f"route={PYTHON_VENV_ROUTE!r}")
+        self.assertEqual([c for c in PYTHON_VENV_ROUTE if RETIRED_PACKAGE in c], [],
+                         f"no command names {RETIRED_PACKAGE}; route={PYTHON_VENV_ROUTE!r}")
+        self.assertEqual(len([c for c in PYTHON_VENV_ROUTE if c.startswith("uv venv ")]), 1,
+                         f"the route still creates the .venv; route={PYTHON_VENV_ROUTE!r}")
+
+    def test_the_package_reader_reads_the_install_command(self):
+        """The reader proved both ways: the old route's packages include the retired one."""
+        old = ("uv venv --python 3.14", "uv pip install unittest-xml-reporting coverage")
+        self.assertEqual(_route_packages(old), [RETIRED_PACKAGE, "coverage"])
+        self.assertEqual(_route_packages(("uv venv --python 3.14",)), [])
+
+
+class PythonToolchainIsPython3AloneTest(unittest.TestCase):
+    """CR-MDB-117 AC1 (§S1.2): the python stack's toolchain probes are
+    ``python3`` only — no ``xmlrunner``, no ``coverage`` — and no stack has a
+    probe of the retired ``module`` kind."""
+
+    def test_the_python_stack_probes_python3_only(self):
+        from modelb_axi.requirements import STACK_TOOLCHAINS
+        names = [p["name"] for p in STACK_TOOLCHAINS["python"]]
+        self.assertIn("python3", names)
+        for probe in RETIRED_PYTHON_PROBES:
+            self.assertNotIn(probe, names, f"python probes={names!r}")
+        self.assertEqual([n for n in names if n != "python3"], [],
+                         f"python3 is the python stack's only probe; probes={names!r}")
+
+    def test_no_stack_has_a_module_probe(self):
+        from modelb_axi.requirements import STACK_TOOLCHAINS
+        modules = [(stack, p["name"]) for stack, probes in STACK_TOOLCHAINS.items()
+                   for p in probes if p.get("kind") == "module"]
+        self.assertEqual(modules, [], "no probe of kind `module`")
+
+
+class ElevatedNoteRemediationTest(unittest.TestCase):
+    """§S2 AC through the real ``remediate_toolchains``: ``_ELEVATED_NOTE``
+    rides an ``elevated`` warning (node).
+
+    MIGRATED at CR-MDB-117 (§S1.2), was ModuleRouteRemediationTest: its two
+    module-warning tests are removed (the module probes are retired); the
+    elevated-note test keeps its node half."""
 
     _RESOLVED = {"python3": "/sandbox/bin/python3", "uv": "/sandbox/bin/uv"}
 
@@ -1646,37 +1638,14 @@ class ModuleRouteRemediationTest(unittest.TestCase):
         run.assert_not_called()
         return warnings
 
-    def test_absent_modules_get_no_prompt_and_the_exact_route_warning(self):
-        offer = _RecordingOffer(True)
-        verdicts = {"python": {"python3": "detected", "xmlrunner": "absent",
-                               "coverage": "absent"}}
-        warnings = self._remediate(verdicts, offer)
-        self.assertEqual(offer.prompts, [], "§S2: neither module is offered anything")
-        self.assertEqual(warnings, [_module_route_warning("xmlrunner", "absent"),
-                                    _module_route_warning("coverage", "absent")])
-        self.assertEqual(verdicts["python"], {"python3": "detected", "xmlrunner": "absent",
-                                              "coverage": "absent"})
-
-    def test_an_unknown_module_verdict_reads_in_the_same_warning(self):
-        offer = _RecordingOffer(True)
-        warnings = self._remediate({"python": {"python3": "detected", "xmlrunner": "unknown",
-                                               "coverage": "detected"}}, offer)
-        self.assertEqual(offer.prompts, [])
-        self.assertEqual(warnings, [_module_route_warning("xmlrunner", "unknown")])
-
-    def test_the_elevated_note_rides_node_and_never_xmlrunner(self):
+    def test_the_elevated_note_rides_node(self):
         from modelb_axi.toolchains import _ELEVATED_NOTE
         warnings = self._remediate({
             "bun": {"python3": "detected", "bun": "detected", "node": "absent"},
-            "python": {"python3": "detected", "xmlrunner": "absent", "coverage": "detected"},
         }, None)
         node = [w for w in warnings if w.startswith("stack bun: node=")]
         self.assertEqual(len(node), 1, warnings)
         self.assertTrue(node[0].endswith(_ELEVATED_NOTE), f"elevated: {node[0]!r}")
-        xmlrunner = [w for w in warnings if w.startswith("stack python: xmlrunner=")]
-        self.assertEqual(xmlrunner, [_module_route_warning("xmlrunner", "absent")],
-                         "per-project: the route warning, without the elevated note")
-        self.assertNotIn(_ELEVATED_NOTE, xmlrunner[0])
 
 
 class DuplicateStackNamesTest(_StackSandboxCase):

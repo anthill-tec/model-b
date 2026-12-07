@@ -136,8 +136,6 @@ from pathlib import Path
 
 from modelb_axi.requirements import (
     ELEVATED,
-    PER_PROJECT,
-    PYTHON_VENV_ROUTE,
     STACK_TOOLCHAINS,
     install_display,
 )
@@ -5357,9 +5355,11 @@ class InstallGuidePythonInterpreterTest(unittest.TestCase):
 #
 # Contract: ``docs/changes/CR-MDB-063-python-test-interpreter-probe.md`` §S7 (DN §D21 amended
 # 2026-10-14). Every expected string is DERIVED from ``modelb_axi.requirements``: the ``python3``
-# PATH probe's install argv (``uv python install --default 3.14``), the ``.venv`` route
-# (``PYTHON_VENV_ROUTE``), the per-project modules and the elevated tools (each probe's
-# ``no_install``), and the interpreter's remediation (the ``python3`` requirement row).
+# PATH probe's install argv (``uv python install --default 3.14``), the elevated tools (each
+# probe's ``no_install``), and the interpreter's remediation (the ``python3`` requirement row).
+# REMOVED at CR-MDB-117 (§S3, PRD D6 2026-12-06, pre-review P5): the prose detectors for the
+# per-project modules — the module-list check, the pre-flight import note, the warnings table's
+# `toolchain` row and the never-offered sentence — and ``per_project_modules()``.
 
 PI_PACKAGE_README = REPO_ROOT / "pi-package" / "README.md"
 AGENTS_MD = REPO_ROOT / "AGENTS.md"
@@ -5391,11 +5391,6 @@ def _no_install_names(reason: str) -> list[str]:
 def elevated_tools() -> list[str]:
     """The probes named, never run, because their installer needs elevated privileges."""
     return _no_install_names(ELEVATED)
-
-
-def per_project_modules() -> list[str]:
-    """The probes never offered, because their route runs in each python project."""
-    return _no_install_names(PER_PROJECT)
 
 
 def _flat(text: str) -> str:
@@ -5452,9 +5447,8 @@ def _stack_tool_entry(section: str, stack: str) -> str | None:
 
 def check_preflight_python3(text: str) -> list[str]:
     """The pre-flight section tells ``stack <name>: python3=`` (the ``PATH`` presence check
-    for that stack's client) from the ``python3:`` line, says the two can disagree, lists
-    ``python3`` for every stack, and says ``xmlrunner``/``coverage`` are checked in the
-    ``PATH`` ``python3`` while a python project's tests run under its ``.venv``."""
+    for that stack's client) from the ``python3:`` line, says the two can disagree, and lists
+    ``python3`` for every stack. (Its module-check note detector was REMOVED at CR-MDB-117 §S3.)"""
     sec = _section(text, PREFLIGHT)
     prose = _prose_blocks(sec)
     out = []
@@ -5468,37 +5462,13 @@ def check_preflight_python3(text: str) -> list[str]:
         entry = _stack_tool_entry(sec, stack)
         if entry is None or not has_code_token(entry, "python3"):
             out.append(f"{PREFLIGHT}: the tool list does not name `python3` for `{stack}`")
-    modules = per_project_modules()
-    if not any(all(has_code_token(b, m) for m in modules) and ".venv" in _flat(b)
-               and "python project" in _flat(b) and "path" in _flat(b) for b in prose):
-        out.append(f"{PREFLIGHT}: does not say `xmlrunner` and `coverage` are checked in the "
-                   "`PATH` `python3` and a python project's tests run under its `.venv`")
     return out
-
-
-def check_toolchain_warning(text: str) -> list[str]:
-    """The warnings table's ``toolchain`` row: an absent ``xmlrunner``/``coverage`` means the
-    ``PATH`` ``python3`` cannot run python tests; a python project runs them under its
-    ``.venv``."""
-    row = re.search(r"^\| `toolchain` \|.*$", _section(text, WARNINGS), re.M)
-    if row is None:
-        return [f"{WARNINGS}: no `toolchain` row"]
-    line, flat = row.group(0), _flat(row.group(0))
-    if (all(has_code_token(line, m) for m in per_project_modules())
-            and all(w in flat for w in ("cannot run python tests", "path", "python3", ".venv",
-                                        "python project"))):
-        return []
-    return [f"{WARNINGS}: the `toolchain` row does not say an absent `xmlrunner`/`coverage` means "
-            "the `PATH` `python3` cannot run python tests, and a python project runs them under "
-            "its `.venv`"]
 
 
 def check_offers_route(text: str) -> list[str]:
     """Choosing stacks and Install offers each name ``uv python install --default 3.14`` as an
-    offer, show no ``pip install`` and say ``xmlrunner``/``coverage`` are never offered (their
-    route runs in each python project); the elevated-privileges list stays the elevated tools."""
+    offer and show no ``pip install``; the elevated-privileges list stays the elevated tools."""
     default = python3_path_install()
-    modules = per_project_modules()
     out = []
     for heading in (STACKS, OFFERS):
         sec = _section(text, heading)
@@ -5506,12 +5476,6 @@ def check_offers_route(text: str) -> list[str]:
             out.append(f"{heading}: does not name `{default}` as an offer")
         out.extend(f"{heading}: still shows `{c}`" for c in code_texts(sec)
                    if _RAW_PIP_INSTALL.search(c))
-        if not any(all(has_code_token(b, m) for m in modules)
-                   and re.search(r"\bnever\b.{0,20}\boffered\b", _flat(b))
-                   and re.search(r"\beach (?:python )?project\b", _flat(b))
-                   for b in _prose_blocks(sec)):
-            out.append(f"{heading}: does not say `xmlrunner` and `coverage` are never offered, "
-                       "their route running in each python project")
     lists = [re.findall(r"`([^`]+)`", m.group(1))
              for m in _ELEVATED_LIST.finditer(" ".join(_section(text, OFFERS).split()))]
     if not lists:
@@ -5535,7 +5499,6 @@ def check_already_installed_interpreter(text: str) -> list[str]:
 INTERPRETER_POINT_CHECKERS = {
     "prerequisite": check_python3_prerequisite,
     "pre-flight": check_preflight_python3,
-    "warnings table": check_toolchain_warning,
     "choosing stacks and offers": check_offers_route,
     "already_installed": check_already_installed_interpreter,
 }
@@ -5544,32 +5507,23 @@ INTERPRETER_POINT_CHECKERS = {
 def conforming_interpreter_points() -> str:
     """A sample guide stating every §S7 point, built from the requirements data."""
     default = python3_path_install()
-    route = ", then ".join(f"`{c}`" for c in PYTHON_VENV_ROUTE)
     elevated = ", ".join(f"`{t}`" for t in elevated_tools())
     tools = "; ".join(f"`{s}` — " + ", ".join(f"`{p['name']}`" for p in STACK_TOOLCHAINS[s])
                       for s in known_stacks())
-    never = ("`xmlrunner` and `coverage` are never offered: their route runs in each python "
-             f"project, {route}.")
     return (
         f"## {PREREQUISITES}\n\n"
         "7. **`python3`** — required: a Python 3.14 interpreter. Install one with "
         f"`{PYTHON_REMEDIATION}`;\n   `{default}` also puts `python3` on your `PATH`. Every "
         "stack's Crucible client runs on the\n   `python3` on your `PATH`.\n\n"
         f"## {STACKS}\n\n"
-        f"A missing tool is offered its installer, such as `{default}`.\n\n{never}\n\n"
+        f"A missing tool is offered its installer, such as `{default}`.\n\n"
         f"## {PREFLIGHT}\n\n"
-        f"- `stack <name>:` — the tools checked are: {tools}. `xmlrunner` and `coverage` are "
-        "checked in the `python3` on your `PATH`; a python project's tests run under its own "
-        "`.venv`.\n\n"
+        f"- `stack <name>:` — the tools checked are: {tools}.\n\n"
         "`stack <name>: python3=` is a `PATH` presence check for that stack's client, distinct "
         "from the `python3:` line, the interpreter the deployed scripts run on. On a uv-only "
         "machine the two lines can disagree.\n\n"
-        f"## {WARNINGS}\n\n"
-        "| Requirement | If it is missing |\n|---|---|\n"
-        "| `toolchain` | an absent `xmlrunner` or `coverage` means the `PATH` `python3` cannot "
-        "run python tests; a python project runs them under its `.venv`. |\n\n"
         f"## {OFFERS}\n\n"
-        f"- **Toolchain installers.** For example `{default}`.\n\n{never}\n\n"
+        f"- **Toolchain installers.** For example `{default}`.\n\n"
         f"Tools that need elevated privileges ({elevated}) are only named.\n\n"
         f"## {OUTCOMES}\n\n"
         "When the recorded interpreter is gone, `freshness` is `outdated` and the report carries "
@@ -5593,7 +5547,6 @@ class InstallCommandsNamePython314Test(unittest.TestCase):
     def test_the_derived_vocabulary_matches_the_requirements(self):
         self.assertEqual(python3_path_install(), "uv python install --default 3.14")
         self.assertEqual(elevated_tools(), ["mvn", "java", "node", "g++"])
-        self.assertEqual(per_project_modules(), ["xmlrunner", "coverage"])
         self.assertEqual(PYTHON_REMEDIATION, "uv python install 3.14")
 
     def test_checker_passes_every_command_naming_python_3_14_and_other_tools(self):
@@ -5686,29 +5639,13 @@ class InstallGuideTestInterpreterPointsTest(unittest.TestCase):
             "rust lists no python3": (("`rust` — `python3`, ", "`rust` — "),
                                       f"{PREFLIGHT}: the tool list does not name `python3` for "
                                       "`rust`"),
-            "no .venv": (("; a python project's tests run under its own `.venv`", ""),
-                         f"{PREFLIGHT}: does not say `xmlrunner` and `coverage` are checked in the "
-                         "`PATH` `python3` and a python project's tests run under its `.venv`"),
         }
         for label, ((old, new), expected) in cases.items():
             with self.subTest(case=label):
                 self.assertEqual(check_preflight_python3(self._changed(old, new)), [expected])
 
-    def test_warnings_point_bites(self):
-        expected = [f"{WARNINGS}: the `toolchain` row does not say an absent `xmlrunner`/`coverage` "
-                    "means the `PATH` `python3` cannot run python tests, and a python project "
-                    "runs them under its `.venv`"]
-        self.assertEqual(check_toolchain_warning(self._changed(
-            "; a python project runs them under its `.venv`", "")), expected)
-        self.assertEqual(check_toolchain_warning(self._changed(
-            "cannot run python tests", "is incomplete")), expected)
-        self.assertEqual(check_toolchain_warning(self._changed("| `toolchain` |", "| `chain` |")),
-                         [f"{WARNINGS}: no `toolchain` row"])
-
     def test_offers_point_bites(self):
         default = python3_path_install()
-        never = (f"{STACKS}: does not say `xmlrunner` and `coverage` are never offered, their route "
-                 "running in each python project")
         cases = {
             "stacks names no default": (
                 self._changed(f"such as `{default}`", "such as rustup"),
@@ -5721,9 +5658,6 @@ class InstallGuideTestInterpreterPointsTest(unittest.TestCase):
                                              "unittest-xml-reporting coverage` covers both)"),
                 [f"{OFFERS}: still shows `python3 -m pip install unittest-xml-reporting "
                  "coverage`"]),
-            "modules offered": (self._changed("are never offered", "are offered", 1), [never]),
-            "route not per project": (
-                self._changed("runs in each python project", "runs once", 1), [never]),
             "elevated list widened": (
                 self._changed("`g++`)", "`g++`, `python3`)"),
                 [f"{OFFERS}: the elevated-privileges list is {elevated_tools() + ['python3']}, "
@@ -5755,10 +5689,7 @@ class InstallGuideTestInterpreterPointsTest(unittest.TestCase):
     def test_the_guide_explains_the_stack_python3_line_and_the_venv(self):
         self.assertEqual(check_preflight_python3(_read(GUIDE)), [])
 
-    def test_the_guides_toolchain_warning_names_the_path_python3_and_the_venv(self):
-        self.assertEqual(check_toolchain_warning(_read(GUIDE)), [])
-
-    def test_the_guides_stacks_and_offers_name_the_default_install_and_never_offer_the_modules(self):
+    def test_the_guides_stacks_and_offers_name_the_default_install(self):
         self.assertEqual(check_offers_route(_read(GUIDE)), [])
 
     def test_the_guides_already_installed_report_names_the_dead_interpreter(self):

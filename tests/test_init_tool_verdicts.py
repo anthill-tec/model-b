@@ -363,7 +363,9 @@ class InitToolsEnvelopeTest(_InitSandboxCase):
     def test_installed_counts_as_present(self):
         verdicts = _complete_verdicts("detected")
         # MIGRATED at CR-MDB-047 C1 RED (§S1: watcher -> worktree).
-        for key in ("worktree", "sandesh", f"{STACK}.xmlrunner", f"{STACK}.client"):
+        # MIGRATED at CR-MDB-117 (§S1.2): the installed toolchain probe is python3 — the
+        # python toolchain no longer reads python.xmlrunner.
+        for key in ("worktree", "sandesh", f"{STACK}.python3", f"{STACK}.client"):
             verdicts[key] = "installed"
         self.write_install(verdicts)
         tools, _err = self.tools_of(self.root / "proj")
@@ -384,7 +386,9 @@ class InitToolsEnvelopeTest(_InitSandboxCase):
 
     def test_toolchain_is_absent_when_one_of_the_stacks_probes_is_absent(self):
         verdicts = _complete_verdicts("detected")
-        verdicts[f"{STACK}.coverage"] = "absent"
+        # MIGRATED at CR-MDB-117 (§S1.2): python.coverage is no longer a toolchain probe;
+        # python.python3 is (and the tier-2 python3 row stays detected).
+        verdicts[f"{STACK}.python3"] = "absent"
         self.write_install(verdicts)
         tools, _err = self.tools_of(self.root / "proj")
         self.assertEqual(tools.get("toolchain"), ABSENT, tools)
@@ -427,6 +431,57 @@ class InitToolsEnvelopeTest(_InitSandboxCase):
         expected = dict.fromkeys(EXPECTED_TOOL_IDS, PRESENT)
         expected["bash"] = ABSENT
         self.assertEqual(axi.get("tools"), expected, f"stdout={result.stdout!r}")
+
+
+def _contract_subjects(agents_md: str) -> list[str]:
+    """The first code span of every bullet in the root ``AGENTS.md``'s capability-contract
+    section — the tools it lists."""
+    section, inside = [], False
+    for line in agents_md.splitlines():
+        if line.startswith("## "):
+            inside = "capability contract" in line.lower()
+            continue
+        if inside:
+            section.append(line)
+    subjects = []
+    for line in section:
+        match = re.search(r"`([^`]+)`", line) if line.lstrip().startswith("- ") else None
+        if match:
+            subjects.append(match.group(1))
+    return subjects
+
+
+class OldModuleVerdictsTest(_InitSandboxCase):
+    """CR-MDB-117 AC2: an ``install.toml`` written before the CR still holds
+    ``python.xmlrunner`` and ``python.coverage = "absent"`` verdicts. ``init``
+    against it maps the python ``toolchain`` from ``python3`` alone — present,
+    since ``python3`` is — reports no ``xmlrunner`` or ``coverage`` tool, and
+    succeeds."""
+
+    def setUp(self):
+        super().setUp()
+        verdicts = _complete_verdicts("detected")
+        verdicts.update({f"{STACK}.python3": "detected", f"{STACK}.xmlrunner": "absent",
+                         f"{STACK}.coverage": "absent"})
+        self.write_install(verdicts)
+
+    def test_the_python_toolchain_is_present_when_python3_is(self):
+        tools, _err = self.tools_of(self.root / "proj")
+        self.assertEqual(tools.get("toolchain"), PRESENT,
+                         f"the toolchain is mapped from python3 alone; tools={tools!r}")
+        self.assertEqual(tools.get("python3"), PRESENT, tools)
+
+    def test_no_xmlrunner_or_coverage_tool_is_reported(self):
+        tools, _err = self.tools_of(self.root / "proj")
+        subjects = _contract_subjects(
+            (self.root / "proj" / "AGENTS.md").read_text(encoding="utf-8"))
+        self.assertIn("python3", subjects, f"precondition: the contract is read; {subjects!r}")
+        for tool in ("xmlrunner", "coverage"):
+            with self.subTest(tool=tool):
+                self.assertNotIn(tool, tools, f"the tools map; tools={tools!r}")
+                self.assertNotIn(f"{STACK}.{tool}", tools, f"tools={tools!r}")
+                self.assertNotIn(tool, subjects,
+                                 f"the capability contract lists no {tool}; {subjects!r}")
 
 
 class StackPython3KeyReadTest(unittest.TestCase):
