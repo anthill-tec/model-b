@@ -16,8 +16,8 @@ pre-review's findings P1–P10 were folded the same day, with two further ruling
 **Depends on:** CR-MDB-108 (merged). Off the board: Crucible 0.5.0 installed locally (CR-CRU-294: an
 orchestrator is never pruned, and a finished cycle frees its bindings).
 **Labels:** workflow, orchestration, registry, scaffold, crucible, bootstrap, shutdown
-**Points:** 5 (user, 2026-12-06). The pre-review added surface: solo's direnv task, the Track check, the
-emergency unregister and more guards. The re-score is put to the user at approval.
+**Points:** 8. Filed at 5 (user, 2026-12-06); re-scored to 8 by the user at approval (2026-12-07) for the
+surface the pre-review added: solo's direnv task, bootstrap's checks, the emergency unregister and more guards.
 **Design reference:**
 
 - PRD D6, amended 2026-12-06 (the rulings) and 2026-12-07 (Model B's orchestrator follows them at once);
