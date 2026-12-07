@@ -47,6 +47,9 @@ version last rendered it, so nobody can tell it is behind.
 
    This is the path by which a project scaffolded before CR-MDB-120 regains the report bundles the 1.0.0
    installer removes from the user scope.
+7. **The orchestrator key** (user 2026-12-07, at CR-MDB-118's gap analysis). `migrate` renames
+   `ORCHESTRATOR_LABEL` to `WORKFLOW_ORCHESTRATOR` in the project's `.env` (root and sub-projects), keeping the
+   value. Until it has run, `bootstrap` stops, naming the fix.
 
 ## To measure at gap analysis
 
