@@ -35,6 +35,11 @@ version last rendered it, so nobody can tell it is behind.
    no `ORCHESTRATION_MODE` gets one, inferred from its `ORCHESTRATOR_LABEL` prefix (`vidushi-` solo,
    `Mainline-` multi) and its compiled hooks, confirmed with the user on an interactive run; under `--yes`
    the inference is written and reported.
+6. **The scaffolded sections and `crucible.toml`'s generated comment** (user 2026-12-07, at CR-MDB-117's
+   spec pre-review, P3). `migrate` also refreshes the AGENTS.md sections `init` renders: the Setup section and
+   the capability contract. It refreshes the generated comment of the project's `crucible.toml` too, keeping
+   the project's own tables. So a project scaffolded before CR-MDB-117 loses its xmlrunner route and toolchain
+   line, and its default-board comment. Per PRD D6 (2026-12-07), a project migrates per release, in one go.
 
 ## To measure at gap analysis
 
