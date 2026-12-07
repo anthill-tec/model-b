@@ -32,7 +32,8 @@ version last rendered it, so nobody can tell it is behind.
 4. **The skills' older-project steps** that tell the orchestrator to run `agents` or edit by hand after
    an upgrade name `migrate`.
 5. **The orchestration mode** (user 2026-11-08, PRD D6 amendment; the key is CR-MDB-100's): a project with
-   no `ORCHESTRATION_MODE` gets one, inferred from its `ORCHESTRATOR_LABEL` prefix (`vidushi-` solo,
+   no `ORCHESTRATION_MODE` gets one, inferred from its orchestrator key's prefix (`WORKFLOW_ORCHESTRATOR`, or
+   `ORCHESTRATOR_LABEL` before item 7's rename; `vidushi-` solo,
    `Mainline-` multi) and its compiled hooks, confirmed with the user on an interactive run; under `--yes`
    the inference is written and reported.
 6. **The scaffolded sections and `crucible.toml`'s generated comment** (user 2026-12-07, at CR-MDB-117's
@@ -49,7 +50,8 @@ version last rendered it, so nobody can tell it is behind.
    installer removes from the user scope.
 7. **The orchestrator key** (user 2026-12-07, at CR-MDB-118's gap analysis). `migrate` renames
    `ORCHESTRATOR_LABEL` to `WORKFLOW_ORCHESTRATOR` in the project's `.env` (root and sub-projects), keeping the
-   value. Until it has run, `bootstrap` stops, naming the fix.
+   value, and re-mirrors the board's project metadata (`project-meta --set` of the new key, `--unset` of the
+   old). Until it has run, `bootstrap` stops, naming the fix.
 
 ## To measure at gap analysis
 

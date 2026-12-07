@@ -39,9 +39,10 @@ orchestrator and run by a Model B tool (DN §D25).
    - **Other.**
      - Any production instance to leave alone; its port becomes a protected tab pattern for
        CR-MDB-061's skill.
-     - The orchestrator's board registration, under the project's environment variable (the key the
-       registry names, `WORKFLOW_ORCHESTRATOR` after CR-MDB-118), never a written-in name (user, 2026-12-06;
-       Crucible #1839 §5).
+     - The orchestrator's id, from the project's environment variable (`WORKFLOW_ORCHESTRATOR`, CR-MDB-118),
+       never a written-in name, wherever a service needs it (user, 2026-12-06; Crucible #1839 §5). The skill
+       never registers or unregisters the orchestrator: `bootstrap` and `shutdown` own that (user, 2026-12-07,
+       at CR-MDB-118's spec pre-review, P9).
    - **Tabs.** It calls CR-MDB-061's global Chrome-UI skill for every tab.
    - **Teardown order.** Close the tabs before stopping Lavish, because a stopped Lavish server
      makes its tabs unrecognisable. Then stop the poll and the Lavish server, and stop the dev

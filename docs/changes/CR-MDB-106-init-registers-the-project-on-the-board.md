@@ -12,6 +12,8 @@ CR-MDB-099, until it is installed.
 §S2 (`CRUCIBLE_PROJECT_KEY` empty until the project is registered); CR-MDB-057 §S3 (the `project-meta`
 Setup task); Model B's request #1517 and Crucible's answer #1611.
 
+> **Amended 2026-12-07 (CR-MDB-118's spec pre-review, P9):** the orchestrator key is `WORKFLOW_ORCHESTRATOR`. `project-create` registers the orchestrator once, at `init`; `bootstrap` then registers it again in every session (an upsert), so the Setup registration task is about the project's first registration only.
+
 ## Context
 
 A new project cannot add itself to the board through Model B today:
@@ -29,7 +31,7 @@ Model B asked Crucible for a client verb (#1517, 2026-11-07) and promised a CR i
 
 ```text
 <stack>-crucible.py project-create --project-dir <root> --name <display name> --token <token> \
-  --agent <ORCHESTRATOR_LABEL> [--acronym <ACRO>] [--type backend|frontend] [--set KEY=VALUE ...] [--write-env]
+  --agent "$WORKFLOW_ORCHESTRATOR" [--acronym <ACRO>] [--type backend|frontend] [--set KEY=VALUE ...] [--write-env]
 ```
 
 - It creates the project and returns `projectKey` (with `created`, `source: token|env`, `name`, `metadata`,
@@ -50,7 +52,7 @@ Model B asked Crucible for a client verb (#1517, 2026-11-07) and promised a CR i
 
 1. **`init --register` creates the project on the board,** through the client the project's stack resolves
    in Crucible's installed manifest, with `project-create --project-dir <target> --name --token --acronym
-   --agent <ORCHESTRATOR_LABEL> --write-env`, and seeds the registry's non-secret keys (`--set`) in the
+   --agent "$WORKFLOW_ORCHESTRATOR" --write-env`, and seeds the registry's non-secret keys (`--set`) in the
    same call, so the orchestrator's later `register` and `project-meta` steps are not needed for a new
    project.
 2. **A board that is down or refuses is a warning, not a failure.** `init` reports the envelope's `error`
