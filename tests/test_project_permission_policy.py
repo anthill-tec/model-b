@@ -333,15 +333,15 @@ class PermissionPolicyContentTest(_InitSandbox):
         )
 
     def test_policy_allows_exactly_the_workflow_tools_and_skill(self):
+        # MIGRATED at CR-MDB-105 (Test shape, PRD D6 2026-12-06): a presence check, never the
+        # exact key set — the "nothing beyond" half is retired, so a newly allowed tool (§S1) does
+        # not break it. The ask-set's absence is pinned by name in SolPiAndPiBuiltinToolsPolicyTest,
+        # and bash's below.
         allowed = {
             surface for surface, rule in self.permission.items()
             if rule == "allow" and surface != "skill"
         }
         expected = expected_allow_tools()
-        self.assertEqual(
-            sorted(allowed - expected), [],
-            "§S3: nothing beyond the §S3 tools is allowed by name",
-        )
         self.assertEqual(
             sorted(expected - allowed), [],
             "§S3: every §S3 tool (REQUIREMENTS dispatch + lean-ctx tools, the "
@@ -467,10 +467,12 @@ class SandeshToolsPolicyWithoutLeanCtxTest(_InitSandbox):
             # no_mistakes_output.
             | set(CR095_ALLOWED_TOOLS)
         )
+        # MIGRATED at CR-MDB-105 (Test shape, PRD D6 2026-12-06): a presence check, never the
+        # exact key set; the ask-set and the lean-ctx names stay pinned absent below.
         self.assertEqual(
-            sorted(_allowed_tools(self.permission)), sorted(expected),
+            sorted(expected - _allowed_tools(self.permission)), [],
             "CR-MDB-077 §S2: the file tools, the fixed workflow tools, the dispatch "
-            "tools, the fourteen Sandesh tools and bash — nothing else",
+            "tools, the fourteen Sandesh tools and bash are each allowed",
         )
         self.assertEqual(_sandesh_names(self.permission), sorted(SANDESH_ALLOWED_TOOLS),
                          "CR-MDB-077 §S2: the ask-set stays out with lean-ctx absent too")
@@ -819,6 +821,146 @@ class WorkflowToolsRenderedPolicyTest(_InitSandbox):
                 self.assertNotIn(tool, self.permission)
         self.assertEqual(self.permission.get("*"), "ask")
         self.assertNotIn("bash", self.permission)
+
+
+# ---------------------------------------------------------------------------
+# CR-MDB-105 §S1 (AC1, AC2) — SoL-Pi's tools, codemode and Pi's own MCP tools
+# ---------------------------------------------------------------------------
+
+#: CR-MDB-105 §S1.1 — SoL-Pi's two tools, a fixed tuple until a ``sol-pi`` row supplies them.
+SOL_PI_TOOLS = ("update_plan", "obs_recall")
+#: CR-MDB-105 §S1.2 — Pi's built-in codemode, tool search and MCP resource tools.
+PI_BUILTIN_MCP_TOOLS = (
+    "codemode", "tool_search", "list_mcp_resources", "list_mcp_resource_templates",
+    "read_mcp_resource",
+)
+#: AC1's seven names.
+CR105_ALLOWED_TOOLS = (*SOL_PI_TOOLS, *PI_BUILTIN_MCP_TOOLS)
+#: AC2's ask-set, as the spec names it (§S1.5).
+CR105_ASK_TOOLS = (
+    "sandesh_archive", "sandesh_unarchive", "ast_grep_replace", "lsp_navigation",
+    "lens_diagnostic_mark",
+)
+#: The two renderings AC1 and AC2 name: for lean-ctx, and without it (CR-MDB-045 §S8).
+RENDERINGS = (("lean-ctx", True), ("no-lean-ctx", False))
+
+
+def _mcp_keys(permission: dict) -> list[str]:
+    """The permission map's ``mcp`` key and every key starting ``mcp__``, sorted."""
+    return sorted(key for key in permission if key == "mcp" or key.startswith("mcp__"))
+
+
+class SolPiAndPiBuiltinToolsPolicyTest(unittest.TestCase):
+    """CR-MDB-105 §S1 (AC1, AC2), in-process through ``permission_policy.render_policy``,
+    rendered for lean-ctx and without it. ``HOME`` and ``PATH`` are pinned to an empty sandbox
+    (the render reads both, through ``_harness_code_reads``). Presence and absence of the
+    named keys only — never the exact key set (the spec's Test shape, PRD D6)."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="modelb-cr105-policy-")).resolve()
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        (self.root / "home").mkdir()
+        (self.root / "bin").mkdir()
+
+    def _permission(self, lean_ctx: bool) -> dict:
+        from modelb_axi import permission_policy
+        env = {"HOME": str(self.root / "home"), "PATH": str(self.root / "bin")}
+        with mock.patch.dict(os.environ, env):
+            text = permission_policy.render_policy(lean_ctx=lean_ctx)
+        return _parsed_policy(self, text)["permission"]
+
+    def test_sol_pi_tools_are_allowed_by_exact_name_in_both_renderings(self):
+        for label, lean_ctx in RENDERINGS:
+            with self.subTest(rendering=label):
+                permission = self._permission(lean_ctx)
+                self.assertEqual({t: permission.get(t) for t in SOL_PI_TOOLS},
+                                 dict.fromkeys(SOL_PI_TOOLS, "allow"),
+                                 "AC1 (§S1.1, §S1.3): update_plan and obs_recall are allowed")
+
+    def test_codemode_tool_search_and_mcp_resource_tools_are_allowed_in_both_renderings(self):
+        for label, lean_ctx in RENDERINGS:
+            with self.subTest(rendering=label):
+                permission = self._permission(lean_ctx)
+                self.assertEqual({t: permission.get(t) for t in PI_BUILTIN_MCP_TOOLS},
+                                 dict.fromkeys(PI_BUILTIN_MCP_TOOLS, "allow"),
+                                 "AC1 (§S1.2, §S1.3): Pi's built-in codemode, tool_search and "
+                                 "MCP resource tools are allowed")
+
+    def test_the_seven_hold_beside_the_shell_each_rendering_allows(self):
+        """§S1.3: the tuples hold whichever shell the policy is rendered for — lean-ctx's tools
+        with lean-ctx present, Pi's ``bash`` without it."""
+        with_ctx = self._permission(True)
+        self.assertEqual(with_ctx.get("ctx_shell"), "allow", "precondition: the lean-ctx render")
+        self.assertNotIn("bash", with_ctx)
+        without_ctx = self._permission(False)
+        self.assertEqual(without_ctx.get("bash"), "allow", "precondition: the lean-ctx-absent render")
+        self.assertNotIn("ctx_shell", without_ctx)
+        for label, permission in (("lean-ctx", with_ctx), ("no-lean-ctx", without_ctx)):
+            with self.subTest(rendering=label):
+                self.assertEqual(sorted(t for t in CR105_ALLOWED_TOOLS
+                                        if permission.get(t) != "allow"), [],
+                                 "AC1 (§S1.3): all seven are allowed in this rendering")
+
+    def test_no_mcp_key_and_no_mcp_server_key_in_both_renderings(self):
+        for label, lean_ctx in RENDERINGS:
+            with self.subTest(rendering=label):
+                permission = self._permission(lean_ctx)
+                self.assertEqual(_mcp_keys(permission), [],
+                                 "AC2 (§S1.4): a server's own tools stay on ask")
+                self.assertEqual(permission.get("*"), "ask")
+
+    def test_the_ask_set_stays_absent_in_both_renderings(self):
+        for label, lean_ctx in RENDERINGS:
+            for tool in CR105_ASK_TOOLS:
+                with self.subTest(rendering=label, tool=tool):
+                    self.assertNotIn(tool, self._permission(lean_ctx),
+                                     "AC2 (§S1.5): the ask-set stays out of the map, so it asks")
+
+    def test_mcp_key_detector_both_ways(self):
+        """The AC2 detector catches a bare ``mcp`` key and an ``mcp__<server>__<tool>`` key, and
+        passes ``read_mcp_resource`` (a built-in AC1 allows, not on the ``mcp`` surface)."""
+        self.assertEqual(_mcp_keys({"mcp": "allow", "mcp__srv__tool": "allow",
+                                    "read_mcp_resource": "allow", "*": "ask"}),
+                         ["mcp", "mcp__srv__tool"])
+
+
+class SolPiAndPiBuiltinToolsRenderedPolicyTest(_InitSandbox):
+    """CR-MDB-105 §S1 (AC1, AC2) in the policy ``init`` renders for Pi, lean-ctx recorded
+    ``detected``."""
+
+    def setUp(self):
+        super().setUp()
+        self.permission = _parsed_policy(self, self.render()[0])["permission"]
+
+    def test_the_seven_tools_are_allowed_by_exact_name(self):
+        self.assertEqual({t: self.permission.get(t) for t in CR105_ALLOWED_TOOLS},
+                         dict.fromkeys(CR105_ALLOWED_TOOLS, "allow"), "AC1")
+
+    def test_no_mcp_key_and_the_ask_set_stays_absent(self):
+        self.assertEqual(_mcp_keys(self.permission), [], "AC2 (§S1.4)")
+        self.assertEqual(sorted(t for t in CR105_ASK_TOOLS if t in self.permission), [],
+                         "AC2 (§S1.5)")
+
+
+class SolPiAndPiBuiltinToolsRenderedPolicyWithoutLeanCtxTest(_InitSandbox):
+    """CR-MDB-105 §S1 (AC1, AC2) in the policy ``init`` renders for Pi, lean-ctx recorded
+    ``absent``: the seven are allowed beside ``bash``."""
+
+    lean_ctx = "absent"
+
+    def setUp(self):
+        super().setUp()
+        self.permission = _parsed_policy(self, self.render("no-lean-ctx")[0])["permission"]
+
+    def test_the_seven_tools_are_allowed_alongside_bash(self):
+        self.assertEqual({t: self.permission.get(t) for t in CR105_ALLOWED_TOOLS},
+                         dict.fromkeys(CR105_ALLOWED_TOOLS, "allow"), "AC1 (§S1.3)")
+        self.assertEqual(self.permission.get("bash"), "allow", "precondition: lean-ctx absent")
+
+    def test_no_mcp_key_and_the_ask_set_stays_absent(self):
+        self.assertEqual(_mcp_keys(self.permission), [], "AC2 (§S1.4)")
+        self.assertEqual(sorted(t for t in CR105_ASK_TOOLS if t in self.permission), [],
+                         "AC2 (§S1.5)")
 
 
 # ---------------------------------------------------------------------------
