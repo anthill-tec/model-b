@@ -55,8 +55,24 @@ MONOREPO = "monorepo:" + ",".join(SUBS)
 
 #: The Track launch line of the setup task; ``<Project>`` may be written as
 #: the placeholder or as the project's ``SANDESH_PROJECT``.
+#: MIGRATED at CR-MDB-118 (§S1.2; was the literal ``env SANDESH_ADDRESS="Track <N> - <P>" pi``):
+#: ONE line that sets both ``WORKFLOW_ORCHESTRATOR=track<N>-<token>`` (the token as a
+#: placeholder or the project's own) and ``SANDESH_ADDRESS="Track <N> - <Project>"``, in either
+#: order; the sentence around them is not pinned.
 TRACK_LAUNCH_RE = re.compile(
-    r'env SANDESH_ADDRESS="Track <N> - (?:<Project>|' + re.escape(DERIVED) + r')" pi')
+    r"(?m)^"
+    r"(?=.*\bWORKFLOW_ORCHESTRATOR=track<N>-(?:<token>|<PROJECT_TOKEN>|"
+    + re.escape(_verdicts.TOKEN) + r")(?![\w-]))"
+    r'(?=.*\bSANDESH_ADDRESS="Track <N> - (?:<Project>|' + re.escape(DERIVED) + r')")'
+    r".*$")
+#: A rendered Track launch: any line setting a Track's ``SANDESH_ADDRESS``.
+TRACK_ADDRESS_MARK = 'SANDESH_ADDRESS="Track <N>'
+#: CR-MDB-118 §S1: the orchestrator key and the key it replaces.
+ORCHESTRATOR_KEY = "WORKFLOW_ORCHESTRATOR"
+RETIRED_ORCHESTRATOR_KEY = "ORCHESTRATOR_LABEL"
+#: §S1.2: the mode's derived orchestrator, ``vidushi-<token>`` solo, ``Mainline-<token>`` multi.
+SOLO_ORCHESTRATOR = f"vidushi-{_verdicts.TOKEN}"
+MULTI_ORCHESTRATOR = f"Mainline-{_verdicts.TOKEN}"
 
 
 def _address_lines(env_text: str) -> list[str]:
@@ -439,6 +455,92 @@ class AgentsMdIdentityNamesSandeshAddressTest(_Case):
         self.assertIn("SANDESH_ADDRESS", identity,
                       f"§S2: the identity section names SANDESH_ADDRESS; got {identity!r}")
         self.assertIn(f"Mainline - {DERIVED}", identity)
+
+
+# ---------------------------------------------------------------------------
+# CR-MDB-118 §S1.2: one orchestrator key, WORKFLOW_ORCHESTRATOR
+# ---------------------------------------------------------------------------
+
+class InitWritesWorkflowOrchestratorTest(_Case):
+    """AC1 (CR-MDB-118 §S1.2): ``init``, in solo, multi and monorepo mode, writes
+    ``WORKFLOW_ORCHESTRATOR`` with the mode's derived value into the root and every sub-project
+    ``.env`` (a sub-project carries the root's value), and no ``.env`` carries
+    ``ORCHESTRATOR_LABEL``; the ``AGENTS.md`` identity section names the variable and its value;
+    every rendered Track launch line sets ``WORKFLOW_ORCHESTRATOR`` beside ``SANDESH_ADDRESS``.
+    Presence and absence only (PRD D6, 2026-12-06)."""
+
+    MODES = (("solo", SOLO_ORCHESTRATOR), ("multi:2", MULTI_ORCHESTRATOR))
+
+    def init_in(self, name: str, **fields) -> None:
+        self.target = self.root / name
+        self.init_ok(**fields)
+
+    def assert_env_carries(self, rel: str, expected: str) -> None:
+        text = self.read(rel)
+        env = parse_env_file(self.target / rel)
+        self.assertEqual(env.get(ORCHESTRATOR_KEY), expected,
+                         f"§S1.2: {rel} carries {ORCHESTRATOR_KEY}={expected}; {rel}={text!r}")
+        self.assertNotIn(RETIRED_ORCHESTRATOR_KEY, text,
+                         f"§S1.2: no .env carries {RETIRED_ORCHESTRATOR_KEY}; {rel}={text!r}")
+
+    def test_the_root_env_carries_the_modes_orchestrator_and_not_the_old_key(self):
+        for mode, expected in self.MODES:
+            with self.subTest(mode=mode):
+                self.init_in(f"standalone-{mode[:5]}", mode=mode)
+                self.assert_env_carries(".env", expected)
+
+    def test_every_sub_project_env_carries_the_roots_orchestrator(self):
+        for mode, expected in self.MODES:
+            with self.subTest(mode=mode):
+                self.init_in(f"monorepo-{mode[:5]}", mode=mode, repo_shape=MONOREPO)
+                self.assert_env_carries(".env", expected)
+                for sub in SUBS:
+                    self.assert_env_carries(f"{sub}/.env", expected)
+
+    def test_the_identity_section_names_the_variable_and_its_value(self):
+        for mode, expected in self.MODES:
+            with self.subTest(mode=mode):
+                self.init_in(f"identity-{mode[:5]}", mode=mode)
+                identity = md_section(self.read("AGENTS.md"), "## Identity & naming")
+                self.assertTrue(
+                    any(ORCHESTRATOR_KEY in ln and expected in ln for ln in identity.splitlines()),
+                    f"§S1.2: an identity line names {ORCHESTRATOR_KEY} and {expected}; "
+                    f"got {identity!r}")
+
+    def test_every_rendered_track_launch_sets_the_tracks_orchestrator(self):
+        for mode, _expected in self.MODES:
+            for shape in ("standalone", MONOREPO):
+                with self.subTest(mode=mode, shape=shape):
+                    self.init_in(f"track-{mode[:5]}-{shape[:5]}", mode=mode, repo_shape=shape)
+                    rels = ["AGENTS.md"] + ([f"{sub}/AGENTS.md" for sub in SUBS]
+                                            if shape == MONOREPO else [])
+                    launches = [(rel, ln) for rel in rels for ln in self.read(rel).splitlines()
+                                if TRACK_ADDRESS_MARK in ln]
+                    self.assertTrue(launches, f"a Track launch line is rendered ({mode}, {shape})")
+                    for rel, line in launches:
+                        self.assertRegex(
+                            line, TRACK_LAUNCH_RE,
+                            f"§S1.2: {rel}'s Track launch sets {ORCHESTRATOR_KEY}=track<N>-<token> "
+                            f"beside SANDESH_ADDRESS; got {line!r}")
+
+    def test_the_track_launch_pattern_needs_both_settings_on_one_line(self):
+        """The detector bites: the old form (no orchestrator), a missing address, the two split
+        across lines, and another project's token are each refused; the new form passes."""
+        token = _verdicts.TOKEN
+        good = (f'launch a Track with `env WORKFLOW_ORCHESTRATOR=track<N>-{token} '
+                f'SANDESH_ADDRESS="Track <N> - {DERIVED}" pi`')
+        self.assertRegex(good, TRACK_LAUNCH_RE)
+        self.assertRegex(good.replace(token, "<token>").replace(DERIVED, "<Project>"),
+                         TRACK_LAUNCH_RE)
+        for why, bad in (
+            ("old form", f'`env SANDESH_ADDRESS="Track <N> - {DERIVED}" pi`'),
+            ("no address", f"`env WORKFLOW_ORCHESTRATOR=track<N>-{token} pi`"),
+            ("split lines", good.replace(" SANDESH_ADDRESS", "\nSANDESH_ADDRESS")),
+            ("another token", good.replace(f"track<N>-{token}", f"track<N>-{token}x")),
+            ("the Mainline id", good.replace(f"track<N>-{token}", MULTI_ORCHESTRATOR)),
+        ):
+            with self.subTest(why=why):
+                self.assertNotRegex(bad, TRACK_LAUNCH_RE)
 
 
 if __name__ == "__main__":

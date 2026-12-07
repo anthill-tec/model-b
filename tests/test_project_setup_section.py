@@ -70,9 +70,13 @@ MULTI = "multi:2"
 PROJECT = _verdicts.DERIVED_CHANNEL
 ONTOLOGY_PATH = "~/.agents/skills/model-b/SKILL.md"
 #: The rendered orchestrator labels of the sandboxed ``init`` (§S3.1: ``vidushi-<token>`` solo,
-#: ``Mainline-<token>`` multi) — the ``<label>`` CR-MDB-057 §S3's project-meta task names.
+#: ``Mainline-<token>`` multi) — the ``<label>`` CR-MDB-057 §S3's project-meta task named.
+#: MIGRATED at CR-MDB-118 (§S1.2): the task now names ``"$WORKFLOW_ORCHESTRATOR"``
+#: (:data:`ORCHESTRATOR_REF`) and never registers or writes under one of these literal names.
 SOLO_LABEL = f"vidushi-{_verdicts.TOKEN}"
 MULTI_LABEL = f"Mainline-{_verdicts.TOKEN}"
+#: CR-MDB-118 §S1.2: the orchestrator id the ``project-meta`` task passes, the variable itself.
+ORCHESTRATOR_REF = '"$WORKFLOW_ORCHESTRATOR"'
 
 #: A ``## Setup`` heading (any suffix after a word boundary), outside fenced code.
 SETUP_HEADING = re.compile(r"^##\s+Setup\b")
@@ -141,9 +145,14 @@ def project_meta_task_findings(body: str, *, label: str, multi: bool, project: s
     ORCHESTRATOR``), then mirrors the root ``.env``'s keys with ``project-meta --set … --agent
     <label>`` — ``CRUCIBLE_PROJECT_KEY`` left out, in words, and never ``--set`` — and is re-run
     whenever ``.env`` changes; ``<label>`` is the project's real orchestrator label; the
-    Crucible remediation comes first when Crucible is absent."""
+    Crucible remediation comes first when Crucible is absent.
+
+    MIGRATED at CR-MDB-118 (§S1.2): the task registers and writes under
+    ``"$WORKFLOW_ORCHESTRATOR"`` (:data:`ORCHESTRATOR_REF`), never under ``label``, the
+    project's literal orchestrator name, nor the ``<label>`` placeholder."""
     out: list[str] = []
-    label = label.lower()
+    literal = label.lower()
+    label = normalise(ORCHESTRATOR_REF)
     all_units = norm_units(body)
     tasks = [i for i, u in enumerate(all_units) if "project-meta" in u]
     if len(tasks) != 1:
@@ -175,6 +184,8 @@ def project_meta_task_findings(body: str, *, label: str, multi: bool, project: s
         out.append(f"the task is not re-run whenever .env changes: {task!r}")
     if "<label>" in task:
         out.append("the task names the <label> placeholder, not the project's label")
+    if re.search(r"--agent " + re.escape(literal) + r"(?![\w-])", task):
+        out.append(f"the task carries the literal name {literal!r}, not {ORCHESTRATOR_REF}")
     if crucible_absent:
         anchor = register if register in task else "project-meta"
         out += _remediation_first(task, _remediation("crucible"), anchor,
@@ -183,14 +194,26 @@ def project_meta_task_findings(body: str, *, label: str, multi: bool, project: s
 
 
 def setup_task_findings(body: str, *, today: str, multi: bool, project: str,
-                        crucible_absent: bool = False, sandesh_absent: bool = False) -> list[str]:
+                        crucible_absent: bool = False, sandesh_absent: bool = False,
+                        token: str = _verdicts.TOKEN) -> list[str]:
     """What the Setup section ``body`` lacks of the README's setup tasks (CR-MDB-048 §S2): the
     dated scaffold line; one Crucible registration task naming ``CRUCIBLE_PROJECT_KEY`` in
     ``.env`` (its remediation first when Crucible is absent, none when present); one
     ``REPO_OWNER`` check; in multi mode one Sandesh task naming the Mainline address, direnv and
     its hook, ``direnv allow`` per ``.envrc`` and the Track launch line (its remediation first
-    when Sandesh is absent); in solo mode no Sandesh/direnv task."""
+    when Sandesh is absent); in solo mode no Sandesh/direnv task.
+
+    MIGRATED at CR-MDB-118 (§S1.2, ruling 5): the direnv task — install direnv, ``direnv
+    allow`` — is carried in EVERY mode, solo too, wherever in the section; solo still has no
+    Sandesh task. The multi Sandesh task's Track launch line sets both
+    ``WORKFLOW_ORCHESTRATOR=track<N>-<token>`` and ``SANDESH_ADDRESS="Track <N> - <Project>"``
+    (``token`` the project's token or a placeholder); its sentence is not pinned."""
     out: list[str] = []
+    direnv_missing = [what for what, rx in (
+        ("installing direnv", r"\binstall\w*\b.*\bdirenv\b"), ("direnv allow", r"direnv allow"))
+        if not units_with(body, rx)]
+    if direnv_missing:
+        out.append(f"no direnv task: the Setup section does not name {', '.join(direnv_missing)}")
     if not units_with(body, r"modelb-axi init", re.escape(today)):
         out.append(f"no dated scaffold line ({today}, modelb-axi init)")
     crucible = _registration_tasks(body)
@@ -214,21 +237,26 @@ def setup_task_findings(body: str, *, today: str, multi: bool, project: str,
             out.append(f"want one Sandesh task naming {mainline!r}, found {len(sandesh)}")
         else:
             task = sandesh[0]
+            # MIGRATED at CR-MDB-118 (§S1.2): the direnv steps are checked section-wide, in
+            # every mode, above; the Track launch sets the Track's orchestrator beside its
+            # address (was the literal `env SANDESH_ADDRESS="Track <N> - <P>" pi`).
             checks = (
-                ("installing direnv", r"\binstall\w*\b.*\bdirenv\b"),
-                ("the direnv shell hook", r"direnv hook"),
-                ("direnv allow per .envrc", r"direnv allow.*\.envrc"),
-                ("the Track launch line",
-                 r'env sandesh_address="track <n> - (?:<project>|' + re.escape(project.lower())
-                 + r')" pi'),
+                ("the Track launch's orchestrator",
+                 r"\bworkflow_orchestrator=track<n>-(?:<token>|<project_token>|"
+                 + re.escape(token.lower()) + r")(?![\w-])"),
+                ("the Track launch's address",
+                 r'\bsandesh_address="track <n> - (?:<project>|' + re.escape(project.lower())
+                 + r')"'),
             )
             out += [f"the Sandesh task does not name {what}: {task!r}"
                     for what, rx in checks if not re.search(rx, task)]
             if sandesh_absent:
                 out += _remediation_first(task, _remediation("sandesh"), mainline, "Sandesh")
     else:
-        if sandesh or units_with(body, r"\bdirenv\b"):
-            out.append("a solo project's Setup section carries a Sandesh/direnv task")
+        # MIGRATED at CR-MDB-118 (§S1.2): a solo Setup section carries the direnv task, and
+        # still no Sandesh task.
+        if sandesh:
+            out.append("a solo project's Setup section carries a Sandesh task")
     if not sandesh_absent and normalise(_remediation("sandesh")) in normalise(body):
         out.append("a present Sandesh's remediation is named")
     return out
@@ -659,27 +687,37 @@ class SetupDetectorsOnSyntheticTextTest(unittest.TestCase):
     TODAY = "2026-10-02"
     CRU = _remediation("crucible")
     SAN = _remediation("sandesh")
+    #: MIGRATED at CR-MDB-118 (§S1.2, ruling 5): the direnv task is carried in every mode.
+    DIRENV_TASK = (
+        "- [ ] Install direnv and its shell hook (`direnv hook fish | source`), then run "
+        "`direnv allow` in each directory with an `.envrc`\n"
+    )
     GOOD_SOLO = (
         "- [x] Scaffold via `modelb-axi init` — 2026-10-02\n"
         "- [ ] Register the project in Crucible and paste the key into `.env` "
         "(`CRUCIBLE_PROJECT_KEY=`) — manual step\n"
+        + DIRENV_TASK +
         "- [ ] Confirm the remote owner matches `REPO_OWNER` in `.env`\n"
     )
+    #: MIGRATED at CR-MDB-118 (§S1.2): the Track launch sets the Track's orchestrator beside its
+    #: address (was `env SANDESH_ADDRESS="Track <N> - P" pi`); the direnv steps moved to
+    #: DIRENV_TASK.
+    TRACK_LAUNCH = '`env WORKFLOW_ORCHESTRATOR=track<N>-p SANDESH_ADDRESS="Track <N> - P" pi`'
     SANDESH_TASK = (
-        "- [ ] Sandesh setup + register (`P`, `Mainline - P`) — install direnv and its "
-        "shell hook (`direnv hook fish | source`), then run `direnv allow` in each "
-        "directory with an `.envrc`; launch a Track with "
-        '`env SANDESH_ADDRESS="Track <N> - P" pi`\n'
+        "- [ ] Sandesh setup + register (`P`, `Mainline - P`) — launch a Track with "
+        + TRACK_LAUNCH + "\n"
     )
 
     def findings(self, body: str, **kw) -> list[str]:
-        return setup_task_findings(body, today=self.TODAY, project="P", **kw)
+        return setup_task_findings(body, today=self.TODAY, project="P", token="p", **kw)
 
-    #: CR-MDB-057 §S3's project-meta task, conforming, for the label ``vidushi-p``.
+    #: CR-MDB-057 §S3's project-meta task, conforming. MIGRATED at CR-MDB-118 (§S1.2): it
+    #: registers and writes under "$WORKFLOW_ORCHESTRATOR" (was the label ``vidushi-p``).
+    REF = ORCHESTRATOR_REF
     META_TASK = (
-        "- [ ] Once the key is filled, register the orchestrator (`register --agent vidushi-p "
+        f"- [ ] Once the key is filled, register the orchestrator (`register --agent {REF} "
         "--role ORCHESTRATOR`), then mirror the root `.env`'s keys, except "
-        "`CRUCIBLE_PROJECT_KEY`, with `project-meta --set KEY=VALUE … --agent vidushi-p`; "
+        f"`CRUCIBLE_PROJECT_KEY`, with `project-meta --set KEY=VALUE … --agent {REF}`; "
         "re-run it whenever `.env` changes\n"
     )
 
@@ -716,16 +754,20 @@ class SetupDetectorsOnSyntheticTextTest(unittest.TestCase):
             ("after the Sandesh task", self.GOOD_SOLO.replace(
                 "- [ ] Confirm", self.SANDESH_TASK + meta + "- [ ] Confirm"), {"multi": True}),
             ("no orchestrator registration", self.with_meta(meta.replace(
-                "register the orchestrator (`register --agent vidushi-p --role ORCHESTRATOR`), "
+                f"register the orchestrator (`register --agent {self.REF} --role ORCHESTRATOR`), "
                 "then ", "")), {}),
             ("registration after project-meta", self.with_meta(
                 "- [ ] Mirror the root `.env`'s keys, except `CRUCIBLE_PROJECT_KEY`, with "
-                "`project-meta --set KEY=VALUE --agent vidushi-p` after `register --agent "
-                "vidushi-p --role ORCHESTRATOR`; re-run it whenever `.env` changes\n"), {}),
+                f"`project-meta --set KEY=VALUE --agent {self.REF}` after `register --agent "
+                f"{self.REF} --role ORCHESTRATOR`; re-run it whenever `.env` changes\n"), {}),
             ("the write has no --agent", self.with_meta(meta.replace(
-                " … --agent vidushi-p`", "`")), {}),
-            ("the <label> placeholder", self.with_meta(meta.replace("vidushi-p", "<label>")), {}),
-            ("another label", self.with_meta(meta.replace("vidushi-p", "vidushi-q")), {}),
+                f" … --agent {self.REF}`", "`")), {}),
+            ("the <label> placeholder", self.with_meta(meta.replace(self.REF, "<label>")), {}),
+            # MIGRATED at CR-MDB-118 (§S1.2; was "another label", vidushi-q): the literal name,
+            # and the retired key's variable, are each refused.
+            ("the literal name", self.with_meta(meta.replace(self.REF, "vidushi-p")), {}),
+            ("the retired key", self.with_meta(meta.replace(self.REF, '"$ORCHESTRATOR_LABEL"')),
+             {}),
             ("the key mirrored", self.with_meta(meta.replace(
                 ", except `CRUCIBLE_PROJECT_KEY`,", " (`project-meta --set CRUCIBLE_PROJECT_KEY="
                 "x`)")), {}),
@@ -754,8 +796,9 @@ class SetupDetectorsOnSyntheticTextTest(unittest.TestCase):
         self.assertEqual(self.findings(self.GOOD_SOLO + self.SANDESH_TASK, multi=True), [])
 
     def test_setup_tasks_bite_on_each_missing_task(self):
+        # MIGRATED at CR-MDB-118 (§S1.2): the direnv task is one of the solo tasks.
         for drop, word in (("Scaffold via", "scaffold"), ("Register the", "registration"),
-                           ("Confirm the remote", "REPO_OWNER")):
+                           ("Install direnv", "direnv"), ("Confirm the remote", "REPO_OWNER")):
             with self.subTest(drop=word):
                 body = "".join(ln for ln in self.GOOD_SOLO.splitlines(True) if drop not in ln)
                 self.assertEqual(len(self.findings(body, multi=False)), 1, body)
@@ -766,13 +809,26 @@ class SetupDetectorsOnSyntheticTextTest(unittest.TestCase):
                                       multi=False), "the key sent to .env.local")
 
     def test_setup_tasks_bite_on_a_sandesh_task_missing_a_step(self):
-        for cut in ("install direnv and its shell hook (`direnv hook fish | source`), then ",
-                    "run `direnv allow` in each directory with an `.envrc`; ",
-                    'launch a Track with `env SANDESH_ADDRESS="Track <N> - P" pi`'):
-            with self.subTest(cut=cut[:20]):
-                task = self.SANDESH_TASK.replace(cut, "")
+        # MIGRATED at CR-MDB-118 (§S1.2): the direnv steps are cut from DIRENV_TASK, in both
+        # modes; the Sandesh task's cuts are the launch line and each of its two settings,
+        # and the old launch form is refused.
+        for cut, new in (
+                ("launch a Track with " + self.TRACK_LAUNCH, ""),
+                ("WORKFLOW_ORCHESTRATOR=track<N>-p ", ""),
+                (' SANDESH_ADDRESS="Track <N> - P"', ""),
+                ("track<N>-p", "track<N>-q"),
+                ("env WORKFLOW_ORCHESTRATOR=track<N>-p ", "env ")):
+            with self.subTest(cut=cut[:24]):
+                task = self.SANDESH_TASK.replace(cut, new)
                 self.assertNotEqual(task, self.SANDESH_TASK)
                 self.assertTrue(self.findings(self.GOOD_SOLO + task, multi=True), task)
+        for cut in ("Install direnv and its shell hook (`direnv hook fish | source`), then ",
+                    "run `direnv allow` in each directory with an `.envrc`"):
+            for multi in (False, True):
+                with self.subTest(cut=cut[:20], multi=multi):
+                    body = self.GOOD_SOLO.replace(cut, "") + (self.SANDESH_TASK if multi else "")
+                    self.assertNotEqual(body, self.GOOD_SOLO)
+                    self.assertTrue(self.findings(body, multi=multi), body)
 
     def test_remediation_first_both_ways(self):
         first = self.GOOD_SOLO.replace(

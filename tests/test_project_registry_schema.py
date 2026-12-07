@@ -74,8 +74,9 @@ SCHEMA_WHEEL_MEMBER = "modelb_axi/project_schema.toml"
 #: §S4's lean-ctx ``KNOWLEDGE_CATEGORY`` (MIGRATED at CR-MDB-045 C2 RED), plus
 #: CR-MDB-047 §S2's ``SANDESH_ADDRESS`` (MIGRATED at CR-MDB-047 C1 RED), plus
 #: CR-MDB-068 §S1's ``RELEASE_TARGETS`` (MIGRATED at CR-MDB-068 C1 RED (§S1)).
+# MIGRATED at CR-MDB-118 (§S1.1): WORKFLOW_ORCHESTRATOR takes ORCHESTRATOR_LABEL's place.
 SCHEMA_KEYS = frozenset({
-    "PROJECT_NAME", "PROJECT_TOKEN", "PROJECT_ACRONYM", "ORCHESTRATOR_LABEL",
+    "PROJECT_NAME", "PROJECT_TOKEN", "PROJECT_ACRONYM", "WORKFLOW_ORCHESTRATOR",
     "REPO_OWNER", "PROJECT_STACKS", "CRUCIBLE_PROJECT_KEY", "SANDESH_PROJECT",
     "KNOWLEDGE_CATEGORY", "SANDESH_ADDRESS", "RELEASE_TARGETS",
 })
@@ -244,17 +245,25 @@ def _outside_section(text: str, heading_prefix: str) -> str:
 # ------------------------------------------------------------------ goldens ----
 # Today's (pre-CR-MDB-043) renderings for the inputs above, pinned literally.
 
-def _golden_env(label: str, *, with_stacks: bool) -> str:
+#: CR-MDB-118 §S1: the one orchestrator key every `.env` init writes carries, and the key it
+#: replaces, which no `.env` init writes carries.
+ORCHESTRATOR_KEY = "WORKFLOW_ORCHESTRATOR"
+RETIRED_ORCHESTRATOR_KEY = "ORCHESTRATOR_LABEL"
+
+
+def _golden_env(*, with_stacks: bool) -> str:
     # MIGRATED at CR-MDB-047 C4 FIX (VERIFY F1, spec "Quoting" amended at
     # 5dd8a36): a value containing whitespace is double-quoted whatever its
     # source, so the asked name renders as PROJECT_NAME="My Project" (was
     # PROJECT_NAME=My Project, which direnv rejects).
+    # MIGRATED at CR-MDB-118 (§S1.2): the orchestrator's line left the golden (it was
+    # ORCHESTRATOR_LABEL=<label>); the callers strip ORCHESTRATOR_KEY and check it, and the
+    # retired key's absence, by presence and absence.
     text = (
         "# Project naming registry (CR-MDB-013 scaffold; committed).\n"
         f'PROJECT_NAME="{NAME}"\n'
         f"PROJECT_TOKEN={TOKEN}\n"
         f"PROJECT_ACRONYM={ACRONYM}\n"
-        f"ORCHESTRATOR_LABEL={label}\n"
         f"REPO_OWNER={OWNER}\n"
     )
     # MIGRATED at CR-MDB-068 C1 RED (§S1): the root .env records RELEASE_TARGETS, empty without
@@ -314,6 +323,8 @@ RETIRED_RULE_PREFIXES = ("- Queue (`docs/changes/README.md`)", "- Registrations 
 
 #: The scaffolded agent-naming line's opening, as ``_render_agents_md`` renders it today.
 GOLDEN_NAMING_LINE_PREFIX = f"- CR ids: `CR-{ACRONYM}-NNN`."
+#: CR-MDB-118 §S1.2: the golden's orchestrator identity line, whose form the spec leaves open.
+GOLDEN_ORCHESTRATOR_LINE_PREFIX = "- Orchestrator label:"
 #: CR-MDB-046 §S2: a pointer to the ``crucible`` skill's Identity section, in either order.
 CRUCIBLE_IDENTITY_POINTER_RE = re.compile(
     r"`crucible` skill\b.{0,40}\bIdentity\b|\bIdentity\b.{0,40}`crucible` skill\b")
@@ -644,12 +655,47 @@ class ProjectSchemaAssetTest(unittest.TestCase):
             f"--sandesh-project, in `.env`; got {entry!r}",
         )
 
-    def test_orchestrator_label_derives_from_the_init_mode_and_the_token(self):
-        entry = _entries_by_name().get("ORCHESTRATOR_LABEL", {}) if SCHEMA_PATH.is_file() else {}
+    def test_workflow_orchestrator_derives_from_the_init_mode_and_the_token(self):
+        # MIGRATED at CR-MDB-118 (§S1.1; was
+        # test_orchestrator_label_derives_from_the_init_mode_and_the_token): the same
+        # derivation, inputs and scope, under WORKFLOW_ORCHESTRATOR.
+        entry = _entries_by_name().get(ORCHESTRATOR_KEY, {}) if SCHEMA_PATH.is_file() else {}
         self.assertEqual(entry.get("source"), "derive", f"§S1: got {entry!r}")
         self.assertIn("mode", entry.get("inputs", []), f"§S1: init input `mode`; got {entry!r}")
         self.assertIn("PROJECT_TOKEN", entry.get("inputs", []), f"§S1: got {entry!r}")
-        self.assertNotIn("override", entry, "the label has no override flag")
+        self.assertNotIn("override", entry, "the orchestrator key has no override flag")
+
+    def test_workflow_orchestrator_is_required_root_and_sub_and_derives_the_mode_value(self):
+        """CR-MDB-118 §S1.1/AC1: the loaded schema's entry for WORKFLOW_ORCHESTRATOR is required,
+        lives in `.env` at root and sub scope, and its rule drives the derivation:
+        ``vidushi-<token>`` solo, ``Mainline-<token>`` multi."""
+        by_name = {e["name"]: e for e in scaffold.load_schema(SCHEMA_PATH)}
+        self.assertIn(ORCHESTRATOR_KEY, by_name, "§S1.1: the schema declares WORKFLOW_ORCHESTRATOR")
+        entry = by_name[ORCHESTRATOR_KEY]
+        self.assertEqual((entry.get("required"), entry.get("scope"), entry.get("file")),
+                         (True, "root+sub", ".env"), f"§S1.1: got {entry!r}")
+        rule = scaffold.DERIVE_RULES[entry["rule"]]
+        for mode, expected in (("solo", "vidushi-tok"), ("multi", "Mainline-tok")):
+            with self.subTest(mode=mode):
+                values = {"mode": mode, "PROJECT_TOKEN": "tok"}
+                self.assertEqual(rule(*(values[i] for i in entry["inputs"])), expected)
+
+    def test_the_schema_declares_no_orchestrator_label(self):
+        """CR-MDB-118 §S1.1: the old key is gone from the schema the loader reads."""
+        names = {e["name"] for e in scaffold.load_schema(SCHEMA_PATH)}
+        self.assertNotIn(RETIRED_ORCHESTRATOR_KEY, names,
+                         "§S1.1: WORKFLOW_ORCHESTRATOR replaces ORCHESTRATOR_LABEL")
+
+    def test_workflow_orchestrator_readers_are_the_skills_and_the_setup_task_not_the_clients(self):
+        """CR-MDB-118 §S1.1: its readers list the skills and init's Setup task, not the Crucible
+        clients."""
+        by_name = {e["name"]: e for e in scaffold.load_schema(SCHEMA_PATH)}
+        readers = list(by_name.get(ORCHESTRATOR_KEY, {}).get("readers", []))
+        self.assertTrue(any("bootstrap" in r and "shutdown" in r for r in readers), readers)
+        self.assertTrue(any("init" in r and re.search(r"(?i)\bsetup\b", r) for r in readers),
+                        f"§S1.1: init's Setup task reads the key; readers={readers!r}")
+        self.assertEqual([r for r in readers if re.search(r"(?i)crucible\b.{0,20}\bclient", r)],
+                         [], f"§S1.1: no Crucible client reads the key; readers={readers!r}")
 
     def test_scopes_reproduce_todays_sub_project_registry(self):
         """A monorepo sub-project's `.env` carries today's five keys and never
@@ -657,7 +703,8 @@ class ProjectSchemaAssetTest(unittest.TestCase):
         by_name = _entries_by_name() if SCHEMA_PATH.is_file() else {}
         expected = {
             "PROJECT_NAME": "root+sub", "PROJECT_TOKEN": "root+sub",
-            "PROJECT_ACRONYM": "root+sub", "ORCHESTRATOR_LABEL": "root+sub",
+            # MIGRATED at CR-MDB-118 (§S1.1): WORKFLOW_ORCHESTRATOR keeps the old key's scope.
+            "PROJECT_ACRONYM": "root+sub", ORCHESTRATOR_KEY: "root+sub",
             "REPO_OWNER": "root+sub", "PROJECT_STACKS": "root",
             "CRUCIBLE_PROJECT_KEY": "root",
         }
@@ -809,10 +856,18 @@ class _Shared:
             # root .env carries the derived KNOWLEDGE_CATEGORY all the same.
             self.assertEqual(_key_lines(text, "KNOWLEDGE_CATEGORY"), [KNOWLEDGE_LINE],
                              f"CR-MDB-088 §S1: the derived category; .env={text!r}")
+            # MIGRATED at CR-MDB-118 (§S1.2): the orchestrator key is WORKFLOW_ORCHESTRATOR, with
+            # the mode's derived value, and the retired key is absent; checked by presence and
+            # absence and left out of the golden comparison.
+            self.assertEqual(_key_lines(text, ORCHESTRATOR_KEY),
+                             [f"{ORCHESTRATOR_KEY}={self.LABEL}\n"],
+                             f"CR-MDB-118 §S1.2: the mode's orchestrator; .env={text!r}")
+            self.assertNotIn(RETIRED_ORCHESTRATOR_KEY, text,
+                             f"CR-MDB-118 §S1.2: no .env carries the old key; .env={text!r}")
             self.assertEqual(
                 _without_keys(text, "SANDESH_PROJECT", "CRUCIBLE_PROJECT_KEY", "SANDESH_ADDRESS",
-                              "KNOWLEDGE_CATEGORY"),
-                _golden_env(self.LABEL, with_stacks=True),
+                              "KNOWLEDGE_CATEGORY", ORCHESTRATOR_KEY),
+                _golden_env(with_stacks=True),
                 "§S2/AC: every other root .env line is today's, in today's order",
             )
 
@@ -912,11 +967,19 @@ class _Shared:
             # `crucible` skill's Identity section, in a form the spec leaves open; it is pinned
             # by test_agents_md_naming_line_points_to_the_crucible_skill_identity_section, and
             # every other identity line is still today's, in order.
+            # MIGRATED at CR-MDB-118 (§S1.2): the orchestrator's identity line names the variable
+            # and its value, in a form the spec leaves open; it is left out of the comparison and
+            # checked by presence below.
             remaining = iter(a_identity.splitlines())
             missing = [line for line in g_identity.splitlines()
-                       if not line.startswith(GOLDEN_NAMING_LINE_PREFIX)
+                       if not line.startswith((GOLDEN_NAMING_LINE_PREFIX,
+                                               GOLDEN_ORCHESTRATOR_LINE_PREFIX))
                        and not any(line == seen for seen in remaining)]
             self.assertEqual(missing, [], "§S2/AC: today's identity lines are all kept, in order")
+            self.assertTrue(
+                any(ORCHESTRATOR_KEY in ln and self.LABEL in ln for ln in a_identity.splitlines()),
+                f"CR-MDB-118 §S1.2: an identity line names {ORCHESTRATOR_KEY} and its value "
+                f"{self.LABEL}; got {a_identity!r}")
 
         def test_agents_md_naming_line_points_to_the_crucible_skill_identity_section(self):
             """CR-MDB-046 §S2: ``_render_agents_md``'s agent-naming line keeps the CR-id form
@@ -1042,9 +1105,16 @@ class SoloMonorepoInitAgainstTodayTest(_Shared.InitAgainstToday):
                 # MIGRATED at CR-MDB-088 (§S1.2): the sub .env carries the key, as the root does.
                 self.assertEqual(_key_lines(text, "KNOWLEDGE_CATEGORY"), [KNOWLEDGE_LINE],
                                  f"CR-MDB-088 §S1: the sub-project's category; {sub}/.env={text!r}")
+                # MIGRATED at CR-MDB-118 (§S1.2): the sub .env carries the root's orchestrator
+                # under WORKFLOW_ORCHESTRATOR and never the retired key (presence and absence).
+                self.assertEqual(_key_lines(text, ORCHESTRATOR_KEY),
+                                 [f"{ORCHESTRATOR_KEY}={self.LABEL}\n"],
+                                 f"CR-MDB-118 §S1.2: the root's orchestrator; {sub}/.env={text!r}")
+                self.assertNotIn(RETIRED_ORCHESTRATOR_KEY, text,
+                                 f"CR-MDB-118 §S1.2: no .env carries the old key; {text!r}")
                 self.assertEqual(_without_keys(text, "SANDESH_PROJECT", "SANDESH_ADDRESS",
-                                               "KNOWLEDGE_CATEGORY"),
-                                 _golden_env(self.LABEL, with_stacks=False))
+                                               "KNOWLEDGE_CATEGORY", ORCHESTRATOR_KEY),
+                                 _golden_env(with_stacks=False))
 
 
 # ------------------------------------------------------------------ SANDESH_PROJECT ----

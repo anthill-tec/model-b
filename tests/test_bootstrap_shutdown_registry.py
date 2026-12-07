@@ -41,7 +41,7 @@ Class map — one class per acceptance criterion:
 - ``NameGateCoversBootstrapShutdownTest`` — ``EXEMPT_BUNDLES`` no longer lists the two, and
   the CR-MDB-042 name/retired-tool gate passes over both.
 - ``SchemaReadersTest`` — the ``readers`` of ``SANDESH_PROJECT``, ``PROJECT_STACKS``,
-  ``ORCHESTRATOR_LABEL`` and ``PROJECT_TOKEN`` name the two skills, nothing "pending".
+  ``WORKFLOW_ORCHESTRATOR`` and ``PROJECT_TOKEN`` name the two skills, nothing "pending".
 - ``ClientResolutionTest`` — the client is resolved through Crucible's manifest
   (quarkus/java → ``mvn-crucible.py``); over EVERY supported stack, no surface builds a client
   path that does not exist for it (expected names from ``STACK_CLIENT_KEYS``, hermetic).
@@ -111,7 +111,8 @@ ROOT_STACK_SKILLS = r"(?<![~\w/])\.agents/skills/"
 DOCS_MEMORY = "docs/memory"
 AGENTS_VERB = "modelb-axi agents"
 #: The registry keys §S2 has the skills read by schema name.
-IDENTITY_KEYS = ("SANDESH_PROJECT", "ORCHESTRATOR_LABEL", "PROJECT_TOKEN", "PROJECT_STACKS")
+# MIGRATED at CR-MDB-118 (§S1.1): WORKFLOW_ORCHESTRATOR takes ORCHESTRATOR_LABEL's place.
+IDENTITY_KEYS = ("SANDESH_PROJECT", "WORKFLOW_ORCHESTRATOR", "PROJECT_TOKEN", "PROJECT_STACKS")
 #: The stacks the sandboxed ``init`` is run with: rust declares a stack skill with an orchestration
 #: reference, so a ``.agents/skills/<name>/`` placeholder in a named path resolves to a file
 #: ``init`` really writes (MIGRATED, CR-MDB-060 §S4.1: was a ``<stack>`` placeholder only).
@@ -919,12 +920,14 @@ class SchemaReadersTest(unittest.TestCase):
         self.assertEqual([r for r in readers if re.search(r"(?i)pending|CR-MDB-041", r)], [])
 
     def test_identity_key_readers_name_bootstrap_and_shutdown_skills(self):
-        # F8 / \u00a7S4: the skills read PROJECT_STACKS, ORCHESTRATOR_LABEL and PROJECT_TOKEN too.
+        # F8 / \u00a7S4: the skills read PROJECT_STACKS, WORKFLOW_ORCHESTRATOR and PROJECT_TOKEN too.
+        # MIGRATED at CR-MDB-118 (§S1.1): the schema's orchestrator key is WORKFLOW_ORCHESTRATOR.
         entries = {e["name"]: e for e in scaffold.load_schema(scaffold.PROJECT_SCHEMA_PATH)}
-        for key in ("PROJECT_STACKS", "ORCHESTRATOR_LABEL", "PROJECT_TOKEN"):
+        for key in ("PROJECT_STACKS", "WORKFLOW_ORCHESTRATOR", "PROJECT_TOKEN"):
             with self.subTest(key=key):
-                readers = list(entries[key]["readers"])
-                self.assertTrue(any("bootstrap" in r and "shutdown" in r for r in readers), readers)
+                readers = list(entries.get(key, {}).get("readers", []))
+                self.assertTrue(any("bootstrap" in r and "shutdown" in r for r in readers),
+                                f"{key}: readers={readers!r}")
 
 
 # ------------------------------------------------------------ C3 FIX (F1\u2013F10) ----
