@@ -40,6 +40,13 @@ version last rendered it, so nobody can tell it is behind.
    the capability contract. It refreshes the generated comment of the project's `crucible.toml` too, keeping
    the project's own tables. So a project scaffolded before CR-MDB-117 loses its xmlrunner route and toolchain
    line, and its default-board comment. Per PRD D6 (2026-12-07), a project migrates per release, in one go.
+   **Widened** (user 2026-12-07, at CR-MDB-120's spec pre-review, P8):
+   - `migrate` renders the per-project skill bundles CR-MDB-120 declares (`crucible-report-<stack>`, and
+     `code-health` for rust) into `.agents/skills/`;
+   - it refreshes the `AGENTS.md` skill freeze so the freeze names them.
+
+   This is the path by which a project scaffolded before CR-MDB-120 regains the report bundles the 1.0.0
+   installer removes from the user scope.
 
 ## To measure at gap analysis
 
