@@ -32,7 +32,10 @@ Class map:
   ``Coverage baseline:`` line, in Testing & QA, carrying ``<hit>/<found>``, and the tool parses it.
 - ``CloseOutBulletDetectorTest`` / ``AgentsMdCloseOutBulletTest`` — §S3, Workflow Rules: the
   close-out bullet names the status flip and the ``Coverage baseline:`` line together, as the
-  branch's last commit, while the close-out order gate stays green.
+  branch's last commit. # MIGRATED at CR-MDB-118 (§S2.4, §S4, PRD D6 2026-12-06): the close-out
+  order gate (``CLOSE_OUT_ORDER`` through ``order_findings``, its unregister-then-register step
+  included) is removed from both classes, not rewritten; the order is reviewed under AC2.
+  :data:`GOOD_RULES` stays a synthetic sample fed to :func:`close_out_findings` only.
 - ``AgentsMdMapDetectorTest`` / ``AgentsMdMapTest`` — §S5: the ``tools/`` row, the check tool in
   Development Commands, the two coverage tables in Important Files, and the force-include sentence
   unchanged.
@@ -80,7 +83,6 @@ from tests.test_board_holds_the_queue import norm_units, section_matching, units
 from tests.test_bootstrap_shutdown_registry import normalise
 from tests.test_client_path_anchoring import _anchoring_hits, _fixture_tree
 from tests.test_client_run_rule import manual_run_findings
-from tests.test_orchestration_rules_from_crucible import CLOSE_OUT_ORDER, order_findings
 from tests.test_project_registry_schema import _registry_names_named
 from tests.test_raw_runner_guard import runner_findings
 from tests.test_suite_hygiene import _fenced_commands, _full_suite_runs
@@ -145,7 +147,9 @@ def cov_source_findings(text: str) -> list[str]:
 STEP_1 = ("no step hand-erases test-reports/vidushi-mdb/.coverage or .coverage.* (the client "
           "erases stale data itself)")
 # REVERSED at CR-MDB-108 §S8: was "step 2 runs pre-merge-gate with --cov-source, …".
-STEP_2 = ("the gate run is pre-merge-gate with no --cov-source, with --agent vidushi-mdb, --cycle, "
+# MIGRATED at CR-MDB-118 (§S1.5, §S4, PRD D6): the literal ``--agent vidushi-mdb`` removed from
+# this element — the AGENTS.md commands name ``"$WORKFLOW_ORCHESTRATOR"``; the rest stands.
+STEP_2 = ("the gate run is pre-merge-gate with no --cov-source, with --cycle, "
           "--log and MODELB_HOME, XDG_DATA_HOME and PI_CODING_AGENT_DIR")
 STEP_3 = "the empty-HOME and clean-runner runs stay test runs"
 STEP_4 = ("step 4 runs python3 tools/coverage-check.py test-reports/vidushi-mdb/coverage.lcov "
@@ -171,8 +175,10 @@ HAND_ERASE = (re.compile(r"(?<![\w.])\.coverage(?![\w])"),
               re.compile(r"(?<![\w-])" + ERASE_VERB + r"(?![\w-])"))
 CLIENTS_OWN_ERASE = re.compile(r"\bitself\b|\bby the client\b|\bthe client\b[^.;]{0,20}\b" + ERASE_VERB
                                + r"\b")
+# MIGRATED at CR-MDB-118 (§S1.5, §S4, PRD D6): the literal ``test-reports/vidushi-mdb/`` removed —
+# the reports directory is any one path segment (``"$WORKFLOW_ORCHESTRATOR"`` after GREEN).
 CHECK_COMMAND = re.compile(
-    r"^python3 tools/coverage-check\.py test-reports/vidushi-mdb/coverage\.lcov"
+    r"^python3 tools/coverage-check\.py test-reports/[^/\s]+/coverage\.lcov"
     r"(?: --baseline (?:\./)?AGENTS\.md)?$")
 #: A ``Coverage baseline:`` line's first ``<hit>/<found>``.
 FIGURE = re.compile(r"(?<![\d/])(\d+)/(\d+)(?![\d/])")
@@ -193,7 +199,6 @@ def _gate_command_complete(section: str) -> bool:
     def complete(cmd: str) -> bool:
         return (GATE_COMMAND.search(cmd) is not None
                 and COV_SOURCE_NAMED.search(cmd) is None
-                and re.search(r"\s--agent\s+vidushi-mdb(?![\w-])", cmd) is not None
                 and re.search(r"\s--cycle(?:\s+|=)\S", cmd) is not None
                 and re.search(r"\s--log(?:\s+|=)\S", cmd) is not None
                 and all(re.search(rf"(?<![\w$]){var}=\S", cmd)
@@ -862,7 +867,6 @@ class GateStepsDetectorTest(unittest.TestCase):
              "- Erase the reports directory's `.coverage` after the run.\n- **When develop moves"),
             (STEP_2, " --cycle <last cycle>", ""),
             (STEP_2, " --log /tmp/gate.log", ""),
-            (STEP_2, "--agent vidushi-mdb --cycle", "--agent someone --cycle"),
             (STEP_2, "PI_CODING_AGENT_DIR=\"$(mktemp -d)\" ", ""),
             # REVERSED at CR-MDB-108 §S8: --cov-source on the gate run bites.
             (STEP_2, "pre-merge-gate --agent", "pre-merge-gate --cov-source " + COV_SOURCE + " --agent"),
@@ -1000,10 +1004,10 @@ class CloseOutBulletDetectorTest(unittest.TestCase):
     """§S3, Workflow Rules — :func:`close_out_findings`, both ways on synthetic text; the close-out
     order gate passes on the conforming sample."""
 
-    def test_the_conforming_text_passes_and_keeps_the_close_out_order(self):
+    # MIGRATED at CR-MDB-118 (§S4, PRD D6): was
+    # test_the_conforming_text_passes_and_keeps_the_close_out_order; its order half is removed.
+    def test_the_conforming_text_passes(self):
         self.assertEqual(close_out_findings(GOOD_AGENTS), [])
-        self.assertEqual(order_findings(section_matching(GOOD_AGENTS, r"^workflow rules\b"),
-                                        CLOSE_OUT_ORDER), [])
 
     def test_todays_bullet_without_the_baseline_line_is_a_finding(self):
         todays = GOOD_AGENTS.replace(" and the `Coverage baseline:` line together", "")
@@ -1029,8 +1033,7 @@ class AgentsMdCloseOutBulletTest(unittest.TestCase):
     def test_the_close_out_bullet_names_the_status_flip_and_the_baseline_line_as_the_last_commit(self):
         text = AGENTS_MD.read_text(encoding="utf-8")
         self.assertEqual(close_out_findings(text), [])
-        self.assertEqual(order_findings(section_matching(text, r"^workflow rules\b"),
-                                        CLOSE_OUT_ORDER), [], "the close-out order stays")
+        # MIGRATED at CR-MDB-118 (§S2.6, §S4, PRD D6): "the close-out order stays" removed.
 
 
 # ------------------------------------------------------------------- §S5 ----

@@ -10,9 +10,12 @@ Six skill surfaces state the wake rules and must agree:
 
 - Bootstrap Step 1: the role's address (``Mainline - <Project>`` / ``Track <N> -
   <Project>``, ``<Project>`` = ``SANDESH_PROJECT``); the warning for an unset or
-  mismatched ``$SANDESH_ADDRESS`` (a Track launched without its ``env
-  SANDESH_ADDRESS=…`` override, direnv exporting the Mainline address), its
-  remediation, and carrying on with the address passed explicitly; register when
+  mismatched ``$SANDESH_ADDRESS``, and carrying on with the address passed
+  explicitly. MIGRATED at CR-MDB-118 (§S1.2, §S1.4, §S4, PRD D6 2026-12-06): the
+  relaunch text checks — the Track's ``env SANDESH_ADDRESS=…`` launch line with
+  direnv exporting the Mainline address, and the "load direnv, or relaunch with the
+  override" remediation — are removed, not rewritten: the launch line now sets
+  ``WORKFLOW_ORCHESTRATOR`` and bootstrap stops on it, reviewed under AC2. Register when
   absent or inactive, THEN start Sandesh's wake watcher for that address and
   project, THEN confirm with ``sandesh addressbook --project <Project> --format
   toon --fields address,status,listening``; a missing extension leaves the
@@ -488,23 +491,11 @@ class BootstrapStep1IdentityTest(unittest.TestCase):
             "Step 1 must say so when `$SANDESH_ADDRESS` is unset or names another address",
         )
 
-    def test_track_without_its_override_is_explained_by_direnv_exporting_the_mainline_address(self):
-        hits = _matching_blocks(
-            self.step1, re.compile(r"\btrack\b", re.IGNORECASE), re.compile(r"\bwithout\b", re.IGNORECASE),
-            "env SANDESH_ADDRESS=", "direnv", re.compile(r"\bmainline\b", re.IGNORECASE),
-        )
-        self.assertTrue(
-            hits,
-            "Step 1 must explain a mismatch: a Track launched without its `env SANDESH_ADDRESS=…` "
-            "override, while direnv exports the Mainline address",
-        )
-
-    def test_mismatch_remediation_is_load_direnv_or_relaunch_with_the_override(self):
-        hits = _matching_blocks(
-            self.step1, "direnv",
-            re.compile(r"\b(?:re)?launch\w*\b[^.]{0,40}(?:override|env SANDESH_ADDRESS=)", re.IGNORECASE),
-        )
-        self.assertTrue(hits, "Step 1 must give the remediation: load direnv, or relaunch with the override")
+    # MIGRATED at CR-MDB-118 (§S1.2, §S1.4, §S4, PRD D6): removed, not rewritten —
+    # test_track_without_its_override_is_explained_by_direnv_exporting_the_mainline_address (the
+    # literal `env SANDESH_ADDRESS=` launch line) and
+    # test_mismatch_remediation_is_load_direnv_or_relaunch_with_the_override (the relaunch
+    # remediation's wording). Bootstrap's stop cases and their fix text are reviewed under AC2.
 
     def test_bootstrap_carries_on_with_the_address_passed_explicitly(self):
         hits = _matching_blocks(

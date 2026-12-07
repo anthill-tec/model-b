@@ -27,7 +27,10 @@ Class map:
   §S8 (CR-CRU-192; user 2026-11-30): the 0.5.0 client erases stale coverage data itself and
   reads the project's ``[tool.coverage.run]``, so the "Clear the stale data" step and the gate
   run's ``--cov-source`` are retired; the five kept steps follow the lint step, numbered 2 to 6
-  (:data:`KEPT_STEPS`).
+  (:data:`KEPT_STEPS`). MIGRATED at CR-MDB-118 (§S1.5, §S4, PRD D6 2026-12-06): the real
+  ``AGENTS.md`` is no longer held to :data:`KEPT_STEPS`' wording (:data:`STEPS_KEPT`) — its
+  commands name ``"$WORKFLOW_ORCHESTRATOR"`` where they named ``vidushi-mdb``; the lint-first,
+  lint-before-gate and numbering elements still hold it, and the detector's synthetic proofs stand.
 - ``PostMergeLintDetectorTest`` / ``AgentsMdPostMergeLintTest`` — §S5 (a VERIFY finding the user
   approved): the post-merge develop gate cites every gate step from the lint step through the
   ``pre-merge-gate`` run, so develop stays lint-clean after a merge too
@@ -867,8 +870,12 @@ class LintGateDetectorTest(unittest.TestCase):
 class AgentsMdLintGateTest(unittest.TestCase):
     """AC5 — the real ``AGENTS.md``'s pre-merge gate opens with the lint step."""
 
+    # MIGRATED at CR-MDB-118 (§S1.5, §S4, PRD D6): the verbatim-wording element (STEPS_KEPT,
+    # which pinned the literal `vidushi-mdb` in the gate's commands) removed from this real-text
+    # check; the other three elements stand.
     def test_the_gate_opens_with_a_ruff_check_step_and_keeps_the_five_steps_after_it(self):
-        self.assertEqual(lint_gate_findings(AGENTS_MD.read_text(encoding="utf-8")), [],
+        found = lint_gate_findings(AGENTS_MD.read_text(encoding="utf-8"))
+        self.assertEqual([f for f in found if f != STEPS_KEPT], [],
                          "AC5 / §S5: the pre-merge gate's lint step")
 
 

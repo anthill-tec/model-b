@@ -20,10 +20,12 @@ Detector kinds, each proved both ways on synthetic text in ``DetectorsOnSyntheti
 
 - ``rule_findings`` — the phrase gates of ``SURFACES``. Every surface's synthetic sample passes,
   and one cut per rule reports that rule alone; a rule moved out of its region is reported.
-- ``order_findings`` — §S5's eight-step close-out order, searched step after step: in
-  ``orchestration-common.md`` § Close-out through its numbered steps only (``numbered_steps``), so
-  the bullets after the list never supply a step; in ``AGENTS.md`` § Workflow Rules through the
-  section.
+- ``order_findings`` (§S5's eight-step close-out order, ``CLOSE_OUT_ORDER``, read through
+  ``numbered_steps``) is gone: # MIGRATED at CR-MDB-118 (§S2.4, §S4, PRD D6 2026-12-06) — the
+  close-out loses its unregister-then-register step and is renumbered, and its order is reviewed
+  under AC2, never pinned; the order detector, its two real-text gates (``orchestration-common.md``
+  § Close-out and ``AGENTS.md`` § Workflow Rules) and its synthetic proofs were removed, not
+  rewritten.
 - ``unbound_list_findings`` — §S5: the unbound list ends after its three items, and a non-list
   line comes before the rest of § Close-out's bullets.
 - ``plan_file_points_spans`` — §S2: no ``plan-file`` code span of ``cr-authoring`` carries
@@ -62,8 +64,9 @@ Detector kinds, each proved both ways on synthetic text in ``DetectorsOnSyntheti
 
 §S4's ``worktree-flow.py status`` check drives the real script on a throwaway git repo.
 
-The ``crucible`` skill's stale-binding bullet (§S5) is gated where it always was,
-``tests.test_ambient_manifest_discovery.CrucibleLifecycleRulesS5Test`` (migrated there).
+The ``crucible`` skill's stale-binding bullet (§S5) was gated in
+``tests.test_ambient_manifest_discovery.CrucibleLifecycleRulesS5Test``; MIGRATED at CR-MDB-118
+(§S2.5, §S4, PRD D6): that gate is removed, and the bullet is reviewed under AC2.
 
 Hermetic: reads repo files, and writes only temp dirs (the ``worktree-flow`` fixture repo and the
 negative gate's fixture tree). Stdlib only.
@@ -79,7 +82,6 @@ from tests._helpers import REPO_ROOT, build_tree, decode_envelope, read_text
 from tests._helpers import unchanged_text as whole
 from tests.test_board_holds_the_queue import (
     CR_AUTHORING_QUEUE_HEADING,
-    CR_CLOSE,
     MAINLINE_FILING_HEADING,
     _numbered_item,
     code_spans,
@@ -111,8 +113,6 @@ SHUTDOWN_GRACEFUL_HEADING = "Step 1A — GRACEFUL (default)"
 
 _HEADING_LINE = re.compile(r"^#{1,6}\s")
 _LIST_ITEM = re.compile(r"^(\s*)(?:[-*+]|\d+[.)])\s+")
-#: A numbered step at column 0 (§S5, F1): ``<n>.`` opens the unit.
-_NUMBERED_STEP = re.compile(r"^\d+\.\s")
 _FRONTMATTER = re.compile(r"\A---\n.*?\n---\n", re.S)
 
 #: A wave that has not drained (§S7: the hygiene CR keeps the wave from draining).
@@ -180,12 +180,6 @@ def shutdown_guardrails(text: str) -> str:
 def body(text: str) -> str:
     """``text`` without its leading ``---`` frontmatter block, when it has one."""
     return _FRONTMATTER.sub("", text, count=1)
-
-
-def numbered_steps(region: str) -> list[str]:
-    """The raw units of ``region`` that open with a numbered step at column 0, wrapped lines
-    kept: the steps of a numbered list, and never the bullets after it (§S5, F1)."""
-    return [u for u in units(region) if _NUMBERED_STEP.match(u)]
 
 
 def procedure_code_quality(text: str) -> str:
@@ -272,18 +266,6 @@ def rule_findings(region: str, rules) -> list[str]:
     found = norm_units(region) + led_lists(region)
     return [name for name, patterns in rules
             if not any(all(re.search(p, u) for p in patterns) for u in found)]
-
-
-def order_findings(region: str, steps) -> list[str]:
-    """The first ``(name, regex)`` step not found after the step before it, searched through the
-    normalised ``region``; ``[]`` when every step comes in order."""
-    norm, pos = normalise(region), 0
-    for n, (name, rx) in enumerate(steps, 1):
-        match = re.compile(rx).search(norm, pos)
-        if match is None:
-            return [f"step {n} ({name}) is missing or out of order"]
-        pos = match.end()
-    return []
 
 
 def absence_findings(text: str, forbidden) -> list[str]:
@@ -596,16 +578,14 @@ S5_COMMON_CLOSE_OUT = (
      (r"\bgate runs under the orchestrator'?s own id\b", r"\bbound to\b")),
     ("--cycle <last cycle> is passed on the gate's first run",
      (r"--cycle <last cycle>", r"\bfirst run\b")),
-    ("where the verb takes no --cycle, register --role ORCHESTRATOR --cycle <last> first",
-     (r"\btakes no --cycle\b", r"register --role orchestrator --cycle <last>")),
+    # MIGRATED at CR-MDB-118 (§S2.4, §S4, PRD D6): "where the verb takes no --cycle, register
+    # --role ORCHESTRATOR --cycle <last> first" removed — every gate verb passes --cycle.
     ("later runs inherit the binding",
      (r"\blater runs inherit the binding\b",)),
     ("a red gate is ingested, then cycle-done closes the cycle with it",
      (r"\bred gate\b", r"\bingested\b", r"(?<![\w-])cycle-done closes the cycle\b")),
-    ("a red gate: unregister then register clears the orchestrator's binding before the fix "
-     "cycle is appended",
-     (r"\bred gate\b", r"\bclears the orchestrator'?s binding\b",
-      r"(?<![\w-])unregister,? then,? register(?![\w-]).*\bfix cycle is appended\b")),
+    # MIGRATED at CR-MDB-118 (§S2.4, §S4, PRD D6): "a red gate: unregister then register clears
+    # the orchestrator's binding" removed — the fix-cycle loops lose their unregister and register.
     ("a fix cycle is appended with cycle-add --kind fix, and the gate runs again inside that new "
      "last cycle",
      (r"cycle-add --kind fix\b", r"\bgate runs again\b", r"\bnew last cycle\b")),
@@ -621,24 +601,11 @@ S5_COMMON_CLOSE_OUT = (
      (r"\bread the (?:crucible )?plan before the last cycle'?s cycle-done\b",
       r"\bevery earlier cycle\b", r"\bbefore proposing a merge,? finish,? or cr-close\b",
       r"\bevery cycle, verify included\b")),
-    ("a release-fix CR follows steps 2–5 and 8, with no feature branch to sync or merge, and its "
-     "cr-close takes its last commit on the release branch",
-     (r"\brelease-fix cr\b", r"\bsteps 2[–-]5 and 8\b", r"\bno feature branch\b",
-      r"(?<![\w-])cr-close\b[^.;]{0,20}\blast commit on the release branch\b")),
+    # MIGRATED at CR-MDB-118 (§S2.4, §S4, PRD D6): "a release-fix CR follows steps 2–5 and 8"
+    # removed — the close-out is renumbered, and its cross-references are reviewed under AC2.
 )
-#: §S5 — the close-out order, step after step (normalised text).
-CLOSE_OUT_ORDER = (
-    ("merge develop into the feature branch until behind=0",
-     r"\bmerge develop into the feature branch\b[^.;]{0,30}\bbehind\s?=\s?0\b"),
-    ("the pre-merge gate while the plan's last cycle is still active",
-     r"\bpre-merge gate\b[^.;]{0,80}\blast cycle\b"),
-    ("cycle-done", r"(?<![\w-])cycle-done(?![\w-])"),
-    ("unregister, then register", r"(?<![\w-])unregister,?\s+then,?\s+register(?![\w-])"),
-    ("the merge sign-off", r"\bsign-off\b"),
-    ("the spec's **Status:** flip", r"\bstatus:"),
-    ("the merge", r"\bmerge\b"),
-    ("cr-close", CR_CLOSE),
-)
+# MIGRATED at CR-MDB-118 (§S2.4, §S4, PRD D6 2026-12-06): ``CLOSE_OUT_ORDER``, the eight-step
+# close-out order with its "unregister, then register" step, removed, not rewritten.
 #: §S5 — the ``crucible`` skill's "Who runs what" ORCHESTRATOR bullet.
 S5_CRUCIBLE_WHO = (
     ("the ORCHESTRATOR bullet: the gate runs in the plan's last cycle, bound with --cycle",
@@ -650,12 +617,8 @@ S5_CRUCIBLE_RETIRED = (
     ("'verify cycle activated'", r"\bverify cycle activated\b"),
     ("'LAST linked run'", r"\blast linked run\b"),
 )
-#: §S5 — ``orchestration-track.md``'s sign-off path points at close-out steps 1–4 (F7).
-S5_TRACK_SIGN_OFF = (
-    ("the sign-off follows close-out steps 1–4 (orchestration-common.md § Close-out)",
-     (r"\bsign-off\b[^.;]{0,40}\bfollows\b[^.;]{0,20}\bclose-out steps 1[–-]4\b",
-      r"orchestration-common(?:\.md)?[^.;]{0,6}§ ?close-out\b")),
-)
+# MIGRATED at CR-MDB-118 (§S2.4, §S4, PRD D6): ``S5_TRACK_SIGN_OFF`` ("the sign-off follows
+# close-out steps 1–4") removed — the close-out is renumbered; reviewed under AC2.
 #: §S5 — every site of the ``shutdown`` skill's body that says to finish the active cycle and
 #: must carry the exception: ``(name, region, lead)`` (F5).
 SHUTDOWN_EXCEPTION_SITES = (
@@ -805,7 +768,6 @@ SURFACES = {
     "S5 orchestration-common close-out": (COMMON, common_close_out, S5_COMMON_CLOSE_OUT),
     "S5 crucible who runs what": (CRUCIBLE, crucible_who_runs_what, S5_CRUCIBLE_WHO),
     "S5 shutdown": (SHUTDOWN, shutdown_graceful, S5_SHUTDOWN),
-    "S5 orchestration-track sign-off": (TRACK, whole, S5_TRACK_SIGN_OFF),
     "S6 sub-agent-procedure": (PROCEDURE, procedure_code_quality, S6_TEST_LEAK),
     "S6 orchestration-common": (COMMON, whole, S6_TEST_LEAK),
     "S7 git-workflow": (GIT_WORKFLOW, git_releases, S7_GIT_RELEASES),
@@ -900,21 +862,12 @@ class PreMergeGateInsideTheLastCycleTest(unittest.TestCase):
 
     maxDiff = None
 
-    def test_orchestration_common_close_out_states_the_eight_step_order(self):
-        region = common_close_out(read_text(REPO_ROOT / COMMON))
-        self.assertTrue(region.strip(), "precondition: orchestration-common has § Close-out")
-        # MIGRATED at CR-MDB-059 (§S5): the order is read from the numbered steps only, so the
-        # bullets after the list never supply a step (F1).
-        steps = numbered_steps(region)
-        self.assertEqual(len(steps), 8, steps)
-        self.assertEqual(order_findings("\n".join(steps), CLOSE_OUT_ORDER), [])
+    # MIGRATED at CR-MDB-118 (§S2.4, §S4, PRD D6): the close-out's eight-step order and the
+    # Track sign-off's "close-out steps 1–4" gates removed, not rewritten; reviewed under AC2.
 
     def test_orchestration_common_close_out_ends_the_unbound_list_before_the_rest(self):
         region = common_close_out(read_text(REPO_ROOT / COMMON))
         self.assertEqual(unbound_list_findings(region), [])
-
-    def test_orchestration_track_sign_off_follows_close_out_steps_1_to_4(self):
-        self.assertEqual(surface_findings("S5 orchestration-track sign-off"), [])
 
     def test_orchestration_common_close_out_states_binding_loops_and_the_unbound_list(self):
         self.assertEqual(surface_findings("S5 orchestration-common close-out"), [])
@@ -943,10 +896,7 @@ class PreMergeGateInsideTheLastCycleTest(unittest.TestCase):
         self.assertEqual(exception_site_findings(read_text(REPO_ROOT / TRACK),
                                                  TRACK_EXCEPTION_SITES), [])
 
-    def test_agents_md_workflow_rules_state_the_close_out_order(self):
-        region = agents_workflow_rules(read_text(REPO_ROOT / AGENTS))
-        self.assertTrue(region.strip(), "precondition: AGENTS.md has § Workflow Rules")
-        self.assertEqual(order_findings(region, CLOSE_OUT_ORDER), [])
+    # MIGRATED at CR-MDB-118 (§S2.6, §S4, PRD D6): the AGENTS.md close-out-order gate removed.
 
 
 class TestLeakRuleTest(unittest.TestCase):
@@ -1402,13 +1352,6 @@ GOOD_S4_WORKTREE_TS = """/**
 const CR_ID_RE = /^CR-[A-Z][A-Z0-9]*-[0-9]+/;
 """
 
-#: §S5 — four of the numbered close-out steps of ``GOOD_COMMON``, for the order proofs (F1).
-STEP_5 = "5. The merge sign-off.\n"
-STEP_6 = ("6. The spec's `**Status:**` flip, a docs-only commit and still the last commit on the "
-          "branch.\n")
-STEP_7 = "7. The merge.\n"
-STEP_8 = "8. `cr-close`.\n"
-
 #: Each surface's synthetic file, and for each of its rules the one cut that removes that rule.
 GOOD_SURFACES = {
     "S1 crucible intro": (GOOD_CRUCIBLE, {
@@ -1446,21 +1389,12 @@ GOOD_SURFACES = {
         S5_COMMON_CLOSE_OUT[0][0]: ", or the last `fix` cycle appended after it",
         S5_COMMON_CLOSE_OUT[1][0]: " under the orchestrator's own id",
         S5_COMMON_CLOSE_OUT[2][0]: " on the gate's first run",
-        S5_COMMON_CLOSE_OUT[3][0]: "first `register --role ORCHESTRATOR --cycle <last>`",
-        S5_COMMON_CLOSE_OUT[4][0]: "later runs inherit the binding",
-        S5_COMMON_CLOSE_OUT[5][0]: "then `cycle-done` closes the cycle with it",
-        S5_COMMON_CLOSE_OUT[6][0]: (", and `unregister` then\n  `register` clears the orchestrator's "
-                                    "binding"),
-        S5_COMMON_CLOSE_OUT[7][0]: " inside that new last cycle",
-        S5_COMMON_CLOSE_OUT[8][0]: " follows the same path",
-        S5_COMMON_CLOSE_OUT[9][0]: "the post-merge develop gate;",
-        S5_COMMON_CLOSE_OUT[10][0]: " (every earlier cycle done)",
-        S5_COMMON_CLOSE_OUT[11][0]: (", and its `cr-close` takes its last commit on the release "
-                                     "branch"),
-    }),
-    "S5 orchestration-track sign-off": (GOOD_TRACK, {
-        S5_TRACK_SIGN_OFF[0][0]: ("The sign-off follows close-out steps 1–4 "
-                                  "(`orchestration-common.md` § Close-out); "),
+        S5_COMMON_CLOSE_OUT[3][0]: "later runs inherit the binding",
+        S5_COMMON_CLOSE_OUT[4][0]: "then `cycle-done` closes the cycle with it",
+        S5_COMMON_CLOSE_OUT[5][0]: " inside that new last cycle",
+        S5_COMMON_CLOSE_OUT[6][0]: " follows the same path",
+        S5_COMMON_CLOSE_OUT[7][0]: "the post-merge develop gate;",
+        S5_COMMON_CLOSE_OUT[8][0]: " (every earlier cycle done)",
     }),
     "S5 crucible who runs what": (GOOD_CRUCIBLE, {
         S5_CRUCIBLE_WHO[0][0]: " in the plan's last cycle,",
@@ -1573,53 +1507,8 @@ class DetectorsOnSyntheticTextTest(unittest.TestCase):
         nested = "- Lead:\n  - one;\n  - two.\n- Sibling.\n"
         self.assertEqual(led_lists(nested), ["- lead: - one; - two."])
 
-    def test_the_order_detector_reads_the_numbered_steps_only(self):
-        """F1: proved with the bullets after the list present — the whole region lets them
-        supply a step (the defect), the numbered steps alone bite."""
-        good = common_close_out(GOOD_COMMON)
-        self.assertIn("Steps 6 and 8 bracket the merge", good, "the trailing bullets are kept")
-        self.assertEqual(len(numbered_steps(good)), 8, numbered_steps(good))
-        self.assertEqual(order_findings("\n".join(numbered_steps(good)), CLOSE_OUT_ORDER), [])
-        cases = {
-            "swap 6/7": (good.replace(STEP_6 + STEP_7, STEP_7.replace("7.", "6.")
-                                      + STEP_6.replace("6.", "7.")),
-                         "step 7 (the merge) is missing or out of order"),
-            "swap 7/8": (good.replace(STEP_7 + STEP_8, STEP_8.replace("8.", "7.")
-                                      + STEP_7.replace("7.", "8.")),
-                         "step 8 (cr-close) is missing or out of order"),
-            "delete 5": (good.replace(STEP_5, ""),
-                         "step 5 (the merge sign-off) is missing or out of order"),
-        }
-        for name, (text, finding) in cases.items():
-            with self.subTest(case=name):
-                self.assertNotEqual(text, good, "the case must change the sample")
-                self.assertEqual(order_findings(text, CLOSE_OUT_ORDER), [],
-                                 "the whole region lets the trailing bullets supply the step")
-                self.assertEqual(
-                    order_findings("\n".join(numbered_steps(text)), CLOSE_OUT_ORDER), [finding])
-
-    # MIGRATED at CR-MDB-059 (§S5): the close-out sample now keeps the bullets after the list, so
-    # its order is read from the numbered steps, as the shipped gate reads it (F1).
-    def test_the_order_detector_both_ways(self):
-        def steps(region: str) -> str:
-            return "\n".join(numbered_steps(region))
-
-        good = common_close_out(GOOD_COMMON)
-        self.assertEqual(order_findings(steps(good), CLOSE_OUT_ORDER), [])
-        self.assertEqual(order_findings(common_close_out(GOOD_AGENTS.replace(
-            "## Workflow Rules (Model B, solo)", "## Close-out")), CLOSE_OUT_ORDER), [])
-        swapped = good.replace("3. `cycle-done`.", "3. Hold.").replace(
-            "5. The merge sign-off.", "5. `cycle-done`, then the merge sign-off.")
-        self.assertEqual(order_findings(steps(swapped), CLOSE_OUT_ORDER),
-                         ["step 4 (unregister, then register) is missing or out of order"])
-        dropped = good.replace("1. Merge `develop` into the feature branch until behind=0.",
-                               "1. Rebase.")
-        self.assertEqual(order_findings(steps(dropped), CLOSE_OUT_ORDER),
-                         ["step 1 (merge develop into the feature branch until behind=0) is "
-                          "missing or out of order"])
-        last = good.replace("8. `cr-close`.", "8. Done.")
-        self.assertEqual(order_findings(steps(last), CLOSE_OUT_ORDER),
-                         ["step 8 (cr-close) is missing or out of order"])
+    # MIGRATED at CR-MDB-118 (§S4, PRD D6): the order detector's two synthetic proofs removed with
+    # the detector, whose only real gates (the close-out order) were removed.
 
     def test_the_absence_detector_both_ways(self):
         self.assertEqual(absence_findings(GOOD_CRUCIBLE, S5_CRUCIBLE_RETIRED), [])
