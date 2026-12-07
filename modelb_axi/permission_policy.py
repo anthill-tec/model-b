@@ -11,7 +11,9 @@
   ``web-search`` (CR-MDB-089 §S2) and ``code-intelligence`` (CR-MDB-095
   §S1) names read from :data:`modelb_axi.requirements.REQUIREMENTS` at call
   time, never restated, plus ``no_mistakes_output`` (CR-MDB-095 §S1.5),
-  less the ask-set :data:`ASK_TOOLS` (``sandesh_archive``,
+  SoL-Pi's tools :data:`SOL_PI_TOOLS` and Pi's own codemode and MCP
+  resource tools :data:`PI_BUILTIN_MCP_TOOLS` (CR-MDB-105 §S1) — no ``mcp``
+  or ``mcp__*`` key, so a server's own tools stay on ``ask`` — less the ask-set :data:`ASK_TOOLS` (``sandesh_archive``,
   ``sandesh_unarchive`` and pi-lens's three write-capable tools), which
   stays at the ``ask`` fallback whichever row supplies it (CR-MDB-077 §S2,
   CR-MDB-095 §S1.3).
@@ -59,19 +61,41 @@ ASK_TOOLS: tuple[str, ...] = (
 #: no-mistakes' output tool: its pipeline steps end with this call and have no
 #: UI to answer ``ask``, so the policy allows it (CR-MDB-095 §S1.5).
 NO_MISTAKES_OUTPUT_TOOL = "no_mistakes_output"
+#: SoL-Pi's tools, a fixed tuple until a ``sol-pi`` requirement row supplies
+#: them (CR-MDB-105 §S1.1).
+SOL_PI_TOOLS: tuple[str, ...] = ("update_plan", "obs_recall")
+#: Pi's built-in codemode, tool search and MCP resource tools; a server's own
+#: tools (the ``mcp`` surface) stay at the ``ask`` fallback (CR-MDB-105 §S1.2,
+#: §S1.4).
+PI_BUILTIN_MCP_TOOLS: tuple[str, ...] = (
+    "codemode", "tool_search", "list_mcp_resources", "list_mcp_resource_templates",
+    "read_mcp_resource",
+)
 
-#: External-directory reads allowed for every project (the installed
-#: harness's own code is added by :func:`_harness_code_reads`).
-_EXTERNAL_READS: tuple[str, ...] = ("~/.agents/*", "~/.crucible/*", "~/.pi/agent/*")
+#: The folders Model B's tools read outside the project, for every project
+#: (the installed harness's own code is added by :func:`_harness_code_reads`);
+#: each is allowed as the folder itself and its contents (CR-MDB-105 §S2.1).
+_EXTERNAL_READ_FOLDERS: tuple[str, ...] = (
+    "~/.agents", "~/.crucible", "~/.pi/agent", "~/.pi-lens",
+    "~/.local/share/lean-ctx/archives", "/tmp",  # noqa: S108 -- a read pattern
+)
 _TMP = "/tmp/*"  # noqa: S108 -- the spec's pattern, not a temp file
+
+
+def _folder_reads(folders: tuple[str, ...] | list[str]) -> list[str]:
+    """Each folder's two read patterns, the folder and ``<folder>/*``
+    (CR-MDB-105 §S2.1)."""
+    return [pattern for folder in folders for pattern in (folder, f"{folder}/*")]
 
 
 def workflow_tools(*, lean_ctx: bool = True) -> list[str]:
     """The §S3 allow-set, sorted, derived from ``REQUIREMENTS`` now. With
     ``lean_ctx`` false — lean-ctx not present — its tools leave the set and
     Pi's built-in shell, ``bash``, joins it (CR-MDB-045 §S8). The ask-set's
-    names are left out, whichever row supplies them (CR-MDB-077 §S2)."""
+    names are left out, whichever row supplies them (CR-MDB-077 §S2). The
+    SoL-Pi and Pi built-in tuples hold in both renderings (CR-MDB-105 §S1.3)."""
     tools: set[str] = set(BUILTIN_FILE_TOOLS) | set(FIXED_WORKFLOW_TOOLS)
+    tools |= set(SOL_PI_TOOLS) | set(PI_BUILTIN_MCP_TOOLS)
     tools.add(NO_MISTAKES_OUTPUT_TOOL)
     for requirement_id in _TOOL_REQUIREMENTS:
         if requirement_id == "lean-ctx" and not lean_ctx:
@@ -83,14 +107,15 @@ def workflow_tools(*, lean_ctx: bool = True) -> list[str]:
 
 
 def _harness_code_reads() -> list[str]:
-    """``~/.bun/install/*`` when the ``pi`` on PATH is a bun-installed Pi
-    (§S3: the installed harness's own code); else nothing."""
+    """``~/.bun/install`` and ``~/.bun/install/*`` when the ``pi`` on PATH
+    is a bun-installed Pi (§S3: the installed harness's own code; CR-MDB-105
+    §S2.1); else nothing."""
     found = shutil.which("pi")
     if found is None:
         return []
     bun_install = Path.home() / ".bun" / "install"
     if Path(found).resolve().is_relative_to(bun_install.resolve()):
-        return ["~/.bun/install/*"]
+        return _folder_reads(["~/.bun/install"])
     return []
 
 
@@ -102,7 +127,8 @@ def render_policy(*, lean_ctx: bool = True) -> str:
     permission.update(dict.fromkeys(workflow_tools(lean_ctx=lean_ctx), "allow"))
     permission["skill"] = "allow"
     reads = {"*": "ask"}
-    reads.update(dict.fromkeys((*_EXTERNAL_READS, *_harness_code_reads(), _TMP), "allow"))
+    reads.update(dict.fromkeys(
+        (*_folder_reads(_EXTERNAL_READ_FOLDERS), *_harness_code_reads()), "allow"))
     permission["external_directory_read"] = reads
     permission["external_directory_write"] = {"*": "ask", _TMP: "allow"}
     body = json.dumps({"permission": permission}, indent=2) + "\n"

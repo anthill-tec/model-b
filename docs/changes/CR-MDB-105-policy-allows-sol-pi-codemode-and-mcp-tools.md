@@ -1,6 +1,9 @@
 # CR-MDB-105 — The policy allows SoL-Pi's tools, codemode and Pi's own MCP tools, and the workflow reads outside the project with the built-in tools
 
-**Status:** PENDING — spec drafted 2026-12-07 from the gap analysis (filed 2026-11-11 by the user's rulings,
+**Status:** COMPLETED (plan 269, cycles 340–342; VERIFY passed with no findings; pre-merge gate 12,270
+results, 0 failed, 1 pending; the orchestrator's live check, a fresh session on the re-rendered policy, asked
+nothing; merged 2026-12-07 on the user's sign-off, which also approved filing the §S3 request). Spec drafted
+2026-12-07 from the gap analysis (filed 2026-11-11 by the user's rulings,
 DN-multi-harness-deploy-model §D27, the second 2026-11-11 ruling; widened 2026-11-27 by the user: reads outside
 the project folder; amended 2026-12-07 by the user's rulings on the permission investigation, §D27: the reads
 outside the project use the built-in tools, and this CR runs next, before CR-MDB-117). Pre-review: ran — the gap

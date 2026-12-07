@@ -446,11 +446,14 @@ A project created with `modelb-axi init` depends on two things under `.pi/extens
 - its permission policy, `.pi/extensions/pi-permission-system/config.json`, read by the
   `pi-permission-system` package: anything not listed is asked about (`"*": "ask"`); the
   workflow's tools and skills are allowed; the process tool and the web tools are allowed too;
+  SoL-Pi's `update_plan` and `obs_recall` are allowed, and so are Pi's `codemode`,
+  `tool_search` and MCP resource tools (`list_mcp_resources`, `list_mcp_resource_templates`,
+  `read_mcp_resource`); an MCP server's own tools ask;
   the Sandesh extension's tools are allowed, except archiving and unarchiving a project, which
-  ask; reads of `~/.agents/*`, `~/.crucible/*`,
-  `~/.pi/agent/*` and `/tmp/*` are allowed, and so are reads of `~/.bun/install/*` when the
-  `pi` on your `PATH` was installed with bun (Pi's own code); writes outside the project are
-  allowed only under `/tmp/*`.
+  ask; reads of `~/.agents`, `~/.crucible`, `~/.pi/agent`, `~/.pi-lens`,
+  `~/.local/share/lean-ctx/archives` and `/tmp` are allowed, each folder itself and everything
+  in it, and so are reads of `~/.bun/install` when the `pi` on your `PATH` was installed with
+  bun (Pi's own code); writes outside the project are allowed only under `/tmp/*`.
 
 Until the project is trusted, Pi does not load either of them: the hooks do not run and the
 policy does not apply. If a saved decision says the project is untrusted, Pi skips them without
