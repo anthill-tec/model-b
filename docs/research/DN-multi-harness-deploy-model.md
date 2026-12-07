@@ -933,7 +933,10 @@ Implemented by CR-MDB-062.
 **AMENDED 2026-10-14 (user rulings at CR-MDB-063's gap analysis):**
 - **A python project's test interpreter is its own `.venv`.** The python client runs tests under
   `$PY_CRUCIBLE_PYTHON`, else `<project>/.venv/bin/python`, else the `python3` running it, and that
-  interpreter needs `xmlrunner` (and `coverage` for `--coverage`). A system or uv-managed interpreter
+  interpreter needs `xmlrunner` (and `coverage` for `--coverage`) (superseded by CR-MDB-117, 2026-12-07:
+  Crucible 0.5.0's client streams unittest itself, so the interpreter needs Python 3.12 or later and
+  `coverage` only for the coverage runs; the route installs `coverage` alone, and the installer probes
+  only the `PATH` `python3`). A system or uv-managed interpreter
   refuses a package install (PEP 668, measured on Arch and on uv's own interpreters, `--user`
   included), so the route is a virtual environment in the project: `uv venv --python 3.14`, then
   `uv pip install unittest-xml-reporting coverage`. The installer names that route and no longer

@@ -234,6 +234,11 @@ The `~/.claude` user space grew organically into 24 memory files, ~50 skills, 29
   - **An eda project is migrated only by a release that carries the whole EDA support,** CR-MDB-102 brought to Crucible 0.5.0's way of running an EDA project and its added EDA support (the agent updates included). CR-MDB-102's gap analysis measures what 0.5.0 changed.
   - **A message that needs a project to answer, or a change in another project's surface Model B depends on, is still sent when it arises;** only the merge notices move to the release.
 
+  **AMENDED 2026-12-07 (user ruling after CR-MDB-117's merge): Model B scopes its own test runs first, then prunes its suite.**
+  - **The suite's size slows every CR** (CR-MDB-117: RED removed eight tests and added eight, most of the cycle's work being edits to guards). Crucible's audit (#1839 §3) found that pruning buys maintainability and scoping buys speed.
+  - **Scoping comes first:** once CR-MDB-119 (scope probing) has merged, Model B applies the scoped runs to its own suite (CR-MDB-083, CR-MDB-115 and CR-MDB-119 together).
+  - **The prune follows,** as a chore on develop (the 2026-12-06 amendment): a read-only survey classifying every guard test (Crucible's codes G1–G6, T and B, each with a disposition of DELETE, REWRITE or MOVE), the user's approval of the list, then the removal of exactly that list, the suite green throughout.
+
 ### D7 — Crucible V2 client contract (AXI)
 - **Ownership (corrected 2026-07-20): ALL `*-crucible.py` client implementation is the CRUCIBLE project's responsibility.** Model B requests it (Sandesh thread #1322/#1325), tracks it as an external dependency, and documents/consumes what Crucible ships. Model B implements no client code.
 - The contract Model B tracks: `bun-crucible.py` is the reference implementation; its plan/cycle verbs (`plan-file`, `cycle-activate`, `cycle-done`, `cr-close`) are universal V2 API (live-verified: `/api/v2/plans` active); every client emits a TOON-AXI envelope on stdout (`{axi:{verb,ok,…,context,warnings[]}}`) with the human line on stderr, with no-cycle-id/no-wave guards, an `append-cycle` verb, and golden fixtures.
@@ -338,8 +343,10 @@ writing files; the failure surfaces layers away as an agent that "did nothing".
    bundled tool scripts (including one that needs `bash`, not `python3`). Absence disables a
    named capability: orchestration comms, or test ingest, or a specific script.
 3. **Per-stack toolchains** — `cargo`/`nextest`, `mvn`, `bun`/`node`, `arduino-cli`/`g++`, and
-   for python the **non-stdlib** `xmlrunner`/`coverage` that the Crucible client requires.
-   Absence makes ONE stack's agents unable to test, and nothing else.
+   for python the `python3` on `PATH` (since CR-MDB-117: Crucible 0.5.0's python client runs unittest
+   on the standard library alone, and a python project's own interpreter, with `coverage` for the
+   coverage runs, is checked at bootstrap). Absence makes ONE stack's agents unable to test, and
+   nothing else.
 
 **Installation is stack-scoped.** The user selects stacks; selection decides both what is
 **deployed** and what is **probed**. A python-only user receives neither the rust report bundle
