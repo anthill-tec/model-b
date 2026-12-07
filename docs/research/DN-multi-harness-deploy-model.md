@@ -1413,7 +1413,8 @@ What the user ruled:
 
 - **The upstream request is one, and config-side.** pi-permission-system is asked for a policy declaration of a
   tool's direction, in the spirit of its `commandEffects` (`toolEffects`), with Pi's unverified `readOnlyHint`
-  named as an alternative. Nothing is asked of lean-ctx.
+  named as an alternative. Nothing is asked of lean-ctx. Filed 2026-12-07 on the user's sign-off of
+  CR-MDB-105: gotgenes/pi-packages#1170.
 - **lean-ctx's shell is not path-checked, a known gap.** The extension checks a shell-like extension tool as a
   shell only when its `shellTools` setting names it, and no policy names `ctx_shell`. So "for every tool"
   above holds for the file tools only. CR-MDB-105 states the gap, and CR-MDB-121 measures a `shellTools` entry
