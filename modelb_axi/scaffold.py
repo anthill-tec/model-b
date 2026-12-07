@@ -217,9 +217,10 @@ ENVRC_TEXT = "dotenv\n"
 
 #: CR-MDB-057 §S2: the one ``crucible.toml`` ``init`` writes, at the root
 #: beside the root ``.env``. It declares the gate steps the project never runs
-#: and no ``[client]`` table: a client reads ``[client]`` from the first
-#: ``crucible.toml`` it finds, so this file keeps the project on the shipped
-#: default board (the production board).
+#: and no ``[client]`` table: a client reads ``[client] url`` from the
+#: project's ``crucible.toml``, then the install's, so the project uses the
+#: install's board; with neither declaring one, the client refuses (CR-MDB-117
+#: §S2 — there is no default board).
 CRUCIBLE_TOML_NAME = "crucible.toml"
 CRUCIBLE_TOML_TEXT = (
     "# Crucible client configuration for this project (read from the project root).\n"
@@ -229,8 +230,10 @@ CRUCIBLE_TOML_TEXT = (
     "# for it to watch, so the gate would otherwise block until `ci_timeout`. An\n"
     "# explicit `gate-run --skip` replaces this list; `--skip \"\"` skips nothing.\n"
     "#\n"
-    "# No [client] table: a client takes [client] from the first crucible.toml it\n"
-    "# finds, so this file keeps the project on the shipped default board.\n"
+    "# A client reads [client] url from the project's crucible.toml, then the\n"
+    "# install's (beside its clients/). This file has no [client] table, so the\n"
+    "# install's board is used. A client refuses to run when neither file\n"
+    "# declares one.\n"
     "[gate]\n"
     "skip = [\"ci\"]\n"
 )
@@ -845,7 +848,8 @@ def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = 
         python_task = (
             "- [ ] Create the python test interpreter: from the project root, run "
             f"{commands} — the python client runs the tests under `.venv/bin/python` when "
-            "it exists; `coverage` is needed for `regression --coverage`\n"
+            "it exists; `coverage` is needed for its coverage runs, `regression --coverage` "
+            "and `pre-merge-gate`\n"
         )
     return (
         "## Setup\n"

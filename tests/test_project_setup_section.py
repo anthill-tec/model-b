@@ -471,16 +471,11 @@ class RootSetupProjectMetaTaskTest(_Case):
 
 # ------------------------------------------------------------------ the python task ----
 
-def python_interpreter_task() -> str:
-    """CR-MDB-063 §S4's Setup task, its commands read from the requirements route data
-    (``requirements.PYTHON_VENV_ROUTE``, §S2) at call time — never a copied string."""
-    commands = ", then ".join(f"`{command}`" for command in requirements_data.PYTHON_VENV_ROUTE)
-    return (
-        "- [ ] Create the python test interpreter: from the project root, run "
-        f"{commands} — the python client runs the tests under `.venv/bin/python` when it "
-        "exists; `coverage` is needed for `regression --coverage`"
-    )
+# REMOVED at CR-MDB-117 (§S1.1): python_interpreter_task(), the task's exact line — its note
+# is prose (PRD D6 2026-12-06); the task is now found by its lead and its commands.
 
+#: CR-MDB-117 §S1.1: the package the Crucible 0.5.0 python client no longer needs.
+RETIRED_PACKAGE = "unittest-xml-reporting"
 
 #: The task's lead, as §S4 words it — what a project without the python stack never carries.
 PYTHON_TASK_LEAD = "Create the python test interpreter"
@@ -489,7 +484,7 @@ PYTHON_TASK_LEAD = "Create the python test interpreter"
 class RootSetupPythonInterpreterTaskTest(_Case):
     """CR-MDB-063 §S4/AC, through the real ``run_init`` in the CR-MDB-045 sandbox: when the
     project's stacks include ``python``, the ``## Setup`` section carries ONE unchecked task —
-    §S4's exact line, its two commands the requirements route data — after the ``project-meta``
+    led by §S4's lead, its commands the requirements route data — after the ``project-meta``
     task and the Sandesh task (when present), before the ``REPO_OWNER`` check. A project
     without the python stack carries no such task."""
 
@@ -506,12 +501,13 @@ class RootSetupPythonInterpreterTaskTest(_Case):
         return hits[0]
 
     def assert_placed_task(self, tasks: list[str], *, multi: bool) -> None:
-        expected = python_interpreter_task()
-        hits = [i for i, ln in enumerate(tasks) if ln == expected]
+        # MIGRATED at CR-MDB-117 (§S1.1): one unchecked task led by PYTHON_TASK_LEAD, its
+        # placement pinned — no longer its exact line.
+        hits = [i for i, ln in enumerate(tasks) if PYTHON_TASK_LEAD in ln]
         self.assertEqual(len(hits), 1,
-                         f"§S4: exactly one task reads {expected!r}; tasks={tasks!r}")
-        self.assertEqual([ln for ln in tasks if PYTHON_TASK_LEAD in ln], [expected],
-                         f"§S4: one python interpreter task, no second variant; tasks={tasks!r}")
+                         f"§S4: exactly one python interpreter task; tasks={tasks!r}")
+        self.assertTrue(tasks[hits[0]].startswith(f"- [ ] {PYTHON_TASK_LEAD}"),
+                        f"§S4: an unchecked task; task={tasks[hits[0]]!r}")
         at = hits[0]
         meta = self.index_of(tasks, "project-meta", "project-meta")
         owner = self.index_of(tasks, "REPO_OWNER", "REPO_OWNER")
@@ -541,6 +537,16 @@ class RootSetupPythonInterpreterTaskTest(_Case):
         self.assertEqual(tuple(commands), tuple(requirements_data.PYTHON_VENV_ROUTE),
                          f"§S4: the task's commands are §S2's route data, in order; "
                          f"task={hits[0]!r}")
+
+    def test_the_python_task_installs_coverage_and_not_unittest_xml_reporting(self):
+        # CR-MDB-117 AC1 (§S1.1): the Setup task names `uv pip install coverage`, and the
+        # Setup section names unittest-xml-reporting nowhere.
+        self.init_ok(stacks="python")
+        body = setup_body(self.text("AGENTS.md"))
+        tasks = [ln for ln in body.splitlines() if PYTHON_TASK_LEAD in ln]
+        self.assertEqual(len(tasks), 1, f"one python interpreter task; Setup={body!r}")
+        self.assertIn("`uv pip install coverage`", tasks[0], f"task={tasks[0]!r}")
+        self.assertNotIn(RETIRED_PACKAGE, body, f"Setup={body!r}")
 
     def test_a_rust_project_carries_no_python_interpreter_task(self):
         for mode in ("solo", MULTI):

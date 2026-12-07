@@ -754,9 +754,11 @@ class CapabilityContractStateTest(_ProjectCase):
         return _contract(self.read(target / "AGENTS.md"))
 
     def test_mixed_verdicts_are_each_listed_with_their_state(self):
+        # MIGRATED at CR-MDB-117 (§S1.2): no python_xmlrunner verdict — the python toolchain
+        # no longer probes it; each remaining probe is listed present.
         section = self.contract_for(self.verdicts(
             dispatch="absent", sandesh_pi=None, gh="absent", jq="unknown",
-            python_client="absent", python_xmlrunner="absent"))
+            python_client="absent"))
         expected: dict[str, str] = dict.fromkeys(_always_ids(), PRESENT)
         expected.update({"dispatch": ABSENT, "sandesh-pi": UNKNOWN, "gh": ABSENT,
                          "jq": UNKNOWN})
@@ -766,11 +768,9 @@ class CapabilityContractStateTest(_ProjectCase):
         with self.subTest(tool="crucible-client"):
             self.assert_listed(section, "crucible-client", ABSENT,
                                _row("crucible-client")["remediation"])
-        probes = {p["name"]: p for p in STACK_TOOLCHAINS[STACK]}
-        for name, state in (("python3", PRESENT), ("xmlrunner", ABSENT),
-                            ("coverage", PRESENT)):
-            with self.subTest(probe=name):
-                self.assert_listed(section, name, state, probes[name]["remediation"])
+        for probe in STACK_TOOLCHAINS[STACK]:
+            with self.subTest(probe=probe["name"]):
+                self.assert_listed(section, probe["name"], PRESENT, probe["remediation"])
 
     def test_everything_present_lists_no_remediation_at_all(self):
         section = self.contract_for(self.verdicts())

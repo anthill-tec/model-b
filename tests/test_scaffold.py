@@ -1678,9 +1678,9 @@ class ScaffoldCapabilityContractReadsRequirementsDataTest(unittest.TestCase):
     mutated IN PLACE (``mock.patch.dict``), so the patch lands whatever
     import style the scaffold uses."""
 
+    # MIGRATED at CR-MDB-117 (VERIFY F2): the probe shape carries no `kind`.
     _SENTINEL_PROBE = {
         "name": "sentinel-probe-036",
-        "kind": "binary",
         "remediation": "run sentinel-installer-036 --for-s6",
         "install": None,
     }

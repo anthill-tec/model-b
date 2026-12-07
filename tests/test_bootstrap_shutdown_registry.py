@@ -1275,9 +1275,9 @@ class WatcherWordingTest(unittest.TestCase):
 # Contract: ``docs/changes/CR-MDB-063-python-test-interpreter-probe.md`` §S6 (DN §D21, amended
 # 2026-10-14). The bootstrap skill gains Step 0.7, after Step 0.6 and before Step 1. It names, in
 # order: the project root rule, ``$PY_CRUCIBLE_PYTHON`` (used when set, a missing path reported),
-# ``<root>/.venv/bin/python``, the ``python3`` on ``PATH``, the import check, §S2's two route
-# commands (``requirements.PYTHON_VENV_ROUTE``, never a copy) and the client's ``--help`` as the
-# authority; Steps 3A and 3B each take the result into their report. The raw-runner guard and the
+# ``<root>/.venv/bin/python``, the ``python3`` on ``PATH`` and the client's ``--help`` as the
+# authority (MIGRATED at CR-MDB-117 §S3: its import check and route are no longer pinned);
+# Steps 3A and 3B each take the result into their report. The raw-runner guard and the
 # real ``block-direct-python-test`` both allow the step's import check, read from the skill's own
 # text. Pi's loader over ``skills-src/`` is already gated by
 # ``tests/test_skill_frontmatter.PiSkillLoaderOracleTest`` (every bundle, no diagnostics), so it
@@ -1286,8 +1286,12 @@ class WatcherWordingTest(unittest.TestCase):
 #: §S6 — the step's heading, exactly.
 INTERPRETER_STEP_HEADING = ("## Step 0.7 — Check the python test interpreter (BOTH roles, only "
                             "where `PROJECT_STACKS` includes `python`)")
-#: §S6 item 3 — the import check, exactly as the step writes it.
-IMPORT_CHECK = '<interpreter> -c "import xmlrunner, coverage"'
+# REMOVED at CR-MDB-117 (§S3, PRD D6 2026-12-06, pre-review P5): IMPORT_CHECK and every pin of
+# Step 0.7's import check and route commands — skill prose, reviewed rather than tested.
+#: A sample import check for the guard and hook oracles below (not the skill's wording).
+SAMPLE_IMPORT_CHECK = '<interpreter> -c "import coverage"'
+#: The route as the sample step shows it, read from ``requirements.PYTHON_VENV_ROUTE``.
+SAMPLE_ROUTE = ", then ".join(f"`{command}`" for command in PYTHON_VENV_ROUTE)
 #: How a code span or fenced line of the step is recognised as its import check.
 _IMPORT_CHECK_RE = re.compile(r"-c\s+[\"']import\b")
 #: The interpreters §S6 item 2 resolves to, substituted for ``<interpreter>``: each form a reader
@@ -1301,9 +1305,6 @@ INTERPRETER_STEP_ELEMENTS = (
     ("$PY_CRUCIBLE_PYTHON", r"\$py_crucible_python\b"),
     ("<root>/.venv/bin/python", r"<root>/\.venv/bin/python\b"),
     ("the python3 on PATH", r"\bpython3 on (?:your )?path\b"),
-    ("the import check", re.escape(normalise(IMPORT_CHECK))),
-    (f"`{PYTHON_VENV_ROUTE[0]}`", re.escape(normalise(PYTHON_VENV_ROUTE[0]))),
-    (f"`{PYTHON_VENV_ROUTE[1]}`", re.escape(normalise(PYTHON_VENV_ROUTE[1]))),
     ("the client's --help", r"(?<![\w-])--help\b"),
 )
 
@@ -1385,16 +1386,6 @@ def _step_0_7_findings(text: str) -> list[str]:
             and re.search(r"\breport", flat) and re.search(r"\bnever fall(?:en|s)? through\b", flat)):
         out.append("Step 0.7 does not say $PY_CRUCIBLE_PYTHON is used when set, a missing path "
                    "reported, never fallen through")
-    codes = _code_texts(step)
-    if IMPORT_CHECK not in codes:
-        out.append(f"Step 0.7 does not show the import check `{IMPORT_CHECK}` as code")
-    route = [codes.index(c) if c in codes else -1 for c in PYTHON_VENV_ROUTE]
-    if -1 in route or route != sorted(route) or not any(
-            "missing" in b and all(normalise(c) in b for c in PYTHON_VENV_ROUTE)
-            for b in blocks(step) + [normalise(p) for p in
-                                     re.split(r"\n(?=\s*(?:[-*]|\d+\.)\s)", step)]):
-        out.append("Step 0.7 does not report a missing interpreter or module with the route, "
-                   + ", then ".join(f"`{c}`" for c in PYTHON_VENV_ROUTE))
     if not any("step 3a" in u and "report" in u and "user" in u for u in units):
         out.append("Step 0.7 does not fold the result into Mainline's Step 3A report to the user")
     if not any("step 3b" in u and "status" in u and "mainline" in u for u in units):
@@ -1434,13 +1425,13 @@ A project without the python stack skips this step.
      never fallen through);
    - else `<root>/.venv/bin/python` when it exists;
    - else the `python3` on `PATH`.
-3. **Check it** with `{IMPORT_CHECK}`.
+3. **Check it** with `{SAMPLE_IMPORT_CHECK}`.
 4. **Fold the result into the role's report:**
    - Mainline's Step 3A report to the user;
    - a Track's Step 3B status to Mainline.
 
    A missing interpreter or module is reported with the route: in the project root, run
-   `{PYTHON_VENV_ROUTE[0]}`, then `{PYTHON_VENV_ROUTE[1]}`.
+   {SAMPLE_ROUTE}.
 
 The client's `--help` is the authority for the resolution order.
 
@@ -1475,7 +1466,7 @@ class PythonTestInterpreterStepCheckerTest(unittest.TestCase):
 
     def test_the_spec_worded_step_passes(self):
         self.assertEqual(interpreter_step_findings(GOOD_INTERPRETER_SKILL), [])
-        self.assertEqual(import_check_of(GOOD_INTERPRETER_SKILL), IMPORT_CHECK)
+        self.assertEqual(import_check_of(GOOD_INTERPRETER_SKILL), SAMPLE_IMPORT_CHECK)
 
     def test_a_missing_or_renamed_heading_is_reported(self):
         for label, text in (
@@ -1552,10 +1543,11 @@ class PythonTestInterpreterStepCheckerTest(unittest.TestCase):
             "   - `<root>/.venv/bin/python` when it exists;\n   - else `$PY_CRUCIBLE_PYTHON` when set, "
             "even if it does not exist (a missing path is reported,\n     never fallen through);")
         self.assertNotEqual(swapped, GOOD_INTERPRETER_SKILL, "precondition: the swap applied")
+        # MIGRATED at CR-MDB-117 (§S3): the import check and the route are no longer elements.
         self.assertEqual(interpreter_step_findings(swapped), [
             "Step 0.7 names its elements out of order: the project root rule, "
-            "<root>/.venv/bin/python, $PY_CRUCIBLE_PYTHON, the python3 on PATH, the import check, "
-            f"`{PYTHON_VENV_ROUTE[0]}`, `{PYTHON_VENV_ROUTE[1]}`, the client's --help"])
+            "<root>/.venv/bin/python, $PY_CRUCIBLE_PYTHON, the python3 on PATH, "
+            "the client's --help"])
 
     def test_a_py_crucible_python_that_falls_through_is_reported(self):
         text = GOOD_INTERPRETER_SKILL.replace(
@@ -1577,23 +1569,8 @@ class PythonTestInterpreterStepCheckerTest(unittest.TestCase):
         self.assertEqual(interpreter_step_findings(text), [
             "Step 0.7 does not say a project without the python stack skips it"])
 
-    def test_a_changed_import_check_is_reported(self):
-        changed = '<interpreter> -c "import xmlrunner"'
-        text = GOOD_INTERPRETER_SKILL.replace(IMPORT_CHECK, changed)
-        self.assertEqual(interpreter_step_findings(text), [
-            "Step 0.7 does not name the import check",
-            f"Step 0.7 does not show the import check `{IMPORT_CHECK}` as code"])
-        self.assertEqual(import_check_of(text), changed)
-
-    def test_a_missing_or_reordered_route_is_reported(self):
-        route = ("Step 0.7 does not report a missing interpreter or module with the route, "
-                 + ", then ".join(f"`{c}`" for c in PYTHON_VENV_ROUTE))
-        dropped = GOOD_INTERPRETER_SKILL.replace(f", then `{PYTHON_VENV_ROUTE[1]}`", "")
-        self.assertEqual(interpreter_step_findings(dropped), [
-            f"Step 0.7 does not name `{PYTHON_VENV_ROUTE[1]}`", route])
-        unreported = GOOD_INTERPRETER_SKILL.replace("A missing interpreter or module is reported",
-                                                    "Make the venv")
-        self.assertEqual(interpreter_step_findings(unreported), [route])
+    # REMOVED at CR-MDB-117 (§S3, P5): test_a_changed_import_check_is_reported and
+    # test_a_missing_or_reordered_route_is_reported — proofs of the removed prose pins.
 
     def test_a_report_without_step_3a_or_step_3b_is_reported(self):
         no_3a = GOOD_INTERPRETER_SKILL.replace("Mainline's Step 3A report to the user",
@@ -1612,13 +1589,15 @@ class PythonTestInterpreterStepCheckerTest(unittest.TestCase):
             "Step 0.7 does not name the client's --help",
             "Step 0.7 does not name the client's --help as the authority"])
 
-    def test_the_spec_import_check_in_every_resolved_form_is_no_runner_to_the_guard(self):
-        # The oracle: a step showing the spec's import check can pass the guard test below.
-        assert_guard_allows(self, IMPORT_CHECK)
+    # MIGRATED at CR-MDB-117 (§S3): the oracles run on a sample import check, no longer the
+    # removed IMPORT_CHECK pin.
+    def test_a_sample_import_check_in_every_resolved_form_is_no_runner_to_the_guard(self):
+        # The oracle: a step showing an import check can pass the guard test below.
+        assert_guard_allows(self, SAMPLE_IMPORT_CHECK)
 
-    def test_the_spec_import_check_in_every_resolved_form_is_allowed_by_the_python_hook(self):
-        # The oracle: a step showing the spec's import check can pass the hook test below.
-        assert_python_hook_allows(self, IMPORT_CHECK)
+    def test_a_sample_import_check_in_every_resolved_form_is_allowed_by_the_python_hook(self):
+        # The oracle: a step showing an import check can pass the hook test below.
+        assert_python_hook_allows(self, SAMPLE_IMPORT_CHECK)
 
     def test_a_runner_shown_as_the_import_check_is_caught_by_the_guard(self):
         # The bite: had the step shown a runner instead, the guard test would fail.

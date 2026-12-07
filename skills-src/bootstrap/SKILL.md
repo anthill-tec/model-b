@@ -151,8 +151,10 @@ A missing key or knowledge-store capability is reported (§ "Memory"), and boots
 
 ## Step 0.7 — Check the python test interpreter (BOTH roles, only where `PROJECT_STACKS` includes `python`)
 
-Check the interpreter the python tests will run under, so a missing module shows here rather
-than as a failed run. A project without the python stack skips this step.
+Check the interpreter the python tests will run under, so a missing or too-old interpreter, or
+a missing coverage package, shows here rather than as a failed run. The installer checks only
+the `python3` its clients run on; this step is the per-project check. A project without the
+python stack skips this step.
 
 1. **The project root** is `$PY_CRUCIBLE_PROJECT_DIR`, else the git repo containing the working
    directory.
@@ -161,13 +163,24 @@ than as a failed run. A project without the python stack skips this step.
      never fallen through);
    - else `<root>/.venv/bin/python` when it exists;
    - else the `python3` on `PATH`.
-3. **Check it** with `<interpreter> -c "import xmlrunner, coverage"`.
+3. **Check it**: that it is Python 3.12 or later, and that it imports `coverage`:
+
+   ```sh
+   <interpreter> -c "import coverage"
+   <interpreter> -c "import sys; sys.exit(sys.version_info < (3, 12))"
+   ```
+
+   - A missing or too-old interpreter stops every test run.
+   - A missing coverage package stops only the coverage runs (regression with coverage, and the
+     pre-merge gate); every other run still works.
+   - A project whose `crucible.toml` declares the pytest runner in its python table also needs
+     pytest in this interpreter. A later Model B release adds that check; it is not made here.
 4. **Fold the result into the role's report:**
    - Mainline's Step 3A report to the user;
    - a Track's Step 3B status to Mainline.
 
-   A missing interpreter or module is reported with the route: in the project root, run
-   `uv venv --python 3.14`, then `uv pip install unittest-xml-reporting coverage`.
+   A missing or too-old interpreter, or a missing coverage package, is reported with the route:
+   in the project root, run `uv venv --python 3.14`, then `uv pip install coverage`.
 
 The client's `--help` is the authority for the resolution order.
 

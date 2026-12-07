@@ -1,9 +1,11 @@
 """A Crucible client's connection and gate steps are project configuration (CR-MDB-057 §S1–§S3;
 DN-multi-harness-deploy-model §D21).
 
-Crucible 0.3.0's clients take the board from ``[client] url`` in the first ``crucible.toml`` that
-exists and parses — the project's, the install's, the shipped one — and read the gate steps a
-project never runs from ``[gate] skip``. Contract: ``docs/changes/CR-MDB-057-crucible-0-3-0-doc-sync.md``.
+A Crucible client takes the board from ``[client] url`` in the first ``crucible.toml`` declaring a
+non-empty one — the project's, then the install's — and refuses when neither does: since Crucible
+0.5.0 no shipped file declares a default board (CR-MDB-108 §S1, CR-MDB-117 §S2). It reads the gate
+steps a project never runs from ``[gate] skip``. Contract:
+``docs/changes/CR-MDB-057-crucible-0-3-0-doc-sync.md``.
 
 Class map:
 
@@ -159,7 +161,8 @@ class ScaffoldCrucibleTomlTest(_setup._Case):
                 data = tomllib.loads(text)
                 self.assertEqual(data.get("gate", {}).get("skip"), ["ci"], text)
                 self.assertNotIn("client", data,
-                                 "no [client]: the project's board is the shipped default")
+                                 "no [client]: the install's [client] url is used; a client "
+                                 "refuses when neither declares one")
                 self.assertEqual(gate_comment_findings(text), [], text)
                 planned, emitted = axi.get("planned", []), axi.get("emitted", [])
                 self.assertEqual((planned.count(CRUCIBLE_TOML), emitted.count(CRUCIBLE_TOML)),
