@@ -1,7 +1,7 @@
 # Crucible — Python stack (thin router)
 
 **Authority:** the Model-B-owned bundled skill `crucible-report-python`
-(`skills-src/crucible-report-python/`, deployed by the modelb-axi installer)
+(in the project's `.agents/skills/crucible-report-python/`, rendered by `modelb-axi init` or `modelb-axi agents`)
 — the full verb surface (`test --tests <dotted.path>`, `regression
 [--coverage]`, `check`, `auto-ingest` (recovery only), gates), endpoint routing,
 venv/interpreter rules, and report locations live THERE. Read it before

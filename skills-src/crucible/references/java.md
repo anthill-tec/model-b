@@ -1,7 +1,7 @@
 # Crucible — Quarkus / Java stack (thin router)
 
 **Authority:** the Model-B-owned bundled skill `crucible-report-java`
-(`skills-src/crucible-report-java/`, deployed by the modelb-axi installer) —
+(in the project's `.agents/skills/crucible-report-java/`, rendered by `modelb-axi init` or `modelb-axi agents`) —
 the full verb surface (`unit --test`, `module`, `regression` with JaCoCo under
 `--coverage`, `lint`, gates with `pre-merge-gate --suites`, the read verbs
 `runs`/`run` and `release-notes --release`), endpoint routing, and report

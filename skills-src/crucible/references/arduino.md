@@ -1,7 +1,7 @@
 # Crucible — Arduino / firmware stack (thin router)
 
 **Authority:** the Model-B-owned bundled skill `crucible-report-arduino`
-(`skills-src/crucible-report-arduino/`, deployed by the modelb-axi installer)
+(in the project's `.agents/skills/crucible-report-arduino/`, rendered by `modelb-axi init` or `modelb-axi agents`)
 — the full verb surface (`test`/`unit` (native host make junit),
 `regression` (coverage under `--coverage`), `auto-ingest` (recovery only),
 `check`/`compile` (arduino-cli), `lint`, gates with `pre-merge-gate --suites`,

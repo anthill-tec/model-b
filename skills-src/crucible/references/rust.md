@@ -1,7 +1,7 @@
 # Crucible — Rust / Cargo stack (thin router)
 
 **Authority:** the Model-B-owned bundled skill `crucible-report-rust`
-(`skills-src/crucible-report-rust/`, deployed by the modelb-axi installer) —
+(in the project's `.agents/skills/crucible-report-rust/`, rendered by `modelb-axi init` or `modelb-axi agents`) —
 the full verb surface (`test --crate`, `regression-ingest`,
 `workspace-regression`, `clippy`, gates — the pre-merge gate's first stage is
 `stage: "lint"`, aborting with `lint-gate-abort`, skipped by `--skip-lint`

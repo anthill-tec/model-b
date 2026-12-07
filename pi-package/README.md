@@ -94,8 +94,6 @@ outcome `stacks_rejected` and the list of supported stacks.
 
 For each stack you choose, the installer:
 
-- deploys that stack's test-reporting skill, `crucible-report-<stack>` (`quarkus` and `java`
-  share `crucible-report-java`); `rust` also deploys the `code-health` skill;
 - checks the stack's toolchain and its Crucible client, one `stack <name>:` line each (see
   [Reading the pre-flight](#reading-the-pre-flight));
 - records the choice in `install.toml`.
@@ -103,10 +101,14 @@ For each stack you choose, the installer:
 A stack does not install its toolchain: a missing tool is reported, and where the tool's own
 installer can run without elevated privileges the installer offers to run it — nothing more.
 For a missing `python3`, which every stack's client runs on, it offers
-`uv python install --default 3.14`. It does not install Crucible's clients either. The hook
-scripts, the workflow scripts and every other skill but `code-health` are deployed whatever
-stacks you choose, and a project's own stacks are chosen separately, when you create it with
-`modelb-axi init --stacks`.
+`uv python install --default 3.14`. It does not install Crucible's clients either. The
+installer deploys the same user-scope skills, hook scripts and workflow scripts whatever stacks
+you choose.
+
+A project's own stacks are chosen when you create it with `modelb-axi init --stacks`. `init`
+and `modelb-axi agents` render into the project's `.agents/skills/` each stack's test-reporting
+skill, `crucible-report-<stack>` (`quarkus` and `java` share `crucible-report-java`), and for
+`rust` the `code-health` skill. They are committed with the project.
 
 The python stack checks only `python3` here. A python project's own interpreter (its `.venv`,
 its Python version and its `coverage`) is checked when Model B's bootstrap runs in that
@@ -300,6 +302,14 @@ unchanged, and any directory that leaves empty. The `installed` summary lists th
 warned about, stays recorded in `install.toml`, and is reported again by every later run until
 you restore or delete it; `--force-managed` never removes an edited file.
 
+An install into your home directory, or any run with `PI_CODING_AGENT_DIR` set, also removes
+the agent definitions an earlier Model B release put in Pi's agent directory (`agents/` under
+`PI_CODING_AGENT_DIR`, else `~/.pi/agent/agents/`): only the `<stack>-<role>-agent.md` names
+that release shipped, and no other file. Each is first copied into a new backup directory
+under `MODELB_HOME`. The `installed` summary lists them in `historical_removed`, names the
+backup directory in `historical_backup`, and lists in `historical_kept` any it could not back
+up, with a warning. An interactive run names them before it asks to proceed.
+
 If `install.toml` records a different target root from this run's `--target-root`, nothing is
 removed: the files under the old target root are left in place and are no longer managed, so
 no later run updates or removes them. The run warns, naming the old root.
@@ -318,6 +328,8 @@ install compares what is deployed with what the installed package ships. `freshn
   them.
 - `kept` — no longer deployed, and left in place because you edited it: restore or delete it,
   then re-run with `--reinstall` (the command the report prints).
+- `historical` — agent definitions an earlier release left in Pi's agent directory: re-run
+  with `--reinstall` (the command the report prints), which backs them up and removes them.
 
 When the interpreter `install.toml` records is gone or below 3.14, the deployed scripts cannot
 run: `freshness` is `outdated` whatever the lists hold, and the report carries `interpreter`, an
@@ -344,6 +356,12 @@ With `--target-root ~` it writes:
 - the record of the install, `install.toml`, to `~/.local/share/modelb/` (or
   `$XDG_DATA_HOME/modelb`; override with `--modelb-home` or `MODELB_HOME`).
 
+It deploys no agent definitions and no per-project skill: each project renders its own.
+
+**After upgrading Model B,** re-run the installer with `--reinstall` first, then run
+`modelb-axi agents` from the root of each project (or the migrate step a later Model B release
+provides), so the project renders its own agent definitions and skills.
+
 Without `--target-root` (and without `MODELB_TARGET_ROOT` set), every check still runs but no
 asset and no `install.toml` is written, and the outcome is `deploy_skipped`. That is not
 quite a dry run: the checks' install offers still act on your machine, whatever the target.
@@ -368,12 +386,8 @@ stack you want, not only the new one. Once installed, re-running needs `--reinst
 modelb-axi --yes --harnesses pi --target-root ~ --reinstall --stacks python,rust
 ```
 
-This deploys the new stack's `crucible-report-<stack>` skill (for `rust`, the `code-health`
-skill too), runs the new `stack <name>:` checks, and records the new list in `install.toml`. A
+This runs the new `stack <name>:` checks and records the new list in `install.toml`. A
 `--reinstall` under `--yes` without `--stacks` selects all six stacks.
-
-A `--reinstall` naming fewer stacks removes the dropped stacks' skills that are unchanged since
-they were deployed. One you have edited is left in place and reported as `kept`.
 
 A project keeps its own list of stacks. To change it, run from the project's root:
 
@@ -381,8 +395,8 @@ A project keeps its own list of stacks. To change it, run from the project's roo
 modelb-axi agents --stacks python,rust
 ```
 
-This re-renders the project's agent definitions for the new list and records it in the
-project's `.env`. Agent definitions you have edited are left alone.
+This re-renders the project's agent definitions and its stacks' skills for the new list and
+records it in the project's `.env`. Files you have edited are left alone.
 
 The project's release workflow is built from the same list, so run this next:
 
