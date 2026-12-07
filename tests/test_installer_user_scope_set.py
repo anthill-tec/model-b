@@ -48,11 +48,15 @@ Stdlib only.
 
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from modelb_axi import historical
 from tests._helpers import decode_axi as _decode
 from tests._helpers import is_per_project_bundle as _is_per_project_bundle
 from tests.pi_capability_sandbox import AGENT_DIR_ENV, make_provisioned_agent_dir
@@ -476,6 +480,59 @@ class HistoricalDefinitionBackupFailureTest(_HistoricalDefinitionsCase):
                       f"axi={axi!r}")
         entries = self.backup_entries(self.assert_backup_under_modelb_home(axi))
         self.assertIn(HISTORICAL_OTHER, entries)
+
+
+class HistoricalDefinitionsEdgeCasesTest(unittest.TestCase):
+    """§S3.3/§S3.4, in-process through ``historical.remove_definitions`` (CR-MDB-120 VERIFY
+    F2, F3): a backup directory that cannot be removed never fails the run, and a name
+    removed meanwhile by another run is neither removed nor kept here, and not warned about."""
+
+    def setUp(self):
+        root = Path(tempfile.mkdtemp(prefix="modelb-cr120-historical-"))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        self.agents_dir = root / "agents"
+        self.agents_dir.mkdir()
+        self.modelb_home = root / "modelb-home"
+        self.warnings: list[str] = []
+
+    def write_definition(self, name: str) -> Path:
+        path = self.agents_dir / name
+        path.write_text(f"# {name}\n", encoding="utf-8")
+        return path
+
+    def remove(self) -> dict:
+        return historical.remove_definitions(self.agents_dir, self.modelb_home,
+                                             self.warnings.append)
+
+    def test_a_backup_directory_that_cannot_be_removed_does_not_fail_the_run(self):
+        definition = self.write_definition(HISTORICAL_FILE)
+        with mock.patch.object(historical, "_back_up", side_effect=OSError("no backup")), \
+                mock.patch.object(Path, "rmdir", side_effect=OSError("busy")) as rmdir:
+            result = self.remove()
+        self.assertTrue(rmdir.called, "fixture: the empty backup directory's rmdir is tried")
+        self.assertIn(HISTORICAL_FILE, result["historical_kept"], f"result={result!r}")
+        self.assertIsNone(result["historical_backup"], f"result={result!r}")
+        self.assertTrue(definition.is_file(), "§S3.3: a name not backed up is kept")
+
+    def test_a_name_removed_meanwhile_is_neither_removed_nor_kept_nor_warned_about(self):
+        self.write_definition(HISTORICAL_FILE)
+        other = self.write_definition(HISTORICAL_OTHER)
+        real_present = historical.present_definitions
+
+        def present_then_removed_elsewhere(agents_dir):
+            names = real_present(agents_dir)
+            (agents_dir / HISTORICAL_FILE).unlink()
+            return names
+
+        with mock.patch.object(historical, "present_definitions",
+                               side_effect=present_then_removed_elsewhere):
+            result = self.remove()
+        self.assertNotIn(HISTORICAL_FILE, result["historical_removed"], f"result={result!r}")
+        self.assertNotIn(HISTORICAL_FILE, result["historical_kept"], f"result={result!r}")
+        self.assertEqual([w for w in self.warnings if HISTORICAL_FILE in w], [],
+                         f"no warning names it; warnings={self.warnings!r}")
+        self.assertIn(HISTORICAL_OTHER, result["historical_removed"], f"result={result!r}")
+        self.assertFalse(os.path.lexists(other), "the other name is still removed")
 
 
 class HistoricalDefinitionsScaffoldModeTest(_HistoricalDefinitionsCase):

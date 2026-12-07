@@ -14,6 +14,7 @@ removes exactly that set (§S3.1), and only from ``$PI_CODING_AGENT_DIR/agents/`
 The directory itself is never created, and never removed (§S3.2, §S3.5). Stdlib only.
 """
 
+import contextlib
 import os
 import shutil
 import tempfile
@@ -87,9 +88,14 @@ def remove_definitions(
                 "historical_backup": None}
     for name in present:
         source = agents_dir / name
+        if not os.path.lexists(source):
+            # Removed meanwhile (a concurrent run): neither removed nor kept here.
+            continue
         try:
             _back_up(source, backup / name)
         except OSError as exc:
+            if not os.path.lexists(source):
+                continue
             kept.append(name)
             warn(f"kept the historical agent definition {source}: it could not be backed up "
                  f"({exc}); move or delete it by hand")
@@ -103,7 +109,9 @@ def remove_definitions(
             continue
         removed.append(name)
     if not any(os.path.lexists(backup / name) for name in present):
-        backup.rmdir()
+        # An empty backup directory left behind is harmless.
+        with contextlib.suppress(OSError):
+            backup.rmdir()
         return {"historical_removed": removed, "historical_kept": kept, "historical_backup": None}
     return {"historical_removed": removed, "historical_kept": kept,
             "historical_backup": str(backup)}
