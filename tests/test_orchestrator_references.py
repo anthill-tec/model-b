@@ -644,8 +644,11 @@ class ArduinoStackInitTest(skills_gate._RepoAssetsSandbox):
         self.axi = self.init_ok(self.target, "arduino")
 
     def test_init_renders_arduino_stack_and_its_orchestration_reference(self):
+        # MIGRATED at CR-MDB-120 (§S2): .agents/skills/ also holds the stack's per-project
+        # bundle, so the check is scoped to arduino-stack's own files (presence and absence).
+        prefix = skills_gate.rel(ARDUINO_STACK, "")
         self.assertEqual(
-            skills_gate.skill_files(self.target),
+            [p for p in skills_gate.skill_files(self.target) if p.startswith(prefix)],
             [skills_gate.rel(ARDUINO_STACK, "SKILL.md"), skills_gate.rel(ARDUINO_STACK, ORCHESTRATION_REL)],
             "§S1.2/AC2: init --stacks arduino renders .agents/skills/arduino-stack/",
         )
@@ -857,8 +860,11 @@ class OlderProjectKeepsDocsMemoryTest(skills_gate._RepoAssetsSandbox):
         self.assertEqual(self._memory_snapshot(), self.before,
                          "§S3.3/AC7: docs/memory/ is left untouched, byte for byte")
         reference = skills_gate.rel("rust-stack", ORCHESTRATION_REL)
+        # MIGRATED at CR-MDB-120 (§S2): .agents/skills/ also holds the rust stack's per-project
+        # bundles, so the check is scoped to the declared stack skills' directories.
+        declared = stack_skills.load_declaration(GENERATOR_DIR)
         self.assertEqual(
-            skills_gate.skill_files(self.target),
+            [p for p in skills_gate.skill_files(self.target) if p.split("/")[2] in declared],
             sorted(stack_skills.render_skills(GENERATOR_DIR, ["rust"])),
             "§S3.3: agents renders the project's stack skills from the installation's sources",
         )
