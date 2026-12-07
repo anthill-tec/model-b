@@ -83,12 +83,10 @@ import tomllib
 import unittest
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+from modelb_axi import axi  # repo-local envelope emit seam
+from tests._helpers import installed_crucible_file
 
-from modelb_axi import axi  # noqa: E402  (repo-local envelope emit seam)
-from tests._helpers import installed_crucible_file  # noqa: E402
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 SCRIPTS_TOON = SCRIPTS_DIR / "toon.py"

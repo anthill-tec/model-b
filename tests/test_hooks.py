@@ -90,6 +90,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from modelb_axi import hooks as hooks_module
 from tests._helpers import GIT_ISOLATION_ENV, git_repo, repo_git
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -147,11 +148,6 @@ class SchemaDefinitionTest(unittest.TestCase):
             )
 
     def _validate(self, instance):
-        sys.path.insert(0, str(REPO_ROOT))
-        try:
-            from modelb_axi import hooks as hooks_module
-        finally:
-            sys.path.remove(str(REPO_ROOT))
         return hooks_module.validate_schema(instance)
 
     def test_valid_toml_instance_round_trips_and_validates_clean(self):

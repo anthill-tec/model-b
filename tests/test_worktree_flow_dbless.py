@@ -27,11 +27,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
-
-from tests.test_tooling_adoption import (  # noqa: E402
+from tests.test_tooling_adoption import (
     DO_NOT_EXTEND_PATTERN,
     PLAN_STATE_STORAGE_PATTERN,
     SUCCESSOR_PATTERN,
@@ -39,6 +35,7 @@ from tests.test_tooling_adoption import (  # noqa: E402
     TRIGGER_RELEASE_PATTERN,
 )
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 WORKTREE_FLOW = SCRIPTS_DIR / "worktree-flow.py"
 SCHEDULE_DB = SCRIPTS_DIR / "schedule_db.py"

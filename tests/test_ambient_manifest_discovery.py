@@ -59,13 +59,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT))
+from modelb_axi import toon
+from modelb_axi.requirements import STACK_CLIENT_KEYS
+from tests._helpers import client_source as _client_source
+from tests._helpers import code_string_literals as _code_string_literals
 
-from modelb_axi import toon  # noqa: E402
-from modelb_axi.requirements import STACK_CLIENT_KEYS  # noqa: E402
-from tests._helpers import client_source as _client_source  # noqa: E402
-from tests._helpers import code_string_literals as _code_string_literals  # noqa: E402
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 HOOK_PATH = REPO_ROOT / "hooks-src" / "scripts" / "ambient-board-status"
 CRUCIBLE_SKILL = REPO_ROOT / "skills-src" / "crucible" / "SKILL.md"

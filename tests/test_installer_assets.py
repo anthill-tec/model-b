@@ -58,6 +58,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from modelb_axi import deploy as deploy_module
 from tests._helpers import (
     ORCHESTRATION_REFERENCES,
     at_line,
@@ -218,11 +219,6 @@ class CrucibleHandoverBundleFidelityTest(unittest.TestCase):
     # so packaging carries them; the deploy engine discovers crucible-register
     # for user scope and none of the per-project report bundles.
     def test_handover_bundles_stay_sourced_and_only_crucible_register_is_discovered(self):
-        sys.path.insert(0, str(REPO_ROOT))
-        try:
-            from modelb_axi import deploy as deploy_module
-        finally:
-            sys.path.remove(str(REPO_ROOT))
         unsourced = sorted(name for name in CRUCIBLE_HANDOVER_BUNDLE_NAMES
                            if not (SKILLS_SRC_DIR / name / "SKILL.md").is_file())
         self.assertEqual(unsourced, [], "CR-MDB-120 ruling 2: every handover bundle's "
@@ -244,11 +240,6 @@ class SkillBundleDiscoveryGuardTest(unittest.TestCase):
     the import step must never touch it)."""
 
     def test_deploy_module_discovers_every_bundle_with_crucible_content_unchanged(self):
-        sys.path.insert(0, str(REPO_ROOT))
-        try:
-            from modelb_axi import deploy as deploy_module
-        finally:
-            sys.path.remove(str(REPO_ROOT))
         bundles = deploy_module._skill_bundles(REPO_ROOT)
         bundle_names = {b.name for b in bundles}
         # MIGRATED at CR-MDB-120 (§S1): an exact set became presence and
