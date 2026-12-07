@@ -690,6 +690,7 @@ class ToolchainAbsentWarningTest(_StackSandboxCase):
         self.assertEqual([w for w in warnings if RETIRED_PACKAGE in w], [],
                          f"no warning names {RETIRED_PACKAGE}; warnings={warnings!r}")
 
+
 class ToolchainInstallerConfirmationTest(_StackSandboxCase):
     """§S8 AC4: under ``--yes`` no toolchain installer runs; interactively
     one runs only after an explicit yes; an elevated-privilege installer is
@@ -1158,11 +1159,12 @@ class Python3ProbeDataTest(unittest.TestCase):
                 if stack in STACK_PROBES:
                     self.assertEqual(tuple(p["name"] for p in probes), STACK_PROBES[stack])
                 first = probes[0]
+                # MIGRATED at CR-MDB-117 (VERIFY F2): a probe carries no `kind`
+                # field (nothing read it); the probe is judged by what it says.
                 self.assertEqual(
-                    (first["name"], first["kind"], first["remediation"], first["install"],
+                    (first["name"], first["remediation"], first["install"],
                      first["expected"]),
-                    ("python3", "binary", PYTHON3_REMEDIATION, PYTHON3_INSTALL,
-                     PYTHON3_EXPECTED),
+                    ("python3", PYTHON3_REMEDIATION, PYTHON3_INSTALL, PYTHON3_EXPECTED),
                 )
 
 
@@ -1614,6 +1616,8 @@ class PythonToolchainIsPython3AloneTest(unittest.TestCase):
                          f"python3 is the python stack's only probe; probes={names!r}")
 
     def test_no_stack_has_a_module_probe(self):
+        # MIGRATED at CR-MDB-117 (VERIFY F2): probes carry no `kind` field, so
+        # the retired `module` kind is an absence read through `.get`.
         from modelb_axi.requirements import STACK_TOOLCHAINS
         modules = [(stack, p["name"]) for stack, probes in STACK_TOOLCHAINS.items()
                    for p in probes if p.get("kind") == "module"]

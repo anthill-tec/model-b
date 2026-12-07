@@ -375,7 +375,7 @@ def _probe(
     if expected is None:
         expected = "on PATH"
     return {
-        "name": name, "kind": "binary", "remediation": remediation, "install": install,
+        "name": name, "remediation": remediation, "install": install,
         "no_install": no_install, "expected": expected, "env_dirs": dict(env_dirs or {}),
     }
 
@@ -392,19 +392,17 @@ _JVM_PROBES: tuple[dict, ...] = (
                    "https://adoptium.net)", None, no_install=ELEVATED),
 )
 
-#: Stack -> its toolchain probes, in §S8 table order. ``kind`` is
-#: ``binary``: each tool is resolved by ``shutil.which``, never executed.
-#: Python's group is ``python3`` alone (CR-MDB-117 §S1): a python project's
-#: interpreter is checked in the project, by bootstrap Step 0.7. Every
-#: stack's group begins with the
-#: ``python3`` PATH probe (CR-MDB-063 §S1): each stack's Crucible client is a
-#: python script run as ``python3 <client>``. ``remediation`` is always
-#: named; ``install`` is the provider's own installer as an argv — offered
-#: only on an explicit interactive yes, its ``[0]`` resolved on PATH first —
-#: or ``None``, and then ``no_install`` states why (CR-MDB-063 §S2):
-#: ``elevated`` — it needs elevated privileges, so it is named, never run
-#: (``mvn``, ``java``, ``node``, ``g++``). ``remediation`` states the remediation only (the scaffold
-#: writes it into AGENTS.md); what the installer does about it is the
+#: Stack -> its toolchain probes, in §S8 table order. Each tool is resolved by
+#: ``shutil.which``, never executed. Python's group is ``python3`` alone (CR-MDB-117 §S1):
+#: a python project's interpreter is checked in the project, by bootstrap Step 0.7.
+#: Every stack's group begins with the ``python3`` PATH probe (CR-MDB-063 §S1): each
+#: stack's Crucible client is a python script run as ``python3 <client>``.
+#: ``remediation`` is always named; ``install`` is the provider's own installer as an
+#: argv — offered only on an explicit interactive yes, its ``[0]`` resolved on PATH
+#: first — or ``None``, and then ``no_install`` states why (CR-MDB-063 §S2):
+#: ``elevated`` — it needs elevated privileges, so it is named, never run (``mvn``,
+#: ``java``, ``node``, ``g++``). ``remediation`` states the remediation only (the
+#: scaffold writes it into AGENTS.md); what the installer does about it is the
 #: installer's wording, not data.
 STACK_TOOLCHAINS: dict[str, tuple[dict, ...]] = {
     "python": (
