@@ -328,18 +328,14 @@ _BUN_INSTALLER = "curl -fsSL https://bun.sh/install | bash"
 _ARDUINO_CLI_INSTALLER = (
     "curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | sh"
 )
-#: CR-MDB-063 §S2: the project ``.venv`` route for the Crucible python
-#: client's modules (``xmlrunner`` ships in ``unittest-xml-reporting``),
-#: declared once, in order — the module probes' remediation and ``init``'s
-#: Setup task are built from it. It runs in each python project, so it is
-#: never offered.
+#: CR-MDB-063 §S2, CR-MDB-117 §S1: the project ``.venv`` route for a
+#: python project's coverage runs (the Crucible client needs ``coverage``
+#: only for those), declared once, in order — ``init``'s Setup task is
+#: built from it. It runs in each python project, so the installer never
+#: offers it; bootstrap Step 0.7 checks the project's interpreter.
 PYTHON_VENV_ROUTE: tuple[str, ...] = (
     "uv venv --python 3.14",
-    "uv pip install unittest-xml-reporting coverage",
-)
-_VENV_ROUTE_HOW = (
-    "a python project's tests run under its own .venv: in the project, run "
-    + ", then ".join(f"`{command}`" for command in PYTHON_VENV_ROUTE)
+    "uv pip install coverage",
 )
 #: CR-MDB-063 §S1: uv's ``--default`` install is what puts a ``python3``
 #: on PATH, in uv's executable directory.
@@ -350,7 +346,6 @@ _PYTHON3_EXPECTED = (
 )
 #: CR-MDB-063 §S2: why a probe has no install argv, its ``no_install``.
 ELEVATED = "elevated"
-PER_PROJECT = "per-project"
 _CARGO_BIN = "in ~/.cargo/bin, which must be on PATH"
 _LOCAL_BIN = "~/.local/bin"
 
@@ -362,7 +357,7 @@ def install_display(install: tuple[str, ...]) -> str:
 
 
 def _probe(
-    name: str, how: str, install: tuple[str, ...] | None, kind: str = "binary",
+    name: str, how: str, install: tuple[str, ...] | None,
     *, expected: str | None = None, env_dirs: dict[str, str] | None = None,
     no_install: str | None = None,
 ) -> dict:
@@ -373,14 +368,14 @@ def _probe(
     installer ran; ``env_dirs`` are environment variables the installer is
     run with, each naming a directory (``~`` expanded) created if missing.
     A probe without ``install`` declares why as ``no_install``
-    (CR-MDB-063 §S2): :data:`ELEVATED` or :data:`PER_PROJECT`."""
-    if (install is None) != (no_install in (ELEVATED, PER_PROJECT)):
+    (CR-MDB-063 §S2): :data:`ELEVATED`."""
+    if (install is None) != (no_install == ELEVATED):
         raise ValueError(f"probe {name!r}: needs exactly one of install or a no_install reason")
     remediation = f"{how}: `{install_display(install)}`" if install else how
     if expected is None:
-        expected = "importable by the PATH python3" if kind == "module" else "on PATH"
+        expected = "on PATH"
     return {
-        "name": name, "kind": kind, "remediation": remediation, "install": install,
+        "name": name, "kind": "binary", "remediation": remediation, "install": install,
         "no_install": no_install, "expected": expected, "env_dirs": dict(env_dirs or {}),
     }
 
@@ -398,24 +393,22 @@ _JVM_PROBES: tuple[dict, ...] = (
 )
 
 #: Stack -> its toolchain probes, in §S8 table order. ``kind`` is
-#: ``binary`` (resolved by ``shutil.which``, never executed) or ``module``
-#: (imported by the PATH ``python3``). Every stack's group begins with the
+#: ``binary``: each tool is resolved by ``shutil.which``, never executed.
+#: Python's group is ``python3`` alone (CR-MDB-117 §S1): a python project's
+#: interpreter is checked in the project, by bootstrap Step 0.7. Every
+#: stack's group begins with the
 #: ``python3`` PATH probe (CR-MDB-063 §S1): each stack's Crucible client is a
 #: python script run as ``python3 <client>``. ``remediation`` is always
 #: named; ``install`` is the provider's own installer as an argv — offered
 #: only on an explicit interactive yes, its ``[0]`` resolved on PATH first —
 #: or ``None``, and then ``no_install`` states why (CR-MDB-063 §S2):
 #: ``elevated`` — it needs elevated privileges, so it is named, never run
-#: (``mvn``, ``java``, ``node``, ``g++``) — or ``per-project`` — its route
-#: runs in each project, :data:`PYTHON_VENV_ROUTE` (``xmlrunner``,
-#: ``coverage``). ``remediation`` states the remediation only (the scaffold
+#: (``mvn``, ``java``, ``node``, ``g++``). ``remediation`` states the remediation only (the scaffold
 #: writes it into AGENTS.md); what the installer does about it is the
 #: installer's wording, not data.
 STACK_TOOLCHAINS: dict[str, tuple[dict, ...]] = {
     "python": (
         _PYTHON3_PROBE,
-        _probe("xmlrunner", _VENV_ROUTE_HOW, None, kind="module", no_install=PER_PROJECT),
-        _probe("coverage", _VENV_ROUTE_HOW, None, kind="module", no_install=PER_PROJECT),
     ),
     "rust": (
         _PYTHON3_PROBE,

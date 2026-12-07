@@ -845,7 +845,8 @@ def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = 
         python_task = (
             "- [ ] Create the python test interpreter: from the project root, run "
             f"{commands} — the python client runs the tests under `.venv/bin/python` when "
-            "it exists; `coverage` is needed for `regression --coverage`\n"
+            "it exists; `coverage` is needed for its coverage runs, `regression --coverage` "
+            "and `pre-merge-gate`\n"
         )
     return (
         "## Setup\n"

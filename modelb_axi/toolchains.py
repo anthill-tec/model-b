@@ -6,10 +6,10 @@
   — its Crucible client runs on the PATH ``python3``, CR-MDB-063 §S1 — is
   resolved once, through the same cache as the §D22 interpreter probe)
   through a caller-owned resolution cache.
-- **Resolution, never execution**: a binary is judged by
-  ``shutil.which``. The one exception is python's ``xmlrunner`` and
-  ``coverage``, imported by the PATH ``python3`` (``python3 -c "import …"``)
-  — the installer's own interpreter is not the one the Crucible client uses.
+- **Resolution, never execution**: every tool is judged by
+  ``shutil.which``. Python's toolchain is ``python3`` alone (CR-MDB-117
+  §S1): a python project's interpreter, its version and its ``coverage``,
+  is checked in the project, by bootstrap Step 0.7.
 - An absent toolchain WARNs, naming the provider's installer, and the
   install continues. The installer is **offered** only through ``offer``
   (the CLI's explicit-yes seam, ``None`` under ``--yes``), at most once per
@@ -18,15 +18,11 @@
   after it ran. Each tool gets its own warning, save one covered and
   installed: a later covered stack whose re-probe finds the tool gets none
   (CR-MDB-066 §S6). A probe with no
-  ``install`` argv is never offered. A warning's effect clause follows the
-  probe's kind: a ``module`` probe (``xmlrunner``, ``coverage``) is judged
-  in the PATH ``python3``, so its warning says the PATH ``python3`` cannot
-  run the stack's tests. The ``no_install`` reason (CR-MDB-063 §S2)
-  decides the elevated note: ``elevated`` carries :data:`_ELEVATED_NOTE`;
-  ``per-project`` carries none, and records that the route runs in each
-  project. Declining is recorded as one warning naming every covered stack.
+  ``install`` argv is never offered. The ``no_install`` reason
+  (CR-MDB-063 §S2) ``elevated`` carries :data:`_ELEVATED_NOTE`.
+  Declining is recorded as one warning naming every covered stack.
 
-Verdicts: ``detected`` / ``absent`` / ``unknown``, and ``installed`` when a
+Verdicts: ``detected`` / ``absent``, and ``installed`` when a
 provider installer the user confirmed exits 0 AND a re-probe of that one
 tool then finds it (else ``absent``, warning where it was expected).
 Stdlib only.
@@ -39,7 +35,7 @@ import sys
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from modelb_axi.capabilities import ABSENT, DETECTED, UNKNOWN
+from modelb_axi.capabilities import ABSENT, DETECTED
 from modelb_axi.requirements import ELEVATED, STACK_TOOLCHAINS, install_display
 
 INSTALLED = "installed"
@@ -49,9 +45,6 @@ INSTALLED = "installed"
 #: runs it.
 _ELEVATED_NOTE = " (needs elevated privileges — named, never run by modelb-axi)"
 
-#: Upper bound on one ``python3 -c "import …"`` check.
-_IMPORT_CHECK_TIMEOUT_S = 30
-
 
 def resolve(tool: str, resolved: dict[str, str | None]) -> str | None:
     """``shutil.which(tool)``, at most once per ``resolved`` cache."""
@@ -60,40 +53,17 @@ def resolve(tool: str, resolved: dict[str, str | None]) -> str | None:
     return resolved[tool]
 
 
-def _import_verdict(python3: str | None, module: str) -> str:
-    """Whether the PATH ``python3`` imports ``module``: ``absent`` when
-    there is no ``python3`` or the import fails; ``unknown`` when the
-    check itself cannot run."""
-    if python3 is None:
-        return ABSENT
-    try:
-        result = subprocess.run(
-            [python3, "-c", f"import {module}"],
-            capture_output=True, text=True, check=False,
-            timeout=_IMPORT_CHECK_TIMEOUT_S,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return UNKNOWN
-    return DETECTED if result.returncode == 0 else ABSENT
-
-
 def probe_toolchains(
     stacks: Iterable[str], resolved: dict[str, str | None],
 ) -> dict[str, dict[str, str]]:
     """``{stack: {probe: verdict}}`` for the selected ``stacks``, in §S8
-    table order. Nothing is executed but the ``python3`` import checks."""
-    modules: dict[str, str] = {}
+    table order. Nothing is executed."""
     verdicts: dict[str, dict[str, str]] = {}
     for stack in stacks:
         row: dict[str, str] = {}
         for probe in STACK_TOOLCHAINS[stack]:
             name = probe["name"]
-            if probe["kind"] == "module":
-                if name not in modules:
-                    modules[name] = _import_verdict(resolve("python3", resolved), name)
-                row[name] = modules[name]
-            else:
-                row[name] = DETECTED if resolve(name, resolved) is not None else ABSENT
+            row[name] = DETECTED if resolve(name, resolved) is not None else ABSENT
         verdicts[stack] = row
     return verdicts
 
@@ -170,12 +140,8 @@ def _reprobe(
     only probe beyond one per tool: ``installed`` iff it is now found, else
     ``absent`` with a warning naming where it was expected."""
     name = probe["name"]
-    if probe["kind"] == "module":
-        found = _import_verdict(resolve("python3", resolved), name) == DETECTED
-    else:
-        resolved.pop(name, None)
-        found = resolve(name, resolved) is not None
-    if found:
+    resolved.pop(name, None)
+    if resolve(name, resolved) is not None:
         return INSTALLED
     warn(
         f"`{command}` exited 0 but {name} is still not found \u2014 expected "
@@ -212,10 +178,8 @@ def remediate_toolchains(
             # The remediation is prose with any command set apart in
             # backticks by the data (``requirements._probe``); the
             # elevated-privilege note and the effect are installer wording,
-            # never data. A module is judged in the PATH python3, which is
-            # what cannot run the tests (CR-MDB-063 §S2).
-            effect = (f"the PATH python3 cannot run {stack} tests" if probe["kind"] == "module"
-                      else f"{stack} tests cannot run on this machine")
+            # never data.
+            effect = f"{stack} tests cannot run on this machine"
             own = (
                 f"stack {stack}: {name}={row[name]} — {effect}; {probe['remediation']}"
                 + (_ELEVATED_NOTE if probe.get("no_install") == ELEVATED else "")
