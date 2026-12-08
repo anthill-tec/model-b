@@ -318,16 +318,11 @@ TARGET_COLUMNS = {
         ("environment/secret", "the environments pypi and testpypi",
          (r"(?<![\w-])pypi(?![\w-])", r"(?<![\w-])testpypi(?![\w-])")),
     ),
-    "npm": (
-        ("rehearsal", "the dry-run publish", (r"\bdry-run\b",)),
-        ("publish", "the npm registry, with provenance or through Trusted Publishing",
-         (r"(?<![\w-])npm(?![\w-])|\bregistry\b", r"\bprovenance\b|\btrusted publishing\b")),
-        # MIGRATED at CR-MDB-068 C5 RED (VERIFY F6): NPM_TOKEN is a repository secret (was: "the
-        # environment npm and the secret NPM_TOKEN", without \brepository secret\b).
-        ("environment/secret", "the environment npm and the repository secret NPM_TOKEN",
-         (r"(?<![\w-])npm(?![\w-])", r"\brepository secret\b",
-          r"(?<![\w-])npm_token(?![\w-])")),
-    ),
+    # MIGRATED at CR-MDB-104 (§S5.3): the npm row's phrases are removed (PRD D6: §S4 rewrites the
+    # row, reviewed, not tested); the table still carries an npm row, and no row of another target
+    # (was: the rehearsal's dry-run, the registry through Trusted Publishing, the environment npm
+    # and the repository secret NPM_TOKEN).
+    "npm": (),
     # MIGRATED at CR-MDB-071 (§S1/§S6): a row per new target, between npm and github-assets: the
     # crate's dry-run publish, crates.io, the environment crates and its first-publish repository
     # secret; the signed Central bundle that uploads nothing, Maven Central, the environment
@@ -471,10 +466,11 @@ RELEASE_WORKFLOW_COMMANDS_RE = re.compile(
 #: Publishing; a new package's first publish uses a one-time token kept as a repository
 #: secret, then 2FA is required and the token deleted (was: "credentials the user supplies" /
 #: "user-supplied credentials" and "at publish time").
+#: MIGRATED at CR-MDB-104 (§S5.3): the "npm publish" unit is removed (PRD D6: §S4 rewrites
+#: git-workflow's § Pi package releases in the new npm order, reviewed, not tested); the
+#: isolated install and the live check stay, in that order (was: the publish unit first, naming
+#: pi package, version is set, trusted publishing, repository secret, 2fa, --access public).
 PI_PACKAGE_RELEASE_STEPS = (
-    ("npm publish", ("npm publish",),
-     (("pi package",), ("version is set",), ("trusted publishing",),
-      ("repository secret",), ("2fa",), ("--access public",))),
     ("isolated pi install", ("pi_coding_agent_dir",),
      (("pi install",), ("published version",), ("extension loads",))),
     ("live check", ("live check",),
@@ -609,8 +605,11 @@ NO_CI_ON_DEVELOP_OR_PRS = "CI rule: no CI on develop or pull requests"
 _CI_WORD = re.compile(r"(?<![\w-])ci(?![\w-])|\bsuite\b|\btest jobs?\b")
 #: §S5 — the subsection names neither the Python steps' anchors nor the Pi step's, so each
 #: checker's first-occurrence order is unchanged.
+# MIGRATED at CR-MDB-104 (§S5.3): "npm publish" is named here, no longer through
+# PI_PACKAGE_RELEASE_STEPS: PUBLISH_JOB_STEPS still reads its first occurrence.
 SUBSECTION_FORBIDDEN_ANCHORS = (
     *(("python step", a) for _, anchors, _ in PYTHON_RELEASE_STEPS for a in anchors),
+    ("pi package step", "npm publish"),
     *(("pi package step", a) for _, anchors, _ in PI_PACKAGE_RELEASE_STEPS for a in anchors),
 )
 #: §S6's C3 gate content — none of these anywhere in ``## Releases`` (normalised: backticks
@@ -4061,11 +4060,11 @@ class InstallGuideCheckerProofTest(unittest.TestCase):
             good.replace("Trusted Publishing", "Trusted\n   Publishing")
             .replace("repository secret", "repository\n   secret")), [],
             "a term wrapped across lines counts")
+        # MIGRATED at CR-MDB-104 (§S5.3): the "npm publish" unit's cases are removed with it (no
+        # publish, scoped package not public, not a pi package, version not set first, no trusted
+        # publishing, token not a repository secret, no 2fa), and the publish-before-install
+        # ordering proof (`reordered`).
         bad = {
-            "no publish": (good.replace("`npm publish --access\n   public`", "`npm pack`"),
-                           "## Releases: npm publish: missing 'npm publish'"),
-            "scoped package not public": (good.replace(" --access\n   public", ""),
-                                          "## Releases: npm publish: missing '--access public'"),
             "no live check": (good.replace("Live check, post-release", "Post-release"),
                               "## Releases: live check: missing 'live check'"),
             "live check not in the real configuration": (
@@ -4076,19 +4075,6 @@ class InstallGuideCheckerProofTest(unittest.TestCase):
             "worktree extension unconfirmed": (
                 good.replace("Pi loads the worktree extension there", "the session wakes"),
                 "## Releases: live check: missing 'loads the worktree extension'"),
-            "not a pi package": (good.replace("a Pi package", "an npm module"),
-                                 "## Releases: npm publish: missing 'pi package'"),
-            "version not set first": (good.replace("Once the version is set, the tag's", "The tag's"),
-                                      "## Releases: npm publish: missing 'version is set'"),
-            "no trusted publishing": (good.replace("through Trusted Publishing",
-                                                   "with the stored npm token"),
-                                      "## Releases: npm publish: missing 'trusted publishing'"),
-            "token not a repository secret": (good.replace("kept as a repository secret",
-                                                           "kept in a local file"),
-                                              "## Releases: npm publish: missing "
-                                              "'repository secret'"),
-            "no 2fa": (good.replace("2FA is required and ", ""),
-                       "## Releases: npm publish: missing '2fa'"),
             "not isolated": (good.replace("Point `PI_CODING_AGENT_DIR` at a scratch path,",
                                           "Then"),
                              "## Releases: isolated pi install: missing 'pi_coding_agent_dir'"),
@@ -4108,14 +4094,6 @@ class InstallGuideCheckerProofTest(unittest.TestCase):
         for label, (text, expected) in bad.items():
             with self.subTest(case=label):
                 self.assertIn(expected, check_pi_package_release_steps(text))
-        reordered = ("## Releases\n\nFor a Pi package: point PI_CODING_AGENT_DIR at a scratch "
-                     "path, pi install the published version, confirm the extension loads. "
-                     "Once the version is set, npm publish --access public through Trusted "
-                     "Publishing, a first-publish token kept as a repository secret, then 2FA "
-                     "required. Live check: in the real Pi "
-                     "configuration, Pi loads the worktree extension.\n")
-        self.assertEqual(check_pi_package_release_steps(reordered),
-                         ["## Releases: pi package steps out of order"])
         live_first = ("## Releases\n\nLive check: in the real Pi configuration, Pi loads the "
                       "worktree extension. For a Pi package, once "
                       "the version is set, npm publish --access public through Trusted "
@@ -4320,12 +4298,8 @@ class InstallGuideCheckerProofTest(unittest.TestCase):
         python_only = "## Releases\n\n" + docs + python
         # MIGRATED at CR-MDB-068 C5 RED (VERIFY F6): the docs body's targets table names the
         # repository secret, so it is no longer missing (was: "... missing 'repository secret'").
+        # MIGRATED at CR-MDB-104 (§S5.3): the "npm publish" unit's five faults go with the unit.
         self.assertEqual(check_pi_package_release_steps(python_only), [
-            "## Releases: npm publish: missing 'npm publish'",
-            "## Releases: npm publish: missing 'pi package'",
-            "## Releases: npm publish: missing 'version is set'",
-            "## Releases: npm publish: missing '2fa'",
-            "## Releases: npm publish: missing '--access public'",
             "## Releases: isolated pi install: missing 'pi_coding_agent_dir'",
             "## Releases: isolated pi install: missing 'pi install'",
             "## Releases: isolated pi install: missing 'published version'",
@@ -4805,12 +4779,8 @@ class InstallGuideCheckerProofTest(unittest.TestCase):
             # |"; "the secret NPM_TOKEN").
             "pypi: the environment/secret cell does not say the environments pypi and testpypi":
                 ("environments `pypi` and `testpypi` |", "a token |"),
-            "npm: the rehearsal cell does not say the dry-run publish":
-                ("| a dry-run publish |", "| a pack |"),
-            "npm: the publish cell does not say the npm registry, with provenance or through "
-            "Trusted Publishing": ("to the npm registry with provenance", "to the npm registry"),
-            "npm: the environment/secret cell does not say the environment npm and the repository "
-            "secret NPM_TOKEN": (", repository secret `NPM_TOKEN`", ""),
+            # MIGRATED at CR-MDB-104 (§S5.3): the three npm cells' cases go with the npm row's
+            # phrases.
             "github-assets: the rehearsal cell does not say the project's build-assets script, "
             "its output checked non-empty": (", its output checked non-empty", ""),
             "github-assets: the publish cell does not say an upload to the release":
@@ -4845,14 +4815,8 @@ class InstallGuideCheckerProofTest(unittest.TestCase):
             "environments `pypi` and `testpypi` |", "environment `pypi` |")),
             [prefix + "pypi: the environment/secret cell does not say the environments pypi and "
              "testpypi"], "F4: the pypi cell names testpypi too")
-        self.assertEqual(check_release_steps(good.replace(
-            "repository secret `NPM_TOKEN`", "secret `NPM_TOKEN`")),
-            [prefix + "npm: the environment/secret cell does not say the environment npm and the "
-             "repository secret NPM_TOKEN"], "F6: a bare secret is not the repository secret")
-        self.assertEqual(check_release_steps(good.replace(
-            "repository secret `NPM_TOKEN`", "environment secret `NPM_TOKEN`")),
-            [prefix + "npm: the environment/secret cell does not say the environment npm and the "
-             "repository secret NPM_TOKEN"], "F6: an environment secret is not the repository secret")
+        # MIGRATED at CR-MDB-104 (§S5.3): the two F6 NPM_TOKEN cell proofs go with the npm row's
+        # phrases.
         for target in SUPPORTED_RELEASE_TARGETS:
             with self.subTest(dropped=target):
                 row = next(line for line in good.splitlines()

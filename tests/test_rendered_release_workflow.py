@@ -19,9 +19,10 @@ classes that need the new ``stamp_version.py`` (``RehearseStampExecutionTest``,
 ``CreateReleaseCheckExecutionTest``) have no sample proof: the script does not exist yet.
 
 CR-MDB-068 C5 RED (VERIFY F6/F7) adds the setup-wording classes: ``SetupWordingCheckerProofTest``
-(:func:`npm_token_faults`, :func:`tag_admission_faults` and :func:`setup_items` proved both ways
-on sample text), ``NpmSetupTaskTest`` (``init``'s npm setup task) and ``RenderedHeaderSetupTest``
-(the rendered header's setup items).
+(:func:`tag_admission_faults` and :func:`setup_items` proved both ways on sample text) and
+``RenderedHeaderSetupTest`` (the rendered header's setup items). CR-MDB-104 §S5.3 removes their
+npm-order pins (``npm_token_faults``, ``NpmSetupTaskTest`` and the npm header item's order check),
+prose pins on a text §S4 changes.
 
 CR-MDB-071 (§S1-§S4) extends the matrix with the target sets ``crates``, ``maven-central``,
 ``crates:a,maven-central:b`` and all five (:data:`FULL_TARGETS`, which :data:`SAMPLE_FULL` now
@@ -1975,10 +1976,10 @@ class SampleBiteProofTest(_ExecutionCase):
 # setup items say their environment admits the version tags, because the release event's
 # ref is the tag. (The git-workflow skill's targets table: tests.test_install_guide.)
 
-#: F6 - each fault :func:`npm_token_faults` reports.
-NO_NPM_TOKEN = " ".join(("names", "no", 'NPM_TOKEN'))
-NOT_A_REPOSITORY_SECRET = " ".join(("does not call", 'NPM_TOKEN', "a repository", "secret"))
-AN_ENVIRONMENT_SECRET = " ".join(("calls", 'NPM_TOKEN', "an environment", "secret"))
+# MIGRATED at CR-MDB-104 (§S5.3): NO_NPM_TOKEN, NOT_A_REPOSITORY_SECRET and
+# AN_ENVIRONMENT_SECRET, npm_token_faults's faults, are removed with it (PRD D6: a prose pin on a
+# changed text is removed, not rewritten). NO_ORDER stays: first_publish_token_faults reports it.
+#: F6 - the order fault :func:`first_publish_token_faults` reports.
 NO_ORDER = ("does not give the order: the token for the first publish, then the trusted "
             "publisher added and the token deleted")
 
@@ -2014,9 +2015,9 @@ def first_publish_token_faults(text: str, token: str) -> list[str]:
     return out
 
 
-def npm_token_faults(text: str) -> list[str]:
-    """F6: :func:`first_publish_token_faults` for ``NPM_TOKEN``."""
-    return first_publish_token_faults(text, "NPM_TOKEN")
+# MIGRATED at CR-MDB-104 (§S5.3): npm_token_faults (first_publish_token_faults for NPM_TOKEN) is
+# removed: §S4.1's npm order (the token, then revoked and deleted, then the trusted publisher)
+# fails its order check, and the npm texts are reviewed, not tested (PRD D6).
 
 
 #: CR-MDB-071 §S3 — what the maven-central setup item names (normalised: lower-cased,
@@ -2077,11 +2078,9 @@ def setup_text(text: str) -> str:
     return " ".join(setup_items(text).values())
 
 
-#: Conforming samples: the wording F6/F7 settle, as a renderer or ``init`` may give it.
-SAMPLE_NPM_TASK = ("Create the `npm` environment in the repository settings and add the "
-                   "`NPM_TOKEN` repository secret for the first publish; then add `release.yml` "
-                   "as the package's trusted publisher on npm (environment `npm`) and delete the "
-                   "token")
+#: Conforming samples: the wording F7 settles, as a renderer may give it. Its npm item is the
+#: tag-admission reader's sample, a data copy never compared with the render.
+# MIGRATED at CR-MDB-104 (§S5.3): SAMPLE_NPM_TASK, npm_token_faults's sample, is removed.
 SAMPLE_SETUP_HEADER = """\
 # One-time setup:
 # - repository secret RELEASE_PAT: fine-grained, this repository only,
@@ -2103,44 +2102,18 @@ name: release
 class SetupWordingCheckerProofTest(unittest.TestCase):
     """The three readers proved both ways on sample text."""
 
+    # MIGRATED at CR-MDB-104 (§S5.3): its npm part, npm_token_faults over SAMPLE_NPM_TASK and the
+    # sample's npm item, is removed (PRD D6).
     def test_the_sample_task_and_header_pass(self):
-        self.assertEqual(npm_token_faults(SAMPLE_NPM_TASK), [])
         items = setup_items(SAMPLE_SETUP_HEADER)
         self.assertEqual(list(items), ["repository secret RELEASE_PAT", "pypi", "npm",
                                        "github-assets"])
-        self.assertEqual(npm_token_faults(items["npm"]), [])
         self.assertEqual(tag_admission_faults(items["pypi"], "pypi"), [])
         self.assertEqual(tag_admission_faults(items["npm"], "npm"), [])
         self.assertRegex(normalise(setup_text(SAMPLE_SETUP_HEADER)), TAG_REF_REASON)
 
-    def test_npm_token_faults_bite_on_todays_wording(self):
-        today_task = ("Create the `npm` environment in the repository settings with the "
-                      "`NPM_TOKEN` secret, and add `release.yml` as the package's trusted "
-                      "publisher on npm (environment `npm`)")
-        self.assertEqual(npm_token_faults(today_task),
-                         [NOT_A_REPOSITORY_SECRET, AN_ENVIRONMENT_SECRET, NO_ORDER])
-        today_item = ("npm: environment `npm`; the NPM_TOKEN secret for the first publish, "
-                      "deleted once the npm trusted publisher exists;")
-        self.assertEqual(npm_token_faults(today_item), [NOT_A_REPOSITORY_SECRET, NO_ORDER],
-                         "deleted before the publisher is added is the wrong order")
-
-    def test_npm_token_faults_bite_once_per_defect(self):
-        good = SAMPLE_NPM_TASK
-        cases = (
-            ("`NPM_TOKEN` repository secret", "`NPM_TOKEN` secret", [NOT_A_REPOSITORY_SECRET]),
-            ("repository secret", "environment secret",
-             [NOT_A_REPOSITORY_SECRET, AN_ENVIRONMENT_SECRET]),
-            (" for the first publish", "", [NO_ORDER]),
-            (" and delete the token", "", [NO_ORDER]),
-            ("`NPM_TOKEN`", "a token", [NO_NPM_TOKEN]),
-        )
-        for old, new, faults in cases:
-            with self.subTest(old=old, new=new):
-                self.assertEqual(good.count(old), 1, old)
-                self.assertEqual(npm_token_faults(good.replace(old, new)), faults)
-        swapped = ("Add the `NPM_TOKEN` repository secret for the first publish; delete the "
-                   "token, then add the trusted publisher")
-        self.assertEqual(npm_token_faults(swapped), [NO_ORDER], "delete comes after the publisher")
+    # MIGRATED at CR-MDB-104 (§S5.3): test_npm_token_faults_bite_on_todays_wording and
+    # test_npm_token_faults_bite_once_per_defect, npm_token_faults's proofs, are removed with it.
 
     def test_tag_admission_faults_bite(self):
         items = setup_items(SAMPLE_SETUP_HEADER)
@@ -2168,14 +2141,8 @@ class SetupWordingCheckerProofTest(unittest.TestCase):
         self.assertEqual(setup_items("name: release\n"), {})
 
 
-class NpmSetupTaskTest(unittest.TestCase):
-    """F6 - ``init``'s npm setup task calls ``NPM_TOKEN`` a repository secret and gives the order."""
-
-    def test_the_npm_setup_task_meets_f6(self):
-        tasks = [task for task in scaffold.release_setup_tasks(["python"], ["npm:pkg"])
-                 if "NPM_TOKEN" in task]
-        self.assertEqual(len(tasks), 1, f"one npm task; got {tasks!r}")
-        self.assertEqual(npm_token_faults(tasks[0]), [], tasks[0])
+# MIGRATED at CR-MDB-104 (§S5.3): NpmSetupTaskTest (init's npm task read by npm_token_faults) is
+# removed: the task gives §S4.1's order, reviewed, not tested (PRD D6).
 
 
 class CratesSetupTaskTest(unittest.TestCase):
@@ -2208,11 +2175,9 @@ class RenderedHeaderSetupTest(unittest.TestCase):
             text = render_files(["python"], list(targets))[RELEASE_YML]
             yield targets, {target.partition(":")[0] for target in targets}, text
 
-    def test_the_npm_setup_item_calls_npm_token_a_repository_secret_in_order(self):
-        for targets, names, text in self.each():
-            if "npm" in names:
-                with self.subTest(targets=targets):
-                    self.assertEqual(npm_token_faults(setup_items(text).get("npm", "")), [])
+    # MIGRATED at CR-MDB-104 (§S5.3): test_the_npm_setup_item_calls_npm_token_a_repository_secret_
+    # in_order is removed: the header's npm item gives §S4.1's order, which the shared detector's
+    # order check would refuse (PRD D6).
 
     def test_the_crates_setup_item_calls_the_cargo_token_a_repository_secret_in_order(self):
         # CR-MDB-071 §S3: the first-publish reader, extended to the crates item.

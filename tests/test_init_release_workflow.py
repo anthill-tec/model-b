@@ -94,11 +94,12 @@ STACK_TOKENS = {
 # only its task names, and each needing the header's items as its task.
 TARGET_TOKENS = {"pypi": "testpypi", "npm": "NPM_TOKEN", "crates": "CARGO_REGISTRY_TOKEN",
                  "maven-central": "MAVEN_CENTRAL_USERNAME", "github-assets": "build-assets"}
+# MIGRATED at CR-MDB-104 (§S5.3): TARGET_NEEDS["npm"] is removed, so the TARGET_TOKENS loop reads
+# no phrase of the npm task (PRD D6: §S4 rewrites the task, reviewed, not tested); the task is
+# still attributed by NPM_TOKEN, one task, in canonical order.
 TARGET_NEEDS = {
     "pypi": (r"(?<![\w.-])pypi(?![\w.-])", r"(?<![\w.-])testpypi(?![\w.-])", r"\benvironments?\b",
              r"(?i)\btrusted publishers?\b"),
-    "npm": (r"(?<![\w.-])npm(?![\w.-])", r"\benvironment\b", r"\bNPM_TOKEN\b",
-            r"(?i)\btrusted publisher\b"),
     "crates": (r"(?<![\w.-])crates(?![\w.-])", r"\benvironment\b", r"\bCARGO_REGISTRY_TOKEN\b",
                r"(?i)\brepository secret\b", r"(?i)\bfirst publish\b", r"(?i)\btrusted publisher\b",
                r"\bcrates\.io\b", r"(?i)\bdelete\b"),
@@ -278,7 +279,7 @@ class InitReleaseSetupTasksTest(_ReleaseInitCase):
                                  f"§S5: one task for the {name} target; tasks={tasks!r}")
                 attributed.update(hits)
                 order.append(hits[0])
-                for need in TARGET_NEEDS[name]:
+                for need in TARGET_NEEDS.get(name, ()):
                     self.assertRegex(tasks[hits[0]], need, f"§S5: the {name} task names it")
             else:
                 self.assertEqual(hits, [], f"§S5: no {name} task; tasks={tasks!r}")
