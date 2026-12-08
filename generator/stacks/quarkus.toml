@@ -1,5 +1,5 @@
 # Stack parameters — Quarkus/Java (Maven surefire/failsafe via mvn-crucible.py)
-# Distilled from the pre-CR-MDB-008 agent originals (archive/wave3/agents/quarkus-*).
+# Distilled from the earlier agent originals (archive/wave3/agents/quarkus-*).
 
 display_name = "Quarkus/Java"
 test_command = "python3 ~/.crucible/clients/mvn-crucible.py unit --test <TestClass> --agent YOUR_AGENT_ID [--module m] [--maven-dir backend]"
@@ -19,7 +19,7 @@ mechanics = '''
 - **End-to-end runs:** the client's `e2e` verb runs the tests the project's declared `e2e` profile selects.
 '''
 
-# CR-MDB-017 §S6b — the per-stack half of the tier-guidance section. Quarkus is
+# The per-stack half of the tier-guidance section. Quarkus is
 # the one stack where the split already EXISTS in the build; the guidance's job
 # is to stop an agent dodging it by renaming a class.
 tier_guidance = '''
@@ -62,34 +62,36 @@ red = '''
 - **Quarkus test annotations:** `@QuarkusTest` — CDI beans, services, REST endpoints with full DI container; `@QuarkusIntegrationTest` — the packaged app, run by the project's declared `e2e` profile (the E2E tier); plain JUnit 5 `@Test` — pure POJO/utility/mapper unit tests, no CDI.
 - **CDI:** `@Inject` real bean; `@InjectMock` Mockito mock into CDI. **NEVER `@Mock` + `@InjectMocks`** (standalone Mockito). NEVER `new MyService()` in a `@QuarkusTest` — let CDI inject.
 - **REST Assured:** `given().contentType(JSON).body(b).when().post("/api/x").then().statusCode(200).body("field", equalTo(v))`; static-import `io.restassured.RestAssured.given`, `org.hamcrest.Matchers.*`. Assert exact status codes (200/201/204/400/404) and body shape.
-- **Reactive (CRITICAL):** `@RunOnVertxContext` + `UniAsserter` — `asserter.execute(() -> svc.op()); asserter.assertThat(() -> repo.findById(id), e -> assertNotNull(e));`. NEVER `.await().indefinitely()` in assertions.
-- **Panache/Mongo:** repositories/entities are CDI beans — inject normally; test against DevServices/TestContainers. Isolation via `@QuarkusTestResource(value = X.class, restrictToAnnotatedClass = true)`.
+- **Reactive code under test (reactive projects, CRITICAL):** `@RunOnVertxContext` + `UniAsserter` — `asserter.execute(() -> svc.op()); asserter.assertThat(() -> repo.findById(id), e -> assertNotNull(e));`. NEVER `.await().indefinitely()` in assertions.
+- **Panache:** repositories/entities are CDI beans — inject normally; test against DevServices/TestContainers. Isolation via `@QuarkusTestResource(value = X.class, restrictToAnnotatedClass = true)`.
 - `@TempDir` with `@QuarkusTest` → method-parameter form only (field-level NPEs) — see references/testing-practices.md.
 - **Resource-layer/IT tests:** drive endpoints through a type-safe `@RegisterRestClient` client (`@Inject @RestClient` + `UniAsserter`) for contract tests, or RestAssured for raw HTTP status/body/SSE. E2E tests are black-box against the packaged app — HTTP surface only, no internal CDI access; smoke / flow-based / load kinds; external infra via DevServices/TestContainers + the config-driven state-setup utility. See references/testing-practices.md "E2E test kinds" + "REST client integration test pattern" — don't reinvent inline.
 - **Timing:** NEVER `Thread.sleep()` — Awaitility (`await().atMost(...).until(...)`) or `UniAsserter`; bound rate/time assertions (`n >= 5 && n <= 15`).
-- **Prohibited:** `UUID.randomUUID()` → `UuidV7Generator.generate()`; `@Disabled`/`@Ignore` on new tests.
+- **Prohibited:** `@Disabled`/`@Ignore` on new tests.
+- **IDs:** use the project's declared ID generator where it declares one; never an ad hoc `UUID.randomUUID()`.
 '''
 green = '''
-**Code quality (NON-NEGOTIABLE):** no unused imports; no full-namespace inline names (import the type); rename unused lambda params to `_`; no empty catch blocks / swallowed exceptions (never `catch (Exception e) {}`); **fully reactive — no blocking in production** (service methods return `Uni<T>`/`Multi<T>`; NEVER `.await().indefinitely()` in production — tests only via `UniAsserter`); no `@SuppressWarnings` without a justification comment; no dead/commented-out code; records for DTOs, non-empty `@BsonProperty` (references/coding-standards.md).
+**Code quality (NON-NEGOTIABLE):** no unused imports; no full-namespace inline names (import the type); rename unused lambda params to `_`; no empty catch blocks / swallowed exceptions (never `catch (Exception e) {}`); **never block an event-loop thread** (in a reactive project, service methods return `Uni<T>`/`Multi<T>` and NEVER `.await().indefinitely()` in production — tests only via `UniAsserter`); no `@SuppressWarnings` without a justification comment; no dead/commented-out code; records for DTOs (references/coding-standards.md).
 
 **Quarkus implementation conventions:**
-- **Reactive service pattern:** `@ApplicationScoped` service returns `Uni<T>` via `validate(...).flatMap(this::process).flatMap(this::persist).map(this::toResponse)`. Use `.call()` (not `.invoke()`) for `Uni`-returning side effects (e.g. event emission). Operators: `flatMap`/`chain`/`map`/`onItem`/`onFailure`.
-- **Layering (bottom-up, one class at a time):** Model (`ReactivePanacheMongoEntity`) → Repository (`ReactivePanacheMongoRepository<T>`, data access ONLY) → Service (`@ApplicationScoped`, business logic + event emission) → Resource (`@Path`, HTTP only). Respect the order.
+- **Reactive service pattern (reactive projects):** an `@ApplicationScoped` service returns `Uni<T>`, chaining its steps with `chain`/`flatMap`/`map`. Use `.call()` (not `.invoke()`) for `Uni`-returning side effects (e.g. event emission). Operators: `flatMap`/`chain`/`map`/`onItem`/`onFailure`.
+- **Layering (when the project is layered; bottom-up, one class at a time):** Model (entity) → Repository (data access only, e.g. a Panache repository) → Service (`@ApplicationScoped`, business logic) → Resource (`@Path`, HTTP only). Respect the order.
 - **CDI:** `@ApplicationScoped` stateless, `@RequestScoped` per-request; inject via `@Inject`, never `new`.
-- **REST Resource:** `@Path`/`@Produces`/`@Consumes`; inject the Service, never call repositories directly; reactive endpoints return `Uni<Response>` mapping success + failure (`onItem().transform(...)` / `onFailure().recoverWithItem(...)`); exact status codes; `@Valid` request bodies; OpenAPI annotations (`@Operation`, `@APIResponse`); inter-service calls via `@RegisterRestClient(configKey = "...")` reactive clients.
-- **Messaging/events:** SmallRye `@Incoming`/`@Outgoing`, `Emitter<T>`, CDI `Event<T>.fireAsync()`. SSE: `eventBus.emit(type, pk, data, from, to)` — NEVER `new ServerEvent(...)`.
-- **Shared libraries:** check project AGENTS.md (e.g. a shared `common-utils` library) — reuse library components before creating new ones.
+- **REST Resource:** `@Path`/`@Produces`/`@Consumes`; inject the Service, never call repositories directly; an endpoint returns its DTO (or `Uni<DTO>`) and lets failures propagate — exceptions map to responses in one `@ServerExceptionMapper` class, never per endpoint through try/catch or `onFailure().recoverWithItem(...)` (references/quarkus-patterns.md); exact status codes; `@Valid` request bodies; OpenAPI annotations (`@Operation`, `@APIResponse`); inter-service calls via `@RegisterRestClient(configKey = "...")` reactive clients.
+- **Messaging/events:** SmallRye `@Incoming`/`@Outgoing`, `Emitter<T>`, CDI `Event<T>.fireAsync()`. Publish domain events through the project's one publisher, never by building a transport event by hand.
+- **Shared libraries:** check the project's AGENTS.md for shared libraries — reuse their components before creating new ones.
 - **Quick gates:** after each file `mvn-crucible.py compile --agent YOUR_AGENT_ID`; module regression before finishing: `mvn-crucible.py module [--module m] --agent YOUR_AGENT_ID`.
-- **Quality checks before completion:** enum comparison uses `==`, not `.equals()`; `.call()` for Uni-returning emits; no blocking; layer order respected.
-- **Prohibited:** `Thread.sleep()` → Awaitility / `Uni.delayIt()`; `UUID.randomUUID()` → `UuidV7Generator.generate()`; `@Mock`+`@InjectMocks`; manual JSON serialization (use Jackson annotations); `new ServerEvent(...)`.
+- **Quality checks before completion:** enum comparison uses `==`, not `.equals()`; `.call()` for Uni-returning side effects; nothing blocks an event-loop thread; the project's layer order respected.
+- **Prohibited:** `Thread.sleep()` → Awaitility / `Uni.delayIt()`; `@Mock`+`@InjectMocks`; manual JSON serialization (use Jackson annotations).
+- **IDs:** use the project's declared ID generator where it declares one; never an ad hoc `UUID.randomUUID()`.
 - Tool-first (OpenRewrite) for mechanical multi-file changes; avoid `sed`.
 '''
 verify = '''
 - **Stack read-only tool lists:** ALLOWED — the client's verification runs: `mvn-crucible.py unit --test <Class>`, targeted `mvn-crucible.py module [--module m]` runs, `mvn-crucible.py compile`. FORBIDDEN — a Maven test goal invoked directly, `mvn ... -Drewrite` / OpenRewrite apply, or any writer.
 - **Targeted regression = affected module(s) only** via `mvn-crucible.py module`; the full-reactor `regression` (JaCoCo coverage only with `--coverage`) is the ORCHESTRATOR's pre-merge gate — if you suspect cross-module breakage, flag it, don't run it.
-- **Layer-boundary checks:** Repository = data only; Service = logic + events; Resource = HTTP only — no business logic in resources, no HTTP in services. Reactive: no blocking / `.await().indefinitely()` in production; `Uni`/`Multi` returns; `.call()` (not `.invoke()`) for Uni side effects. Enum compare `==`, not `.equals()`. SSE via `eventBus.emit(type, pk, data, from, to)`, not `new ServerEvent(...)`. No unused imports / full-namespace names / empty catches / dead code.
+- **Layer-boundary checks:** Repository = data only; Service = business logic; Resource = HTTP only — no business logic in resources, no HTTP in services. Nothing blocks an event-loop thread (no `.await().indefinitely()` in production); in a reactive project, `Uni`/`Multi` returns and `.call()` (not `.invoke()`) for Uni side effects. Enum compare `==`, not `.equals()`. Domain events go through the project's one publisher, never a transport event built by hand. No unused imports / full-namespace names / empty catches / dead code.
 - **Wiring (stack flavour):** new methods/beans used outside `src/test` (`grep -rn 'methodName(' src/main/java`); `application.properties`/`@ConfigProperty` keys traced properties → injected field → behaviour; events/SSE actually fired in production; persisted state round-trips.
-- **Per-layer deep review:** Model — field types + nullability, validation annotations (`@NotNull`/`@NotBlank`/`@Size`), Panache patterns, non-empty `@BsonProperty`; Service — `Uni`/`Multi` returns, scope annotations, transaction boundaries, idempotency, no N+1 queries, no blocking, visible error handling; Resource — exact status codes (200/201/204/400/404/500), `@Valid`, DTO mapping (no entity leak), OpenAPI, SSE/WebSocket; Cross-cutting — no circular CDI deps, consistent naming, no dead code.
+- **Per-layer deep review:** Model — field types + nullability, validation annotations (`@NotNull`/`@NotBlank`/`@Size`), Panache patterns where the project uses Panache; Service — `Uni`/`Multi` returns (reactive projects), scope annotations, transaction boundaries, idempotency, no N+1 queries, no blocking, visible error handling; Resource — exact status codes (200/201/204/400/404/500), `@Valid`, DTO mapping (no entity leak), OpenAPI, SSE/WebSocket; Cross-cutting — no circular CDI deps, consistent naming, no dead code.
 - **Security review (OWASP backend)** — run the red-flag greps, trace each finding, BLOCK MERGE on any Critical/High: Injection (NoSQL filters from unsanitized input; `Runtime.exec`/`ProcessBuilder` with user args; log forging; SSRF); Auth (missing `@RolesAllowed`/`@Authenticated`; JWT expiry/validation); Misconfiguration (`%prod` vs `%dev` leakage; Swagger/dev-services in prod; CORS `*`; stack traces in responses); Sensitive data (hardcoded secrets/keys/tokens; creds in `application.properties` without env substitution; secrets in logs; `.env` not git-ignored — `grep -rn 'password\|secret\|api.key\|token\|credential' --include=*.java --include=*.properties`); Dependencies (known-CVE versions — `./mvnw versions:display-dependency-updates`); Input validation (missing `@Valid`; unbounded payloads; path traversal); Business logic (IDOR; mass assignment — bind to a DTO, not the entity; rate limiting on sensitive endpoints). Frontend security is out of scope.
 - **Coverage:** read an existing `target/jacoco-report/jacoco.csv` if present to spot I/O-backed service classes < 80% instruction — flag as findings; never run a fresh full coverage pass.
 - **Test quality:** I/O-backed service tests are integration (no `@InjectMock` on them); error/edge/idempotency covered; `*Test`/`*IT` naming; descriptive method names (references/testing-practices.md "Reviewer checklist").
@@ -101,10 +103,9 @@ fix = '''
 |---|---|
 | Unused imports | Remove the import line (don't fully-qualify elsewhere). |
 | Empty/swallowed catch | Log + rethrow, or propagate; never `catch (Exception e) {}`. |
-| Blocking in production | Convert to reactive (`Uni`/`Multi`); remove `.await().indefinitely()`. |
+| Blocking in production | Make it reactive or move it off the event loop (`@Blocking` / a worker thread); never `.await()` in reactive production code. |
 | `.invoke()` for Uni side effect | `.call()` instead (e.g. event emission). |
 | `enum.equals(X)` | `enum == X`. |
-| `new ServerEvent(...)` | `eventBus.emit(type, pk, data, from, to)`. |
 | `@Mock`+`@InjectMocks` | Quarkus `@InjectMock`. |
 | Missing layer separation | Move logic to Service, data to Repository, HTTP to Resource. |
 | Test-quality finding | Add error/edge/mock-verification assertions per references/testing-practices.md. |
