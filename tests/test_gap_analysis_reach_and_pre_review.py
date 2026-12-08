@@ -39,7 +39,11 @@
 
   MIGRATED at CR-MDB-113 (§S4.3): the ``sub-agent-procedure.md`` pins (§S2's run-less ``report``
   registration, §S4's Worktree boundary carve-out and toplevel check) are removed; that file's
-  lines now name the chore agent too.
+  lines now name the chore agent too. So are the real-file pins over the other ``report`` actor
+  lines (§S2.6): ``crucible`` § Identity and § Who runs what, and the ``model-b`` role table's
+  pre-review row (``CRUCIBLE_IDENTITY``, ``CRUCIBLE_WHO_RUNS``, ``MODEL_B_ROLE``, the
+  ``model-b:``/``crucible:`` ``S2_PINS`` checks and the crucible-identity ordering sample); the
+  rules stay as fixtures of the synthetic proofs.
 
 CR-MDB-096 (§S1, §S2, §S4.1; PRD D6, amended 2026-10-30) — the pre-review runs where it pays:
 
@@ -295,6 +299,11 @@ IN_WORKTREE_CLAIM = r"\bin-worktree\b|\b100% of cr work\b"
 #: … that still names the gap analysis or spec writing as worktree work.
 IN_WORKTREE_DESIGN_WORK = GA + r"|\bspec[- ]writing\b"
 
+# MIGRATED at CR-MDB-113 (§S2.6, §S4.3, PRD D6 2026-12-06): the real-file checks of the next three
+# rules are removed, not rewritten. They pinned the `report` actor lines §S2.6 rewrites to name the
+# chore agent, a `report` actor that ingests its runs (crucible § Identity and § Who runs what, the
+# model-b role table's pre-review row); those lines are reviewed under AC1. The three rules stay
+# only as fixtures of the synthetic detector proofs.
 #: crucible § Identity — the spec-review id, registered as report with no cycle.
 CRUCIBLE_IDENTITY = (
     r"cr-<acronym>-nnn-spec-review",
@@ -900,16 +909,10 @@ class RoleDescriptionsPreReviewTest(_RuleAssertions):
     """§S2: the ``crucible`` skill's Identity and who-runs-what, the ``model-b`` skill § 2,
     ``sub-agent-procedure.md`` and Model B's ``AGENTS.md`` agent-id note."""
 
-    def test_crucible_identity_names_the_spec_review_id_registered_as_report_with_no_cycle(self):
-        self.assert_rule(_section(CRUCIBLE_REL, "## Identity"), CRUCIBLE_IDENTITY,
-                         f"{CRUCIBLE_REL} § Identity")
-
-    def test_crucible_who_runs_what_lists_the_pre_review_as_a_verify_duty_with_no_runs_or_ingest(self):
-        self.assert_rule(_section(CRUCIBLE_REL, "## Who runs what"), CRUCIBLE_WHO_RUNS,
-                         f"{CRUCIBLE_REL} § Who runs what")
-
-    def test_model_b_section_two_makes_the_pre_review_a_report_actor_outside_any_cycle(self):
-        self.assert_rule(_section(MODEL_B_REL, "## 2."), MODEL_B_ROLE, f"{MODEL_B_REL} § 2")
+    # MIGRATED at CR-MDB-113 (§S2.6, §S4.3): the real-file checks of CRUCIBLE_IDENTITY,
+    # CRUCIBLE_WHO_RUNS and MODEL_B_ROLE are removed — test_crucible_identity_names_the_spec_review_id_registered_as_report_with_no_cycle,
+    # test_crucible_who_runs_what_lists_the_pre_review_as_a_verify_duty_with_no_runs_or_ingest and
+    # test_model_b_section_two_makes_the_pre_review_a_report_actor_outside_any_cycle.
 
     # MIGRATED at CR-MDB-113 (§S4.3): test_the_sub_agent_procedure_needs_no_heartbeat_and_no_run_for_a_run_less_report
     # removed with PROCEDURE_RUN_LESS.
@@ -1049,8 +1052,13 @@ class ReferencesFollowTheTriggerRuleTest(unittest.TestCase):
     def _lacking(self, prefix: str) -> list[str]:
         return [n for n in s2_pin_findings(_real(S2_FILES)) if n.startswith(prefix)]
 
-    def test_model_b_role_row_reviews_one_drafted_spec_when_a_trigger_applies(self):
-        self.assertEqual(self._lacking("model-b:"), [], f"{MODEL_B_REL} § 2")
+    # MIGRATED at CR-MDB-113 (§S2.6, §S4.3, PRD D6 2026-12-06):
+    # test_model_b_role_row_reviews_one_drafted_spec_when_a_trigger_applies and
+    # test_crucible_verify_duty_runs_when_the_cr_meets_a_trigger are removed, not rewritten. They
+    # pinned the model-b role table's pre-review row and crucible § Who runs what's pre-review
+    # bullet, the `report` actor lines §S2.6 rewrites to name the chore agent; reviewed under
+    # AC1. Their S2_PINS entries ("model-b: …", "crucible: …") stay as fixtures of the synthetic
+    # proofs in ReferencesTriggerRuleDetectorTest.
 
     def test_orchestration_common_makes_every_pre_review_mention_conditional(self):
         self.assertEqual(self._lacking("common:"), [], COMMON_REL)
@@ -1063,9 +1071,6 @@ class ReferencesFollowTheTriggerRuleTest(unittest.TestCase):
 
     def test_cr_authoring_design_phase_is_conditional_and_status_carries_the_record(self):
         self.assertEqual(self._lacking("cr-authoring:"), [], CR_AUTHORING_REL)
-
-    def test_crucible_verify_duty_runs_when_the_cr_meets_a_trigger(self):
-        self.assertEqual(self._lacking("crucible:"), [], f"{CRUCIBLE_REL} § Who runs what")
 
     def test_no_reference_restates_the_triggers_or_the_checklist(self):
         # Guard (passes today): the references point to Rule 21; none lists its triggers or
@@ -1097,8 +1102,10 @@ class PreReviewOrderingGuardTest(unittest.TestCase):
                          "a unit orders the pre-review without `when a trigger applies`")
 
     def test_the_real_units_this_cr_leaves_alone_pass_the_guard(self):
-        # Must-pass samples (AC3; pass today): Rule 23, the dispatch-description bullet, the
-        # VERIFY-word bullet and crucible's identity bullet.
+        # Must-pass samples (AC3; pass today): Rule 23, the dispatch-description bullet and the
+        # VERIFY-word bullet. MIGRATED at CR-MDB-113 (§S2.6, §S4.3): the "crucible identity"
+        # sample (exactly one § Identity unit saying "reviewing a drafted spec before approval") is
+        # removed, not rewritten — §S2.6 rewrites § Identity's `report` lines; reviewed under AC1.
         rules = section_body(_read(GAP_REL), "Rules") or ""
         samples = (
             ("rule 23", numbered_rule_units(rules, 23), r"\bsplit before the pre-review\b"),
@@ -1106,8 +1113,6 @@ class PreReviewOrderingGuardTest(unittest.TestCase):
              r"\bname the cr id in every dispatch description\b.*\bexcept a spec pre-review\b"),
             ("verify word", units(_read(COMMON_REL)),
              r"\bmay run in the design phase in its spec pre-review mode\b"),
-            ("crucible identity", units(_section(CRUCIBLE_REL, "## Identity")),
-             r"\breviewing a drafted spec before approval\b"),
         )
         for name, candidates, phrase in samples:
             with self.subTest(sample=name):

@@ -78,8 +78,11 @@ ACCEPTANCE_RULES = {
 }
 
 #: §S1 — the rules that stay in the renamed section.
+# MIGRATED at CR-MDB-113 (§S1.2, §S4.3, PRD D6 2026-12-06): the "never author code" entry
+# (r"never author") is removed, not rewritten. It pinned the section's first bullet, which §S1.2
+# gives the orchestrator's chore exception; that bullet is reviewed under AC1. The heading check
+# (heading_findings) stays.
 STAYING_RULES = {
-    "never author code": (r"never author",),
     "first action after approval is the RED dispatch": (r"first action", r"RED dispatch"),
     "Identity block and the register command": (r"Identity block", r"register command"),
     "post-RED rejection of nested builds": (r"\breject", r"nested builds"),
