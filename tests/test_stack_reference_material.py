@@ -521,8 +521,14 @@ _FAILSAFE_ONLY_LABEL = re.compile(
     r"(?i)\b(?:failsafe|integration\s+tests?)[\s-]+only\b|\bonly\s*\(failsafe\)"
 )
 _FLAG = re.compile(r"--[\w-]+")
-#: CR-MDB-087 §S5.4 — an ``*IT`` class (``#method`` optional) run through the client's ``unit --test``.
-_UNIT_IT_RUN = re.compile(r"(?<![\w-])unit\s+--test[\s=]+[\w.$]*IT(?:#\w+)?(?![\w.$])")
+#: CR-MDB-087 §S5.4 — an ``*IT`` class (``#method`` optional) run through the client's ``unit --test``:
+#: flags (a value each, or none) before ``--test``, the selection quoted or not, an ``*IT`` class, a
+#: pattern ending ``IT`` or either in a comma list. ``<Class[#method]>``, ``FooTest`` and ``FooITest``
+#: are no ``*IT`` class.
+_UNIT_IT_RUN = re.compile(
+    r"(?<![\w-])unit(?:\s+--(?!test\b)[\w-]+(?:[\s=]+(?!--)[^\s`]+)?)*\s+--test[\s=]+['\"]?"
+    r"(?:[\w.$*]+(?:#[\w*]+)?,)*[\w.$*]*IT(?:#[\w*]+)?(?![\w.$*])"
+)
 #: CR-MDB-087 §S5.4 — the finding for an ``*IT`` class run through ``unit --test``, the spec's text.
 UNIT_IT_FINDING = (
     "an `*IT` class runs through `integration`, selected with `--system-prop it.test=<pattern>`"
@@ -1572,15 +1578,37 @@ class IntegrationVerbDetectorTest(unittest.TestCase):
             ],
         )
 
+    def test_the_it_forms_run_through_unit_test_are_found(self):
+        # CR-MDB-087 §S5.4 (VERIFY F8): flags before --test, a quoted class, a pattern and an *IT
+        # class in a comma list.
+        lines = (
+            "python3 ~/.crucible/clients/mvn-crucible.py unit --module m --test FooIT",
+            "python3 ~/.crucible/clients/mvn-crucible.py unit --agent a --test FooIT",
+            "python3 ~/.crucible/clients/mvn-crucible.py unit --test 'FooIT'",
+            'python3 ~/.crucible/clients/mvn-crucible.py unit --test "FooIT"',
+            "python3 ~/.crucible/clients/mvn-crucible.py unit --test Foo*IT",
+            "python3 ~/.crucible/clients/mvn-crucible.py unit --test FooTest,BarIT",
+        )
+        text = "```bash\n" + "\n".join(lines) + "\n```\n"
+        self.assertEqual(
+            integration_verb_findings(text),
+            [f"line {n}: {UNIT_IT_FINDING}: {line!r}" for n, line in enumerate(lines, start=2)],
+        )
+
     def test_a_unit_test_run_of_a_unit_class_and_an_integration_it_run_are_not(self):
         # CR-MDB-087 §S5.4: the run table's placeholder, a surefire class and its method, a class
-        # merely holding "IT", and an *IT class selected through the integration verb.
+        # merely holding "IT", and an *IT class selected through the integration verb; (VERIFY
+        # F8) the widened forms around a surefire class: flags before --test, quotes, a pattern, a
+        # comma list.
         text = (
             "| **unit** (RED/GREEN cycle) | `unit --test <Class[#method]>` | `clean test -Dtest=…` |\n"
             "```bash\n"
             "python3 ~/.crucible/clients/mvn-crucible.py unit --test FooTest --agent <agent-id>\n"
             "python3 ~/.crucible/clients/mvn-crucible.py unit --test FooTest#method --agent <agent-id>\n"
             "python3 ~/.crucible/clients/mvn-crucible.py unit --test FooITest --agent <agent-id>\n"
+            "python3 ~/.crucible/clients/mvn-crucible.py unit --module m --also-make --test FooTest\n"
+            "python3 ~/.crucible/clients/mvn-crucible.py unit --test 'FooTest'\n"
+            "python3 ~/.crucible/clients/mvn-crucible.py unit --test Foo*Test,FooITest\n"
             "python3 ~/.crucible/clients/mvn-crucible.py integration --system-prop it.test=FooIT "
             "--agent <agent-id>\n"
             "python3 ~/.crucible/clients/mvn-crucible.py integration --agent <agent-id>\n"
@@ -2228,7 +2256,7 @@ _PROJECT_NAME_TERMS = tuple(
 #: "(default `crucible.toml`)", is no match.
 DEFAULT_PACKAGE_DIR = r"package dir\W*\(default\s+`[^`]+`\)"
 #: CR-MDB-087 §S5.3 — the Java project's pattern terms.
-JAVA_ENTITY_STORE = r"(?i)entitystore"
+JAVA_ENTITY_STORE = r"(?i)entitystore\.|EntityStoreTest"
 JAVA_HISTORICAL_FETCH = r"(?i)historical_?fetch"
 JAVA_CDC_SERVICES = r"cdcStreamService|cdcEventPublisher"
 JAVA_SCHEMA_JSON_GETTERS = r"get(?:Property|Contact|Tenancy)SchemaJson"
@@ -2263,11 +2291,9 @@ STACK_GENERALITY_TERMS = {
         (WORD, "EntityTypeMetadata"),
         (WORD, "avroSchemaService"),
         (WORD, "schemaRegistryId"),
-        (WORD, "PropertyStatus"),
         (WORD, "EntityCacheService"),
         (WORD, "CacheIntegrationTestUtils"),
         (WORD, "connectorInfoService"),
-        (WORD, "FeedResource"),
         (WORD, "authorizedFeeds"),
         (WORD, "getNextIdFor"),
         (WORD, "ModelIdCache"),
@@ -2550,7 +2576,7 @@ def _neutral(sample: str) -> str:
 PATTERN_SAMPLES = {
     DEFAULT_PACKAGE_DIR: "the package dir (default `pkg/`)",
     # CR-MDB-087 §S5.3: the spec's samples.
-    JAVA_ENTITY_STORE: "EntityStore",
+    JAVA_ENTITY_STORE: "entitystore.cache",
     JAVA_HISTORICAL_FETCH: "HISTORICAL_FETCH",
     JAVA_CDC_SERVICES: "cdcEventPublisher",
     JAVA_SCHEMA_JSON_GETTERS: "getContactSchemaJson",
@@ -2586,6 +2612,12 @@ NEAR_MISSES = (
     "UUIDv7",
     "ReactivePanacheMongoEntity",
     "@BsonProperty",
+    # CR-MDB-087 §S5.3 (VERIFY F7): general names — Berkeley DB's and Xodus's entity stores, a
+    # feed resource, a property status.
+    "EntityStore",
+    "PersistentEntityStore",
+    "FeedResource",
+    "PropertyStatus",
 )
 #: CR-MDB-079 AC3 (§S5.1's closing paragraph) — the workflow's own vocabulary: no term matches it.
 WORKFLOW_VOCABULARY = (
@@ -2646,9 +2678,10 @@ class StackGeneralityTermsTest(unittest.TestCase):
         )
         self.assertEqual(sorted(STACK_GENERALITY_TERMS), ["*", "bun"])
         # MIGRATED at CR-MDB-084 (§S2.2): "*" gains five WORD terms, 10 -> 15.
-        # MIGRATED at CR-MDB-087 (§S5.3): "*" gains the Java project's 35 terms (19 WORD, 1
-        # CASE_WORD, 9 SUBSTRING, 6 PATTERN), 15 -> 50.
-        self.assertEqual((len(STACK_GENERALITY_TERMS["*"]), len(STACK_GENERALITY_TERMS["bun"])), (50, 20))
+        # MIGRATED at CR-MDB-087 (§S5.3): "*" gains the Java project's 33 terms (17 WORD, 1
+        # CASE_WORD, 9 SUBSTRING, 6 PATTERN), 15 -> 48 (VERIFY F7: FeedResource and PropertyStatus
+        # are general names, near misses now).
+        self.assertEqual((len(STACK_GENERALITY_TERMS["*"]), len(STACK_GENERALITY_TERMS["bun"])), (48, 20))
 
     def test_every_term_alone_read_as_bun_yields_exactly_its_own_finding(self):
         for kind, term in STACK_GENERALITY_TERMS["*"] + STACK_GENERALITY_TERMS["bun"]:
