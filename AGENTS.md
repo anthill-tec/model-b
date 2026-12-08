@@ -81,7 +81,7 @@ python3 generator/build.py --stacks python --roles red,green
 python3 ~/.crucible/clients/python-crucible.py test --agent <agent-id> --log /tmp/full.log
 
 # The pre-merge gate's coverage check (stdlib; writes nothing; exit 0 pass, 1 drop, 2 error)
-python3 tools/coverage-check.py test-reports/vidushi-mdb/coverage.lcov   # [--baseline <path>], default ./AGENTS.md
+python3 tools/coverage-check.py test-reports/"$WORKFLOW_ORCHESTRATOR"/coverage.lcov   # [--baseline <path>], default ./AGENTS.md
 
 # Lint (CR-MDB-053): the rule set lives in pyproject.toml's [tool.ruff]; run from the repo root
 uv tool install ruff                 # get ruff, a development tool (never a runtime dependency)
@@ -117,7 +117,7 @@ A brief that may run `modelb-axi` pins `--modelb-home` / `--target-root` and exp
 - `pyproject.toml` — hatchling; `force-include` maps `skills-src`, `generator`, `scripts`, `hooks-src`, `workflows-src` into `modelb_axi/_assets/` (`contracts/` is repo-only: no runtime consumer, not in the wheel or the sdist). **Any new asset root must be added there or it will not ship in the wheel.**
 - `pyproject.toml`'s `[tool.coverage.run]` (`source`, `patch = ["subprocess"]`) and `[tool.coverage.report]` (`omit` of the generated `scripts/toon.py`) — the config every coverage run measures under (CR-MDB-073 §S1); the client reads `source` itself when no `--cov-source` is passed, as no command here passes one, and its entries are the areas `tools/coverage-check.py` reports.
 - `pyproject.toml`'s `[tool.ruff]` (`required-version`, `target-version`, `extend-include` of the extensionless hook scripts, `extend-exclude` of the generated and non-shipped trees) and `[tool.ruff.lint]` (`select`) — Model B's pinned lint rule set (CR-MDB-053 §S1), beside the coverage tables; `ruff check` from the repository root runs it.
-- `.env` — static naming registry (gitignored; must exist locally): `PROJECT_NAME`, `PROJECT_TOKEN=modelb`, `PROJECT_ACRONYM=MDB`, `ORCHESTRATOR_LABEL=vidushi-mdb`, `REPO_OWNER=antojk`, `CRUCIBLE_PROJECT_KEY`.
+- `.env` — static naming registry (gitignored; must exist locally): `PROJECT_NAME`, `PROJECT_TOKEN=modelb`, `PROJECT_ACRONYM=MDB`, `WORKFLOW_ORCHESTRATOR=vidushi-mdb`, `REPO_OWNER=antojk`, `CRUCIBLE_PROJECT_KEY`.
 - `hooks-src/schema.md` — the neutral hook schema v1; the compiler in `hooks.py` is its only consumer.
 - `skills-src/CRUCIBLE-HANDOVER.md` — provenance + maintenance contract for the 6 imported bundles. Model B owns their content/bundling/deploy; the Crucible repo owns the client code. Keep imported bundles byte-faithful unless a doc-sync is explicitly in scope.
 - `docs/changes/README.md` — read-only history, frozen at CR-MDB-048's merge: the queue and the execution state are on the Crucible board (filed with `cr-plan`/`cr-depends`/`wave-sequence`). Never run `queue-file` against it — it would replace the board's queue with its rows.
@@ -160,10 +160,10 @@ Every test run goes through the Crucible client, which runs the suite and ingest
 ```bash
 python3 ~/.crucible/clients/python-crucible.py test --tests tests.test_hooks --agent CR-MDB-NNN-<cycle id>-RED  # one module
 python3 ~/.crucible/clients/python-crucible.py test --tests tests.test_contracts.ContractsS2Test --agent CR-MDB-059-237-RED  # one class
-python3 ~/.crucible/clients/python-crucible.py test --agent vidushi-mdb --log /tmp/full.log  # full suite
-env HOME="$(mktemp -d)" PYTHONUSERBASE="$HOME/.local" python3 ~/.crucible/clients/python-crucible.py test --agent vidushi-mdb  # empty HOME
-python3 ~/.crucible/clients/python-crucible.py test --python python3.14 --agent vidushi-mdb  # another interpreter
-python3 ~/.crucible/clients/python-crucible.py regression --coverage --agent vidushi-mdb --project-dir "$PWD"
+python3 ~/.crucible/clients/python-crucible.py test --agent "$WORKFLOW_ORCHESTRATOR" --log /tmp/full.log  # full suite
+env HOME="$(mktemp -d)" PYTHONUSERBASE="$HOME/.local" python3 ~/.crucible/clients/python-crucible.py test --agent "$WORKFLOW_ORCHESTRATOR"  # empty HOME
+python3 ~/.crucible/clients/python-crucible.py test --python python3.14 --agent "$WORKFLOW_ORCHESTRATOR"  # another interpreter
+python3 ~/.crucible/clients/python-crucible.py regression --coverage --agent "$WORKFLOW_ORCHESTRATOR" --project-dir "$PWD"
 ```
 
 Coverage baseline: 6458/6990 lines (92.4%), the total measured under `pyproject.toml`'s `[tool.coverage]` config (the report omitting `scripts/toon.py`) by CR-MDB-120's pre-merge gate, 2026-12-07 (from CR-MDB-117's 6327/6842, the same day; a drop the user approved at sign-off, the uncovered lines mostly `historical.py`'s error paths).
@@ -171,9 +171,9 @@ Coverage baseline: 6458/6990 lines (92.4%), the total measured under `pyproject.
 Model B's pre-merge gate lints Model B's own Python (CR-MDB-053 §S5), then measures the coverage of the package and every script (CR-MDB-073 §S3), in order. The client reads the coverage source from `pyproject.toml`'s `[tool.coverage.run]` and erases stale coverage data itself before its coverage run, so no step names a source or clears data by hand.
 
 1. **Lint.** `ruff check` from the repository root exits 0, before the gate run; a finding is fixed on the branch before the gate runs.
-2. **The real-`HOME` run:** `env MODELB_HOME="$(mktemp -d)" XDG_DATA_HOME="$(mktemp -d)" PI_CODING_AGENT_DIR="$(mktemp -d)" python3 ~/.crucible/clients/python-crucible.py pre-merge-gate --agent vidushi-mdb --cycle <last cycle> --log /tmp/gate.log`.
+2. **The real-`HOME` run:** `env MODELB_HOME="$(mktemp -d)" XDG_DATA_HOME="$(mktemp -d)" PI_CODING_AGENT_DIR="$(mktemp -d)" python3 ~/.crucible/clients/python-crucible.py pre-merge-gate --agent "$WORKFLOW_ORCHESTRATOR" --cycle <last cycle> --log /tmp/gate.log`.
 3. **The other two runs:** the empty-`HOME` run and the clean-runner run stay `test` runs.
-4. **The check:** `python3 tools/coverage-check.py test-reports/vidushi-mdb/coverage.lcov` runs against the branch's `AGENTS.md`. Close-out step 1 has merged develop in, so that file carries develop's baseline. The tool's table goes into the merge sign-off.
+4. **The check:** `python3 tools/coverage-check.py test-reports/"$WORKFLOW_ORCHESTRATOR"/coverage.lcov` runs against the branch's `AGENTS.md`. Close-out step 1 has merged develop in, so that file carries develop's baseline. The tool's table goes into the merge sign-off.
 5. **A drop** (exit 1) needs the user's explicit approval at sign-off.
 6. **The orchestrator records the new total** on the `Coverage baseline:` line, in the close-out's docs-only status-flip commit. That includes a drop the user approved.
 
@@ -196,10 +196,10 @@ Model B's pre-merge gate lints Model B's own Python (CR-MDB-053 §S5), then meas
 
 - Solo project; orchestrator label **`vidushi-mdb`**. Sandesh project `ModelB`, address `Mainline - ModelB`.
 - **Wave** = a grouping of CRs marking an execution boundary (solo: a redesign point). Setup tasks and releases are NOT waves; a release is a boundary event, not a CR.
-- Plans are filed at CR start via the Crucible client: `plan-file --cr <id> --title <t> --cycle "<label>" --cycle-kind red-green --cycle "<label>" --cycle-kind verify --wave <n> --agent vidushi-mdb`; the registered `--agent` id is the plan's orchestrator (the free-text label flag is retired) and every filed cycle declares its own kind. **Cycle ids are server-assigned — never guessed.** Cycle labels: `<label> (§S…)`.
+- Plans are filed at CR start via the Crucible client: `plan-file --cr <id> --title <t> --cycle "<label>" --cycle-kind red-green --cycle "<label>" --cycle-kind verify --wave <n> --agent "$WORKFLOW_ORCHESTRATOR"`; the registered `--agent` id is the plan's orchestrator (the free-text label flag is retired) and every filed cycle declares its own kind. **Cycle ids are server-assigned — never guessed.** Cycle labels: `<label> (§S…)`.
 - Post a `milestone` at every workflow moment: `--type gap-analysis` when gap analysis completes, `--type design-review` when the orchestrator has folded a spec pre-review's findings into the spec, `--type stage-flip --label "<CR> <cycle label> done"` at each cycle-done; `cr-merged` fires automatically from `cr-close --commit <sha> --agent <id>`.
-- Close-out order (`orchestration-common.md` § Close-out): merge `develop` into the feature branch until behind=0; run the pre-merge gate while the plan's last cycle is still active, bound to it with `--cycle`; `cycle-done`; `unregister`, then `register`, which clears the binding; the merge sign-off; the spec's `**Status:**` flip and the `Coverage baseline:` line together, the branch's last commit; the merge; `cr-close`.
+- Close-out order (`orchestration-common.md` § Close-out): merge `develop` into the feature branch until behind=0; run the pre-merge gate while the plan's last cycle is still active, bound to it with `--cycle`; `cycle-done`, which frees the binding; the merge sign-off; the spec's `**Status:**` flip and the `Coverage baseline:` line together, the branch's last commit; the merge; `cr-close`.
 - **A docs-only commit to `develop` runs the doc gates, never the full suite** (user ruling 2026-10-29). Before committing, the orchestrator runs these modules through the client, by name: `tests.test_client_path_anchoring`, `tests.test_project_registry_schema`, `tests.test_suite_hygiene`, `tests.test_archive_mapping`, `tests.test_cite_by_symbol`, `tests.test_harness_neutral_skills`, `tests.test_axi_envelope_read_whole`, `tests.test_orchestration_rules_from_crucible`, `tests.test_raw_runner_guard`, `tests.test_tooling_detachment`, `tests.test_claude_era_retirement` and `tests.test_prd_criteria`, plus the module that pins the file edited where one does (for example `tests.test_install_guide` for the install guide). Between a CR's cycles the orchestrator runs no suite at all: VERIFY runs the whole suite, and the pre-merge gate the regression.
-- Wave-boundary gate: no-mistakes via `gate-run --intent <goal> --agent vidushi-mdb`, ingested as gate evidence. The repository's `crucible.toml` declares `[gate] skip = ["ci"]`, which the gate applies: no-mistakes' `ci` step is PR-based and a git-flow project merging directly has no PR to watch, so a gate that ran it would block until `ci_timeout`. An explicit `--skip` replaces that declaration, and `--skip ""` skips nothing. The gate reads `REPO_OWNER` from `.env`. The intent tells the gate not to stop any server it did not start.
+- Wave-boundary gate: no-mistakes via `gate-run --intent <goal> --agent "$WORKFLOW_ORCHESTRATOR"`, ingested as gate evidence. The repository's `crucible.toml` declares `[gate] skip = ["ci"]`, which the gate applies: no-mistakes' `ci` step is PR-based and a git-flow project merging directly has no PR to watch, so a gate that ran it would block until `ci_timeout`. An explicit `--skip` replaces that declaration, and `--skip ""` skips nothing. The gate reads `REPO_OWNER` from `.env`. The intent tells the gate not to stop any server it did not start.
 - Ontology `docs/research/DN-model-b-language.md` is **LOCKED** — a frozen import of Crucible's `DN-model-b-language.md` (origin `a9a8f57`, imported 2026-09-21 by user ruling so no Model B surface reads the Crucible checkout). Cite it, never fork it; divergence goes to Crucible over Sandesh (#1336 lineage).
 - Load-on-demand references: `model-b` skill (orchestration), `crucible` skill (test lifecycle), `cr-authoring` (CR/PRD/DN), `gap-analysis` (before any CR), `git-workflow`, `bootstrap`/`shutdown`.

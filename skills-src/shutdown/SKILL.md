@@ -104,8 +104,10 @@ it. Mandatory, not a skim. In order:
    skills; a project none of whose stacks declares a stack skill (python, bun) is not pointed
    there. Nothing is read from `docs/memory/`.
 
-**Fallback** — a project with no `.env` registry, or a missing key: take the same value from
-the project's `AGENTS.md`; a value found in neither, ask the user once. A project with no
+**Fallback** — a project with no `.env` registry, or a missing key other than
+`WORKFLOW_ORCHESTRATOR`: take the same value from the project's `AGENTS.md`; a value found in
+neither, ask the user once. The orchestrator id is the environment's `$WORKFLOW_ORCHESTRATOR`,
+which bootstrap checked; it is never taken from anywhere else. A project with no
 stack-skill orchestration reference is noted and skipped. Nothing here is an error.
 
 If a later step conflicts with a role rule, the **role rule wins** — re-read rather than guess.
@@ -175,7 +177,8 @@ Host is going down (power failure, forced stop). After closing the active write:
    *"Track N safe to shut down — CR-XXX open at <sha>, active cycle <label>, worktree committed
    (or: CR-XXX merged @ <HEAD> on the relayed sign-off / no carried work)."* The ack IS the
    shutdown indicator. The ack names the facts the Track found overtaken, raised to Mainline.
-   A Track writes no fact.
+   A Track writes no fact. After the ack, unregister the orchestrator from Crucible (see
+   § Unregister the orchestrator from Crucible).
 5. **LAST — stop your own watcher, confirm it has stopped, then unregister — never together**
    (see § The common final step).
 
@@ -183,7 +186,8 @@ Host is going down (power failure, forced stop). After closing the active write:
 1. Close the active write only.
 2. Fast-abort — leave the worktree as-is or `git -C .worktrees/<cr> stash`; no finishing of the active cycle, no merge.
 3. Best-effort ack to Mainline: *"Track N EMERGENCY-stopped — CR-XXX left at <state>, worktree
-   preserved/stashed for resume."*
+   preserved/stashed for resume."* Then, best-effort, unregister the orchestrator from Crucible
+   (see § Unregister the orchestrator from Crucible).
 4. **LAST — stop your own watcher, confirm it has stopped, then unregister — never together**
    (see § The common final step).
 
@@ -220,15 +224,31 @@ and goes **last**.
    ahead/behind, and what is queued/locked for the next run. Before the report, list the
    category the project's `.env` names in `KNOWLEDGE_CATEGORY` (the project's `AGENTS.md` names
    it otherwise), and reconcile each fact the run overtook (`orchestration-common` § "Memory").
-   The report to the user names what changed.
+   The report to the user names what changed. After the report, unregister the orchestrator
+   from Crucible (see § Unregister the orchestrator from Crucible).
 5. **LAST — stop Mainline's OWN watcher, confirm it has stopped, then unregister — never
    together** (see § The common final step).
    Mainline is the final orchestrator down.
 
 **Emergency (Mainline):** dispatch the emergency directive to all tracks immediately;
 collect best-effort acks / confirm via active-state within a short bound rather than waiting
-on a full graceful drain; commit develop if safe (else fast-abort); then stop the watcher,
+on a full graceful drain; commit develop if safe (else fast-abort); unregister the orchestrator from Crucible,
+best-effort; then stop the watcher,
 confirm it has stopped, and only then unregister — never together (see § The common final step).
+
+---
+
+## Unregister the orchestrator from Crucible — the last Crucible act
+
+Once the session's other Crucible work is done (every run ingested, every board write made),
+and before the common final step, unregister the orchestrator that `/bootstrap`
+registered: `python3 <client> unregister --agent "$WORKFLOW_ORCHESTRATOR"`. Nothing touches
+the board after it.
+
+- **Graceful:** every role does it, after its ack or report, as the step before the watcher
+  stop.
+- **Emergency:** best-effort — one attempt, after the best-effort ack, so a crashed or retired
+  lane leaves no row it could have removed. A failure is noted in the ack, never retried.
 
 ---
 

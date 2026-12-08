@@ -84,7 +84,18 @@ Read — in this order:
      CLI call (`addressbook`, `notify`, `fetch`, `send`, …) passes `--project <Project>`.
    - **Crucible own-run id** — the project's `$WORKFLOW_ORCHESTRATOR`, for every role: `.env`
      holds the Mainline (or Solo) value, and a Track's launch sets its own,
-     `track<N>-<PROJECT_TOKEN>`. (Never used for sub-agents — those are CR-scoped.)
+     `track<N>-<PROJECT_TOKEN>`. (Never used for sub-agents — those are CR-scoped.) The id is
+     read from the environment only: never taken from `AGENTS.md`, asked for, guessed or carried
+     from an earlier session. Bootstrap **stops** here, registering nothing, and names the fix in
+     three cases:
+     - **the `.env` lacks `WORKFLOW_ORCHESTRATOR`:** the project's `.env` must carry
+       `WORKFLOW_ORCHESTRATOR`: rename the old orchestrator key, or run a later Model B release's
+       migrate;
+     - **the `.env` holds it but the shell does not:** direnv has not loaded `.env`:
+       `direnv allow`, or start the session again from the project;
+     - **the role is Track N but the variable is not `track<N>-<PROJECT_TOKEN>`:** start the
+       session again with the Track's launch line (Step 1), the one that sets
+       `WORKFLOW_ORCHESTRATOR` to the Track's id beside its `SANDESH_ADDRESS`.
    - **Crucible client** — the project's stack client, resolved through Crucible's installed
      manifest `~/.crucible/crucible-clients.json`: its `clients` entry for a stack in
      `PROJECT_STACKS` (any one: every stack client carries the plan verbs `plans`, `next`) names
@@ -104,9 +115,11 @@ Read — in this order:
    skills; a project none of whose stacks declares a stack skill (python, bun) is not pointed
    there. Nothing is read from `docs/memory/`.
 
-**Fallback** — a project with no `.env` registry, or a missing key: take the same value from
-the project's `AGENTS.md`; a value found in neither, ask the user once. A project with no
-stack-skill orchestration reference is noted and skipped. Nothing here is an error. `KNOWLEDGE_CATEGORY`
+**Fallback** — a project with no `.env` registry, or a missing key other than
+`WORKFLOW_ORCHESTRATOR`: take the same value from the project's `AGENTS.md`; a value found in
+neither, ask the user once. `WORKFLOW_ORCHESTRATOR` has no fallback: its absence stops
+bootstrap, as above. A project with no stack-skill orchestration reference is noted and
+skipped; otherwise nothing here is an error. `KNOWLEDGE_CATEGORY`
 follows it too: the project's `AGENTS.md` names the category, else the user is asked once.
 
 Do NOT proceed to Step 1 until you have read the common file **and** your role file **and**
@@ -239,8 +252,12 @@ minimum:
    On a stop notice, follow `sandesh.md`: re-check your liveness, start the watcher again
    once for exit 1 or a signal, and report a tombstone (3) or an eviction (4).
 
-> Crucible "online" heartbeat is optional here and covered by the `crucible`
-> skill; orchestrators register per-gate, not necessarily at bootstrap.
+7. **Register the orchestrator on Crucible** — Mainline, a Track and Solo alike, once the
+   identity checks of Step 0.5 have passed:
+   `python3 <client> register --agent "$WORKFLOW_ORCHESTRATOR" --role ORCHESTRATOR`, with no
+   `--cycle`. `register` is an upsert, so an existing row under that id is this session's own.
+   The orchestrator stays registered for the whole session, and `/shutdown` unregisters it
+   (`orchestration-common.md` § Session lifecycle).
 
 ---
 

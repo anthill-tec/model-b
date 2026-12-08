@@ -13,6 +13,12 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 - **Asymmetry:** `/bootstrap` takes the role as its verb because it ESTABLISHES identity at start; **`/shutdown` takes no role arg** — a running session already knows its role, and a Sandesh shutdown directive is already addressed to one orchestrator. Only `/shutdown`'s optional `emergency` flag matters.
 - `/shutdown` is **graceful by default**; an **`emergency`** flag (power-failure-class) switches to immediate fast-abort (close the active write, stash/preserve, best-effort ack). Fast-abort is permitted ONLY under the flag.
 - **Stopping the watcher at shutdown is the SINGLE exception** to keeping Sandesh's wake watcher up — everywhere else the harness's Sandesh extension keeps it running, and you start it again only once after exit 1 or a signal (tombstoned and evicted are reported, never restarted; see `sandesh.md`). ONLY at a confirmed shutdown's final step is it stopped on purpose, by your own address, and then the address is unregistered: the unregister follows a confirmed stop and is never issued with it. Keep it alive through the whole teardown (to receive acks / a late emergency-stop).
+- **The orchestrator's identity is `$WORKFLOW_ORCHESTRATOR`.** The orchestrator uses `"$WORKFLOW_ORCHESTRATOR"` in every client and Sandesh call that names its id, and never assumes or carries a name: not from `AGENTS.md`, not from an earlier session, not from a name pattern.
+- **Registered on Crucible from bootstrap to shutdown.** `/bootstrap` registers the orchestrator (`register --agent "$WORKFLOW_ORCHESTRATOR" --role ORCHESTRATOR`), and `/shutdown` unregisters it as the session's last Crucible act. In between:
+  - it stays registered for the whole session;
+  - it does not register again before a verb;
+  - it never unregisters and registers around a gate or a cycle transition: a gate binds through its `--cycle`, and a finished cycle frees the binding;
+  - a board that drops a live orchestrator is a fault, reported to the user, never worked around by registering again quietly. Crucible 0.5.0 never prunes an orchestrator.
 - Roles differ at shutdown: a **Track** acks **Mainline** that it is safe to stop; **Mainline** (shut down by the USER) dispatches to the tracks and tears down LAST — only after every active track has acked / shows down. Full procedure → the `shutdown` skill.
 
 ## Two-phase workflow
@@ -156,20 +162,19 @@ The CR's close-out order:
    cycle, or the last `fix` cycle appended after it. The gate runs under the orchestrator's own
    id, bound to that cycle:
    - pass `--cycle <last cycle>` on the gate's first run;
-   - where that verb takes no `--cycle`, first `register --role ORCHESTRATOR --cycle <last>`;
    - later runs inherit the binding.
-3. `cycle-done`.
-4. `unregister`, then `register`, of the orchestrator, which clears the binding.
-5. The merge sign-off.
-6. The spec's `**Status:**` flip, a docs-only commit and still the last commit on the branch.
-7. The merge.
-8. `cr-close`.
+3. `cycle-done`. The finished cycle frees its bindings, the gate's included, so nothing is
+   cleared by hand.
+4. The merge sign-off.
+5. The spec's `**Status:**` flip, a docs-only commit and still the last commit on the branch.
+6. The merge.
+7. `cr-close`.
 
 Two loops back into a fix cycle:
 
-- **A red gate** is ingested, then `cycle-done` closes the cycle with it, and `unregister` then
-  `register` clears the orchestrator's binding. A `fix` cycle is appended
-  (`cycle-add --kind fix`), and the gate runs again inside that new last cycle.
+- **A red gate** is ingested, then `cycle-done` closes the cycle with it, which frees the
+  orchestrator's binding. A `fix` cycle is appended (`cycle-add --kind fix`), and the gate runs
+  again inside that new last cycle.
 - **A sign-off that sends changes back** after `cycle-done` follows the same path.
 
 Every other orchestrator run stays unbound:
@@ -180,11 +185,11 @@ Every other orchestrator run stays unbound:
 
 The rest of the close-out:
 
-- Steps 6 and 8 bracket the merge: before the merge, the spec's `**Status:**` flip; after it, `cr-close --commit <merge sha> --agent <id>`, which transitions the CR's tracking state to COMPLETED on the Crucible board and posts `cr-merged` (it takes the merge's sha, so it waits for the merge commit). Do NOT hand-edit anything else for it: the README is RELEASE-branch only (version + CI badges) per the project's rules, NEVER a per-CR delivery entry in develop, and NEVER a track's job (parallel tracks editing the shared README collide). Never a `## Close-out` section in the CR spec. Run the stack's `check-cr-close` gate where the stack ships one.
+- Steps 5 and 7 bracket the merge: before the merge, the spec's `**Status:**` flip; after it, `cr-close --commit <merge sha> --agent <id>`, which transitions the CR's tracking state to COMPLETED on the Crucible board and posts `cr-merged` (it takes the merge's sha, so it waits for the merge commit). Do NOT hand-edit anything else for it: the README is RELEASE-branch only (version + CI badges) per the project's rules, NEVER a per-CR delivery entry in develop, and NEVER a track's job (parallel tracks editing the shared README collide). Never a `## Close-out` section in the CR spec. Run the stack's `check-cr-close` gate where the stack ships one.
 - **After `cr-close`,** Mainline or Solo lists the category and reconciles each fact naming the
   closed CR (§ "Memory").
 - **Read the Crucible plan before the last cycle's `cycle-done`** (every earlier cycle done), **and before proposing a merge, `finish` or `cr-close`** (every cycle, VERIFY included, done).
-- **A release-fix CR** follows steps 2–5 and 8: it has no feature branch to sync or merge, and its `cr-close` takes its last commit on the release branch (`git-workflow` § Releases).
+- **A release-fix CR** follows steps 2–4 and 7: it has no feature branch to sync or merge, and its `cr-close` takes its last commit on the release branch (`git-workflow` § Releases).
 - **The close-out's `**Status:**` flip is the LAST commit on the feature branch** — after the merge, touch zero docs for the shipped CR (`cr-close` is a board write, not a doc edit). Run a post-merge develop gate only when develop moved since the branch point (or several CRs land together); never re-run a gate after a docs-only sync.
 
 ## Investigation discipline
