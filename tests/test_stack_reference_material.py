@@ -106,6 +106,9 @@ checked as data (:data:`EXPECTED_DECLARATION`, :data:`STACK_SKILL_SOURCES`,
   own stack's terms too), every file in ``generator/templates/`` and every
   ``generator/skills/**/*.md`` (the ``"*"`` terms); the exceptions bite on their real files,
   data-driven, and each one's CR has a spec.
+- ``CrIdDetectorTest`` / ``NoStackSkillCarriesACrIdTest`` — CR-MDB-087 §S4.4/§S5.5/AC4:
+  :func:`cr_id_findings` proved both ways on synthetic text, then run over every file under
+  ``generator/skills/``, each finding naming its file and line.
 - ``BunTomlDetectorTest`` — CR-MDB-079 §S7.2/AC2: :func:`bun_toml_findings` proved both ways on
   Appendix A's text (:data:`APPENDIX_A_BUN_TOML`).
 
@@ -177,6 +180,7 @@ from tests._helpers import (
     installed_crucible_file,
     md_section,
     read_text,
+    read_text_lenient,
     retired_phrases,  # MIGRATED at CR-MDB-093 (§S4)
     split_frontmatter,
 )
@@ -479,7 +483,8 @@ JAVA_S3_STAYS = (
     ("Tooling: the orchestrator's verbs", "`pre-merge-gate`"),
     ("Tooling: worktree-flow.py", "~/.agents/scripts/worktree-flow.py"),
     ("Tooling: scheduling", "Scheduling is stack-agnostic"),
-    ("Tooling: the split", "The split (CR-MDB-028"),
+    # MIGRATED at CR-MDB-087 (§S4): was "The split (CR-MDB-028" — §S4.2 drops the CR id.
+    ("Tooling: the split", "**The split:**"),
     ("Tooling: the crucible skill", "`crucible` skill, `references/java.md`"),
     ("Pre-merge gate", "## Pre-merge gate"),
     ("JaCoCo — read the RIGHT report", "## JaCoCo — read the RIGHT report"),
@@ -2846,6 +2851,75 @@ class StackGeneralityTreeTest(unittest.TestCase):
             ],
             [],
             "CR-MDB-087 §S5.2/AC1: no stack skill names one project",
+        )
+
+
+#: CR-MDB-087 §S4.4 — a Model B CR id, ``CR-<ACRONYM>-<n>``.
+CR_ID = re.compile(r"CR-[A-Z]+-[0-9]+")
+
+
+def cr_id_findings(text: str) -> list[str]:
+    """CR-MDB-087 §S4.4/AC4: each CR id ``text`` carries, as ``<line number>: <id>``, in order."""
+    return [
+        f"{lineno}: {match.group()}"
+        for lineno, line in enumerate(text.splitlines(), start=1)
+        for match in CR_ID.finditer(line)
+    ]
+
+
+class CrIdDetectorTest(unittest.TestCase):
+    """CR-MDB-087 §S4.4 — :func:`cr_id_findings` proved both ways on synthetic text: it bites on a
+    CR id of any acronym, naming its line, and misses a bare ``CR-``, an id with no number and a
+    word such as ``MICRO-1``. Passes on arrival."""
+
+    def test_it_finds_a_model_b_id_and_another_projects_id_each_on_its_line(self):
+        text = "# Title\n\nMoved here by CR-MDB-028.\nAs CR-SHE-007 ruled.\n"
+        self.assertEqual(cr_id_findings(text), ["3: CR-MDB-028", "4: CR-SHE-007"])
+
+    def test_it_finds_each_id_on_one_line(self):
+        self.assertEqual(
+            cr_id_findings("(CR-MDB-060, then CR-MDB-086)"),
+            ["1: CR-MDB-060", "1: CR-MDB-086"],
+        )
+
+    def test_it_finds_an_id_on_the_provenance_line(self):
+        self.assertEqual(
+            cr_id_findings("<!-- The reference (moved into the skill by CR-MDB-060). -->\n# T\n"),
+            ["1: CR-MDB-060"],
+        )
+
+    def test_it_misses_a_bare_prefix_an_id_with_no_number_and_a_word(self):
+        for text in ("a CR- alone", "the CR-MDB- series", "a MICRO-1 board", ""):
+            with self.subTest(text=text):
+                self.assertEqual(cr_id_findings(text), [])
+
+
+class NoStackSkillCarriesACrIdTest(unittest.TestCase):
+    """CR-MDB-087 §S4.4/§S5.5/AC4 — no file under ``generator/skills/`` (every file, not only
+    Markdown) carries a ``CR-<ACRONYM>-<n>`` id; each finding names its file and line. Fails while a
+    stack skill carries one."""
+
+    maxDiff = None
+
+    def test_no_file_under_generator_skills_carries_a_cr_id(self):
+        files = sorted(path for path in SKILLS_DIR.rglob("*") if path.is_file())
+        self.assertEqual(
+            [
+                name
+                for name in stack_skills.load_declaration(GENERATOR_DIR)
+                if SKILLS_DIR / name / SKILL_REL not in files
+            ],
+            [],
+            "precondition: each skill generator/stack-skills.toml declares has its SKILL.md read",
+        )
+        self.assertEqual(
+            [
+                f"{path.relative_to(REPO_ROOT).as_posix()}:{hit}"
+                for path in files
+                for hit in cr_id_findings(read_text_lenient(path))
+            ],
+            [],
+            "CR-MDB-087 §S4.4/AC4: no shipped stack skill carries a CR id",
         )
 
 
