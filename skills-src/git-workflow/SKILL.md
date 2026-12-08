@@ -229,6 +229,7 @@ What each release target adds to the rendered workflow:
 | `npm` | the package manager's dry-run publish with a dist-tag | npm, with provenance | the environment `npm`; the repository secret `NPM_TOKEN` for the very first publish only, then revoked and deleted; then the trusted publisher (this repository, `release.yml`, environment `npm`) added within the two days before the next release's publish, with "publish directly with `npm publish`" ticked; finally two-factor authentication required and tokens disallowed |
 | `crates` | the dry-run publish of the crate | crates.io through Trusted Publishing | the environment `crates` and the repository secret `CARGO_REGISTRY_TOKEN` |
 | `maven-central` | the signed Central bundle, uploading nothing | Maven Central through the Central Portal | the environment `maven-central` and the repository secrets `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY` and `MAVEN_GPG_PASSPHRASE` |
+| `arduino` | the tag check only, the version never stamped | none | none |
 | `github-assets` | the project's `build-assets` script, its `dist-assets/` output checked non-empty | an upload of `dist-assets/` to the release | no environment, no secret |
 
 ### Release notes (`CHANGELOG.md`)
@@ -371,6 +372,7 @@ upload nothing and keep `X.Y.Z`.
 | `npm` | `X.Y.Z-dev.N` | the package manager's dry-run publish with a dist-tag |
 | `crates` | `X.Y.Z` | the crate's dry-run publish |
 | `maven-central` | `X.Y.Z` | the signed Central bundle, which uploads nothing |
+| `arduino` | never stamped | the tag check only |
 | `github-assets` | — | the project's `build-assets` script, its `dist-assets/` output checked not empty |
 | no target | — | the notes check only |
 

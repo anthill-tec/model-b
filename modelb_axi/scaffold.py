@@ -1581,7 +1581,8 @@ _RELEASE_TARGET_TASKS: dict[str, str] = {
 def release_setup_tasks(stacks: list[str], targets: list[str]) -> list[str]:
     """The release workflow's setup tasks (CR-MDB-068 §S5), each without its ``- [ ] ``
     prefix: one per stack (a task two stacks share, once), the ``RELEASE_PAT`` secret, then one
-    per canonical target (``name`` or ``name:dir``)."""
+    per canonical target (``name`` or ``name:dir``) that publishes: an ``arduino`` source needs
+    no setup (CR-MDB-084 §S6.3)."""
     tasks: list[str] = []
     for stack in stacks:
         task = _RELEASE_STACK_TASKS.get(stack)
@@ -1589,7 +1590,9 @@ def release_setup_tasks(stacks: list[str], targets: list[str]) -> list[str]:
             tasks.append(task)
     tasks.append(_RELEASE_PAT_TASK)
     for target in targets:
-        tasks.append(_RELEASE_TARGET_TASKS[target.partition(":")[0]])
+        name = target.partition(":")[0]
+        if name != "arduino":
+            tasks.append(_RELEASE_TARGET_TASKS[name])
     return tasks
 
 

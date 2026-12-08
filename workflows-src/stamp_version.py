@@ -11,17 +11,17 @@ Usage, from the repository root:
 matching ``0|[1-9][0-9]*``) and a run number ``N`` matching ``[1-9][0-9]*``. With no target it
 prints ``X.Y.Z``. With targets, every target's version source must be ``X.Y.Z``; then it writes
 ``X.Y.Z.devN`` (PEP 440) into each ``pypi`` source and ``X.Y.Z-dev.N`` into each ``npm`` one --
-changing only those values, every other byte unchanged -- and prints ``X.Y.Z``. A ``crates`` or
-``maven-central`` source is never stamped (its rehearsal uploads nothing): it is left unchanged,
-but still refused when its version is not ``X.Y.Z``.
+changing only those values, every other byte unchanged -- and prints ``X.Y.Z``. A ``crates``,
+``maven-central`` or ``arduino`` source is never stamped (its rehearsal uploads nothing): it is
+left unchanged, but still refused when its version is not ``X.Y.Z``.
 
 ``check`` exits 1, naming each version source that is not ``<tag>``, and writes nothing.
 
 ``read <target>...`` prints ``<target><TAB><version>`` per target, each target exactly as given,
 in order; it compares nothing and writes nothing, and exits 1 with one stderr line per refusal.
 
-A target is ``pypi:<dir>``, ``npm:<dir>``, ``crates:<dir>`` or ``maven-central:<dir>``. Its
-version source:
+A target is ``pypi:<dir>``, ``npm:<dir>``, ``crates:<dir>``, ``maven-central:<dir>`` or
+``arduino:<file>:<MACRO>``. Its version source:
 
 - ``pypi:<dir>`` -- ``<dir>/pyproject.toml``'s ``[project] version``; or, with ``version`` in
   ``[project] dynamic`` under hatchling, the file named by ``[tool.hatch.version] path`` (relative
@@ -32,6 +32,10 @@ version source:
   ``Cargo.toml``'s ``[workspace.package] version``.
 - ``maven-central:<dir>`` -- ``<dir>/pom.xml``'s own ``<version>``, the child of ``<project>``,
   never the ``<parent>``'s.
+- ``arduino:<file>:<MACRO>`` -- the one line of ``<file>`` (relative to the repository root)
+  matching ``#define <MACRO> "..."``: optional leading blanks, optional blanks after ``#``, one
+  or more blanks between the parts and an optional trailing ``//`` or ``/* ... */`` comment. The
+  macro is what follows the last ``:``, and must be a C identifier.
 
 A source's line endings, LF or CRLF, are kept byte for byte.
 
@@ -41,7 +45,9 @@ backend, a hatch version with no ``path``, no version at all, a ``__version__`` 
 single-quoted, a ``package.json`` with no two-space top-level ``"version"``, a ``Cargo.toml`` with
 no ``[package]`` table or no version, a workspace version with no ``[workspace.package]
 version``, a ``pom.xml`` with no own ``<version>`` or a property reference (``${...}``) as its
-version, and a version other than the ref's.
+version, a header with no ``#define <MACRO>`` line or more than one, a macro defined without a
+double-quoted string, and a version other than the ref's. A malformed target is refused naming
+every target form.
 
 Rendered into the project by ``modelb-axi`` (its release workflow runs it); not part of the
 ``modelb_axi`` package. Stdlib only, and no syntax newer than Python 3.12, the hosted runner's
@@ -66,8 +72,12 @@ _PROJECT_TABLE = re.compile(r"^\[project\][ \t]*(?:#[^\r\n]*)?\r?$", re.M)
 _NEXT_TABLE = re.compile(r"^\[", re.M)
 _PROJECT_VERSION = re.compile(r'^(version\s*=\s*")([^"]*)(")', re.M)
 _HATCH = "hatchling.build"
+_C_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# An arduino define's value: one double-quoted string, then an optional // or /* */ comment.
+_DEFINE_VALUE = re.compile(r'"([^"\r\n]*)"[ \t]*(?://[^\r\n]*|/\*.*?\*/[ \t]*)?')
 #: The targets with a version source, as this script takes them.
-_FORMS = "pypi:<dir>, npm:<dir>, crates:<dir> or maven-central:<dir>"
+_FORMS = ("pypi:<dir>, npm:<dir>, crates:<dir>, maven-central:<dir> or "
+          "arduino:<file>:<MACRO>")
 #: The targets whose source ``stamp`` writes.
 _STAMPED = ("pypi", "npm")
 _USAGE = ("usage: stamp_version.py stamp <ref> <run-number> [<target>...] | "
@@ -205,6 +215,22 @@ def _maven_source(directory: Path) -> _Source:
     return _Source(pom, version)
 
 
+def _arduino_source(header: Path, macro: str) -> _Source:
+    """The quoted text of ``header``'s one ``#define <macro> "..."`` line."""
+    name = header.as_posix()
+    line = re.compile(rf"^[ \t]*#[ \t]*define[ \t]+{re.escape(macro)}(?:[ \t]+([^\r\n]*?))?"
+                      r"[ \t]*\r?$", re.M)
+    found = line.findall(_read(header))
+    if not found:
+        raise _Refusal(f"{name}: no #define {macro} line")
+    if len(found) > 1:
+        raise _Refusal(f"{name}: {len(found)} #define {macro} lines, not one")
+    value = _DEFINE_VALUE.fullmatch(found[0])
+    if value is None:
+        raise _Refusal(f"{name}: #define {macro} is not a double-quoted string")
+    return _Source(header, value.group(1))
+
+
 _READERS = {"pypi": _pypi_source, "npm": _npm_source, "crates": _crates_source,
             "maven-central": _maven_source}
 
@@ -212,6 +238,10 @@ _READERS = {"pypi": _pypi_source, "npm": _npm_source, "crates": _crates_source,
 def _source(target: str) -> tuple[str, _Source]:
     """``(target name, source)`` of one target; refuses a target with no version source."""
     name, sep, directory = target.partition(":")
+    if name == "arduino" and sep:
+        header, colon, macro = directory.rpartition(":")
+        if colon and header and _C_IDENTIFIER.fullmatch(macro):
+            return name, _arduino_source(Path(header), macro)
     reader = _READERS.get(name) if sep else None
     if reader is None:
         raise _Refusal(f"target {target!r} is not {_FORMS}")
