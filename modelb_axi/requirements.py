@@ -276,6 +276,22 @@ REQUIREMENTS: tuple[dict, ...] = (
         "remediation": "install gh from https://cli.github.com",
     },
     {
+        # CR-MDB-100 §S5.1: git flow's commands, which the git-workflow skill
+        # gives and the block-raw-git-flow hook steers to.
+        "id": "git-flow",
+        "tier": 2,
+        "provider": "the git-flow (AVH Edition) project",
+        "policy": "recommended",
+        "scope": "always",
+        "probe": "path",
+        "asset_families": ("git-workflow skill", "the block-raw-git-flow hook"),
+        "absent_effect": (
+            "the git flow commands, and so every flow branch, are unavailable, and the "
+            "block-raw-git-flow hook still blocks the raw git forms they replace"
+        ),
+        "remediation": "install git-flow (AVH Edition) with the OS package manager",
+    },
+    {
         "id": "jq",
         "tier": 2,
         "provider": "the jq project",
