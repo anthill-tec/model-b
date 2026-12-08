@@ -83,9 +83,10 @@ CONTRACT_REFRESH_PINS = {
         "machine-wide": (r"\bmachine-wide\b", r"\bevict", r"\breset", r"\bnever\b"),
         "pressure": (r"\bpressure\b", r"\bwindow\b", r"0\.20"),
     },
-    "Sub-agents": {
-        "sub-agents": (r"\bgeneral-purpose\b", r"tools:", r"\bbuilt-?ins?\b", r"general-purpose\.md"),
-    },
+    # MIGRATED at CR-MDB-103 (§S3.1, §S4.2): the "Sub-agents" pin (general-purpose, tools:,
+    # built-ins, general-purpose.md in one unit) is removed, not rewritten — a prose pin on the
+    # section CR-MDB-103 rewrites (PRD D6 2026-12-06). The section's place stays checked
+    # (NEW_CONTRACT_SECTIONS).
     "Filed requests / gaps": {
         "(a) closed": (r"\bshell_allowlist_extra\b", r"\.lean-ctx\.toml", r"lean-ctx trust",
                        r"\bclosed\b", r"\ballowlist_gate\b"),
@@ -325,7 +326,7 @@ CONTRACT_REFRESH_CUTS = {
     "ledger writers": ("a non-raw `ctx_shell` or a `ctx_grep`", "a non-raw `ctx_shell`"),
     "machine-wide": ("and never evict or reset it during a run", "and leave it alone during a run"),
     "pressure": ("capped at 0.20", "capped at a fifth"),
-    "sub-agents": ("a `general-purpose.md` in", "an override file in"),
+    # MIGRATED at CR-MDB-103 (§S4.2): the "sub-agents" cut removed with its pin.
     "(a) closed": ("**Closed.** lean-ctx 3.11.4's answer: a trusted", "lean-ctx 3.11.4's answer: a trusted"),
     "(b) closed": ("**Closed.** lean-ctx 3.11.4's answer: `write_allow_paths`",
                    "lean-ctx 3.11.4's answer: `write_allow_paths`"),
@@ -619,8 +620,9 @@ class LeanCtxContractRefreshTest(unittest.TestCase):
     def test_the_pin_set_is_the_specs_and_holds_no_invalidate_finding(self):
         self.assertEqual(_all_refresh_pin_names(), [
             "version", "extension version", "served surface", "ctx_edit", "fresh full", "budgets",
+            # MIGRATED at CR-MDB-103 (§S4.2): "sub-agents" removed with its pin.
             "routeShell", "profile line", "ledger writers", "machine-wide", "pressure",
-            "sub-agents", "(a) closed", "(b) closed", "(c)", "(d)", "(e)", "(f)", "(g)", "(h)",
+            "(a) closed", "(b) closed", "(c)", "(d)", "(e)", "(f)", "(g)", "(h)",
             "(i)", "(k)", "(l)"])
         self.assertNotIn("(j)", _all_refresh_pin_names())
 
@@ -666,8 +668,7 @@ class LeanCtxContractRefreshTest(unittest.TestCase):
                            "(`Config::merge_local`).\n\nMeasured in source: the CLI"),
             "served surface": ("  - The generated agents' `ctx_callgraph` is served",
                                "- The generated agents' `ctx_callgraph` is served"),
-            "sub-agents": ("carry their own `tools:`;\n  a `general-purpose.md`",
-                           "carry their own `tools:`;\n- a `general-purpose.md`"),
+            # MIGRATED at CR-MDB-103 (§S4.2): the "sub-agents" split removed with its pin.
         }
         for name, (old, new) in splits.items():
             with self.subTest(pin=name):
@@ -679,9 +680,12 @@ class LeanCtxContractRefreshTest(unittest.TestCase):
         self.assertEqual(contract_refresh_findings(moved), ["served surface"])
 
     def test_a_section_under_another_heading_fails_its_pins(self):
-        renamed = self.cut("## Sub-agents\n", "## Dispatch\n")
-        self.assertEqual(contract_refresh_findings(renamed), ["sub-agents"])
-        self.assertEqual(_section_order_findings(renamed), ["Sub-agents"])
+        # MIGRATED at CR-MDB-103 (§S4.2): § Sub-agents has no pin left, so the renamed section is
+        # § Context ledger, which fails its three (was § Sub-agents and "sub-agents").
+        renamed = self.cut("## Context ledger\n", "## Ledger\n")
+        self.assertEqual(contract_refresh_findings(renamed),
+                         ["ledger writers", "machine-wide", "pressure"])
+        self.assertEqual(_section_order_findings(renamed), ["Context ledger"])
 
     def test_a_new_section_after_knowledge_store_is_misplaced(self):
         ledger_start = GOOD_LEAN_CTX_CONTRACT.index("## Context ledger\n")
@@ -704,7 +708,8 @@ class LeanCtxContractRefreshTest(unittest.TestCase):
 
     def test_todays_text_fails_the_refresh_and_carries_the_retired_phrases(self):
         refresh = contract_refresh_findings(TODAYS_LEAN_CTX_CONTRACT)
-        for name in ("version", "served surface", "budgets", "machine-wide", "sub-agents",
+        # MIGRATED at CR-MDB-103 (§S4.2): "sub-agents" removed with its pin.
+        for name in ("version", "served surface", "budgets", "machine-wide",
                      "(a) closed", "(b) closed"):
             with self.subTest(pin=name):
                 self.assertIn(name, refresh)

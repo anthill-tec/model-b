@@ -604,7 +604,11 @@ def exercise_sdist(test: unittest.TestCase, sdist: Path) -> None:
                      f"§S2: the installed binary's init must succeed; stdout={init.stdout!r} "
                      f"stderr={init.stderr[-2000:]!r}")
     agents = project / ".pi" / "agents"
-    rendered = sorted(p.name for p in agents.glob("*.md")) if agents.is_dir() else []
+    # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents (*-agent.md), and the
+    # general-purpose definition checked present beside them.
+    rendered = sorted(p.name for p in agents.glob("*-agent.md")) if agents.is_dir() else []
+    test.assertTrue((agents / "general-purpose.md").is_file(),
+                    "§S2.2: init places the general-purpose definition")
     test.assertEqual(rendered, sorted(f"python-{r}-agent.md" for r in TDD_ROLES),
                      "§S2: init must render exactly the four Pi agents for the python stack")
     for role in TDD_ROLES:

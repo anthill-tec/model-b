@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """CR-MDB-008 — generator: writes the 20 generated stack agent definitions
-(CR-MDB-024 §S2 added rust as the fifth stack), plus the generated TOON codec
-copy that ships beside the tooling (CR-MDB-022 §S2).
+(CR-MDB-024 §S2 added rust as the fifth stack) and the general-purpose
+definition (CR-MDB-103 §S2.4) — 21 rendered files — plus the generated TOON
+codec copy that ships beside the tooling (CR-MDB-022 §S2).
 
 A thin wrapper over ``modelb_axi.agents`` (CR-MDB-025 §S1), which holds the
 neutral render and the per-harness emitters — one code path. The agent
@@ -21,6 +22,10 @@ Verbs:
   --list         print the target file paths
   --stacks S,..  restrict to the given stacks (agent targets only)
   --roles R,..   restrict to the given roles (agent targets only)
+
+``generator/agents/general-purpose.md`` is rendered from
+``generator/templates/general-purpose.tmpl`` in the lean-ctx form with every
+capability present; a ``--stacks`` or ``--roles`` filter leaves it out.
 
 Stdlib only. Deterministic output: stable target ordering, no timestamps.
 The 5 bespoke defs (electronics x4, inbox-analyst) are NEVER targets. The codec copy is not stack- or role-scoped, so it is a target
@@ -55,6 +60,10 @@ AGENTS_DIR = GENERATOR_DIR / "agents"
 
 # The 20 stack agent files this generator owns — never the bespoke defs.
 TARGETS = tuple(f"{stack}-{role}-agent.md" for stack in STACKS for role in ROLES)
+
+# CR-MDB-103 §S2.4: the general-purpose definition, a target only when no
+# --stacks/--roles filter is given.
+GENERAL_PURPOSE_TARGET = AGENTS_DIR / f"{agents.GENERAL_PURPOSE_NAME}.md"
 
 # The generated codec copy (CR-MDB-022 §S2): one hand-maintained source,
 # one committed, drift-gated, self-contained artifact beside the tooling.
@@ -91,6 +100,11 @@ def load_stack_params(stack: str) -> dict:
 def render(stack: str, role: str, params: dict, drops: list[dict] | None = None) -> str:
     """One agent file's full content (Pi emitter), via modelb_axi.agents."""
     return agents.render(stack, role, params, TEMPLATES_DIR, drops=drops)
+
+def render_general_purpose() -> str:
+    """``general-purpose.md`` in the lean-ctx form with every capability
+    present (no verdict recorded absent), via modelb_axi.agents."""
+    return agents.render_general_purpose("pi", TEMPLATES_DIR, lean_ctx=True, tools={})
 
 def _report_drops(drops: list[dict]) -> None:
     """Record every dropped tool intent, with its reason, on stderr."""
@@ -164,7 +178,7 @@ def render_pi_readme() -> str:
         blocks.append("\n".join(body))
     return "\n\n".join(blocks) + "\n"
 
-def cmd_build(stacks, roles) -> int:
+def cmd_build(stacks, roles, general_purpose: bool = True) -> int:
     AGENTS_DIR.mkdir(parents=True, exist_ok=True)
     drops: list[dict] = []
     for _stack, role, name, params in selected_targets(stacks, roles):
@@ -172,13 +186,16 @@ def cmd_build(stacks, roles) -> int:
         target.write_text(render(_stack, role, params, drops), encoding="utf-8")
         print(f"wrote {target}")
     _report_drops(drops)
+    if general_purpose:
+        GENERAL_PURPOSE_TARGET.write_text(render_general_purpose(), encoding="utf-8")
+        print(f"wrote {GENERAL_PURPOSE_TARGET}")
     CODEC_TARGET.write_text(render_codec(), encoding="utf-8")
     print(f"wrote {CODEC_TARGET}")
     PI_README_TARGET.write_text(render_pi_readme(), encoding="utf-8")
     print(f"wrote {PI_README_TARGET}")
     return 0
 
-def cmd_check(stacks, roles) -> int:
+def cmd_check(stacks, roles, general_purpose: bool = True) -> int:
     drifted = []
     drops: list[dict] = []
     for stack, role, name, params in selected_targets(stacks, roles):
@@ -187,6 +204,10 @@ def cmd_check(stacks, roles) -> int:
         if not live.is_file() or live.read_text(encoding="utf-8") != rendered:
             drifted.append(name)
     _report_drops(drops)
+    if general_purpose and (
+            not GENERAL_PURPOSE_TARGET.is_file()
+            or GENERAL_PURPOSE_TARGET.read_text(encoding="utf-8") != render_general_purpose()):
+        drifted.append(GENERAL_PURPOSE_TARGET.name)
     if (not CODEC_TARGET.is_file()
             or CODEC_TARGET.read_text(encoding="utf-8") != render_codec()):
         drifted.append(str(CODEC_TARGET.relative_to(REPO_ROOT)))
@@ -201,9 +222,11 @@ def cmd_check(stacks, roles) -> int:
     print("clean: live tree matches regeneration")
     return 0
 
-def cmd_list(stacks, roles) -> int:
+def cmd_list(stacks, roles, general_purpose: bool = True) -> int:
     for _stack, _role, name, _params in selected_targets(stacks, roles):
         print(AGENTS_DIR / name)
+    if general_purpose:
+        print(GENERAL_PURPOSE_TARGET)
     print(CODEC_TARGET)
     print(PI_README_TARGET)
     return 0
@@ -236,12 +259,14 @@ def main(argv: list[str]) -> int:
 
     stacks = parse_filter(args.stacks, STACKS, "stack")
     roles = parse_filter(args.roles, ROLES, "role")
+    # CR-MDB-103 §S2.4: a stack or role filter leaves general-purpose.md out.
+    general_purpose = args.stacks is None and args.roles is None
 
     if args.check:
-        return cmd_check(stacks, roles)
+        return cmd_check(stacks, roles, general_purpose)
     if args.list_targets:
-        return cmd_list(stacks, roles)
-    return cmd_build(stacks, roles)
+        return cmd_list(stacks, roles, general_purpose)
+    return cmd_build(stacks, roles, general_purpose)
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))

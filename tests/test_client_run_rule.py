@@ -488,8 +488,10 @@ class RenderedDefinitionsCarryTheRunRuleTest(unittest.TestCase):
 
     def test_pi_agents_are_byte_identical_to_their_generator_counterparts(self):
         names = [f"{PI_PROJECT_STACK}-{role}-agent.md" for role in _role_names()]
-        self.assertEqual(sorted(p.name for p in PI_AGENTS_DIR.glob("*.md")), sorted(names),
-                         "§S4: .pi/agents holds exactly the four python definitions")
+        # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents (*-agent.md);
+        # general-purpose.md sits beside them.
+        self.assertEqual(sorted(p.name for p in PI_AGENTS_DIR.glob("*-agent.md")), sorted(names),
+                         "§S4: .pi/agents holds exactly the four python phase definitions")
         self.assertEqual(byte_mismatches(PI_AGENTS_DIR, GENERATED_AGENTS_DIR, names), [],
                          "§S4: each .pi/agents/python-* is byte-identical to generator/agents/")
 

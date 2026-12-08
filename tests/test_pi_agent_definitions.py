@@ -806,7 +806,9 @@ def _retired_skill_mentions(text: str) -> list[str]:
 
 def _rendered_definitions() -> list[Path]:
     """Every rendered definition in both directories \u00a7S9 AC2 names."""
-    return sorted(AGENTS_DIR.glob("*-agent.md")) + sorted(PI_AGENTS_DIR.glob("*.md"))
+    # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents (*-agent.md) in
+    # .pi/agents too; general-purpose.md is the GeneralPurpose* classes'.
+    return sorted(AGENTS_DIR.glob("*-agent.md")) + sorted(PI_AGENTS_DIR.glob("*-agent.md"))
 
 #: A skill named in prose: "the `<name>` skill".
 _PROSE_SKILL_RE = re.compile(r"`([a-z0-9][a-z0-9-]*)` skill\b")
@@ -890,7 +892,9 @@ class ShippedSkillsOnlyS9Test(unittest.TestCase):
             )
             for stack in REPO_PROJECT_STACKS for role in ROLES
         }
-        actual = {p.name: _read(p) for p in sorted(PI_AGENTS_DIR.glob("*.md"))}
+        # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents (*-agent.md);
+        # general-purpose.md is RegenerationCleanTest's (a fresh sandboxed render).
+        actual = {p.name: _read(p) for p in sorted(PI_AGENTS_DIR.glob("*-agent.md"))}
         self.assertEqual(sorted(actual), sorted(expected), "\u00a7S9: .pi/agents file set")
         stale = sorted(name for name in expected if actual.get(name) != expected[name])
         self.assertEqual(stale, [], f"\u00a7S9: .pi/agents differs from agents.render(): {stale}")
@@ -1445,7 +1449,8 @@ def _copy_c3_asset_root(dest: Path) -> Path:
     return dest
 
 
-def _write_install_toml_c3(home: Path, asset_root: Path, harnesses=("pi",)) -> Path:
+def _write_install_toml_c3(home: Path, asset_root: Path, harnesses=("pi",),
+                          capabilities: dict | None = None) -> Path:
     """A valid install.toml fixture pointed at a PRIVATE `asset_root`
     (never the real repo) -- mirrors tests/test_scaffold.py's own
     `_write_install_toml`, extended with a real, controllable asset root so
@@ -1457,8 +1462,14 @@ def _write_install_toml_c3(home: Path, asset_root: Path, harnesses=("pi",)) -> P
     installation recorded lean-ctx present (CR-MDB-045 §S8).
 
     MIGRATED (CR-MDB-062 C4 RED, §S8): the store holds every hook script
-    (``deploy_hook_scripts``), so init's script check finds each one it wires."""
+    (``deploy_hook_scripts``), so init's script check finds each one it wires.
+
+    ``capabilities`` (CR-MDB-103 §S1.5), when given, records further
+    ``[capabilities]`` verdicts after lean-ctx's (a ``lean-ctx`` key in it
+    replaces the ``detected`` default)."""
     harnesses_toml = ", ".join(f'"{h}"' for h in harnesses)
+    recorded = {"lean-ctx": "detected", **(capabilities or {})}
+    capabilities_toml = "".join(f'"{key}" = "{value}"\n' for key, value in recorded.items())
     hooks_scripts_dir = deploy_hook_scripts(home / ".agents" / "hooks" / "scripts")
     home.mkdir(parents=True, exist_ok=True)
     install_toml = home / "install.toml"
@@ -1473,7 +1484,7 @@ def _write_install_toml_c3(home: Path, asset_root: Path, harnesses=("pi",)) -> P
         'uv = "present"\n'
         "\n"
         "[capabilities]\n"
-        '"lean-ctx" = "detected"\n'
+        f"{capabilities_toml}"
         "\n"
         "[files]\n",
         encoding="utf-8",
@@ -1597,7 +1608,9 @@ class InitRendersPiProjectAgentsS6Test(unittest.TestCase):
             f"S6 AC1: {agents_dir} must exist after `init --stacks python` "
             f"with installed harnesses [pi]; init stderr={self._result.stderr!r}",
         )
-        found = sorted(p.name for p in agents_dir.glob("*"))
+        # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents (*-agent.md);
+        # general-purpose.md is GeneralPurposePlacementTest's.
+        found = sorted(p.name for p in agents_dir.glob("*-agent.md"))
         expected = sorted(f"python-{role}-agent.md" for role in ROLES)
         # POSITIVE/EXACT -- exactly these four files, nothing else.
         self.assertEqual(
@@ -1670,7 +1683,9 @@ class InitToleratesStackWithoutAgentTemplateS6Test(unittest.TestCase):
             f"stdout={result.stdout!r} stderr={result.stderr!r}",
         )
         agents_dir = Path(tmp_target) / PI_AGENTS_RELDIR
-        found = sorted(p.name for p in agents_dir.glob("*")) if agents_dir.is_dir() else []
+        # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents (*-agent.md);
+        # general-purpose.md is GeneralPurposePlacementTest's.
+        found = sorted(p.name for p in agents_dir.glob("*-agent.md")) if agents_dir.is_dir() else []
         expected = sorted(f"rust-{role}-agent.md" for role in ROLES)
         # POSITIVE/EXACT -- rust's four files, and nothing named `java-*`.
         self.assertEqual(
@@ -1792,7 +1807,9 @@ class InstalledWheelInitRendersAgentsS6Test(unittest.TestCase):
             f"stderr={init_result.stderr!r}",
         )
         agents_dir = Path(self._tmp_init_target) / PI_AGENTS_RELDIR
-        found = sorted(p.name for p in agents_dir.glob("*")) if agents_dir.is_dir() else []
+        # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents (*-agent.md);
+        # general-purpose.md is GeneralPurposePlacementTest's.
+        found = sorted(p.name for p in agents_dir.glob("*-agent.md")) if agents_dir.is_dir() else []
         expected = sorted(f"python-{role}-agent.md" for role in ROLES)
         self.assertEqual(
             found, expected,
@@ -1889,7 +1906,9 @@ class AgentsCliReRenderS6Test(unittest.TestCase):
             f"stderr={result.stderr!r}",
         )
         agents_dir = self._target / PI_AGENTS_RELDIR
-        found = sorted(p.name for p in agents_dir.glob("*"))
+        # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents (*-agent.md);
+        # general-purpose.md is GeneralPurposePlacementTest's.
+        found = sorted(p.name for p in agents_dir.glob("*-agent.md"))
         expected = sorted(
             f"{stack}-{role}-agent.md" for stack in ("python", "rust") for role in ROLES
         )
@@ -2709,6 +2728,443 @@ class RoleLeanCtxToolsTest(unittest.TestCase):
                 self.assertEqual(role_tool_findings(role, tools), [])
                 if role == "verify":
                     self.assertEqual(reach_paragraph_findings(body, lean=True), [])
+
+
+# ---------------------------------------------------------------------------
+# CR-MDB-103 §S1.1–§S1.5, §S2 (§S4.1): the general-purpose definition — its
+# render (`agents.render_general_purpose(harness, templates_dir, *, lean_ctx,
+# tools)`), its two forms, the recorded verdicts it follows, its placement by
+# `init` and `agents`, and its ownership. Expected tool sets are derived from
+# `modelb_axi.requirements` and `modelb_axi.permission_policy`, never restated;
+# verdict maps are built through `scaffold.read_tool_verdicts`, as the code
+# builds them. The function is looked up lazily, so its absence fails each test
+# on its own rather than the module's import.
+# ---------------------------------------------------------------------------
+
+GENERAL_PURPOSE_NAME = "general-purpose"
+GENERAL_PURPOSE_REL = str(PI_AGENTS_RELDIR / f"{GENERAL_PURPOSE_NAME}.md")
+GENERAL_PURPOSE_TEMPLATE = "general-purpose.tmpl"
+#: §S1.5: the capabilities whose recorded-absent verdict drops their tools.
+GP_CAPABILITIES = ("code-intelligence", "web-search", "processes")
+#: §S1.2: pi-lens's situational tools, left out with the policy's ask-set.
+GP_SITUATIONAL_TOOLS = ("ast_grep_search", "ast_grep_outline", "pi_lens_activate_tools")
+#: §S1.2: the UI tool always listed (no requirement row supplies it).
+GP_TODO_TOOL = "todo"
+#: §S1.2: never in the lean-ctx form.
+GP_NEVER_TOOLS = (agents_mod.BUILTIN_SHELL, "ask_user_question")
+#: §S1.4: a built-in-form text that still names lean-ctx.
+_GP_LEAN_CTX_MENTION_RE = re.compile(r"ctx_|lean[-_]ctx", re.IGNORECASE)
+UNMARKED_GENERAL_PURPOSE = "# the project's own general-purpose agent\n\nNo marker here.\n"
+
+
+def _permission_policy():
+    from modelb_axi import permission_policy
+    return permission_policy
+
+
+def _row_tools(requirement_id: str) -> set:
+    return set(requirements_mod.requirement(requirement_id)["tools"])
+
+
+def _gp_capability_tools(requirement_id: str) -> set:
+    """The tools §S1.2 approves from one capability row: pi-lens's less the
+    policy's ask-set and its situational tools; the others whole."""
+    tools = _row_tools(requirement_id)
+    if requirement_id == "code-intelligence":
+        tools -= set(_permission_policy().ASK_TOOLS) | set(GP_SITUATIONAL_TOOLS)
+    return tools
+
+
+def _gp_approved(*, lean_ctx: bool, absent=()) -> set:
+    """§S1.2/§S1.4/§S1.5: every tool the definition must list and allow —
+    the built-ins, SoL-Pi's tools and ``todo`` always; the lean-ctx row in the
+    lean-ctx form, ``bash`` in the built-in form; each capability's approved
+    tools unless it is ``absent``."""
+    policy = _permission_policy()
+    tools = set(policy.BUILTIN_FILE_TOOLS) | set(policy.SOL_PI_TOOLS) | {GP_TODO_TOOL}
+    if lean_ctx:
+        tools |= _row_tools("lean-ctx")
+    else:
+        tools.add(agents_mod.BUILTIN_SHELL)
+    for requirement_id in GP_CAPABILITIES:
+        if requirement_id not in absent:
+            tools |= _gp_capability_tools(requirement_id)
+    return tools
+
+
+def _gp_verdicts(*, absent=(), unrecorded=()) -> dict:
+    """A verdict map as ``read_tool_verdicts`` returns it: every always-scoped
+    row recorded ``detected``, those in ``absent`` recorded ``absent``, those in
+    ``unrecorded`` not recorded at all (so their state is unknown)."""
+    from modelb_axi import scaffold
+    capabilities = {
+        row["id"]: ("absent" if row["id"] in absent else "detected")
+        for row in requirements_mod.REQUIREMENTS
+        if row["scope"] == "always" and row["id"] not in unrecorded
+    }
+    tools, _unrecorded = scaffold.read_tool_verdicts({"capabilities": capabilities}, ["python"])
+    return tools
+
+
+def _render_gp(test: unittest.TestCase, templates_dir: Path = TEMPLATES_DIR, *,
+               lean_ctx: bool, tools: dict) -> str:
+    """``agents.render_general_purpose('pi', templates_dir, lean_ctx=, tools=)``,
+    failing the test (never erroring the module) while it does not exist."""
+    render = getattr(agents_mod, "render_general_purpose", None)
+    if render is None:
+        test.fail("§S2.1: agents.render_general_purpose(harness, templates_dir, *, "
+                  "lean_ctx, tools) does not exist")
+    return render("pi", templates_dir, lean_ctx=lean_ctx, tools=tools)
+
+
+def _gp_lists(text: str) -> tuple[list, dict, list]:
+    """(``tools:`` names, ``permission:`` map, top-level frontmatter keys)."""
+    frontmatter, _body = _split_frontmatter(text)
+    tools: list = []
+    keys: list = []
+    for ln in frontmatter.splitlines():
+        match = re.match(r"^([A-Za-z_]+):", ln)
+        if match:
+            keys.append(match.group(1))
+        if ln.startswith("tools:"):
+            tools = [n.strip() for n in ln.split(":", 1)[1].split(",") if n.strip()]
+    return tools, _permission_dict(frontmatter), keys
+
+
+def _expected_gp_from_install(home: Path, asset_root: Path, stacks: list) -> str | None:
+    """The text a run against ``home``'s ``install.toml`` must place: the
+    render in the form and with the verdicts that file records, from the
+    asset root's templates. None while the function does not exist."""
+    from modelb_axi import scaffold
+    render = getattr(agents_mod, "render_general_purpose", None)
+    if render is None:
+        return None
+    with (home / "install.toml").open("rb") as fh:
+        install = tomllib.load(fh)
+    tools, _unrecorded = scaffold.read_tool_verdicts(install, stacks)
+    return render("pi", asset_root / "generator" / "templates",
+                  lean_ctx=tools.get("lean-ctx") == scaffold.TOOL_PRESENT, tools=tools)
+
+
+class GeneralPurposeLeanCtxFormTest(unittest.TestCase):
+    """§S1.1/§S1.2/§S1.3: the lean-ctx form with every capability present."""
+
+    def setUp(self):
+        self.text = _render_gp(self, lean_ctx=True, tools=_gp_verdicts())
+        self.tools, self.permission, self.keys = _gp_lists(self.text)
+
+    def test_every_approved_tool_is_listed_and_allowed(self):
+        approved = _gp_approved(lean_ctx=True)
+        self.assertEqual(sorted(approved - set(self.tools)), [],
+                         "§S1.2: approved tools missing from tools:")
+        for tool in sorted(approved):
+            with self.subTest(tool=tool):
+                self.assertEqual(self.permission.get(tool), "allow")
+
+    def test_every_listed_tool_is_allowed_and_nothing_else_is_keyed(self):
+        self.assertEqual(set(self.permission), set(self.tools),
+                         "§S1.1: permission: keys each listed tool, and only those")
+        self.assertEqual(set(self.permission.values()), {"allow"})
+
+    def test_no_bash_and_no_ask_user_question(self):
+        for tool in GP_NEVER_TOOLS:
+            with self.subTest(tool=tool):
+                self.assertNotIn(tool, self.tools)
+                self.assertNotIn(tool, self.permission)
+
+    def test_pi_lens_ask_set_and_situational_tools_are_left_out(self):
+        for tool in (*_permission_policy().ASK_TOOLS, *GP_SITUATIONAL_TOOLS):
+            with self.subTest(tool=tool):
+                self.assertNotIn(tool, self.tools)
+                self.assertNotIn(tool, self.permission)
+
+    def test_frontmatter_is_named_general_purpose_with_no_thinking_and_no_model(self):
+        frontmatter, _body = _split_frontmatter(self.text)
+        self.assertIn(f"name: {GENERAL_PURPOSE_NAME}", frontmatter.splitlines())
+        self.assertIn("description", self.keys)
+        self.assertNotIn("thinking", self.keys, "§S1.1: the emitter omits thinking:")
+        self.assertNotIn("model", self.keys, "§S1.1: no model:")
+
+    def test_render_carries_an_intact_ownership_marker(self):
+        self.assertEqual(agents_mod.ownership_state(self.text), agents_mod.OWNED_INTACT)
+
+
+class GeneralPurposeBuiltinFormTest(unittest.TestCase):
+    """§S1.4 (ruling 1): the built-in form — ``bash`` and no lean-ctx tool,
+    a text naming no lean-ctx, with or without a capability recorded absent."""
+
+    def _assert_builtin(self, text: str, absent=()):
+        tools, permission, _keys = _gp_lists(text)
+        self.assertIn(agents_mod.BUILTIN_SHELL, tools)
+        self.assertEqual(permission.get(agents_mod.BUILTIN_SHELL), "allow")
+        leaked = sorted(_row_tools("lean-ctx") & (set(tools) | set(permission)))
+        self.assertEqual(leaked, [], "§S1.4: no lean-ctx row tool, lean_ctx included")
+        self.assertEqual(sorted(_gp_approved(lean_ctx=False, absent=absent) - set(tools)), [])
+        self.assertEqual(
+            [ln for ln in text.splitlines() if _GP_LEAN_CTX_MENTION_RE.search(ln)], [],
+            "§S1.4: the built-in form's text names no lean-ctx")
+
+    def test_builtin_form_with_every_capability_present(self):
+        self._assert_builtin(_render_gp(self, lean_ctx=False, tools=_gp_verdicts()))
+
+    def test_builtin_form_with_a_capability_recorded_absent(self):
+        for capability in GP_CAPABILITIES:
+            with self.subTest(absent=capability):
+                text = _render_gp(self, lean_ctx=False, tools=_gp_verdicts(absent=(capability,)))
+                self._assert_builtin(text, absent=(capability,))
+                tools, permission, _keys = _gp_lists(text)
+                self.assertEqual(sorted(_row_tools(capability) & (set(tools) | set(permission))),
+                                 [])
+
+    def test_builtin_form_without_its_passages_file_raises_agent_render_error(self):
+        templates = Path(tempfile.mkdtemp(prefix="modelb-gp-nopassages-"))
+        self.addCleanup(shutil.rmtree, templates, ignore_errors=True)
+        shutil.copytree(TEMPLATES_DIR, templates, dirs_exist_ok=True)
+        (templates / agents_mod.BUILTIN_PASSAGES_NAME).unlink()
+        # Positive control: the lean-ctx form needs no passages file.
+        self.assertIn(f"name: {GENERAL_PURPOSE_NAME}",
+                      _render_gp(self, templates, lean_ctx=True, tools=_gp_verdicts()))
+        with self.assertRaises(agents_mod.AgentRenderError):
+            _render_gp(self, templates, lean_ctx=False, tools=_gp_verdicts())
+
+
+class GeneralPurposeVerdictsTest(unittest.TestCase):
+    """§S1.5 (rulings 2 and 4): only a verdict recorded absent drops a
+    capability's tools; an unknown one keeps them; SoL-Pi's and ``todo``
+    always stay — in both forms."""
+
+    def test_a_capability_recorded_absent_leaves_its_tools_out_of_both_lists(self):
+        for lean_ctx in (True, False):
+            for capability in GP_CAPABILITIES:
+                with self.subTest(lean_ctx=lean_ctx, absent=capability):
+                    text = _render_gp(self, lean_ctx=lean_ctx,
+                                      tools=_gp_verdicts(absent=(capability,)))
+                    tools, permission, _keys = _gp_lists(text)
+                    self.assertEqual(sorted(_row_tools(capability) & set(tools)), [])
+                    self.assertEqual(sorted(_row_tools(capability) & set(permission)), [])
+                    kept = _gp_approved(lean_ctx=lean_ctx, absent=(capability,))
+                    self.assertEqual(sorted(kept - set(tools)), [],
+                                     "every other approved tool stays")
+
+    def test_an_unrecorded_verdict_keeps_the_capabilitys_tools(self):
+        from modelb_axi import scaffold
+        for lean_ctx in (True, False):
+            for capability in GP_CAPABILITIES:
+                with self.subTest(lean_ctx=lean_ctx, unrecorded=capability):
+                    verdicts = _gp_verdicts(unrecorded=(capability,))
+                    self.assertEqual(verdicts[capability], scaffold.TOOL_UNKNOWN)
+                    tools, permission, _keys = _gp_lists(
+                        _render_gp(self, lean_ctx=lean_ctx, tools=verdicts))
+                    for tool in sorted(_gp_capability_tools(capability)):
+                        self.assertIn(tool, tools)
+                        self.assertEqual(permission.get(tool), "allow")
+
+    def test_a_capability_missing_from_the_map_keeps_its_tools(self):
+        for lean_ctx in (True, False):
+            for capability in GP_CAPABILITIES:
+                with self.subTest(lean_ctx=lean_ctx, missing=capability):
+                    verdicts = _gp_verdicts()
+                    del verdicts[capability]
+                    tools, _permission, _keys = _gp_lists(
+                        _render_gp(self, lean_ctx=lean_ctx, tools=verdicts))
+                    self.assertEqual(sorted(_gp_capability_tools(capability) - set(tools)), [])
+
+    def test_sol_pi_tools_and_todo_stay_with_every_capability_absent(self):
+        always = {*_permission_policy().SOL_PI_TOOLS, GP_TODO_TOOL}
+        for lean_ctx in (True, False):
+            with self.subTest(lean_ctx=lean_ctx):
+                tools, permission, _keys = _gp_lists(_render_gp(
+                    self, lean_ctx=lean_ctx, tools=_gp_verdicts(absent=GP_CAPABILITIES)))
+                for tool in sorted(always):
+                    self.assertIn(tool, tools)
+                    self.assertEqual(permission.get(tool), "allow")
+
+    def test_a_missing_template_raises_agent_render_error(self):
+        templates = Path(tempfile.mkdtemp(prefix="modelb-gp-notemplate-"))
+        self.addCleanup(shutil.rmtree, templates, ignore_errors=True)
+        shutil.copytree(TEMPLATES_DIR, templates, dirs_exist_ok=True)
+        (templates / GENERAL_PURPOSE_TEMPLATE).unlink(missing_ok=True)
+        for lean_ctx in (True, False):
+            with self.subTest(lean_ctx=lean_ctx), self.assertRaises(agents_mod.AgentRenderError):
+                _render_gp(self, templates, lean_ctx=lean_ctx, tools=_gp_verdicts())
+
+
+def _gp_init(test: unittest.TestCase, prefix: str, stacks: str, *, capabilities=None,
+             prepare=None):
+    """A sandboxed ``init`` on a fresh target, from a private asset-root copy
+    (``prepare(asset_root)`` may change it first). Returns
+    ``(result, home, asset_root, target)``; cleaned up with the test."""
+    home = Path(tempfile.mkdtemp(prefix=f"{prefix}-home-"))
+    asset_root = Path(tempfile.mkdtemp(prefix=f"{prefix}-assets-"))
+    target = Path(tempfile.mkdtemp(prefix=f"{prefix}-target-"))
+    for root in (home, asset_root, target):
+        test.addCleanup(shutil.rmtree, root, ignore_errors=True)
+    _copy_c3_asset_root(asset_root)
+    if prepare is not None:
+        prepare(asset_root)
+    _write_install_toml_c3(home, asset_root, capabilities=capabilities)
+    result = _run_module_c3(
+        "--yes", "init",
+        "--name", "X", "--token", "xproj", "--acronym", "XP",
+        "--mode", "solo", "--repo-shape", "standalone",
+        "--stacks", stacks, "--owner", "tester",
+        "--target", str(target),
+        "--modelb-home", str(home),
+        timeout=120,
+    )
+    return result, home, asset_root, target
+
+
+def _drop_gp_template(asset_root: Path) -> None:
+    (asset_root / "generator" / "templates" / GENERAL_PURPOSE_TEMPLATE).unlink(missing_ok=True)
+
+
+class GeneralPurposePlacementTest(unittest.TestCase):
+    """§S2.2: ``init`` places ``.pi/agents/general-purpose.md`` once per
+    project, whatever its stacks; ``agents`` re-renders it."""
+
+    def _assert_placed_once(self, result, home, asset_root, target, stacks):
+        self.assertEqual(result.returncode, 0, f"init: stderr={result.stderr!r}")
+        placed = target / GENERAL_PURPOSE_REL
+        self.assertTrue(placed.is_file(), f"§S2.2: init must place {GENERAL_PURPOSE_REL}")
+        others = sorted(p.name for p in (target / PI_AGENTS_RELDIR).glob("*")
+                        if not p.name.endswith("-agent.md"))
+        self.assertEqual(others, [f"{GENERAL_PURPOSE_NAME}.md"],
+                         "§S2.2: one general-purpose file, beside the phase agents only")
+        self.assertEqual(placed.read_text(encoding="utf-8"),
+                         _expected_gp_from_install(home, asset_root, stacks))
+
+    def test_init_places_it_once_for_a_two_stack_project(self):
+        result, home, asset_root, target = _gp_init(self, "modelb-gp-two", "python,rust")
+        self._assert_placed_once(result, home, asset_root, target, ["python", "rust"])
+        phase = sorted(p.name for p in (target / PI_AGENTS_RELDIR).glob("*-agent.md"))
+        self.assertEqual(phase, sorted(f"{s}-{r}-agent.md"
+                                       for s in ("python", "rust") for r in ROLES))
+
+    def test_init_places_it_once_for_a_project_with_no_renderable_stack(self):
+        # `java` is a known stack with no generator/stacks/java.toml.
+        self.assertFalse((STACKS_DIR / "java.toml").exists(), "fixture precondition")
+        result, home, asset_root, target = _gp_init(self, "modelb-gp-none", "java")
+        self._assert_placed_once(result, home, asset_root, target, ["java"])
+        self.assertEqual(sorted((target / PI_AGENTS_RELDIR).glob("*-agent.md")), [])
+
+    def test_init_follows_a_recorded_absent_verdict_and_agents_rerenders_it(self):
+        web = _row_tools("web-search")
+        result, home, asset_root, target = _gp_init(
+            self, "modelb-gp-rerender", "python", capabilities={"web-search": "absent"})
+        self.assertEqual(result.returncode, 0, f"init: stderr={result.stderr!r}")
+        placed = target / GENERAL_PURPOSE_REL
+        self.assertTrue(placed.is_file(), f"§S2.2: init must place {GENERAL_PURPOSE_REL}")
+        tools, _permission, _keys = _gp_lists(placed.read_text(encoding="utf-8"))
+        self.assertEqual(sorted(web & set(tools)), [], "web-search recorded absent at init")
+
+        # The extension is installed and the installer records it: re-render.
+        _write_install_toml_c3(home, asset_root, capabilities={"web-search": "detected"})
+        rerun = _run_module_c3("--modelb-home", str(home), "agents", cwd=str(target),
+                               timeout=120)
+        self.assertEqual(rerun.returncode, 0, f"agents: stderr={rerun.stderr!r}")
+        envelope = _decode_envelope_c3(rerun.stdout)
+        self.assertTrue(_find_path_in_envelope_bucket(envelope, GENERAL_PURPOSE_REL, "written"),
+                        f"§S2.2: agents must report {GENERAL_PURPOSE_REL} written; {envelope!r}")
+        text = placed.read_text(encoding="utf-8")
+        tools, permission, _keys = _gp_lists(text)
+        for tool in sorted(web):
+            self.assertIn(tool, tools)
+            self.assertEqual(permission.get(tool), "allow")
+        self.assertEqual(text, _expected_gp_from_install(home, asset_root, ["python"]))
+
+    def test_render_project_without_a_prerendered_map_places_it(self):
+        """§S2.2 (VERIFY F2): ``render_project``'s own render, with no
+        ``rendered`` map and no verdicts, places the general-purpose file too —
+        every capability unknown, so kept."""
+        target = Path(tempfile.mkdtemp(prefix="modelb-gp-fallback-"))
+        self.addCleanup(shutil.rmtree, target, ignore_errors=True)
+        report = agents_mod.render_project(target, ["python"], ["pi"], TEMPLATES_DIR, STACKS_DIR)
+        placed = target / GENERAL_PURPOSE_REL
+        self.assertTrue(placed.is_file(), f"§S2.2: render_project must place {GENERAL_PURPOSE_REL}")
+        self.assertEqual(placed.read_text(encoding="utf-8"),
+                         _render_gp(self, lean_ctx=True, tools={}))
+        self.assertIn(GENERAL_PURPOSE_REL, report["written"])
+
+
+class GeneralPurposeOwnershipTest(unittest.TestCase):
+    """§S2.2 ownership rules for ``general-purpose.md`` (``place_owned``),
+    and §S2.1's refusal before any write when its template is missing."""
+
+    def setUp(self):
+        result, self.home, self.asset_root, self.target = _gp_init(
+            self, "modelb-gp-owner", "python")
+        self.assertEqual(result.returncode, 0, f"fixture init: stderr={result.stderr!r}")
+        self.placed = self.target / GENERAL_PURPOSE_REL
+
+    def run_agents(self, *extra):
+        result = _run_module_c3("--modelb-home", str(self.home), "agents", *extra,
+                                cwd=str(self.target), timeout=120)
+        return result, _decode_envelope_c3(result.stdout).get("axi", {})
+
+    def test_agents_skips_a_hand_modified_copy_and_force_managed_rewrites_it(self):
+        seed = agents_mod.with_marker(
+            f"---\nname: {GENERAL_PURPOSE_NAME}\ndescription: seed\n---\n\nseed body\n"
+        ) + "a hand edit\n"
+        self.assertEqual(agents_mod.ownership_state(seed), agents_mod.OWNED_HAND_MODIFIED,
+                         "fixture precondition")
+        self.placed.parent.mkdir(parents=True, exist_ok=True)
+        self.placed.write_text(seed, encoding="utf-8")
+
+        result, axi = self.run_agents()
+        self.assertEqual(result.returncode, 0, f"agents: stderr={result.stderr!r}")
+        self.assertIn(GENERAL_PURPOSE_REL, axi.get("skipped", []))
+        self.assertNotIn(GENERAL_PURPOSE_REL, axi.get("written", []))
+        self.assertEqual(self.placed.read_text(encoding="utf-8"), seed)
+        self.assertTrue(any(GENERAL_PURPOSE_REL in w and "--force-managed" in w
+                            for w in axi.get("warnings", [])), axi.get("warnings"))
+
+        result, axi = self.run_agents("--force-managed")
+        self.assertEqual(result.returncode, 0, f"agents --force-managed: {result.stderr!r}")
+        self.assertIn(GENERAL_PURPOSE_REL, axi.get("written", []))
+        self.assertEqual(self.placed.read_text(encoding="utf-8"),
+                         _expected_gp_from_install(self.home, self.asset_root, ["python"]))
+
+    def test_an_unmarked_hand_made_copy_is_never_written_and_is_reported(self):
+        self.placed.parent.mkdir(parents=True, exist_ok=True)
+        self.placed.write_text(UNMARKED_GENERAL_PURPOSE, encoding="utf-8")
+        for extra in ((), ("--force-managed",)):
+            with self.subTest(flags=extra):
+                result, axi = self.run_agents(*extra)
+                self.assertEqual(result.returncode, 0, f"agents: stderr={result.stderr!r}")
+                self.assertEqual(self.placed.read_text(encoding="utf-8"),
+                                 UNMARKED_GENERAL_PURPOSE)
+                self.assertIn(GENERAL_PURPOSE_REL, axi.get("unmanaged", []))
+                self.assertNotIn(GENERAL_PURPOSE_REL, axi.get("written", []))
+                self.assertTrue(any(GENERAL_PURPOSE_REL in w for w in axi.get("warnings", [])),
+                                axi.get("warnings"))
+
+    def test_agents_refuses_before_any_write_when_the_template_is_missing(self):
+        _drop_gp_template(self.asset_root)
+        # A phase definition the run would otherwise write back.
+        red = self.target / PI_AGENTS_RELDIR / "python-red-agent.md"
+        red.unlink()
+        before = _snapshot_hashes(self.target)
+        result, axi = self.run_agents()
+        self.assertEqual(result.returncode, 2, f"§S2.1: agents must refuse; {result.stderr!r}")
+        self.assertIs(axi.get("ok"), False)
+        self.assertIn(GENERAL_PURPOSE_NAME, " ".join(axi.get("warnings", [])))
+        self.assertEqual(_snapshot_hashes(self.target), before, "nothing written")
+        self.assertFalse(red.exists())
+
+
+class GeneralPurposeInitRefusalTest(unittest.TestCase):
+    """§S2.1: ``init`` refuses before its first write when the template is
+    missing from the asset root's templates directory."""
+
+    def test_init_refuses_before_any_write_when_the_template_is_missing(self):
+        result, _home, _asset_root, target = _gp_init(
+            self, "modelb-gp-init-refuse", "python", prepare=_drop_gp_template)
+        self.assertEqual(result.returncode, 2, f"§S2.1: init must refuse; {result.stderr!r}")
+        axi = _decode_envelope_c3(result.stdout).get("axi", {})
+        self.assertIs(axi.get("ok"), False)
+        self.assertIn(GENERAL_PURPOSE_NAME, " ".join(axi.get("warnings", [])))
+        self.assertEqual(_snapshot_hashes(target), {}, "§S2.1: nothing written")
 
 
 if __name__ == "__main__":

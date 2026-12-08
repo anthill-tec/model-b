@@ -148,3 +148,25 @@ builtin = '''Tools: **read** (a line range, or a file you'll `edit`), **grep**, 
 [[passage]]
 lean = '''read the module under test + its header (`ctx_read mode:"signatures"`).'''
 builtin = '''read the module under test + its header (`grep` its declarations, then `read` that range).'''
+
+# --- The general-purpose definition (general-purpose.tmpl). --------------------
+
+[[passage]]
+lean = '''**Inside the project.** Read with `ctx_read` (`lines:N-M` for a range) and search with `ctx_grep`, `ctx_find`
+and `ctx_ls`; run commands with `ctx_shell`. Never run `sed`, `cat`, `head`, `tail`, `grep` or `ls` through
+`ctx_shell`: the read and search tools do that work.'''
+builtin = '''**Inside the project.** Read with `read` (an offset and a limit for a range) and search with `grep`, `find`
+and `ls`; run commands with `bash`. Never run `sed`, `cat`, `head`, `tail`, `grep` or `ls` through `bash`:
+the read and search tools do that work.'''
+
+[[passage]]
+lean = '''An AXI command (a Crucible client, `sandesh`, `modelb-axi`,
+`gh-axi` and the like) runs through `ctx_shell` with `raw=true`, one verb per call, and its output is never
+piped or filtered.'''
+builtin = '''An AXI command (a Crucible client, `sandesh`, `modelb-axi`,
+`gh-axi` and the like) runs through `bash`, one verb per call, and its output is never
+piped or filtered.'''
+
+[[passage]]
+lean = '''build) with it. Otherwise run it through `ctx_shell` with a long timeout and its output redirected to a file'''
+builtin = '''build) with it. Otherwise run it through `bash` with a long timeout and its output redirected to a file'''

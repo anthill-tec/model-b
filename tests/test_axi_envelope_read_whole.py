@@ -978,7 +978,9 @@ class RenderedOutputDisciplineTest(unittest.TestCase):
                     self.assertEqual(debugging_line_findings(text), [])
 
     def test_the_tracked_generated_agents_carry_the_rule(self):
-        for path in sorted(GENERATOR_AGENTS_DIR.glob("*.md")):
+        # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents (*-agent.md); the
+        # general-purpose definition registers with no board and carries no client clause.
+        for path in sorted(GENERATOR_AGENTS_DIR.glob("*-agent.md")):
             with self.subTest(definition=path.name):
                 self.assertEqual(output_discipline_findings(read_text(path)), [])
 
@@ -1311,7 +1313,9 @@ class ClientClauseInTemplatesAndRendersTest(unittest.TestCase):
                 self.assertNotIn("lean-ctx", text)
 
     def test_the_tracked_generated_agents_carry_the_raw_client_clause_and_registration_line(self):
-        for path in sorted(GENERATOR_AGENTS_DIR.glob("*.md")):
+        # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents (*-agent.md); the
+        # general-purpose definition registers with no board and carries no client clause.
+        for path in sorted(GENERATOR_AGENTS_DIR.glob("*-agent.md")):
             with self.subTest(definition=path.name):
                 text = read_text(path)
                 self.assertEqual(client_clause_findings(text, lean_ctx=True)

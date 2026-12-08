@@ -57,6 +57,9 @@ POLICY_REL = str(Path(".pi") / "extensions" / "pi-permission-system" / "config.j
 STACK = "python"
 ROLES = ("red", "green", "verify", "fix")
 AGENT_RELS = tuple(str(Path(".pi") / "agents" / f"{STACK}-{role}-agent.md") for role in ROLES)
+#: MIGRATED at CR-MDB-103 (§S2.2): the verb also places the project's one general-purpose
+#: definition with the agents.
+GENERAL_PURPOSE_REL = str(Path(".pi") / "agents" / "general-purpose.md")
 #: CR-MDB-120 §S2.1: the python stack's per-project report bundle, rendered by `init`/`agents`.
 PYTHON_BUNDLE_REL = ".agents/skills/crucible-report-python/SKILL.md"
 #: The definition each "same warning" case seeds beside the policy.
@@ -228,9 +231,15 @@ class AgentsVerbPlacesThePolicyTest(_AgentsVerbPolicyCase):
         written = without_project_bundles(written)
         # MIGRATED at CR-MDB-091 (§S3): the verb also places the project's lean-ctx config,
         # `.lean-ctx.toml`, after the policy (was the agent files and the policy only).
-        self.assertEqual(sorted(written), sorted((*AGENT_RELS, POLICY_REL, ".lean-ctx.toml")),
+        # MIGRATED at CR-MDB-103 (§S2.2): and the general-purpose definition, an agent file.
+        # MIGRATED at CR-MDB-103 (§S4.3, VERIFY F1; the user's ruling 2026-12-08: the set a verb
+        # writes is an output, asserted exactly): the exact written set is restored, with the
+        # general-purpose file in it.
+        self.assertEqual(sorted(written), sorted((*AGENT_RELS, GENERAL_PURPOSE_REL, POLICY_REL,
+                                                  ".lean-ctx.toml")),
                          "the agent files, the policy and the lean-ctx config, nothing else")
-        self.assertGreater(written.index(POLICY_REL), max(written.index(r) for r in AGENT_RELS),
+        self.assertGreater(written.index(POLICY_REL),
+                           max(written.index(r) for r in (*AGENT_RELS, GENERAL_PURPOSE_REL)),
                            "§S3: the policy is placed after the agent definitions")
         permission = _permission(self.policy.read_text(encoding="utf-8"))
         self.assertEqual({t for t in SANDESH_ALLOWED_TOOLS if permission.get(t) == "allow"},
@@ -383,8 +392,12 @@ class AgentsVerbPolicyFailurePathsTest(_AgentsVerbPolicyCase):
         # filtered out of the pin, the python report bundle checked present.
         self.assertIn(PYTHON_BUNDLE_REL, axi.get("written") or [],
                       "CR-MDB-120 §S2.1: the python report bundle")
+        # MIGRATED at CR-MDB-103 (§S2.2): the agents include the general-purpose definition.
+        # MIGRATED at CR-MDB-103 (§S4.3, VERIFY F1; the user's ruling 2026-12-08: the set a verb
+        # writes is an output, asserted exactly): the exact written set is restored, with the
+        # general-purpose file in it.
         self.assertEqual(sorted(without_project_bundles(axi.get("written") or [])),
-                         sorted(AGENT_RELS),
+                         sorted((*AGENT_RELS, GENERAL_PURPOSE_REL)),
                          "§S3: the envelope lists the files already written, the agents")
         self.assertEqual(blocker.read_text(encoding="utf-8"), "not a directory\n")
 

@@ -304,7 +304,9 @@ class GeneratorAgentsAssetTest(unittest.TestCase):
                 f"has not been retargeted off Path.home()/'.claude'/'agents' "
                 f"(RED-pinned AC6 contract, see module docstring)"
             )
-        found_names = {p.name for p in GENERATOR_AGENTS_DIR.glob("*.md")}
+        # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents
+        # (*-agent.md); general-purpose.md sits beside them, gated by --check.
+        found_names = {p.name for p in GENERATOR_AGENTS_DIR.glob("*-agent.md")}
         expected_names = {f"{stack}-{role}-agent.md" for stack in STACKS for role in ROLES}
         # POSITIVE/EXACT -- exactly the 20 generated stack files, none missing,
         # none extra.
@@ -396,26 +398,38 @@ class BuildPyCliRetargetTest(unittest.TestCase):
         expected_paths = {
             GENERATOR_AGENTS_DIR / f"{stack}-{role}-agent.md"
             for stack in STACKS for role in ROLES
-        } | {module.CODEC_TARGET, REPO_ROOT / "pi-package" / "README.md"}
+        } | {module.CODEC_TARGET, REPO_ROOT / "pi-package" / "README.md",
+             # MIGRATED at CR-MDB-103 (§S2.4): an unfiltered --list also names
+             # the general-purpose definition.
+             GENERATOR_AGENTS_DIR / "general-purpose.md"}
         # CR-MDB-029 \u00a7S1 MIGRATION (orchestrator-approved, ruling D3; missed
         # at RED): the Pi package README is a target of every invocation, so
         # --list also prints pi-package/README.md (spec path).
-        # POSITIVE/EXACT -- the listed target set is exactly the pinned
-        # repo-local agent assets plus the generated codec.
+        # MIGRATED at CR-MDB-103 (§S4.3; PRD D6 2026-12-06: no exact lists):
+        # the exact set equality is loosened to presence and absence.
+        # POSITIVE -- every phase agent for the stacks, general-purpose.md,
+        # the codec and the Pi package README are listed.
+        missing = expected_paths - set(listed_paths)
         self.assertEqual(
-            set(listed_paths), expected_paths,
-            f"generator/build.py --list must report exactly the 20 agent "
-            f"definitions under {GENERATOR_AGENTS_DIR} plus the generated "
-            f"codec {module.CODEC_TARGET}; got "
-            f"{sorted(str(p) for p in listed_paths)}, expected "
-            f"{sorted(str(p) for p in expected_paths)}",
+            missing, set(),
+            f"generator/build.py --list must report every repo-local target; "
+            f"missing {sorted(str(p) for p in missing)}, got "
+            f"{sorted(str(p) for p in listed_paths)}",
         )
-        # bound -- each target is listed exactly once (no duplicated line
-        # hidden by the set comparison above).
+        # NEGATIVE -- no agent definition beyond the expected ones is listed.
+        stray = {p for p in listed_paths
+                 if p.parent == GENERATOR_AGENTS_DIR and p not in expected_paths}
         self.assertEqual(
-            len(listed_paths), len(expected_paths),
-            f"generator/build.py --list must report each target exactly once, "
-            f"got {len(listed_paths)} lines for {len(expected_paths)} targets",
+            stray, set(),
+            f"generator/build.py --list must name no unexpected agent "
+            f"definition under {GENERATOR_AGENTS_DIR}; found "
+            f"{sorted(str(p) for p in stray)}",
+        )
+        # bound -- each target is listed once (no duplicated line).
+        self.assertEqual(
+            len(listed_paths), len(set(listed_paths)),
+            f"generator/build.py --list must report each target once, "
+            f"got {listed_paths}",
         )
 
         check_result = subprocess.run(

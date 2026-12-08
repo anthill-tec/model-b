@@ -1008,9 +1008,9 @@ def _render_lean_ctx_section(category: str) -> str:
         "`ctx_callgraph` (`action=callers`), `ctx_explore` and `ctx_compose`. "
         "lean-ctx serves `ctx_graph` and `ctx_explore` only under its `standard` "
         "or `power` tool profile (or a `tools_enabled` list naming them). A "
-        "sub-agent has only the tools its definition's `tools:` lists; a dispatch "
-        "type with none (`general-purpose`) gets Pi's built-ins and no `ctx_*` "
-        "tool.\n"
+        "sub-agent has only the tools its definition's `tools:` lists; a "
+        "`general-purpose` dispatch gets the tools of the project's "
+        "`general-purpose.md`.\n"
         # CR-MDB-105 §S2.3: outside the project, the built-in read tools.
         "- Outside the project folder, read with the built-in `read`, `grep`, "
         "`find` and `ls`. The permission policy lets lean-ctx's file tools read "
@@ -1561,13 +1561,21 @@ def _prerender_agents(
     stacks: list[str], harnesses: list[str], agent_sources: tuple[Path, Path], tools: dict,
 ) -> dict[str, str]:
     """Every agent definition of the project, rendered in memory in the form
-    the lean-ctx verdict selects (CR-MDB-045 §S8). A render failure — a
-    missing or unreadable built-in passages file, a definition still naming
-    lean-ctx — is a :class:`ScaffoldError`, raised before any write."""
+    the lean-ctx verdict selects (CR-MDB-045 §S8), with each harness's one
+    ``general-purpose.md`` rendered under the recorded verdicts ``tools``
+    (CR-MDB-103 §S2.2). A render failure — a missing or unreadable template
+    or built-in passages file, a definition still naming lean-ctx — is a
+    :class:`ScaffoldError`, raised before any write."""
+    lean_ctx = tools.get("lean-ctx") == TOOL_PRESENT
     try:
-        return agents.render_definitions(
-            stacks, harnesses, *agent_sources,
-            lean_ctx=tools.get("lean-ctx") == TOOL_PRESENT)
+        rendered = agents.render_definitions(
+            stacks, harnesses, *agent_sources, lean_ctx=lean_ctx)
+        for harness in harnesses:
+            if harness in agents.PROJECT_AGENT_DIRS and harness in agents.EMITTERS:
+                rendered[str(agents.general_purpose_relpath(harness))] = (
+                    agents.render_general_purpose(
+                        harness, agent_sources[0], lean_ctx=lean_ctx, tools=tools))
+        return rendered
     except agents.AgentRenderError as exc:
         raise ScaffoldError(f"agent definitions cannot be rendered: {exc}") from exc
 

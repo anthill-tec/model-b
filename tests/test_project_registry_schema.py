@@ -1073,6 +1073,8 @@ class _Shared:
                 "docs/changes/.gitkeep", ".envrc", "crucible.toml",
                 # MIGRATED at CR-MDB-058 C3 RED (§S5): one `CHANGELOG.md`, at the root only.
                 "CHANGELOG.md",
+                # MIGRATED at CR-MDB-103 (§S2.2): the project's one general-purpose definition.
+                ".pi/agents/general-purpose.md",
             }
             # MIGRATED at CR-MDB-068 C2 RED (§S5): the reference now holds the three release files
             # (`.github/workflows/release.yml` and its two scripts), at the root only.
@@ -1083,6 +1085,9 @@ class _Shared:
             emitted = _emitted_files(self._target)
             self.assertIn(_policy_pins.PYTHON_BUNDLE_REL, emitted,
                           "CR-MDB-120 §S2.1: the python report bundle")
+            # MIGRATED at CR-MDB-103 (§S4.3, VERIFY F1; the user's ruling 2026-12-08: the set init
+            # writes is an output, asserted exactly): the exact emitted set is restored, with the
+            # general-purpose file in it.
             self.assertEqual(set(without_project_bundles(emitted)), expected)
 
 
