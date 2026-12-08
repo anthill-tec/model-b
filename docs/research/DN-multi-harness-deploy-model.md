@@ -863,6 +863,11 @@ replaces the declaration.
   board is the one the install's `crucible.toml` declares. Model B's own repository tracks one too.
 - **Model B never steers a client through the environment,** in a skill, a scaffolded file or a test.
   A test that needs a stub board writes the stub's address into the project's `crucible.toml`.
+  *Amended 2026-12-08 (user ruling, CR-MDB-084's pre-review):* a client's own toolchain and
+  project-directory keys, set in the project's `.env` and loaded by direnv, may be named by a stack and
+  by `init`'s Setup section (the arduino client's `ARDUINO_FQBN`, `ARDUINO_CLI` and
+  `ARDUINO_CRUCIBLE_PROJECT_DIR`, §D25's 2026-12-08 amendment). The board's address and every other
+  connection setting stay out of the environment.
 - **The project metadata map** (`project-meta`, a copy of the project's `.env` facts on the board) is
   kept current by a setup task in the root `AGENTS.md`'s Setup section: once the key is filled, the
   orchestrator mirrors the registry keys with `project-meta --set`, and re-runs it when `.env` changes.
@@ -1215,7 +1220,8 @@ Implemented by CR-MDB-079.
 - **A stack's per-project toolchain settings are its Crucible client's own environment keys.** The arduino
   stack names `ARDUINO_FQBN`, `ARDUINO_CLI` and `ARDUINO_CRUCIBLE_PROJECT_DIR`; a project sets them in its
   root `.env`, which direnv loads. They are Crucible client configuration, not Model B registry keys: no
-  schema row and nothing asked at `init`, which only adds a Setup task naming them.
+  schema row and nothing asked at `init`, which only adds a Setup task naming them. §D21's rule against
+  steering a client through the environment is amended for them (2026-12-08).
 - **An Arduino project's version source is the release target `arduino:<file>:<MACRO>`**, the one
   `#define <MACRO> "X.Y.Z"` line of `<file>`: versioned and checked against the tag like every versioned
   target, publishing nothing and never stamped.
