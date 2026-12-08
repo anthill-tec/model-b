@@ -36,10 +36,10 @@ Single home for git conventions (absorbed the former `memory` twins for git work
 
 ### Commit Message Format
 ```
-<type>(<scope>): <CR id> <description>
+<type>[(<scope>)]: <CR id> <description>
 ```
 
-The CR id is present for CR work.
+The scope is optional. The CR id is present for CR work.
 
 Example:
 ```
