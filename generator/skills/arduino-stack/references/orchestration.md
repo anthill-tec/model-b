@@ -1,4 +1,4 @@
-<!-- The `arduino-stack` skill's orchestrator reference: the Arduino firmware mechanics an orchestrator owns (moved into the skill by CR-MDB-060). -->
+<!-- The `arduino-stack` skill's orchestrator reference: the Arduino firmware mechanics an orchestrator owns (moved into the skill). -->
 
 # Arduino Orchestration — firmware tiers + Crucible (orchestrator-side)
 

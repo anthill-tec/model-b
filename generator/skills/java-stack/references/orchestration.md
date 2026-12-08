@@ -1,4 +1,4 @@
-<!-- The `java-stack` skill's orchestrator reference: the Java/Quarkus mechanics an orchestrator owns (moved into the skill by CR-MDB-060). -->
+<!-- The `java-stack` skill's orchestrator reference: the Java/Quarkus mechanics an orchestrator owns (moved into the skill). -->
 
 # Java/Quarkus Orchestration — Maven + Crucible + worktree-flow (orchestrator-side)
 
@@ -23,7 +23,7 @@ in the quarkus-{red,green,verify,fix}-agent definitions and the `java-stack` ski
   - No project hardcoded — defaults to the git repo of CWD; `--project-dir`/`$MVN_CRUCIBLE_PROJECT_DIR`; reads `CRUCIBLE_PROJECT_KEY` (a UUID) from `<project-dir>/.env`. Optional `.env`: `CRUCIBLE_MAVEN_DIR`, `CRUCIBLE_COMPOSE_FILE`, `CRUCIBLE_DOCKER_SERVICES`, `CRUCIBLE_BIND_MOUNT_PATHS`, `CRUCIBLE_COVERAGE_PROFILE`.
 - **`~/.agents/scripts/worktree-flow.py`** — parallel-CR isolation, multi-track only (`ORCHESTRATION_MODE` is `multi:<N>`): `start`/`status`/`sync`/`finish`/`abort`. Git-based, **stack-agnostic** — Java CRs use it unchanged. `finish` = `merge --no-ff` → `worktree remove` → `branch -d`; run from the integration tree, not inside the worktree (leave the worktree first); atomic merge lock serializes parallel finishes. Does NOT replace `git flow feature start` for sequential single-CR work: a solo orchestrator (`solo`) runs its CRs in the main tree with `git flow feature start` / `finish` (the `git-workflow` skill).
   - **Scheduling is stack-agnostic — a Java track gets its next CR exactly like Rust.** Readiness is asked of Crucible, never of the tool: `python3 ~/.crucible/clients/python-crucible.py next --track "Track N - <Project>"` → `NEXT <cr>` | `HOLD <cr>` (deps not all COMPLETED) | `DRAINED`. Loop + HOLD/DRAINED semantics are documented in `orchestration-track.md`; the `worktree-flow` command set is in the tool's own help (`worktree-flow.py --help`).
-  - **The split (CR-MDB-028, 2026-09-21):** `worktree-flow` owns what it derives from git — worktrees, ahead/behind, phase, merge; Crucible owns queue membership, release, wave, seq, dependencies and readiness. The tool's ChangeSet DB half is gone.
+  - **The split:** `worktree-flow` owns what it derives from git — worktrees, ahead/behind, phase, merge; Crucible owns queue membership, release, wave, seq, dependencies and readiness. The tool's ChangeSet DB half is gone.
 - **`crucible` skill, `references/java.md`** — documents the underlying surefire/JaCoCo ingest API. `mvn-crucible.py` automates it; the reference file is the API doc.
 
 ## Pre-merge gate (the regression gate)
