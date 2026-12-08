@@ -200,8 +200,9 @@ workflow's version sources are pypi, npm, crates and maven only.
    rendered `stamp_version.py read`.
 5. The texts naming the target forms name it: `cli.py`'s `RELEASE_TARGETS` help, `project_schema.toml`'s
    `RELEASE_TARGETS` description, `docs/install-guide.md` (with `pi-package/README.md` regenerated) and
-   `git-workflow`'s release section. The install guide's targets table and `git-workflow`'s targets and
-   version-form tables each gain an `arduino` row: rehearsal "the tag check only", publish "none", environment
+   `git-workflow`'s release section. The install guide's `--release-targets` sentence names the form (the guide
+   has no targets table; corrected at RED, 2026-12-08), and `git-workflow`'s targets and version-form tables each
+   gain an `arduino` row: rehearsal "the tag check only", publish "none", environment
    and secret "none", version "never stamped". Shipped texts name no project and no CR id.
 
 ## Acceptance criteria
