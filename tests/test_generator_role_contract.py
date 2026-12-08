@@ -42,14 +42,8 @@ AGENTS_DIR = GENERATOR_DIR / "agents"
 
 DN_PLAN_REVIEW = "docs/research/DN-rationalization-plan-review.md"
 
-# The fleet-uniform tier vocabulary (CR-CRU-111 §S1 / CR §S6b). Lowercase,
-# exact: these are client verbs, not prose.
-TIER_VOCABULARY = ("unit", "module", "integration", "e2e", "bdd", "regression")
-
-# Stack-specific run verbs that must NOT stand in for the vocabulary inside the
-# SHARED preamble (CR §S6b: "the preamble therefore states one vocabulary
-# rather than per-stack run verbs").
-STACK_RUN_VERBS = ("bun test", "pytest", "mvn test", "arduino-cli")
+# MIGRATED at CR-MDB-109 (§S4.2): TIER_VOCABULARY and STACK_RUN_VERBS removed with the
+# preamble and tier-guidance wording checks that read them.
 
 # ``--phase`` is retired fleet-wide; ``--phaseless`` etc. would still be a hit,
 # so the boundary only excludes word/hyphen continuation on the right.
@@ -66,11 +60,8 @@ DECLINED_RE = re.compile(
     r"(?i)(declined|closed|withdrawn|not to be built|never built|must not be built|"
     r"will not be built|won't be built)"
 )
-# CR-MDB-056 §S1: bun's tier guidance names the client's tier verbs, not the declared script.
-BUN_TIER_VERB_RE = re.compile(
-    r"bun-crucible\.py\s+(?:<tier>|(?:" + "|".join(TIER_VOCABULARY) + r")(?![\w-]))"
-)
-RUN_DECLARED_SCRIPT_RE = re.compile(r"(?i)\brun the declared script\b")
+# MIGRATED at CR-MDB-109 (§S4.2): BUN_TIER_VERB_RE and RUN_DECLARED_SCRIPT_RE removed with the bun
+# tier-verb check. UNREACHABLE_RE stays for arduino's HIL check.
 UNREACHABLE_RE = re.compile(
     r"(?i)(cannot|can't|can not|unreachable|unavailable|not honou?r|"
     r"no\s+\w+\s+tier|never\s+report|out of reach|not\s+available)"
@@ -511,124 +502,16 @@ class GeneratorRoleContractS6bTest(unittest.TestCase):
             f"across stacks (CR-MDB-017 §S6b):\n{_fmt(problems)}",
         )
 
-    def test_s6b_preamble_names_the_fleet_uniform_tier_vocabulary(self):
-        """The shared preamble names unit/module/integration/e2e/bdd/regression."""
-        problems = []
-        for stack, _role, path in _generated_agents():
-            heading_lineno, section = _tier_section(path)
-            if section is None:
-                problems.append((_rel(path), 1, "no tier-guidance section in this definition"))
-                continue
-            guidance = _stack_params(stack).get("tier_guidance")
-            if isinstance(guidance, str) and guidance.strip() in section:
-                section = section.replace(guidance.strip(), "", 1)
-            missing = [
-                verb for verb in TIER_VOCABULARY
-                if not re.search(r"(?<![\w-])" + re.escape(verb) + r"(?![\w-])", section)
-            ]
-            if missing:
-                problems.append(
-                    (_rel(path), heading_lineno,
-                     "preamble omits tier verb(s): " + ", ".join(missing))
-                )
-        self.assertEqual(
-            problems,
-            [],
-            "the preamble states ONE fleet-uniform vocabulary (CR-CRU-111 §S1, "
-            f"CR-MDB-017 §S6b):\n{_fmt(problems)}",
-        )
-
-    def test_s6b_preamble_does_not_name_a_stack_run_verb_in_place_of_the_vocabulary(self):
-        """No stack-specific run verb stands in for the vocabulary in the preamble."""
-        problems = []
-        for stack, _role, path in _generated_agents():
-            heading_lineno, section = _tier_section(path)
-            if section is None:
-                problems.append((_rel(path), 1, "no tier-guidance section in this definition"))
-                continue
-            guidance = _stack_params(stack).get("tier_guidance")
-            if isinstance(guidance, str) and guidance.strip() in section:
-                section = section.replace(guidance.strip(), "", 1)
-            for offset, line in enumerate(section.splitlines()):
-                for verb in STACK_RUN_VERBS:
-                    if verb in line:
-                        problems.append(
-                            (_rel(path), heading_lineno + offset,
-                             f"shared preamble names the stack run verb `{verb}`")
-                        )
-        self.assertEqual(
-            problems,
-            [],
-            "the SHARED half names tiers, never a stack's run verb — run verbs belong to the "
-            f"per-stack half (CR-MDB-017 §S6b):\n{_fmt(problems)}",
-        )
-
-    def test_s6b_every_stack_names_the_tiers_it_cannot_honour(self):
-        """Every stack's tier_guidance says which tiers it CANNOT honour.
-
-        CR-CRU-111 §S2: a stack silent about an unreachable tier fails. The
-        statement must bind a negation to a tier verb on the same line, so a
-        generic "cannot" elsewhere in the text does not satisfy it.
-        """
-        problems = []
-        for stack in _stack_names():
-            lineno = _key_lineno(stack, "tier_guidance")
-            guidance = _stack_params(stack).get("tier_guidance")
-            if not isinstance(guidance, str) or not guidance.strip():
-                problems.append(
-                    (f"generator/stacks/{stack}.toml", lineno,
-                     "no tier_guidance, so nothing declares an unreachable tier")
-                )
-                continue
-            declared = any(
-                UNREACHABLE_RE.search(line)
-                and any(
-                    re.search(r"(?<![\w-])" + re.escape(verb) + r"(?![\w-])", line)
-                    for verb in TIER_VOCABULARY
-                )
-                for line in guidance.splitlines()
-            )
-            if not declared:
-                problems.append(
-                    (f"generator/stacks/{stack}.toml", lineno,
-                     "tier_guidance never names a tier this stack cannot honour")
-                )
-        self.assertEqual(
-            problems,
-            [],
-            "an unhonourable tier must be declared, not left silent (CR-CRU-111 §S2, "
-            f"CR-MDB-017 §S6b):\n{_fmt(problems)}",
-        )
-
-    def test_s6b_bun_tier_guidance_names_the_clients_tier_verbs(self):
-        """bun's tier_guidance runs a tier through the client's tier verb (CR-MDB-056 §S1/§S5).
-
-        The client's tier verb (``bun-crucible.py <tier>``) runs the ``test:<tier>`` script the
-        project declares, so the guidance names that verb and never tells the agent to run the
-        declared script itself.
-        """
-        lineno = _key_lineno("bun", "tier_guidance")
-        guidance = _stack_params("bun").get("tier_guidance") or ""
-        problems = []
-        if not BUN_TIER_VERB_RE.search(guidance):
-            problems.append(("generator/stacks/bun.toml", lineno,
-                             "tier_guidance names no `bun-crucible.py <tier>` client tier verb"))
-        problems += [("generator/stacks/bun.toml", lineno, f"runs the declared script: {line.strip()[:120]}")
-                     for line in guidance.splitlines() if RUN_DECLARED_SCRIPT_RE.search(line)]
-        self.assertEqual(problems, [],
-                         "a bun tier runs through the client's tier verb, never the declared script "
-                         f"directly (CR-MDB-056 §S1):\n{_fmt(problems)}")
-
-    def test_s6b_bun_tier_verb_checks_bite_on_the_old_guidance(self):
-        old = ("- **Bun has no native tier split.** Run the declared script for the tier you intend "
-               "to report, and name that script in your report.")
-        self.assertIsNone(BUN_TIER_VERB_RE.search(old))
-        self.assertIsNotNone(RUN_DECLARED_SCRIPT_RE.search(old))
-        new = ("- **Run a tier with the client's tier verb** — `bun-crucible.py integration --agent "
-               "YOUR_AGENT_ID` runs the `test:integration` script the project declares.")
-        self.assertIsNotNone(BUN_TIER_VERB_RE.search(new))
-        self.assertIsNone(RUN_DECLARED_SCRIPT_RE.search(new))
-        self.assertIsNotNone(BUN_TIER_VERB_RE.search("run `bun-crucible.py <tier>`"))
+    # MIGRATED at CR-MDB-109 (§S4.2, PRD D6 2026-12-06): removed whole, not rewritten or
+    # narrowed to the untouched stacks —
+    # test_s6b_preamble_names_the_fleet_uniform_tier_vocabulary (the shared tier preamble names
+    # unit/module/integration/e2e/bdd/regression), test_s6b_preamble_does_not_name_a_stack_run_verb_
+    # in_place_of_the_vocabulary (no `bun test`/`pytest`/`mvn test`/`arduino-cli` in it),
+    # test_s6b_every_stack_names_the_tiers_it_cannot_honour (each tier_guidance binds a negation to
+    # a tier word on one line), test_s6b_bun_tier_guidance_names_the_clients_tier_verbs (bun's
+    # tier_guidance names `bun-crucible.py <tier>`, never "run the declared script") and its bite
+    # test test_s6b_bun_tier_verb_checks_bite_on_the_old_guidance. The "Test tiers" text and
+    # tier_guidance are reviewed under CR-MDB-109 AC1.
 
     def test_s6b_arduino_no_longer_calls_hil_unreachable_from_the_native_host(self):
         """arduino's tier_guidance no longer calls HIL unreachable from the native host.
@@ -656,29 +539,8 @@ class GeneratorRoleContractS6bTest(unittest.TestCase):
             f"(CR-MDB-108 §S11): generator/stacks/arduino.toml:{lineno}",
         )
 
-    def test_s6b_no_stacks_tier_text_is_a_copy_of_anothers(self):
-        """Pairwise: no two stacks share the same rendered tier text."""
-        stacks = _stack_names()
-        texts = {}
-        for stack in stacks:
-            guidance = _stack_params(stack).get("tier_guidance")
-            texts[stack] = guidance.strip() if isinstance(guidance, str) else ""
-        problems = []
-        for index, left in enumerate(stacks):
-            for right in stacks[index + 1:]:
-                if texts[left] == texts[right]:
-                    detail = "both empty — neither stack has authored one" if not texts[left] \
-                        else "identical text — one is a copy of the other"
-                    problems.append(
-                        (f"generator/stacks/{right}.toml", _key_lineno(right, "tier_guidance"),
-                         f"tier_guidance equals {left}'s ({detail})")
-                    )
-        self.assertEqual(
-            problems,
-            [],
-            "per-stack means per-stack: a generic block copied across stacks is the defect "
-            f"§S6b exists to remove (CR-MDB-017 §S6b):\n{_fmt(problems)}",
-        )
+    # MIGRATED at CR-MDB-109 (§S4.2): test_s6b_no_stacks_tier_text_is_a_copy_of_anothers (no two
+    # stacks' tier_guidance texts equal) removed whole, not rewritten.
 
 
 class GeneratorRoleContractDNTest(unittest.TestCase):
