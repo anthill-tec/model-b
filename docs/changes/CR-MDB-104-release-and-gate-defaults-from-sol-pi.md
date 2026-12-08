@@ -2,9 +2,10 @@
 
 **Status:** PENDING. Filed 2026-11-11 as a seed by the user's ruling, from the generator notes in SoL-Pi #1599.
 Widened 2026-11-11 by the user (SoL-Pi #1602, PRD D10's 2026-11-11 ruling): item 5 was added and the CR re-scored
-5 → 8. Specified 2026-12-08 from the gap analysis, with the user's rulings 1 and 2. Pre-review: due — 8 points; it
+5 → 8. Specified 2026-12-08 from the gap analysis, with the user's rulings 1 and 2. Pre-review: ran — 8 points; it
 touches a contract (`contracts/crucible-envelope.md`) and another project's surface (the release workflow and
 `crucible.toml` other projects are rendered, which SoL-Pi's tests read); the gap analysis needed the user's rulings.
+The pre-review's P1–P14 are folded (2026-12-08).
 **Type:** defect (four defaults that failed a governed project's release)
 **Priority:** P1 — release 1.0.0, wave 2 (user 2026-11-11; board-authoritative: read `queue`).
 **Points:** 8 (re-scored at gap analysis: unchanged).
@@ -44,26 +45,29 @@ SoL-Pi released 0.1.0 on 2026-11-11 under Model B's generated workflow and gate.
 
 ### Measured at gap analysis (2026-12-08)
 
-- **no-mistakes v1.106.1's pipeline steps** are `rebase`, `review`, `test`, `document`, `lint`, `push`, `pr`,
-  `ci` and `babysit`. `--skip` takes a comma-separated list, and Crucible 0.5.0's `gate-run --skip` forwards it
-  verbatim.
+- **no-mistakes v1.106.1's pipeline steps** are `intent`, `rebase`, `review`, `test`, `document`, `lint`, `push`,
+  `pr` and `ci` (the binary's own list of valid steps). `babysit` is not a step: it is the CI monitor's setting,
+  which acts only on an open PR, so it is inert when `pr` is skipped. `--skip` takes a comma-separated list.
+  Crucible 0.5.0's client requires `[gate] skip` to be a list of non-empty strings without commas, and
+  `gate-run` forwards it as `--skip push,pr,ci`; an explicit `--skip` replaces it, and `--skip ""` skips nothing.
 - **The development extra.** SoL-Pi and Crucible each declare `[project.optional-dependencies] dev` and install it
   with `pip install -e ".[dev]"`. Sandesh declares only `mcp`. Model B declares none, and an editable install of
-  Model B into a fresh Python 3.14 environment works.
+  Model B into a fresh Python 3.14 environment works: only `modelb_axi/_assets/` lands in site-packages, with a
+  `.pth` pointing at the repository. A `pyproject.toml` holding only tool settings (no `[project]`) makes
+  `pip install -e .` fail on a project setuptools cannot discover, where today's job installs nothing and passes.
 - **An SSH host alias.** `ssh -G github.com-antojk` prints `hostname github.com`. For an alias the configuration
-  does not know, `ssh -G` echoes the alias itself as `hostname`.
+  does not know, `ssh -G` exits 0 and echoes the alias itself as `hostname`. With stdin closed it may also
+  print "Pseudo-terminal will not be allocated…" on stderr. `ssh -G` evaluates `Match exec` in the user's ssh
+  configuration, so reading it can run the commands that configuration names.
+- **npm 12.2.3** exits 1 for an unpublished package, with `npm error code E404` on stderr (older npm prints
+  `npm ERR! code E404`). An error writes a debug log under `~/.npm/_logs/`. E404 also covers a private package
+  the caller cannot read; the rendered publish is `--access public`.
 - **The npm registry** answers 404 for an unpublished package (`@anthill-tec/modelb-pi`, Model B's own npm
   package, is unpublished) and the versions for a published one (`@anthill-tec/sol-pi`, 0.1.1).
 - **What reads the old texts.** The 35 test modules in `/tmp/mdb104/modules.txt` read the rendered workflow,
   `release-check`, the scaffold's `crucible.toml`, the gate rule, the contract or the procedure. Baseline:
   1742 tests, 3673 results, 0 failed. These checks pin the old text:
-  - prose: the npm order detectors in `test_rendered_release_workflow` (`first_publish_token_faults` and the npm
-    samples) and `test_init_release_workflow` (`TARGET_TOKENS`, the trusted-publisher pattern);
-  - the gate rationale: `test_client_verb_sweep` (`ci_timeout`, "PR-based") and `test_crucible_project_config`
-    (the rationale comment);
-  - data: `test_crucible_project_config` (`skip = ["ci"]`), the `test-python` step lists in
-    `test_ci_workflow`, `test_rendered_release_workflow` and `test_release_rehearsal`, and the `NPM_TOKEN` items in
-    `test_release_check`.
+  §S5 names them.
 
 ### The user's rulings (2026-12-08, at gap analysis)
 
@@ -79,17 +83,24 @@ SoL-Pi released 0.1.0 on 2026-11-11 under Model B's generated workflow and gate.
 
 1. **The step.** `workflows-src/release/test-python.yml` gains a step named "Install the project", after
    `setup-uv` and before "Run the tests". When the job runs:
-   - with a `pyproject.toml` declaring a `dev` extra (`[project.optional-dependencies] dev`), it runs
-     `python -m pip install -e ".[dev]"`;
-   - with a `pyproject.toml` and no `dev` extra, it runs `python -m pip install -e .`;
-   - with no `pyproject.toml`, it installs nothing and succeeds.
+   - with a `pyproject.toml` whose `[project]` table declares a `dev` extra (`[project.optional-dependencies]
+     dev`), it runs `python -m pip install -e ".[dev]"`;
+   - with a `[project]` table and no `dev` extra, it runs `python -m pip install -e .`;
+   - with no `pyproject.toml`, or one with no `[project]` table (tool settings only), it installs nothing and
+     succeeds, as today.
 
-   The decision reads `pyproject.toml` with `tomllib` in the job, never at render time. A `pyproject.toml` that
-   does not parse fails the step.
+   The decision reads `pyproject.toml` in the job's working directory, the repository root, with `tomllib`,
+   never at render time. A `pyproject.toml` that does not parse fails the step, before any pip call. A project
+   whose package lives in a subdirectory (`pypi:<dir>`) with no root `pyproject.toml` installs nothing, as
+   today. The script holds no `@@` (the render's placeholder mark), is a `run: |` block, and puts no `build` or
+   `hatchling` on a line holding `install`.
 2. **The suite line is unchanged:** `python -m unittest discover -s tests -t .`.
 3. **Model B's own `.github/workflows/release.yml`** is rendered again from the changed part. It is tracked and
    never hand-edited: GREEN renders it in a sandbox and copies the result, and never runs `modelb-axi
-   release-workflow` on the repository. Its job then installs `-e .`.
+   release-workflow` on the repository. Its job then installs `-e .`, which builds in isolation and leaves no
+   build frontend or backend in the runner (CR-MDB-069 §S2's intent holds). The pre-merge gate adds one
+   sandboxed client run of the suite with Model B installed `-e .` in a scratch environment (`--python`), since
+   CI's first run after the merge is otherwise the first run of that kind.
 
 ### §S2 — The gate skips `push`, `pr` and `ci`
 
@@ -98,6 +109,8 @@ SoL-Pi released 0.1.0 on 2026-11-11 under Model B's generated workflow and gate.
    - `push` would push the branch the gate runs on (a release branch's push fires the release rehearsal);
    - `pr` would open a pull request, which a git-flow project merging directly never has;
    - `ci` watches that pull request's checks, so the gate would block until `ci_timeout`.
+
+   The list has no commas inside an entry, as the client requires.
 
    The comment keeps the sentences on `--skip` replacing the list and `--skip ""` skipping nothing.
 2. **Model B's own `crucible.toml`** declares the same list with the same reasons.
@@ -111,18 +124,24 @@ SoL-Pi released 0.1.0 on 2026-11-11 under Model B's generated workflow and gate.
 
 1. **The forms.** The origin URL parser takes:
    - `https://github.com/<owner>/<repo>`;
-   - the scp-like `<user>@<host>:<owner>/<repo>`;
-   - `ssh://<user>@<host>[:<port>]/<owner>/<repo>`.
+   - the scp-like `[<user>@]<host>:<owner>/<repo>` (an alias setup often leaves the user to `~/.ssh/config`);
+   - `ssh://[<user>@]<host>[:<port>]/<owner>/<repo>`.
 
-   Each may end in `.git` or `/`. An https URL on any other host is not on GitHub, as today.
+   Each may end in `.git` or `/`. An https URL on any other host is not on GitHub, as today. A host is
+   `[A-Za-z0-9._-]+` and never starts with `-`; any other host is not parsed, so it never reaches `ssh` as an
+   option.
 2. **The host.** When an SSH form's host is `github.com`, the URL is GitHub's, as today. Otherwise
-   `release-check` runs `ssh -G <host>` with the subprocess timeout, its stdin closed, and reads the `hostname`
-   line. When that is `github.com`, the URL is GitHub's and the repository is `(<owner>, <repo>)`.
+   `release-check` runs `ssh -G -- <host>` with the subprocess timeout, its stdin closed, and reads the
+   `hostname` line from stdout only. When that is `github.com`, compared case-insensitively, the URL is
+   GitHub's and the repository is `(<owner>, <repo>)`. Every SSH host other than `github.com` goes through
+   `ssh -G`, a well-known one (`gitlab.com`) included; no host list is kept.
 3. **When it cannot,** the GitHub items stay `unknown`, with a reason naming the host:
    - `ssh` is not on `PATH`;
-   - `ssh -G` fails or times out;
-   - the resolved host is not `github.com`. The reason names the alias and what it resolved to.
-4. **Nothing else changes:** `gh` reads the repository exactly as for a plain GitHub origin.
+   - `ssh -G` fails or times out, or prints no `hostname`;
+   - the resolved host is not `github.com`. The reason names the host and what it resolved to.
+4. **Nothing else changes:** `gh` reads the repository exactly as for a plain GitHub origin. `release-check`
+   still writes nothing to the project; `ssh -G` reads the user's ssh configuration, which can run a
+   `Match exec` command it names.
 
 ### §S4 — The npm setup order
 
@@ -137,65 +156,114 @@ SoL-Pi released 0.1.0 on 2026-11-11 under Model B's generated workflow and gate.
    - `init`'s npm next step (`_RELEASE_TARGET_TASKS["npm"]` in `modelb_axi/scaffold.py`);
    - `git-workflow`'s release-target table (its `npm` row) and § Pi package releases;
    - Model B's own procedure, `docs/research/release-automation-crucible-procedure.md` § npm. This replaces
-     "after it succeeds: add the trusted publisher".
+     "after it succeeds: add the trusted publisher". Its § Setup status item for Model B's own first npm
+     publish follows the same order. The dated "What Model B adopted" history is left as it is.
 
-   Model B's own `release.yml` header is rendered again with §S1.3's.
+   Model B's own `release.yml` header is rendered again with §S1.3's. The texts that say what `release-check`
+   reads gain `ssh` (for a host alias) and `npm` (whether the package is published):
+   - the `release-check` parser's description in `modelb_axi/cli.py`;
+   - `git-workflow`'s "Read release readiness with `modelb-axi release-check`";
+   - `docs/install-guide.md`'s `release-check` paragraph.
+
+   These texts are reviewed, not tested.
 3. **`release-check`'s npm items.** For the `npm` target, `release-check` reads the package's name from
    `<directory>/package.json`, where the directory is the target's (`npm:<dir>` in `RELEASE_TARGETS`, `.` when
-   none is given). It then runs `npm view <name> version` through the `npm` on `PATH`, with the subprocess
-   timeout and stdin closed.
-   - **Not yet published** (npm reports the package not found, `E404`):
-     - secret `NPM_TOKEN`: `ready` when it is a repository secret. When it is not, `missing`, with a detail
-       saying the first publish needs it.
-     - npm trusted publisher: `unknown`, saying npm adds a trusted publisher only to a published package, so it
-       comes after the first publish.
-   - **Published** (a version is printed):
-     - secret `NPM_TOKEN`: `ready` when it is not a repository secret, with a detail saying the trusted
-       publisher publishes. When it is one, `ready` with a note to revoke the token and delete the secret.
-     - npm trusted publisher: `unknown` (never read), naming the fields to check. The detail also names the
-       two-day window before this release's publish, the direct-publish tick, and the two-factor end state.
-   - **Cannot tell** (`npm` not on `PATH`, the call fails or times out, `package.json` missing or without a
-     `name`, or no repository): both items keep today's behaviour, and each detail names why the registry was
-     not read.
-   - `CARGO_REGISTRY_TOKEN` and the other targets are unchanged.
+   none is given). It then runs `npm view <name> version` in that directory (so a project `.npmrc` applies),
+   through the `npm` on `PATH`, with the subprocess timeout and stdin closed. The call runs whether or not the
+   origin is on GitHub: publication does not depend on the repository.
+   - **The npm state:**
+     - *not yet published*: a nonzero exit with `code E404` on stderr;
+     - *published*: exit 0 with a version on stdout;
+     - *cannot tell*: anything else — `npm` not on `PATH`, another failure (offline, `ENOTFOUND`), a timeout,
+       exit 0 with nothing printed, or `package.json` missing or without a `name`.
+   - **Secret `NPM_TOKEN`.** When the secrets list cannot be read (no repository, `gh` absent or failing), the
+     item is `unknown` with that reason, as today, whatever the npm state; its detail adds the npm state.
+     Otherwise:
+     - *not yet published*: `ready` when it is a repository secret; when it is not, `missing`, saying the first
+       publish needs it. A `missing` item makes the verb exit 1, which PRD D10 asks for: the first publish
+       cannot run without it;
+     - *published*: `ready` when it is not a repository secret, saying the trusted publisher publishes; when it
+       is one, `ready` with a note to revoke the token and delete the secret;
+     - *cannot tell*: today's item (`ready` when present; `unknown`, first publish only, when absent), naming
+       why the registry was not read.
+   - **npm trusted publisher:** `unknown` in every state (it is never read), naming the fields to check. Its
+     detail names, in every state, the two-day window before the release's publish, the direct-publish tick
+     and the two-factor end state. When the package is not yet published it adds that npm takes a trusted
+     publisher only for a published package, so it comes after the first publish; when the state cannot be
+     told, it names why.
+   - `CARGO_REGISTRY_TOKEN` and the other targets are unchanged. A present `NPM_TOKEN` is `ready` whether or
+     not it has expired; `release-check` cannot read a token's expiry.
 
 ### §S5 — Tests
 
 1. **Behaviour** (AC1, AC3, AC4):
-   - **§S1.1's step:** its script is run against three sample projects (a `dev` extra, no `dev` extra, no
-     `pyproject.toml`), with `python -m pip` stubbed so nothing is installed. Each case is checked for the pip
-     arguments it gives, or for no call.
-   - **§S3:** a stub `ssh` on `PATH` covers an alias resolving to `github.com`, one resolving elsewhere, an
-     `ssh` that fails, and no `ssh`.
-   - **§S4.3:** a stub `npm` covers not found, published, failing and absent, each with `NPM_TOKEN` present and
-     absent.
+   - **§S1.1's step.** The test takes the "Install the project" step's `run` lines from the render (through the
+     workflow readers in `tests/_helpers.py`) and runs them with `bash -eo pipefail`, GitHub's default `run`
+     shell, in a temporary sample project. A stub `pip` package (`pip/__main__.py` logging its arguments)
+     sits first on `PYTHONPATH`, so `python -m pip` resolves to it: nothing is installed and nothing reaches
+     the network. Five samples: a `dev` extra, a `[project]` with no `dev` extra, a `pyproject.toml` with no
+     `[project]`, no `pyproject.toml`, and a `pyproject.toml` that does not parse (a nonzero exit and no pip
+     call). Each case asserts the logged arguments, or that nothing was logged. The test starts processes,
+     so its run records its honest tier.
+   - **§S3,** in `test_release_check`'s sandbox, whose `PATH` is one sandbox `bin`. A stub `ssh` goes in with
+     `write_executable` as the stub `gh` does, and is absent by default, so every existing test keeps its
+     results. Cases: an alias resolving to `github.com` (either case), one resolving elsewhere, the
+     scp-like form with no user, an `ssh` that fails, no `ssh`, and a host starting with `-` (never run).
+   - **§S4.3,** with a stub `npm` the same way: not found, published, failing, empty output and absent, each
+     with `NPM_TOKEN` present and absent, and with the secrets list unreadable.
+   - **The subprocess allow-list** (`test_only_git_remote_gh_api_get_and_the_stamp_script_read_are_run`)
+     admits `ssh -G -- <host>` once for an alias and `npm view <name> version` once.
 2. **Data checks of the system's own output are asserted exactly** (PRD D6, 2026-12-08), with the new values:
-   - the rendered `test-python` job's steps;
-   - the scaffolded `[gate] skip`;
-   - `release-check`'s items.
+   - the rendered `test-python` job's steps
+     (`…test_python_sets_up_python_3_14_and_uv_then_runs_unittest_discovery`: five steps, the install step
+     fourth);
+   - the scaffolded `[gate] skip` (`ScaffoldCrucibleTomlTest`'s data assertion);
+   - `release-check`'s items;
+   - Model B's files against the render (`test_model_b_release_files`).
 
-   Model B's own `crucible.toml` is checked for the same list.
+   The checks over Model B's own tracked files — `ModelBCrucibleTomlTest` and `test_ci_workflow`'s `CHECKS`
+   (`STEP_ORDER`, `CONFORMING_CI`, the "four steps" docstring) — are guards over repository artefacts. They are
+   updated in place, the smallest change, and the prune chore decides their fate. The `test-python` samples in
+   `test_rendered_release_workflow` (`SAMPLE_FULL` and its siblings) and `test_release_rehearsal` take the new
+   step. `step_order_faults` joins a run step's lines with " / ", so a `STEP_ORDER` entry is the whole joined
+   script.
 3. **Prose pins on the changed texts are removed, not rewritten** (PRD D6, 2026-12-06), each with a
    `# MIGRATED at CR-MDB-104` note:
-   - the npm order detectors and their samples;
-   - `init`'s npm task pins;
-   - the gate rationale pins (`ci_timeout`, "PR-based") and the `crucible.toml` comment pin.
-
-   The crates detector stays where its text is unchanged. A shared function keeps its crates use and loses
-   its npm use.
+   - `test_rendered_release_workflow`: `npm_token_faults`, `NO_NPM_TOKEN`, `NOT_A_REPOSITORY_SECRET`,
+     `AN_ENVIRONMENT_SECRET`, `SAMPLE_NPM_TASK`, the npm part of
+     `SetupWordingCheckerProofTest.test_the_sample_task_and_header_pass`,
+     `test_npm_token_faults_bite_on_todays_wording`, `test_npm_token_faults_bite_once_per_defect`,
+     `NpmSetupTaskTest.test_the_npm_setup_task_meets_f6` and
+     `RenderedHeaderSetupTest.test_the_npm_setup_item_calls_npm_token_a_repository_secret_in_order`. The new
+     order would fail the shared detector's order check, so its npm use goes. `first_publish_token_faults`,
+     `NO_ORDER`, `CARGO_SECRET_NAME`, `CratesSetupTaskTest` and the crates header check stay, their text
+     unchanged;
+   - `test_init_release_workflow`: `TARGET_NEEDS["npm"]` and its `TARGET_TOKENS` loop;
+   - `test_install_guide`: the pins on `git-workflow`'s npm text — `PI_PACKAGE_RELEASE_STEPS`' "npm publish"
+     unit, read by `test_git_workflow_releases_names_the_pi_package_publish_and_isolated_install` and its
+     proofs, and the `TARGETS_TABLE` npm-row phrases;
+   - `test_crucible_project_config`: the `gate_comment_findings` call inside
+     `ScaffoldCrucibleTomlTest.test_every_shape_writes_one_root_crucible_toml_declaring_the_gate_skip` (its data
+     assertion stays), `gate_comment_findings` and `test_the_comment_detector_both_ways`;
+   - `test_client_verb_sweep`: `test_s4b_skip_rationale_is_stated_with_the_gate_verb` and
+     `test_s4b_gate_declaration_detectors_both_ways`. These would still pass on §S2's texts; they go by D6's
+     rule, not because the change breaks them. `test_s4b_gate_run_is_shown_without_skip_on_every_gate_surface`
+     and `test_s4b_no_gate_surface_says_the_gate_needs_skip` stay.
 4. **No new test module** unless `AGENTS.md`'s module count changes with it. Helpers go in `tests/_helpers.py`.
 
 ## Acceptance criteria
 
 - **AC1 (§S1):** the rendered `test-python` job installs the project as §S1.1 says, proved by running its script
-  against the three sample projects. Model B's `release.yml` equals a fresh render.
+  against the five sample projects. Model B's `release.yml` equals a fresh render, and the suite passes with
+  Model B installed `-e .` (the pre-merge gate's extra run).
 - **AC2 (§S2):** `init` writes `skip = ["push", "pr", "ci"]`, and Model B's `crucible.toml` declares the same.
   The comments and §S2.3's texts give the reasons (reviewed, not tested).
 - **AC3 (§S3):** `release-check` reads GitHub for an origin on an SSH alias that resolves to `github.com`, and
-  otherwise reports `unknown` with the host named.
-- **AC4 (§S4.3):** `release-check`'s `NPM_TOKEN` and npm trusted-publisher items follow whether the package is
-  published, as §S4.3 says.
-- **AC5 (§S4.1–§S4.2):** every text in §S4.2 gives the order of §S4.1 (reviewed, not tested).
+  otherwise reports `unknown` with the host named. A host starting with `-` never reaches `ssh`.
+- **AC4 (§S4.3):** `release-check`'s `NPM_TOKEN` and npm trusted-publisher items follow the npm state and the
+  secrets list as §S4.3 says. A not-yet-published package with no `NPM_TOKEN` makes the verb exit 1.
+- **AC5 (§S4.1–§S4.2):** every text in §S4.2 gives the order of §S4.1, and the texts on what `release-check`
+  reads name `ssh` and `npm` (reviewed, not tested).
 - **AC6 (§S5):**
   - The pins of §S5.3 are removed with their notes.
   - The data checks are exact with the new values.
@@ -212,6 +280,12 @@ SoL-Pi released 0.1.0 on 2026-11-11 under Model B's generated workflow and gate.
   no `npm stage publish`.
 - **The crates order**, which has no such window.
 - **CR-MDB-114's hermetic test steps.**
+- **A list of non-GitHub hosts** that skip `ssh -G`.
 - **Telling SoL-Pi at merge.** By PRD D6's 2026-12-07 amendment, SoL-Pi hears of this CR in release 1.0.0's notice.
-  The notice says to re-render the workflow and `crucible.toml` and drop the hand edits. It also says that
-  `tests/release-workflow.test.ts` asserts the header's npm wording, which changes with the re-render.
+  The notice is scoped, since SoL-Pi's `test-python` job carries other hand edits (CR-SLP-007's `setup-bun`,
+  `bun install --frozen-lockfile`, `setup-node` and the suite step's `PI_BIN`) that a re-render would lose:
+  - its `b5d9a3c` install step ("Install the project with its dev extra") is replaced by the rendered
+    "Install the project";
+  - its `crucible.toml`'s `[gate] skip` moves to the three steps;
+  - the npm header wording changes, which its `tests/release-workflow.test.ts` reads;
+  - its other hand edits stay.
