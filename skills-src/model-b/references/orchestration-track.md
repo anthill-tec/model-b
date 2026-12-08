@@ -30,7 +30,6 @@ Worker-orchestrator-only rules. Read COMMON + TRACK. (Coordinator rules → MAIN
 - Do NOT auto-start the worktree and dispatch off your own bat.
 - **Raise your trigger decision and pre-review findings to Mainline** — a Track raises its trigger decision and its spec pre-review findings to Mainline, which records the decision on the spec and folds the findings into it on develop; you never edit develop yourself.
 - Setup ordering: spec → gap-analysis → pre-review (when a trigger applies) → present + get approval → `plan-file` → THEN `worktree-flow start` + dispatch. The plan must be on the board before claiming the lane — its cycles are the resume spine; there is no separate todo list.
-- Design-first cycle ordering: implementation cycles before chores within the plan.
 
 ## Raise every approval/request to Mainline — NEVER the user
 - A track's SOLE contact is Mainline. Send a `--kind request` (`sandesh send`) for every question / blocker / approval / go-ahead; Mainline disposes or escalates and relays back.
@@ -57,7 +56,7 @@ Worker-orchestrator-only rules. Read COMMON + TRACK. (Coordinator rules → MAIN
 - The ack routes to MAINLINE (your sole contact) — to the user only if `/shutdown` was typed on your own session.
 
 ## Cull / re-layer execution checklist (COMMON rules a track most often runs)
-- Meta-test path-string audit before any test-file delete/move (`[[test]]` entries, allowlists, structure-gates, `include_str!` gates); DELETE the file — never leave a 0-test tombstone.
+- This checklist covers a production cull or re-layer, which is a CR. A cull of tests is a chore Mainline runs (`orchestration-common` § Chores), never a Track's.
 - A phase is accepted from the agent's report, its ingested run and its commit range (`<base>..<head>`) — agents commit the code they write; nothing is re-run between phases.
 - A defect → dispatch a fix-agent, never self-edit.
 - Gate re-homed test modules plain `#[cfg(test)]` (avoid the over-gate → the gate's `lint` stage trap, `lint-gate-abort`, clippy by default for rust); budget a lint-stage fix cycle.

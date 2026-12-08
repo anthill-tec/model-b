@@ -77,6 +77,9 @@ the client's verbs.
 - Spec pre-review: `CR-<ACRONYM>-NNN-SPEC-REVIEW`, the acronym from the nearest
   registry. A VERIFY agent reviewing a drafted spec before approval registers
   as `--role report` with no cycle — none exists before `plan-file`.
+- Chore agent: `chore-<YYYYMMDD>-<slug>-<ROLE>`, ROLE naming the agent type.
+  An agent doing a chore registers as `--role report` with no cycle — a chore
+  has none.
 - Role and identity are SEPARATE axes. The role is DECLARED at registration,
   via `--role`, from the case-exact enumeration above; the agentId is
   FREE-FORM, assigned by the dispatcher and never minted by the agent. The
@@ -371,6 +374,9 @@ carries it to you.
   - Its spec pre-review (design phase, before `plan-file`) is also a VERIFY-agent
     duty when the CR meets a trigger (`gap-analysis` Rule 21), with no runs and no ingest: it registers `report`, reads, reports
     findings, unregisters.
+- **Chore agent** — a `report` actor bound to no cycle, under its
+  `chore-<YYYYMMDD>-<slug>-<ROLE>` id: registers, runs its tests through the
+  client, which ingests them under that id, and unregisters last.
 - **ORCHESTRATOR** — runs the pre-merge gate itself: `regression` (with
   coverage) PLUS the e2e suite, under its OWN identity, in the plan's last cycle,
   bound with `--cycle` — then the user-gated merge. (sub-agent procedure —

@@ -24,6 +24,7 @@ Ontology (LOCKED): Model B's `docs/research/DN-model-b-language.md` (a frozen im
 | **ORCHESTRATOR** (track) | one lane's CR queue | files/drives the cycle plan; activates + confirms cycles; closes the CR on merge; verifies agents deliver accurately |
 | **RED / GREEN / VERIFY / FIX** (phase agents) | one phase of one cycle | execute and report: test runs, compile failures, heartbeats, register/unregister |
 | **Spec pre-review** (a VERIFY agent, design phase) | one drafted spec, before approval, when a trigger applies (`gap-analysis` Rule 21) | reviews and reports findings — a `report` actor on the board, outside any cycle; no runs, no ingest |
+| **Chore agent** (a red or verify agent under a chore brief) | one chore on develop, outside any CR | a `report` actor with no cycle, id `chore-<YYYYMMDD>-<slug>-<ROLE>`; runs its tests through the client, which ingests them |
 
 **The orchestrator's id is the project's `$WORKFLOW_ORCHESTRATOR`** (naming registry, no other renderings may be minted):
 - Solo (single-orchestrator, the default) and the multi-track mainline: the value the project's `.env` holds.

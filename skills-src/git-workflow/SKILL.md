@@ -9,7 +9,9 @@ Single home for git conventions (absorbed the former `memory` twins for git work
 
 ## Branch Rules
 
-- **NEVER commit directly to `develop`, `main`, or `master`** — always use a feature branch
+- **NEVER commit directly to `main` or `master`.**
+- **Commit on develop only a chore, or a doc that is not an in-flight CR's own spec.**
+- **Every change to what the project ships goes on the branch git flow creates for it:** a feature branch, or the release or hotfix branch.
 - Feature branches: `feature/cr-cf-XXX` (created before you start); `git flow feature start <name>` creates from develop, `git flow feature finish` merges back
 - Dispatched agents: the branch is already created for you — just work on it
 - Hotfixes: `git flow hotfix start X.Y.Z` (from master) → `git flow hotfix finish X.Y.Z` (merges to master AND develop, tags master). A hotfix starts from main's state; if the fix needs develop-only commits, cut a release branch off develop instead — and abandon a mis-cut hotfix branch with `git branch -D`, never `git flow hotfix finish`.
@@ -17,7 +19,7 @@ Single home for git conventions (absorbed the former `memory` twins for git work
 ### Branch protection
 
 - **master/main (production):** no direct commits; only receives merges via `git flow release finish`; the ONLY branch to build/install release artifacts from; always tagged
-- **develop:** active development; feature branches merge here; never build release artifacts from here; documentation updates land here
+- **develop:** active development; feature branches merge here; never build release artifacts from here; documentation updates land here; chores land here
 - **release/X.Y.Z:** temporary; version bumps and final testing happen here; deleted by `git flow release finish`
 
 ## Commit Conventions
@@ -29,12 +31,15 @@ Single home for git conventions (absorbed the former `memory` twins for git work
 | `fix:` | Bug fix |
 | `refactor:` | Code restructuring (no behavior change) |
 | `docs:` | Documentation only |
-| `chore:`/`build:` | Version bumps, config, tooling |
+| `build:` | Version bumps on the release branch (release work: neither a chore nor a CR) |
+| `test(chore):`, `docs(chore):`, `chore(…):` | A chore on develop: the kind as the type, `chore` as the scope, no CR id |
 
 ### Commit Message Format
 ```
-<prefix>: CR-CF-XXX <short description>
+<type>(<scope>): <CR id> <description>
 ```
+
+The CR id is present for CR work.
 
 Example:
 ```
@@ -207,7 +212,7 @@ The packaging entries, per stack:
 git flow release start X.X.X
 
 # 2. Update version in pom.xml, commit to the release branch
-git add pom.xml && git commit -m "chore: bump version to X.X.X"
+git add pom.xml && git commit -m "build: bump version to X.X.X"
 
 # 3. TDD RED — write failing test first, commit
 # 4. TDD GREEN — implement, tests pass, remove unused imports, tests AGAIN, commit
