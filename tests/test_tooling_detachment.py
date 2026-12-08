@@ -115,6 +115,7 @@ with the find_spec skip; the built-wheel check imports `build_wheel` from
 """
 
 import ast
+import json
 import os
 import re
 import shutil
@@ -938,14 +939,35 @@ class DetachmentS6Test(unittest.TestCase):
                     f"§S6/AC4: {resolved_file} was resolved from outside the "
                     f"relocated bundle {tools}.",
                 )
+            # MIGRATED at CR-MDB-104: an editable install (`pip install -e .`,
+            # which §S1's release workflow now runs before the suite) puts the
+            # repository on every interpreter's sys.path through its .pth
+            # file. The guard's intent is that the relocated tooling inserts
+            # no home-anchored or repository path ITSELF, so the repo path
+            # counts only beyond the bare interpreter's own sys.path, taken
+            # with the same interpreter, env and cwd. A `~/.claude` entry
+            # always leaks.
+            baseline_run = _run(
+                [sys.executable, "-c",
+                 "import json,sys; print(json.dumps(sys.path))"],
+                env=env, cwd=str(neutral_cwd),
+            )
+            self.assertEqual(
+                0, baseline_run.returncode,
+                f"§S6/AC4: the interpreter's baseline sys.path could not be "
+                f"read: {baseline_run.stderr.strip()[:400]}",
+            )
+            baseline = set(json.loads(baseline_run.stdout))
             leaked = [
                 entry for entry in path_entries
-                if ".claude" in entry or entry == str(REPO_ROOT)
+                if ".claude" in entry
+                or (entry == str(REPO_ROOT) and entry not in baseline)
             ]
             self.assertEqual(
                 [], leaked,
                 f"§S6/AC4: the child's sys.path must carry no `~/.claude` "
-                f"entry and no repo path; leaked {leaked}.",
+                f"entry and no repo path beyond the interpreter's own; "
+                f"leaked {leaked}.",
             )
         finally:
             shutil.rmtree(sandbox, ignore_errors=True)
