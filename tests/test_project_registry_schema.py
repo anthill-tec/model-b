@@ -70,11 +70,13 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_PATH = REPO_ROOT / "modelb_axi" / "project_schema.toml"
 SCHEMA_WHEEL_MEMBER = "modelb_axi/project_schema.toml"
 
-#: The keys the schema declares — exactly these: §S1's eight, plus CR-MDB-045
+#: The keys the schema declares — every one of these: §S1's eight, plus CR-MDB-045
 #: §S4's lean-ctx ``KNOWLEDGE_CATEGORY`` (MIGRATED at CR-MDB-045 C2 RED), plus
 #: CR-MDB-047 §S2's ``SANDESH_ADDRESS`` (MIGRATED at CR-MDB-047 C1 RED), plus
 #: CR-MDB-068 §S1's ``RELEASE_TARGETS`` (MIGRATED at CR-MDB-068 C1 RED (§S1)).
 # MIGRATED at CR-MDB-118 (§S1.1): WORKFLOW_ORCHESTRATOR takes ORCHESTRATOR_LABEL's place.
+# MIGRATED at CR-MDB-118 (VERIFY F2, PRD D6 2026-12-06): no test asserts it as the exact key
+# set; each checks these keys present and the retired ORCHESTRATOR_LABEL absent.
 SCHEMA_KEYS = frozenset({
     "PROJECT_NAME", "PROJECT_TOKEN", "PROJECT_ACRONYM", "WORKFLOW_ORCHESTRATOR",
     "REPO_OWNER", "PROJECT_STACKS", "CRUCIBLE_PROJECT_KEY", "SANDESH_PROJECT",
@@ -553,16 +555,20 @@ class ProjectSchemaAssetTest(unittest.TestCase):
         )
         return _schema_table()[1]
 
-    def test_schema_declares_exactly_the_registry_keys(self):
+    def test_schema_declares_every_registry_key(self):
         # MIGRATED PIN (CR-MDB-045 C2 RED): was ..._exactly_the_eight_registry_keys.
+        # MIGRATED at CR-MDB-118 (VERIFY F2, PRD D6 2026-12-06; was
+        # test_schema_declares_exactly_the_registry_keys): presence and absence, never the
+        # exact key set.
         names = [str(e.get("name")) for e in self._entries()]
         self.assertEqual(
             len(names), len(set(names)), f"§S1: a key is declared twice: {names}")
         self.assertEqual(
-            set(names), SCHEMA_KEYS,
-            f"§S1/AC + CR-MDB-045 §S4: exactly these keys; extra {sorted(set(names) - SCHEMA_KEYS)}, "
-            f"missing {sorted(SCHEMA_KEYS - set(names))}",
+            sorted(SCHEMA_KEYS - set(names)), [],
+            "§S1/AC + CR-MDB-045 §S4: every registry key is declared",
         )
+        self.assertNotIn(RETIRED_ORCHESTRATOR_KEY, names,
+                         "CR-MDB-118 §S1.1: WORKFLOW_ORCHESTRATOR replaces ORCHESTRATOR_LABEL")
 
     def test_every_entry_carries_every_s1_field_with_a_legal_value(self):
         for entry in self._entries():
@@ -749,7 +755,11 @@ class ProjectSchemaWheelTest(unittest.TestCase):
                 shipped = tomllib.loads(archive.read(SCHEMA_WHEEL_MEMBER).decode("utf-8"))
         tables = [v for v in shipped.values() if isinstance(v, list)]
         self.assertEqual(len(tables), 1)
-        self.assertEqual({e.get("name") for e in tables[0]}, SCHEMA_KEYS)
+        # MIGRATED at CR-MDB-118 (VERIFY F2, PRD D6 2026-12-06): presence and absence, never
+        # the exact key set.
+        shipped_names = {e.get("name") for e in tables[0]}
+        self.assertEqual(sorted(SCHEMA_KEYS - shipped_names), [])
+        self.assertNotIn(RETIRED_ORCHESTRATOR_KEY, shipped_names)
 
 
 # ------------------------------------------------------------------ §S2 CLI ----
@@ -1537,7 +1547,11 @@ class StrictSchemaLoadTest(unittest.TestCase):
             self.assertIn(word, message, f"the refusal names {word!r}; got {message!r}")
 
     def test_the_packaged_schema_loads(self):
-        self.assertEqual({e["name"] for e in scaffold.load_schema(SCHEMA_PATH)}, SCHEMA_KEYS)
+        # MIGRATED at CR-MDB-118 (VERIFY F2, PRD D6 2026-12-06): presence and absence, never
+        # the exact key set.
+        names = {e["name"] for e in scaffold.load_schema(SCHEMA_PATH)}
+        self.assertEqual(sorted(SCHEMA_KEYS - names), [])
+        self.assertNotIn(RETIRED_ORCHESTRATOR_KEY, names)
 
     def test_an_entry_without_a_description_is_refused(self):
         fields = dict(_GOOD_ASK)
