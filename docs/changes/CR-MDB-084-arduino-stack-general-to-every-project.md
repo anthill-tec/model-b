@@ -159,7 +159,9 @@ workflow's version sources are pypi, npm, crates and maven only.
 
 1. Its version source is the one line of `<file>` (relative to the repository root) matching
    `#define <MACRO> "X…"`: optional leading blanks, optional blanks after `#`, one or more blanks between the
-   parts, an optional trailing `//` or `/* … */` comment, LF or CRLF. The version is the quoted text.
+   parts, any run of trailing `/* … */` comments optionally ending in one `//` comment, LF or CRLF. A leading
+   UTF-8 byte-order mark is ignored (nothing is ever written back). The version is the quoted text (VERIFY F3, F4,
+   2026-12-08).
 2. **Refusals**, each one stderr line naming the file, exit 1, nothing written:
    - a malformed arduino target (`arduino:<file>` with no macro, an empty file, a macro that is not a C
      identifier): the existing `target … is not <forms>` line, the forms naming `arduino:<file>:<MACRO>`. The
@@ -184,7 +186,7 @@ workflow's version sources are pypi, npm, crates and maven only.
    (`./fw/v.h` → `fw/v.h`). It refuses, naming the bad part:
    - `arduino` alone or `arduino:<file>` (no macro);
    - a `<file>` breaking the existing dir rules (characters outside `[A-Za-z0-9._/-]`, absolute, `..`, blank),
-     or naming no file (`.`, or ending in `/`);
+     or naming no file (`.`, ending in `/`, or a last part of `.` such as `fw/.`);
    - a `<MACRO>` that is not a C identifier (`[A-Za-z_][A-Za-z0-9_]*`).
    A project has at most one arduino source: a second is refused by the existing "names the release target
    arduino twice" check. The `init` validation (`release_targets_csv`) and every verb taking `RELEASE_TARGETS`
