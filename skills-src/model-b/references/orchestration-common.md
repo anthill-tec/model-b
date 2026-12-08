@@ -211,6 +211,7 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 **When and where a chore runs.**
 
 - In the main tree with develop checked out, never in a CR's worktree or on its feature branch. With a CR in flight, it runs between that CR's agent dispatches, never while an agent works in the tree.
+- With a CR's worktree entered, the orchestrator exits it (`modelb_worktree_exit`) before the chore and enters it again (`modelb_worktree_enter`, the same path) after the chore, never writing through the write escape hatch (`ALLOW_WRITE_OUTSIDE_WORKTREE`).
 - In multi mode, Mainline does the chore; a Track that needs one sends Mainline a request.
 
 **How a chore runs on the board.**
