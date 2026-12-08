@@ -58,10 +58,10 @@ skills carry the older definition only in part, and one rule contradicts it.
 7. **After the agent:** the orchestrator re-runs the affected tiers (the full regression for a large change),
    pushes once no CI run is in progress, watches CI, and cleans the chore's scratch and `test-reports/<agent>`;
    no VERIFY, gate or `cr-close` unless the user asks for a review of a large cull.
-8. **Test refactors, by context:** a standalone refactor of existing tests is a chore; inside a CR's plan it
-   is CR-MDB-109's refactor cycle without RED, on the user's grant.
+8. **Test refactors, by context:** a standalone refactor of existing tests is a chore, run by the red agent in
+   its refactor mode (CR-MDB-109 §S1.8, which also states the refactor cycle inside a CR's plan).
 9. **The contradiction removed:** `orchestration-common`'s "Never skip RED — even for chores/lint" is reworded:
-   RED binds every CR cycle, and a chore has none.
+   RED binds every CR cycle, and a chore has none. (The line's refactor half is CR-MDB-109 §S3.1's.)
 10. **The guards move with the text,** each named at gap analysis; the generated definitions are re-rendered.
 11. **Moved to CR-MDB-109** (user, 2026-12-08, at CR-MDB-109's gap analysis): "tests test features, never
     guard" (#1839 §7) is stated once in the templates by CR-MDB-109 §S1.4, with B8 as its instance. Items 12 and
