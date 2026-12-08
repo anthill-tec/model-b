@@ -1591,7 +1591,7 @@ def release_setup_tasks(stacks: list[str], targets: list[str]) -> list[str]:
     tasks.append(_RELEASE_PAT_TASK)
     for target in targets:
         name = target.partition(":")[0]
-        if name != "arduino":
+        if name not in workflows._UNPUBLISHED:
             tasks.append(_RELEASE_TARGET_TASKS[name])
     return tasks
 

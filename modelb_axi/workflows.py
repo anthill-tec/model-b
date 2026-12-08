@@ -97,13 +97,14 @@ def parse_target(item: str) -> tuple[str, str]:
 
     ``arduino:<file>:<MACRO>`` returns ``("arduino", "<file>:<MACRO>")``, the file normalised as
     a dir is, and is refused with no macro, a file breaking the dir rules or naming no file
-    (``.``, or ending in ``/``), or a macro that is not a C identifier (CR-MDB-084 §S6.2)."""
+    (``.``, ending in ``/``, or a last part of ``.`` such as ``fw/.``), or a macro that is not a
+    C identifier (CR-MDB-084 §S6.2)."""
     name, sep, raw = item.partition(":")
     if name not in RELEASE_TARGETS:
         raise ValueError(f"names an unknown release target {name!r}; "
                          f"supported: {', '.join(RELEASE_TARGETS)}")
     if name == "arduino":
-        return name, _arduino_source(raw if sep else None)
+        return name, _arduino_target(raw if sep else None)
     if not sep:
         return name, "."
     if name not in _VERSIONED:
@@ -111,7 +112,7 @@ def parse_target(item: str) -> tuple[str, str]:
     return name, _target_dir(name, raw, "dir")
 
 
-def _arduino_source(raw: str | None) -> str:
+def _arduino_target(raw: str | None) -> str:
     """``<normalised file>:<MACRO>`` of an ``arduino`` target's ``<file>:<MACRO>``; raises
     ``ValueError`` naming the bad part (CR-MDB-084 §S6.2)."""
     if raw is None or ":" not in raw:
@@ -125,7 +126,7 @@ def _arduino_source(raw: str | None) -> str:
         raise ValueError(f"gives arduino the macro {macro!r}, which is not a C identifier "
                          "([A-Za-z_][A-Za-z0-9_]*)")
     file = _target_dir("arduino", header, "file")
-    if file == "." or header.strip().endswith("/"):
+    if header.strip().rpartition("/")[2] in ("", "."):
         raise ValueError(f"gives arduino the file {header.strip()!r}, which names no file")
     return f"{file}:{macro}"
 

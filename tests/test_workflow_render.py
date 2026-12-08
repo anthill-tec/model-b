@@ -439,6 +439,8 @@ ARDUINO_REFUSED = (
     ("arduino::FW_VERSION", "arduino"),
     ("arduino:.:FW_VERSION", "arduino"),
     ("arduino:fw/:FW_VERSION", "fw/"),
+    ("arduino:fw/.:M", "fw/."),
+    ("arduino:fw/src/./.:FW_VERSION", "fw/src/./."),
     ("arduino:fw/version:1FW", "1FW"),
     ("arduino:fw/v.h:FW-VERSION", "FW-VERSION"),
     ("arduino:fw/v.h:FW.VERSION", "FW.VERSION"),
