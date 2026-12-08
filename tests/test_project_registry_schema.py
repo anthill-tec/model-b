@@ -1073,6 +1073,8 @@ class _Shared:
                 "docs/changes/.gitkeep", ".envrc", "crucible.toml",
                 # MIGRATED at CR-MDB-058 C3 RED (§S5): one `CHANGELOG.md`, at the root only.
                 "CHANGELOG.md",
+                # MIGRATED at CR-MDB-103 (§S2.2): the project's one general-purpose definition.
+                ".pi/agents/general-purpose.md",
             }
             # MIGRATED at CR-MDB-068 C2 RED (§S5): the reference now holds the three release files
             # (`.github/workflows/release.yml` and its two scripts), at the root only.

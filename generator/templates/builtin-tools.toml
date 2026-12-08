@@ -148,3 +148,11 @@ builtin = '''Tools: **read** (a line range, or a file you'll `edit`), **grep**, 
 [[passage]]
 lean = '''read the module under test + its header (`ctx_read mode:"signatures"`).'''
 builtin = '''read the module under test + its header (`grep` its declarations, then `read` that range).'''
+
+# --- The general-purpose definition (general-purpose.tmpl). --------------------
+
+[[passage]]
+lean = '''**Inside the project.** Read with `ctx_read` (`lines:N-M` for a range) and search with `ctx_grep`, `ctx_find`
+and `ctx_ls`; run commands with `ctx_shell`.'''
+builtin = '''**Inside the project.** Read with `read` (an offset and a limit for a range) and search with `grep`, `find`
+and `ls`; run commands with `bash`.'''

@@ -806,7 +806,9 @@ def _retired_skill_mentions(text: str) -> list[str]:
 
 def _rendered_definitions() -> list[Path]:
     """Every rendered definition in both directories \u00a7S9 AC2 names."""
-    return sorted(AGENTS_DIR.glob("*-agent.md")) + sorted(PI_AGENTS_DIR.glob("*.md"))
+    # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents (*-agent.md) in
+    # .pi/agents too; general-purpose.md is the GeneralPurpose* classes'.
+    return sorted(AGENTS_DIR.glob("*-agent.md")) + sorted(PI_AGENTS_DIR.glob("*-agent.md"))
 
 #: A skill named in prose: "the `<name>` skill".
 _PROSE_SKILL_RE = re.compile(r"`([a-z0-9][a-z0-9-]*)` skill\b")
@@ -890,7 +892,9 @@ class ShippedSkillsOnlyS9Test(unittest.TestCase):
             )
             for stack in REPO_PROJECT_STACKS for role in ROLES
         }
-        actual = {p.name: _read(p) for p in sorted(PI_AGENTS_DIR.glob("*.md"))}
+        # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents (*-agent.md);
+        # general-purpose.md is RegenerationCleanTest's (a fresh sandboxed render).
+        actual = {p.name: _read(p) for p in sorted(PI_AGENTS_DIR.glob("*-agent.md"))}
         self.assertEqual(sorted(actual), sorted(expected), "\u00a7S9: .pi/agents file set")
         stale = sorted(name for name in expected if actual.get(name) != expected[name])
         self.assertEqual(stale, [], f"\u00a7S9: .pi/agents differs from agents.render(): {stale}")
@@ -1604,7 +1608,9 @@ class InitRendersPiProjectAgentsS6Test(unittest.TestCase):
             f"S6 AC1: {agents_dir} must exist after `init --stacks python` "
             f"with installed harnesses [pi]; init stderr={self._result.stderr!r}",
         )
-        found = sorted(p.name for p in agents_dir.glob("*"))
+        # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents (*-agent.md);
+        # general-purpose.md is GeneralPurposePlacementTest's.
+        found = sorted(p.name for p in agents_dir.glob("*-agent.md"))
         expected = sorted(f"python-{role}-agent.md" for role in ROLES)
         # POSITIVE/EXACT -- exactly these four files, nothing else.
         self.assertEqual(
@@ -1677,7 +1683,9 @@ class InitToleratesStackWithoutAgentTemplateS6Test(unittest.TestCase):
             f"stdout={result.stdout!r} stderr={result.stderr!r}",
         )
         agents_dir = Path(tmp_target) / PI_AGENTS_RELDIR
-        found = sorted(p.name for p in agents_dir.glob("*")) if agents_dir.is_dir() else []
+        # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents (*-agent.md);
+        # general-purpose.md is GeneralPurposePlacementTest's.
+        found = sorted(p.name for p in agents_dir.glob("*-agent.md")) if agents_dir.is_dir() else []
         expected = sorted(f"rust-{role}-agent.md" for role in ROLES)
         # POSITIVE/EXACT -- rust's four files, and nothing named `java-*`.
         self.assertEqual(
@@ -1799,7 +1807,9 @@ class InstalledWheelInitRendersAgentsS6Test(unittest.TestCase):
             f"stderr={init_result.stderr!r}",
         )
         agents_dir = Path(self._tmp_init_target) / PI_AGENTS_RELDIR
-        found = sorted(p.name for p in agents_dir.glob("*")) if agents_dir.is_dir() else []
+        # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents (*-agent.md);
+        # general-purpose.md is GeneralPurposePlacementTest's.
+        found = sorted(p.name for p in agents_dir.glob("*-agent.md")) if agents_dir.is_dir() else []
         expected = sorted(f"python-{role}-agent.md" for role in ROLES)
         self.assertEqual(
             found, expected,
@@ -1896,7 +1906,9 @@ class AgentsCliReRenderS6Test(unittest.TestCase):
             f"stderr={result.stderr!r}",
         )
         agents_dir = self._target / PI_AGENTS_RELDIR
-        found = sorted(p.name for p in agents_dir.glob("*"))
+        # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents (*-agent.md);
+        # general-purpose.md is GeneralPurposePlacementTest's.
+        found = sorted(p.name for p in agents_dir.glob("*-agent.md"))
         expected = sorted(
             f"{stack}-{role}-agent.md" for stack in ("python", "rust") for role in ROLES
         )

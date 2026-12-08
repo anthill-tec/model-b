@@ -1078,8 +1078,10 @@ class AgentsVerbRendersForItsToolsTest(_AgentsCase):
         # `written` gains its path (was: the four definitions only).
         self.assertEqual(
             sorted(axi.get("written", [])),
+            # MIGRATED at CR-MDB-103 (§S2.2): and the general-purpose definition, re-rendered
+            # in its built-in form.
             sorted([*(str(PI_AGENTS_RELDIR / _agent_name(STACK, r)) for r in ROLES),
-                    str(POLICY_REL)]),
+                    str(PI_AGENTS_RELDIR / "general-purpose.md"), str(POLICY_REL)]),
             f"every definition and the policy are re-rendered; stdout={result.stdout!r}")
         self.assert_builtin_form(agents_dir, stacks=(STACK,))
 

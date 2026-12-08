@@ -613,7 +613,9 @@ class AgentsVerbLeanCtxConfigFailurePathsTest(_AgentsVerbConfigCase):
         self.assertIn(_policy.PYTHON_BUNDLE_REL, axi.get("written") or [],
                       "CR-MDB-120 §S2.1: the python report bundle")
         self.assertEqual(sorted(without_project_bundles(axi.get("written") or [])),
-                         sorted((*_policy.AGENT_RELS, _policy.POLICY_REL)),
+                         # MIGRATED at CR-MDB-103 (§S2.2): and the general-purpose definition.
+                         sorted((*_policy.AGENT_RELS, _policy.GENERAL_PURPOSE_REL,
+                                 _policy.POLICY_REL)),
                          "§S3: written lists the agent files and the policy")
         self.assertTrue(self.config.is_dir(), "the directory is left as it was")
 

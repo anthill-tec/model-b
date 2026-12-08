@@ -25,6 +25,7 @@ import tomllib
 from pathlib import Path
 from string import Template
 
+from modelb_axi import requirements
 from modelb_axi._fsutil import atomic_write
 
 STACKS = ("arduino", "bun", "python", "quarkus", "rust")
@@ -66,6 +67,9 @@ PI_TOOL_NAMES = {
 BUILTIN_SHELL = "bash"
 BUILTIN_PASSAGES_NAME = "builtin-tools.toml"
 _LEAN_CTX_TOOL_PREFIX = "ctx_"
+#: CR-MDB-103 §S1.4: every tool of the ``lean-ctx`` requirement row, which
+#: the built-in form drops (``lean_ctx`` included), read from the row.
+_LEAN_CTX_ROW_TOOLS = frozenset(requirements.requirement("lean-ctx")["tools"])
 _LEAN_CTX_MENTION_RE = re.compile(r"ctx_|(?i:lean[-_]ctx)")
 
 SKILLS_LINE_PREFIX = "Load these skills first:"
@@ -146,15 +150,16 @@ def load_builtin_passages(templates_dir: Path) -> list[tuple[str, str]]:
 
 def builtin_form(defn: dict, passages: list[tuple[str, str]]) -> dict:
     """``defn`` for Pi's built-in tools (CR-MDB-045 §S8): ``ctx_shell``
-    becomes :data:`BUILTIN_SHELL` in place, every other ``ctx_*`` tool is
-    dropped, and each passage's lean-ctx text is replaced in the body.
+    becomes :data:`BUILTIN_SHELL` in place, every other tool of the
+    ``lean-ctx`` requirement row (``lean_ctx`` and the ``ctx_*`` tools) is
+    dropped (CR-MDB-103 §S1.4), and each passage's lean-ctx text is replaced in the body.
     Raises :class:`AgentRenderError` naming the lines when the result still
     names lean-ctx — a passage missing from ``builtin-tools.toml``."""
     tools: list[str] = []
     for tool in defn["tools"]:
         if tool == "ctx_shell":
             tool = BUILTIN_SHELL
-        elif tool.startswith(_LEAN_CTX_TOOL_PREFIX):
+        elif tool in _LEAN_CTX_ROW_TOOLS or tool.startswith(_LEAN_CTX_TOOL_PREFIX):
             continue
         if tool not in tools:
             tools.append(tool)
@@ -192,15 +197,17 @@ def _emit_pi(defn: dict, drops: list[dict] | None = None) -> str:
     """Serialise a neutral definition as a Pi (``@gotgenes/pi-subagents``) file.
 
     Frontmatter carries only what the reader reads (§S3): ``name``,
-    ``description``, ``tools`` (one comma-separated string), ``thinking``,
-    ``permission`` (§S4: ``allow`` for exactly the emitted tools, then
-    ``deny`` for the definition's optional ``deny`` intents), and ``model``
-    only when the definition sets one. Skills become one body line.
+    ``description``, ``tools`` (one comma-separated string), ``thinking``
+    only when the definition has one (CR-MDB-103 §S1.1), ``permission``
+    (§S4: ``allow`` for exactly the emitted tools, then ``deny`` for the
+    definition's optional ``deny`` intents), and ``model`` only when the
+    definition sets one. Skills (absent read as none) become one body line.
     Dropped tool intents are appended to ``drops`` (when given), each tagged
     with the definition name.
     """
-    tools, dropped = translate_tools(defn["tools"], PI_TOOL_NAMES)
-    denied, dropped_denies = translate_tools(defn.get("deny", []), PI_TOOL_NAMES)
+    table = _pi_tool_names()
+    tools, dropped = translate_tools(defn["tools"], table)
+    denied, dropped_denies = translate_tools(defn.get("deny", []), table)
     if drops is not None:
         drops.extend({"name": defn["name"], **d} for d in dropped + dropped_denies)
     lines = [
@@ -208,15 +215,18 @@ def _emit_pi(defn: dict, drops: list[dict] | None = None) -> str:
         f"name: {defn['name']}",
         f"description: {defn['description']}",
         f"tools: {', '.join(tools)}",
-        f"thinking: {defn['thinking']}",
+    ]
+    if defn.get("thinking"):
+        lines.append(f"thinking: {defn['thinking']}")
+    lines.extend([
         "permission:",
         *(f"  {tool}: allow" for tool in tools),
         *(f"  {tool}: deny" for tool in denied if tool not in tools),
-    ]
+    ])
     if defn.get("model"):
         lines.append(f"model: {defn['model']}")
     lines.extend(["---", ""])
-    if defn["skills"]:
+    if defn.get("skills"):
         lines.extend([f"{SKILLS_LINE_PREFIX} {', '.join(defn['skills'])}.", ""])
     return "\n".join(lines) + "\n" + defn["body"]
 
@@ -246,6 +256,100 @@ def render(
         defn = builtin_form(defn, passages)
     emitted = EMITTERS[harness](defn, drops)
     return with_marker(emitted)
+
+
+# CR-MDB-103 §S1 — the general-purpose definition: one per project, whatever
+# its stacks, overriding pi-subagents' built-in ``general-purpose`` type.
+GENERAL_PURPOSE_NAME = "general-purpose"
+GENERAL_PURPOSE_TEMPLATE = "general-purpose.tmpl"
+#: §S1.2: the requirement rows whose tools the definition lists, in order;
+#: §S1.5: a verdict recorded absent leaves a capability row's tools out.
+_GENERAL_PURPOSE_ROWS: tuple[str, ...] = ("lean-ctx",)
+_GENERAL_PURPOSE_CAPABILITIES: tuple[str, ...] = (
+    "code-intelligence", "web-search", "processes",
+)
+#: §S1.2: pi-lens's situational tools, left out beside the policy's ask-set.
+_GENERAL_PURPOSE_SITUATIONAL: frozenset[str] = frozenset(
+    {"ast_grep_search", "ast_grep_outline", "pi_lens_activate_tools"})
+#: §S1.2: Pi's UI tool, listed always (no requirement row supplies it).
+_GENERAL_PURPOSE_UI_TOOL = "todo"
+#: The verdict that drops a capability's tools: ``scaffold.TOOL_ABSENT``'s
+#: value (§S1.5). Any other state, or none, keeps them.
+_VERDICT_ABSENT = "absent"
+
+
+def _general_purpose_tools(absent: frozenset[str] = frozenset()) -> list[str]:
+    """The general-purpose definition's tools in the lean-ctx form (§S1.2):
+    the built-in file tools, the ``lean-ctx`` row, SoL-Pi's tools, ``todo``,
+    then each capability row not in ``absent`` — ``code-intelligence`` less
+    the policy's ask-set and the situational tools. Read from the rows and
+    the policy's tuples at call time, never restated."""
+    # Imported here: permission_policy imports this module at load time.
+    from modelb_axi import permission_policy
+    excluded = set(permission_policy.ASK_TOOLS) | _GENERAL_PURPOSE_SITUATIONAL
+    names = [*permission_policy.BUILTIN_FILE_TOOLS]
+    for rid in _GENERAL_PURPOSE_ROWS:
+        names.extend(requirements.requirement(rid)["tools"])
+    names.extend([*permission_policy.SOL_PI_TOOLS, _GENERAL_PURPOSE_UI_TOOL])
+    for rid in _GENERAL_PURPOSE_CAPABILITIES:
+        if rid not in absent:
+            names.extend(t for t in requirements.requirement(rid)["tools"]
+                         if t not in excluded)
+    return list(dict.fromkeys(names))
+
+
+def _pi_tool_names() -> dict[str, str]:
+    """:data:`PI_TOOL_NAMES` plus an identity entry for each name the
+    general-purpose definition lists (CR-MDB-103 §S1.3), derived from the
+    requirement rows and the policy's fixed tuples. Built at call time, as
+    the policy module cannot be read while this one loads."""
+    return {**PI_TOOL_NAMES, **{name: name for name in _general_purpose_tools()}}
+
+
+def _load_general_purpose_template(templates_dir: Path) -> tuple[str, str]:
+    """``(description, body)`` from ``<templates_dir>/general-purpose.tmpl``:
+    a ``description:`` frontmatter line, then the body. Raises
+    :class:`AgentRenderError` when the file is missing, unreadable or
+    malformed."""
+    path = templates_dir / GENERAL_PURPOSE_TEMPLATE
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, ValueError) as exc:
+        raise AgentRenderError(
+            f"the {GENERAL_PURPOSE_NAME} template {path} cannot be read: "
+            f"{type(exc).__name__}: {exc}") from exc
+    head, sep, body = text.removeprefix("---\n").partition("\n---\n")
+    fields = dict(line.split(": ", 1) for line in head.splitlines() if ": " in line)
+    if not text.startswith("---\n") or not sep or not fields.get("description"):
+        raise AgentRenderError(
+            f"the {GENERAL_PURPOSE_NAME} template {path} has no frontmatter "
+            "with a description")
+    return fields["description"].strip(), body.strip("\n") + "\n"
+
+
+def render_general_purpose(harness: str, templates_dir: Path, *, lean_ctx: bool,
+                           tools: dict) -> str:
+    """The project's ``general-purpose`` definition for ``harness``
+    (CR-MDB-103 §S2.1), stamped with the §S6 marker: the lean-ctx form, or
+    with ``lean_ctx`` false the built-in form (§S1.4). ``tools`` is the
+    recorded verdict map (``scaffold.read_tool_verdicts``); a capability
+    recorded absent leaves its tools out, any other state keeps them
+    (§S1.5). Raises :class:`AgentRenderError` when it cannot be rendered."""
+    if harness not in EMITTERS:
+        raise AgentRenderError(
+            f"the {GENERAL_PURPOSE_NAME} definition has no emitter for {harness!r}")
+    description, body = _load_general_purpose_template(templates_dir)
+    absent = frozenset(rid for rid in _GENERAL_PURPOSE_CAPABILITIES
+                       if tools.get(rid) == _VERDICT_ABSENT)
+    defn = {
+        "name": GENERAL_PURPOSE_NAME,
+        "description": description,
+        "body": body,
+        "tools": _general_purpose_tools(absent),
+    }
+    if not lean_ctx:
+        defn = builtin_form(defn, load_builtin_passages(templates_dir))
+    return with_marker(EMITTERS[harness](defn))
 
 def sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -358,8 +462,10 @@ def render_project(
 
     Harnesses without an emitter and stacks without a stack TOML under
     ``stacks_dir`` render nothing (the latter are listed under
-    ``no_definitions``). Only the ``<stack>-<role>-agent.md`` names this
-    render owns are ever read or written — no other file in the directory is
+    ``no_definitions``). ``general-purpose.md`` is placed, by the same
+    rules, when ``rendered`` holds it (CR-MDB-103 §S2.2). Only the
+    ``<stack>-<role>-agent.md`` names and that one this render owns are
+    ever read or written — no other file in the directory is
     touched, and nothing is deleted.
 
     Returns (and fills, per file as it goes, when given) ``report`` with
@@ -389,7 +495,19 @@ def render_project(
                 rel = reldir / f"{stack}-{role}-agent.md"
                 place_owned(project_root / rel, str(rel), rendered[str(rel)],
                             force_managed, report)
+        # CR-MDB-103 §S2.2: the general-purpose definition, once per
+        # project, when the caller rendered it (render_general_purpose).
+        rel = general_purpose_relpath(harness)
+        if str(rel) in rendered:
+            place_owned(project_root / rel, str(rel), rendered[str(rel)],
+                        force_managed, report)
     return report
+
+
+def general_purpose_relpath(harness: str) -> Path:
+    """The general-purpose definition's project-relative path for
+    ``harness`` (CR-MDB-103 §S2.2)."""
+    return PROJECT_AGENT_DIRS[harness] / f"{GENERAL_PURPOSE_NAME}.md"
 
 def place_owned(
     path: Path,

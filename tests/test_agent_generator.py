@@ -365,9 +365,12 @@ class BuildPyIdempotenceS3Test(unittest.TestCase):
         # the Pi package README, rendered from the install guide's marked
         # regions, is a target of every invocation like the codec, so --list
         # also prints pi-package/README.md (spec path, not a build.py name).
+        # MIGRATED at CR-MDB-103 (§S2.4, §S4.3): an unfiltered --list also
+        # names generator/agents/general-purpose.md (20 phase files + 1).
         expected_paths = {
             GENERATOR_AGENTS_DIR / name for name in TARGET_AGENT_NAMES_WITH_RUST
-        } | {build_module.CODEC_TARGET, PI_README_TARGET}
+        } | {build_module.CODEC_TARGET, PI_README_TARGET,
+             GENERATOR_AGENTS_DIR / "general-purpose.md"}
         # POSITIVE/EXACT -- the target list is exactly the 20 small-stack
         # agent files (16 legacy + 4 rust) plus the generated codec.
         self.assertEqual(
@@ -604,9 +607,12 @@ class BespokeUntouchedS4Test(unittest.TestCase):
         # CR-MDB-024 \u00a7S2 AMENDMENT: the generator's declared target set is
         # now TARGET_AGENT_NAMES_WITH_RUST (20) once rust joins it, not the
         # pre-024 TARGET_AGENT_NAMES (16) -- repo-root-relative.
+        # MIGRATED at CR-MDB-103 (§S2.4, §S4.3): an unfiltered build also
+        # writes generator/agents/general-purpose.md.
         self._expected_written = {
             (agents_rel / name).as_posix() for name in TARGET_AGENT_NAMES_WITH_RUST
-        } | {codec_target_rel.as_posix(), PI_README_REL.as_posix()}
+        } | {codec_target_rel.as_posix(), PI_README_REL.as_posix(),
+             (agents_rel / "general-purpose.md").as_posix()}
         # The fixture inputs, so a build's written-file set is the exact
         # difference against the whole isolated tree afterwards.
         self._inputs_before_build = _relative_file_set(self._tmp_repo_root)
@@ -652,10 +658,12 @@ class BespokeUntouchedS4Test(unittest.TestCase):
         # bound -- exactly 22 files land on disk (20 agent defs + 1 codec +
         # the Pi package README, CR-MDB-029 \u00a7S1 migration 21 -> 22),
         # nothing extra silently emitted alongside them.
+        # MIGRATED at CR-MDB-103 (§S2.4, §S4.3): 22 -> 23, the general-purpose
+        # definition beside the 20 phase definitions.
         self.assertEqual(
-            len(written), 22,
-            f"expected exactly 22 written files (20 agent defs + 1 generated "
-            f"codec + pi-package/README.md), got {len(written)}",
+            len(written), 23,
+            f"expected exactly 23 written files (20 agent defs + general-purpose.md "
+            f"+ 1 generated codec + pi-package/README.md), got {len(written)}",
         )
 
     def test_s4_isolated_build_never_writes_a_bespoke_agent_file(self):

@@ -304,7 +304,9 @@ class GeneratorAgentsAssetTest(unittest.TestCase):
                 f"has not been retargeted off Path.home()/'.claude'/'agents' "
                 f"(RED-pinned AC6 contract, see module docstring)"
             )
-        found_names = {p.name for p in GENERATOR_AGENTS_DIR.glob("*.md")}
+        # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents
+        # (*-agent.md); general-purpose.md sits beside them, gated by --check.
+        found_names = {p.name for p in GENERATOR_AGENTS_DIR.glob("*-agent.md")}
         expected_names = {f"{stack}-{role}-agent.md" for stack in STACKS for role in ROLES}
         # POSITIVE/EXACT -- exactly the 20 generated stack files, none missing,
         # none extra.
@@ -396,7 +398,10 @@ class BuildPyCliRetargetTest(unittest.TestCase):
         expected_paths = {
             GENERATOR_AGENTS_DIR / f"{stack}-{role}-agent.md"
             for stack in STACKS for role in ROLES
-        } | {module.CODEC_TARGET, REPO_ROOT / "pi-package" / "README.md"}
+        } | {module.CODEC_TARGET, REPO_ROOT / "pi-package" / "README.md",
+             # MIGRATED at CR-MDB-103 (§S2.4): an unfiltered --list also names
+             # the general-purpose definition.
+             GENERATOR_AGENTS_DIR / "general-purpose.md"}
         # CR-MDB-029 \u00a7S1 MIGRATION (orchestrator-approved, ruling D3; missed
         # at RED): the Pi package README is a target of every invocation, so
         # --list also prints pi-package/README.md (spec path).
