@@ -2495,7 +2495,8 @@ def _npm_state(directory: Path) -> tuple[str | None, str]:
     ``npm view <name> version`` run once in ``directory`` (so a project ``.npmrc`` applies),
     through the ``npm`` on ``PATH``, stdin closed (CR-MDB-104 §S4.3). A nonzero exit with
     ``code E404`` on stderr is *not yet published*, exit 0 with a version *published*; anything
-    else is ``None``, cannot tell, with why."""
+    else is ``None``, cannot tell, with why. A name starting with ``-`` is never passed to npm,
+    which would read it as an option: cannot tell."""
     manifest = directory / "package.json"
     try:
         document = json.loads(manifest.read_text(encoding="utf-8"))
@@ -2506,6 +2507,8 @@ def _npm_state(directory: Path) -> tuple[str | None, str]:
     name = document.get("name") if isinstance(document, dict) else None
     if not isinstance(name, str) or not name.strip():
         return None, "package.json names no package"
+    if name.startswith("-"):
+        return None, f"package.json names {name}, which starts with - and is not passed to npm"
     call = f"`npm view {name} version`"
     npm = shutil.which("npm")
     if npm is None:

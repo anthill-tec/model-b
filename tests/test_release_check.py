@@ -1395,7 +1395,8 @@ NOT_YET_PUBLISHED = "not yet published"
 NPM_TIMES_OUT = "times-out"
 #: Each cannot-tell cause (§S4.3) as ``(label, npm mode, package.json change, what the detail
 #: names)``: the npm call failing (its error), printing nothing (the call), absent, timing out;
-#: ``package.json`` without a ``name`` or missing (npm then never runs).
+#: ``package.json`` without a ``name``, missing, or naming a package that starts with ``-``, a
+#: name npm would read as an option (npm then never runs).
 CANNOT_TELL = (
     ("failing", NPM_FAILS, None, ("ENOTFOUND",)),
     ("empty", NPM_EMPTY, None, ("npm view",)),
@@ -1403,6 +1404,7 @@ CANNOT_TELL = (
     ("timeout", NPM_TIMES_OUT, None, ("timed out",)),
     ("no name", NPM_PUBLISHED, "no-name", ("package.json",)),
     ("no package.json", NPM_PUBLISHED, "missing", ("package.json",)),
+    ("dash name", NPM_PUBLISHED, "dash-name", ("package.json", "not passed to npm")),
 )
 
 
@@ -1419,7 +1421,8 @@ class ReleaseCheckNpmStateTest(_CheckCase):
         """A python project releasing ``target`` (its ``package.json`` naming ``widget``), the
         stub ``npm`` in mode ``npm`` (``None``: absent; :data:`NPM_TIMES_OUT`: a published stub
         whose start times out) and the secrets list holding ``NPM_TOKEN`` when ``token``.
-        ``package``: ``"no-name"`` drops the name, ``"missing"`` the file."""
+        ``package``: ``"no-name"`` drops the name, ``"missing"`` the file, ``"dash-name"`` names
+        the package ``-x``."""
         self.make_project(targets=(target,), origin=origin)
         self.npm_times_out = npm == NPM_TIMES_OUT
         self.set_npm(NPM_PUBLISHED if npm == NPM_TIMES_OUT else npm)
@@ -1431,6 +1434,9 @@ class ReleaseCheckNpmStateTest(_CheckCase):
             manifest.write_text(f'{{\n  "version": "{VERSION}"\n}}\n', encoding="utf-8")
         elif package == "missing":
             manifest.unlink()
+        elif package == "dash-name":
+            manifest.write_text(f'{{\n  "name": "-x",\n  "version": "{VERSION}"\n}}\n',
+                                encoding="utf-8")
 
     def one(self, run: Run, area: str, name: str) -> dict:
         found = [i for i in self.area(run, area) if i.get("item") == name]
