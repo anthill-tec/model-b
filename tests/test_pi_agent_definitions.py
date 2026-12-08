@@ -3073,6 +3073,19 @@ class GeneralPurposePlacementTest(unittest.TestCase):
             self.assertEqual(permission.get(tool), "allow")
         self.assertEqual(text, _expected_gp_from_install(home, asset_root, ["python"]))
 
+    def test_render_project_without_a_prerendered_map_places_it(self):
+        """§S2.2 (VERIFY F2): ``render_project``'s own render, with no
+        ``rendered`` map and no verdicts, places the general-purpose file too —
+        every capability unknown, so kept."""
+        target = Path(tempfile.mkdtemp(prefix="modelb-gp-fallback-"))
+        self.addCleanup(shutil.rmtree, target, ignore_errors=True)
+        report = agents_mod.render_project(target, ["python"], ["pi"], TEMPLATES_DIR, STACKS_DIR)
+        placed = target / GENERAL_PURPOSE_REL
+        self.assertTrue(placed.is_file(), f"§S2.2: render_project must place {GENERAL_PURPOSE_REL}")
+        self.assertEqual(placed.read_text(encoding="utf-8"),
+                         _render_gp(self, lean_ctx=True, tools={}))
+        self.assertIn(GENERAL_PURPOSE_REL, report["written"])
+
 
 class GeneralPurposeOwnershipTest(unittest.TestCase):
     """§S2.2 ownership rules for ``general-purpose.md`` (``place_owned``),

@@ -451,6 +451,7 @@ def render_project(
     report: dict | None = None,
     lean_ctx: bool = True,
     rendered: dict[str, str] | None = None,
+    tools: dict | None = None,
 ) -> dict:
     """Render the project's definitions into each harness's project agent
     directory under the §S6 ownership rules — in the lean-ctx form, or,
@@ -458,12 +459,15 @@ def render_project(
 
     Every definition is rendered before the first write
     (:func:`render_definitions`); ``rendered``, when given, is that
-    pre-rendered set, and only its text is written.
+    pre-rendered set, and only its text is written. Without it, this
+    renders the set itself, each harness's ``general-purpose.md`` included
+    (:func:`render_general_purpose`) under the verdict map ``tools`` —
+    ``None`` is an empty map, every capability unknown and so kept.
 
     Harnesses without an emitter and stacks without a stack TOML under
     ``stacks_dir`` render nothing (the latter are listed under
     ``no_definitions``). ``general-purpose.md`` is placed, by the same
-    rules, when ``rendered`` holds it (CR-MDB-103 §S2.2). Only the
+    rules, when the rendered set holds it (CR-MDB-103 §S2.2). Only the
     ``<stack>-<role>-agent.md`` names and that one this render owns are
     ever read or written — no other file in the directory is
     touched, and nothing is deleted.
@@ -480,6 +484,10 @@ def render_project(
     if rendered is None:
         rendered = render_definitions(stacks, harnesses, templates_dir, stacks_dir,
                                       lean_ctx=lean_ctx)
+        for harness in harnesses:
+            if harness in PROJECT_AGENT_DIRS and harness in EMITTERS:
+                rendered[str(general_purpose_relpath(harness))] = render_general_purpose(
+                    harness, templates_dir, lean_ctx=lean_ctx, tools=tools or {})
     renderable = []
     for stack in stacks:
         if (stacks_dir / f"{stack}.toml").is_file():
@@ -496,7 +504,7 @@ def render_project(
                 place_owned(project_root / rel, str(rel), rendered[str(rel)],
                             force_managed, report)
         # CR-MDB-103 §S2.2: the general-purpose definition, once per
-        # project, when the caller rendered it (render_general_purpose).
+        # project, when it was rendered (render_general_purpose).
         rel = general_purpose_relpath(harness)
         if str(rel) in rendered:
             place_owned(project_root / rel, str(rel), rendered[str(rel)],
