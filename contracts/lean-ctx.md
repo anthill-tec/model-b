@@ -108,7 +108,22 @@ practice for a Pi session that has `pi-lean-ctx` loaded, never a dependency a sk
   (`getToolNamesForType`). Only an agent file's `tools:` admits a `ctx_*` tool, and Model B's
   generated definitions carry their own `tools:`; a `general-purpose.md` in `.pi/agents/` or
   `$PI_CODING_AGENT_DIR/agents/` overrides the built-in type by name (`loadCustomAgents`).
-  Model B ships no such override.
+- An unknown `subagent_type` falls back to `general-purpose` (`resolveAgentConfig`), so the
+  override also governs a mistyped type.
+- Model B ships that override: `.pi/agents/general-purpose.md`, rendered per project by
+  `modelb-axi init` and `modelb-axi agents` beside the phase agents, under the same ownership
+  marker. Its `tools:` is the project's approved set, each tool also `allow` under
+  `permission:`: the built-in file tools (`read`, `write`, `edit`, `grep`, `find`, `ls`), every
+  tool of the `lean-ctx` requirement row, SoL-Pi's `update_plan` and `obs_recall`, `todo`, the
+  approved pi-lens tools, and the `web-search` and `processes` rows' tools. It never lists raw
+  `bash`, and declares no `thinking:` and no `model:`, so the caller decides.
+- It has two forms, chosen by the install's lean-ctx verdict as for the phase agents. The
+  lean-ctx form is the one above. The built-in form puts `bash` in `ctx_shell`'s place, drops
+  every tool of the `lean-ctx` row, and its body names no lean-ctx.
+- The verdict rule: only a capability whose verdict the install records absent drops its tools
+  from `tools:` and `permission:`. An unknown verdict keeps them, since Pi ignores a listed tool
+  whose extension is not loaded (`setActiveToolsByName`). After an extension is installed, the
+  installer runs again and a re-render adds its tools.
 
 ## Knowledge store
 

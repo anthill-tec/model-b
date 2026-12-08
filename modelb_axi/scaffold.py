@@ -1008,9 +1008,9 @@ def _render_lean_ctx_section(category: str) -> str:
         "`ctx_callgraph` (`action=callers`), `ctx_explore` and `ctx_compose`. "
         "lean-ctx serves `ctx_graph` and `ctx_explore` only under its `standard` "
         "or `power` tool profile (or a `tools_enabled` list naming them). A "
-        "sub-agent has only the tools its definition's `tools:` lists; a dispatch "
-        "type with none (`general-purpose`) gets Pi's built-ins and no `ctx_*` "
-        "tool.\n"
+        "sub-agent has only the tools its definition's `tools:` lists; a "
+        "`general-purpose` dispatch gets the tools of the project's "
+        "`general-purpose.md`.\n"
         # CR-MDB-105 §S2.3: outside the project, the built-in read tools.
         "- Outside the project folder, read with the built-in `read`, `grep`, "
         "`find` and `ls`. The permission policy lets lean-ctx's file tools read "
