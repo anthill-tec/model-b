@@ -22,7 +22,9 @@ version last rendered it, so nobody can tell it is behind.
    hook wiring, the release workflow — under the ownership rules (a marked file is Model B's, a
    hand-modified one is skipped unless `--force-managed`, an unmarked one is never written), with
    `--dry-run`, `--force-managed` and `--modelb-home`; the project is the current directory, `--target`
-   overrides it. It reports each file changed, skipped or left. A project Model B does not govern is
+   overrides it. It reports each file changed, skipped or left. The hook wiring is recomputed from
+   `PROJECT_STACKS` and `ORCHESTRATION_MODE`, every hook stack and mode alike, including CR-MDB-100's
+   `block-raw-git-flow` (user 2026-12-08, at CR-MDB-100's gap analysis: moved here from `agents`). A project Model B does not govern is
    refused, naming what `migrate` will do for it in a later release (CR-MDB-055).
 2. **The rendered-by version.** A registry key recording the Model B version that last rendered the
    project: `init` and `migrate` write it; `migrate` reports the move from the recorded version to the
