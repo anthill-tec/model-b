@@ -136,7 +136,8 @@ Host is going down (power failure, forced stop). After closing the active write:
 - **Fast-abort** the rest — do NOT finish the active cycle, do NOT attempt a CR merge. No
   reconciliation: the fast-abort skips it.
 - Preserve in-progress work where cheap: leave the worktree intact or stash it (so the
-  next run can resume); do NOT force a merge.
+  next run can resume); do NOT force a merge. A solo orchestrator, with no worktree, leaves its
+  feature branch in the main tree as it is, or stashes it there.
 - Best-effort ack (Step 2/3) naming what was left mid-flight.
 - Then the common final step (stop the watcher). Speed over completeness — but never skip
   closing the active write, and never machine-wide-kill.
@@ -144,6 +145,9 @@ Host is going down (power failure, forced stop). After closing the active write:
 ---
 
 ## Step 2A — TRACK shutdown
+
+Tracks exist only when `ORCHESTRATION_MODE` is `multi:<N>`, so the worktree steps below apply
+under `multi:<N>`; a solo orchestrator has no Track and follows Step 2B (see § Guardrails).
 
 **Graceful (1A):** your session is in the main tree; the CR's worktree is `.worktrees/<cr>`.
 1. **Finish the active step** (Step 1) — wait for any in-flight write/tool thread to close.
@@ -309,5 +313,8 @@ Shutdown stops; bootstrap revives.
 - **Stop ONLY your own watcher**, by address, as the LAST step; confirm it has stopped, and only
   then unregister — never together (see § The common final step). This is the
   sole place the watcher is stopped on purpose — everywhere else, a stopped watcher is a bug.
-- A **Solo** orchestrator (no tracks) follows the MAINLINE branch with the Track-dispatch +
-  wait-for-acks steps inert: settle develop, report to the user, stop its watcher.
+- A **Solo** orchestrator (`ORCHESTRATION_MODE` is `solo`: no tracks, no worktrees) follows the
+  MAINLINE branch with the Track-dispatch + wait-for-acks steps inert: settle develop, report to
+  the user, stop its watcher. A CR in flight lives on its feature branch in the main tree, not in
+  a worktree: commit its WIP there and leave the CR open. Only on the user's approved sign-off,
+  merge develop into the feature branch while on it, to behind=0, then `git flow feature finish`.

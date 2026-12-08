@@ -848,12 +848,13 @@ def cmd_abort(args):
             if not _delete_branch(main_wt, branch):
                 return 1
         else:
-            print(f"abort: branch {branch} kept (delete with: git -C {main_wt} branch -D {branch})")
+            print(f"abort: branch {branch} kept (delete with: worktree-flow.py abort --cr {args.cr} "
+                  f"--delete-branch)")
     else:
         branches = _cr_branches(main_wt, args.cr) if args.delete_branch else []
         if len(branches) > 1:
             sys.exit(f"[worktree-flow] ERROR: more than one branch for {args.cr} "
-                     f"({', '.join(branches)}) — delete the one you mean with git branch -D.")
+                     f"({', '.join(branches)}) — delete the one you mean with git flow feature delete <name>.")
         if args.dry_run:
             print(f"[dry-run] no worktree for {args.cr}")
             for branch in branches:

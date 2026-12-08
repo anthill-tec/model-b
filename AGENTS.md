@@ -195,6 +195,7 @@ Model B's pre-merge gate lints Model B's own Python (CR-MDB-053 §S5), then meas
 ## Workflow Rules (Model B, solo)
 
 - Solo project; orchestrator **`vidushi-mdb`** (`$WORKFLOW_ORCHESTRATOR`). Sandesh project `ModelB`, address `Mainline - ModelB`.
+- **Model B is solo:** its `.env` holds `ORCHESTRATION_MODE=solo`, and its CRs run in the main tree, with no worktree, through the git flow commands (`git-workflow` § The git flow commands): `git flow feature start <CR-id>-<slug>`, develop merged into the feature branch while on it, `git flow feature finish`.
 - **Wave** = a grouping of CRs marking an execution boundary (solo: a redesign point). Setup tasks and releases are NOT waves; a release is a boundary event, not a CR.
 - Plans are filed at CR start via the Crucible client: `plan-file --cr <id> --title <t> --cycle "<label>" --cycle-kind red-green --cycle "<label>" --cycle-kind verify --wave <n> --agent "$WORKFLOW_ORCHESTRATOR"`; the registered `--agent` id is the plan's orchestrator (the free-text label flag is retired) and every filed cycle declares its own kind. **Cycle ids are server-assigned — never guessed.** Cycle labels: `<label> (§S…)`.
 - Post a `milestone` at every workflow moment: `--type gap-analysis` when gap analysis completes, `--type design-review` when the orchestrator has folded a spec pre-review's findings into the spec, `--type stage-flip --label "<CR> <cycle label> done"` at each cycle-done; `cr-merged` fires automatically from `cr-close --commit <sha> --agent <id>`.

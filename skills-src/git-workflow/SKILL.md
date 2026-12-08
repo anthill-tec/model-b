@@ -12,15 +12,74 @@ Single home for git conventions (absorbed the former `memory` twins for git work
 - **NEVER commit directly to `main` or `master`.**
 - **Commit on develop only a chore, or a doc that is not an in-flight CR's own spec.**
 - **Every change to what the project ships goes on the branch git flow creates for it:** a feature branch, or the release or hotfix branch.
-- Feature branches: `feature/cr-cf-XXX` (created before you start); `git flow feature start <name>` creates from develop, `git flow feature finish` merges back
+- Feature branches: `git flow feature start <CR-id>-<slug>` creates one from develop before you start; `git flow feature finish` merges it back
 - Dispatched agents: the branch is already created for you — just work on it
-- Hotfixes: `git flow hotfix start X.Y.Z` (from master) → `git flow hotfix finish X.Y.Z` (merges to master AND develop, tags master). A hotfix starts from main's state; if the fix needs develop-only commits, cut a release branch off develop instead — and abandon a mis-cut hotfix branch with `git branch -D`, never `git flow hotfix finish`.
+- Hotfixes: `git flow hotfix start X.Y.Z` (from master) → `git flow hotfix finish X.Y.Z` (merges to master AND develop, tags master). A hotfix starts from main's state; if the fix needs develop-only commits, cut a release branch off develop instead — and abandon a mis-cut hotfix branch with `git flow hotfix delete X.Y.Z`, never `git flow hotfix finish`.
 
 ### Branch protection
 
 - **master/main (production):** no direct commits; only receives merges via `git flow release finish`; the ONLY branch to build/install release artifacts from; always tagged
 - **develop:** active development; feature branches merge here; never build release artifacts from here; documentation updates land here; chores land here
 - **release/X.Y.Z:** temporary; version bumps and final testing happen here; deleted by `git flow release finish`
+
+## The git flow commands
+
+Flow branches (feature, release, hotfix, bugfix, support) are made, merged, tagged and deleted only
+by the git flow commands. The orchestrator runs them; a dispatched agent runs none of them.
+
+**Initialised first.** Before any flow command or flow branch, check that git flow is initialised:
+`git config --get gitflow.branch.develop`. When it is unset, run `git flow init` first, naming the
+repository's production branch (`main` or `master`, as it has) and `develop`. `git flow init -d`
+takes git flow's defaults, and only when they match the repository's branches.
+
+**One command per moment:**
+
+| Moment | Command |
+|---|---|
+| start a CR | `git flow feature start <CR-id>-<slug>` |
+| bring the branch level with develop | merge develop into the feature branch, while on it; never a rebase |
+| bring develop level with its remote | `git pull --ff-only` |
+| finish | `git flow feature finish` |
+| abandon | `git flow feature delete` |
+| release | `git flow release start\|finish`, and `delete` to abandon |
+| hotfix | `git flow hotfix start\|finish`, and `delete` to abandon |
+
+In a multi-track project (`ORCHESTRATION_MODE` is `multi:<N>`), a Track's CR uses
+`worktree-flow.py`'s verbs instead (`start`, `sync`, `finish`, `abort`); it emits a TOON
+envelope on stdout, and its human board on stderr.
+
+**The forbidden raw forms.** The `block-raw-git-flow` hook blocks five raw git forms, and its
+reason names the git flow command to use:
+
+1. **Making a flow branch** — `git checkout -b|-B`, `git switch -c|-C`, `git branch <flow>`,
+   `git branch -m|-M|-c|-C` onto a flow name, or `git worktree add -b`. Use
+   `git flow <kind> start <name>`. Checking out an existing flow branch is allowed.
+2. **Merging on develop or the production branch** — `git merge …` while on either. Finish the
+   branch with `git flow <kind> finish`; to bring a feature branch level with develop, merge
+   develop into it while on the feature branch; to bring develop level with its remote, use
+   `git pull --ff-only`. `git merge --abort|--continue|--quit` stay allowed, so a conflicted
+   finish can be resolved.
+3. **Rewriting develop or the production branch** — a branch-making or renaming form whose new
+   name is develop or a production branch (`git checkout -B`, `git switch -C`,
+   `git branch -f|-M|-C`, `git branch -m|-c` onto it). Those branches move only through
+   `git flow … finish`, and `git pull --ff-only` from their remote.
+4. **Tagging by hand** — creating or deleting a tag with `git tag`. Tags are made by
+   `git flow release finish` or `git flow hotfix finish`.
+5. **Deleting a flow branch** — `git branch -d|-D <flow>`. Use `git flow <kind> delete <name>`.
+
+Where git flow is not initialised, the hook judges by git flow's default names and says to run
+`git flow init` first; where git-flow is not installed, it says to install it.
+
+**The escape hatch** is `ALLOW_RAW_GIT_FLOW=1` in the command itself, used only with the user's
+approval — repairing a broken state, such as a branch left behind by a failed finish, may need it.
+
+**Known limits.** The hook is a deterrent, not a wall. It does not see: shell indirection (a
+`bash -c` string, `eval`, a heredoc fed to a shell, `xargs`, `exec`/`nohup`/`sudo`, a script
+file); git aliases; `GIT_DIR` in the environment; plumbing (`git update-ref`,
+`git fetch . <a>:<b>`, `git push . <a>:<b>`, `git stash branch`); a merge through
+`git pull <remote> <flow branch>` on develop; a `cd` inside a subshell, which it applies as if
+outside; and a follow-up command a file-writing tool runs after its write. The rule binds where
+the hook does not.
 
 ## Commit Conventions
 
@@ -73,7 +132,10 @@ fix: CR-CF-049 deduplicate imports + add @NotNull validation
 
 ## Worktrees
 
-If you're given a worktree path, work ONLY in that directory. Never switch branches in a worktree — it was created for a specific branch.
+Worktrees apply to a multi-track project (`ORCHESTRATION_MODE` is `multi:<N>`); a solo project
+runs its CRs in the main tree, on the branch git flow creates. If you're given a worktree path,
+work ONLY in that directory. Never switch branches in a worktree — it was created for a specific
+branch.
 
 ## Versioning Strategy (CRITICAL)
 

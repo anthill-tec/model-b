@@ -133,22 +133,29 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 - **The context ledger is machine-wide.** The context-pressure figure that the project's cached-read and compressed-shell tools report comes from one context ledger, shared by every session, sub-agent and project on the machine, and measured against a fixed window, not your context. Ignore its hints to evict entries, and never evict entries or reset the ledger during a run: evicting excludes a file for the session, and resetting clears the re-read cache that every other session relies on.
 
 ## Worktree isolation (basics)
-- **`worktree-flow` owns what it derives from git** (worktrees, ahead/behind, phase, merge). **Crucible owns what used to live in the DB** (queue membership, release, wave, seq, dependencies, readiness) — CR-MDB-028.
+Worktrees apply when `ORCHESTRATION_MODE` in the project's `.env` is `multi:<N>`. A solo orchestrator (`solo`) works in the main tree, on the feature branch `git flow feature start` creates, and finishes it with `git flow feature finish` (`git-workflow` § The git flow commands); the worktree bullets below do not apply to it.
+
+### In every mode
+- **Crucible owns what used to live in the DB** (queue membership, release, wave, seq, dependencies, readiness) — CR-MDB-028.
 - Readiness is `~/.crucible/clients/python-crucible.py next`'s answer (`NEXT` / `HOLD` / `DRAINED`) — never a local board, never a schedule md.
-- Each parallel CR gets its own working folder via the worktree tool; the merge is a serialized critical section.
-- A feature branch starts from LOCAL `develop` HEAD. Read pre-merge state from `worktree-flow status` / `finish --dry-run`, not raw git.
+- A feature branch starts from LOCAL `develop` HEAD.
 - **Never switch branches in a shared working tree while an agent runs in it**; file other CRs' docs before the dispatch or after the agent returns.
+- You own ONLY your CR — never run another CR's finish/merge or edit its tree.
+- Throwaway/scratch/probe files → `/tmp` via `mktemp` (absolute), NEVER anywhere in the repository tree, ignored directories included, and never a copy of a test file.
+- No detached poll-loops (`until … sleep … done`) — the test/build wrapper returns synchronously; wait on that. This binds Mainline too: gate-free is a push event (the track's completion message), never a sleep-loop monitor. One background watcher per purpose, never stacked — confirm the previous one has exited before starting another; run a status probe only when a pending decision needs its answer.
+- Keep `Depends on:` metadata CURRENT on every CR (parallel ordering derives from it; a stale dep is a hazard). Allocate the next-free CR id against CURRENT integration HEAD, never a stale tree/worktree.
+- Resync a stale branch by merging `develop` INTO it (not a long re-conflicting rebase): a CR's worktree branch with `worktree-flow.py sync --cr <cr>`; a main-tree feature branch (solo), with no worktree, by merging develop into the feature branch while on it, until behind=0 — `sync` needs `.worktrees/<cr>`.
+
+### Multi-track only (`multi:<N>`): the worktree
+- **`worktree-flow` owns what it derives from git** (worktrees, ahead/behind, phase, merge). **Crucible owns what used to live in the DB** (queue membership, release, wave, seq, dependencies, readiness), in every mode — CR-MDB-028.
+- Each parallel CR gets its own working folder via the worktree tool; the merge is a serialized critical section.
+- Read pre-merge state from `worktree-flow status` / `finish --dry-run`, not raw git.
 - Once your worktree exists, the MAIN tree is HANDS-OFF — all CR-coupled edits land in the worktree.
 - **Enter the worktree right after `start`** with the Model B worktree tool `modelb_worktree_enter` and the path `start` prints. Every agent you dispatch for the CR then runs rooted in its worktree, and the `block-write-outside-worktree` hook blocks file-tool writes outside it — yours and the agents' (not writes a shell command makes). Your session cwd never changes: reads, `git -C` and test runs in the worktree are unaffected.
 - **Exit after `finish` or `abort`** with `modelb_worktree_exit`. Both remove the worktree and run from the main tree, where the session already is; `status`/`sync` resolve the main tree from git and run from anywhere.
 - The worktree's files stay readable from your session by path: `.worktrees/` is gitignored, so a gitignore-aware listing does not show it — read `.worktrees/<cr>/…` by explicit path.
-- You own ONLY your CR — never run another CR's finish/merge or edit its tree.
 - Name the CR id in every dispatch description (that routes the agent into the CR's worktree) — except a spec pre-review (`CR-<ACRONYM>-NNN-SPEC-REVIEW`), which runs in the main tree, read-only, even with the worktree entered. The dispatch prompt still makes the agent `cd` + assert `git rev-parse --show-toplevel` == worktree before its first write — the agent's own first check; use absolute worktree paths; re-check the main tree is clean after each agent returns.
-- Throwaway/scratch/probe files → `/tmp` via `mktemp` (absolute), NEVER anywhere in the repository tree, ignored directories included, and never a copy of a test file.
-- No detached poll-loops (`until … sleep … done`) — the test/build wrapper returns synchronously; wait on that. This binds Mainline too: gate-free is a push event (the track's completion message), never a sleep-loop monitor. One background watcher per purpose, never stacked — confirm the previous one has exited before starting another; run a status probe only when a pending decision needs its answer.
-- Keep `Depends on:` metadata CURRENT on every CR (parallel ordering derives from it; a stale dep is a hazard). Allocate the next-free CR id against CURRENT integration HEAD, never a stale tree/worktree.
-- Resync a stale branch by merging `develop` INTO it (not a long re-conflicting rebase): a CR's worktree branch with `worktree-flow.py sync --cr <cr>`, a main-tree feature branch with no worktree by hand.
-- Bring a CR's worktree branch level with develop with `worktree-flow.py sync --cr <cr>` before `finish` (`finish` also merges develop in when develop moved; both merge, never rebase). A CR on a feature branch in the main tree, with no worktree, merges develop in by hand until behind=0 — `sync` needs `.worktrees/<cr>`.
+- Bring a CR's worktree branch level with develop with `worktree-flow.py sync --cr <cr>` before `finish` (`finish` also merges develop in when develop moved; both merge, never rebase).
 - A fresh worktree lacks the gitignored dependencies (virtualenvs, `node_modules`, `.env`): populate them before running tests there, and never report a count from an unprepared worktree as a regression signal.
 
 ## Test runs go through the client (NON-NEGOTIABLE)
@@ -179,7 +186,7 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 - **When tests are placed into tiers by measured cost, each module is also measured alone:** a full-suite run can charge a cached fixture's cost to the wrong module.
 - **Verify a gate from its ingested results on the board**, never from stdout counts.
 - Answer-then-wait on questions — never implement in response to a question.
-- Always use the proper git-flow / worktree commands; never hand-roll the merge dance.
+- Always use the git flow commands (`git-workflow` § The git flow commands) or, in a multi-track project, `worktree-flow.py`'s verbs; never hand-roll the merge dance.
 - **Serialize heavy gates across parallel tracks** — never run heavy regression / pre-merge gates concurrently (compile + resource starvation env-KILLS them). SELF-SERVICE, split into two roles: (1) the track's PRE-FLIGHT is a WAIT-FOR-FREE + resource-headroom check (RAM/CPU/disk) via the gate-coordination tool — if a gate is already running it WAITS (poll ~5s) and ESCALATES to the coordinator after ~10min; it does NOT create the lock. (2) the GATE-RUNNER tool itself OWNS the lock FILE lifecycle — CREATE it on start with its own REAL run pid, DELETE on finish + on a catchable kill (signal handler), REFUSE to start if a lock is already present (no double-runs in the same CR/track), and reclaim a STALE lock whose holder pid is dead. The coordinator (Mainline) is the RARE stale-lock ARBITER — verify the holder's REAL run pid (🚨 NEVER conclude a run is dead from a proxy signal; ask the holder before telling it to abandon) + interrogate the holder, then force-release only a genuinely forgotten lock. Per-cycle RED/GREEN runs are exempt (light, concurrent). The tool is **`~/.agents/scripts/gate-lock.sh`** (cross-project contract: `contracts/gate-lock.md`) — verbs `wait-free` (the PRE-FLIGHT above) · `wait-acquire` · `acquire` · `release` · `force-release` (Mainline-only, a genuinely stale lock) · `status` · `check`; exit codes 0 = acquired / free → run the gate, 1 = held by another track, 2 = resources loaded, 5 = timed out → ESCALATE (never force-release yourself).
 
 ## Commit + doc conventions
@@ -264,7 +271,7 @@ A guard over code or data that still earns a place is loosened to presence or ab
 ## Close-out
 The CR's close-out order:
 
-1. Merge `develop` into the feature branch until behind=0.
+1. Merge `develop` into the feature branch, while on it, until behind=0 (multi-track: `worktree-flow.py sync --cr <cr>`).
 2. Run the pre-merge gate while the plan's last cycle is still active. That cycle is the VERIFY
    cycle, or the last `fix` cycle appended after it. The gate runs under the orchestrator's own
    id, bound to that cycle:
@@ -274,7 +281,7 @@ The CR's close-out order:
    cleared by hand.
 4. The merge sign-off.
 5. The spec's `**Status:**` flip, a docs-only commit and still the last commit on the branch.
-6. The merge.
+6. The merge: `git flow feature finish` (solo) or `worktree-flow.py finish` (multi-track).
 7. `cr-close`.
 
 Two loops back into a fix cycle:
@@ -293,7 +300,7 @@ Every other orchestrator run stays unbound:
 
 The rest of the close-out:
 
-- Steps 5 and 7 bracket the merge: before the merge, the spec's `**Status:**` flip; after it, `cr-close --commit <merge sha> --agent <id>`, which transitions the CR's tracking state to COMPLETED on the Crucible board and posts `cr-merged` (it takes the merge's sha, so it waits for the merge commit). Do NOT hand-edit anything else for it: the README is RELEASE-branch only (version + CI badges) per the project's rules, NEVER a per-CR delivery entry in develop, and NEVER a track's job (parallel tracks editing the shared README collide). Never a `## Close-out` section in the CR spec. Run the stack's `check-cr-close` gate where the stack ships one.
+- Steps 5 and 7 bracket the merge: before the merge, the spec's `**Status:**` flip; after it, `cr-close --commit <merge sha> --agent <id>`, which transitions the CR's tracking state to COMPLETED on the Crucible board and posts `cr-merged` (it takes the merge's sha, so it waits for the merge commit). git flow fast-forwards a one-commit feature, so there is no merge commit then, and `cr-close --commit` takes that one commit. Do NOT hand-edit anything else for it: the README is RELEASE-branch only (version + CI badges) per the project's rules, NEVER a per-CR delivery entry in develop, and NEVER a track's job (parallel tracks editing the shared README collide). Never a `## Close-out` section in the CR spec. Run the stack's `check-cr-close` gate where the stack ships one.
 - **A lapsed `**Status:**` flip**, found after the merge, is repaired by a chore on develop, checked against the board.
 - **After `cr-close`,** Mainline or Solo lists the category and reconciles each fact naming the
   closed CR (§ "Memory").
