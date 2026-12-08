@@ -45,7 +45,7 @@ Worker-orchestrator-only rules. Read COMMON + TRACK. (Coordinator rules → MAIN
 
 ## HOLD the merge for Mainline's relayed approval
 - The ONE user-facing gate is the MERGE. The sign-off follows close-out steps 1–3 (`orchestration-common.md` § Close-out); present VERIFY to Mainline for merge approval and HOLD; Mainline carries it to the user and relays the sign-off. Never merge on your own authority.
-- At sign-off present: the VERIFY verdict (APPROVE / FIX_REQUIRED / REWORK), the production-caller grep counts, and the NAMED integration test proving the call path.
+- At sign-off present: the VERIFY verdict (APPROVE / FIX_REQUIRED / REWORK), the production-caller grep counts, and the NAMED test that drives the real production wiring (entry point, then the new code, then the result), at whatever tier it earns.
 
 ## Re-pin on Mainline's dispositions
 - When Mainline relays a disposition (fix landed, a patch CR filed, scope call, re-scheduled lane), re-read the stable directive, gap-analyse your CR against it, regenerate the cycle plan if the plan changed, present the update. Never carry a stale plan into the next cycle.
