@@ -14,8 +14,8 @@ Class map:
   point a client at a board. The gate builds those names from fragments, so its own pattern
   literals never match it; the detector is proven both ways on synthetic text.
 - ``ScaffoldCrucibleTomlTest`` — §S2/AC: ``init`` (standalone and monorepo, solo and multi) writes
-  exactly one ``crucible.toml``, at the root, declaring ``[gate]`` ``skip = ["ci"]`` with the
-  rationale comment and no ``[client]``; no sub-project gets one; ``plan_files`` and the
+  exactly one ``crucible.toml``, at the root, declaring ``[gate]`` ``skip = ["push", "pr", "ci"]``
+  (MIGRATED at CR-MDB-104 §S2.1: was ``["ci"]`` with a rationale-comment pin) and no ``[client]``; no sub-project gets one; ``plan_files`` and the
   envelope's ``planned`` list it, ``emitted`` names it, ``--dry-run`` writes nothing, and the
   scaffold commit carries it.
 - ``ModelBCrucibleTomlTest`` — §S2/AC: Model B's own repository tracks a ``crucible.toml`` with the
@@ -46,7 +46,6 @@ from pathlib import Path
 from modelb_axi import scaffold
 from tests import test_project_setup_section as _setup
 from tests.test_board_holds_the_queue import norm_units
-from tests.test_bootstrap_shutdown_registry import normalise
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CRUCIBLE_TOML = "crucible.toml"
@@ -120,26 +119,17 @@ class ClientSteeringVariableGateTest(unittest.TestCase):
 
 # ------------------------------------------------------------------ §S2 scaffold ----
 
-def gate_comment_findings(text: str) -> list[str]:
-    """What the comment lines of a scaffolded ``crucible.toml`` lack of §S2's rationale:
-    no-mistakes' ``ci`` step is PR-based, and a git-flow project that merges directly has no PR
-    for it to watch."""
-    comment = normalise(" ".join(ln.strip().lstrip("#") for ln in text.splitlines()
-                                 if ln.strip().startswith("#")))
-    checks = (
-        ("the ci step", r"\bci\b"),
-        ("PR-based", r"\bpr-based\b|\bpull[- ]request[- ]based\b"),
-        ("a project that merges directly", r"\bmerg\w*\s+directly\b"),
-        ("no PR to watch", r"\bno (?:pr|pull request)\b"),
-    )
-    return [f"the comment does not say {what}: {comment!r}"
-            for what, rx in checks if not re.search(rx, comment)]
+# MIGRATED at CR-MDB-104 (§S5.3, PRD D6 2026-12-06): ``gate_comment_findings``, the prose pin on
+# the scaffolded comment's rationale, is removed, not rewritten; the comment is reviewed (AC2).
+
+#: CR-MDB-104 §S2.1 — the gate steps a scaffolded project, and Model B, never runs.
+GATE_SKIP = ["push", "pr", "ci"]
 
 
 class ScaffoldCrucibleTomlTest(_setup._Case):
     """§S2/AC — ``init`` writes exactly one ``crucible.toml``, at the root, with ``[gate]``
-    ``skip = ["ci"]``, the rationale comment and no ``[client]``; ``plan_files`` lists it and
-    ``emitted`` matches the files on disk."""
+    ``skip = ["push", "pr", "ci"]`` (CR-MDB-104 §S2.1) and no ``[client]``; ``plan_files`` lists
+    it and ``emitted`` matches the files on disk."""
 
     def test_plan_files_lists_crucible_toml_once_at_the_root(self):
         for subs in ([], [str(s) for s in _setup.SUBS]):
@@ -159,11 +149,12 @@ class ScaffoldCrucibleTomlTest(_setup._Case):
                 self.assertEqual(found, [CRUCIBLE_TOML], "exactly one, at the root")
                 text = self.text(CRUCIBLE_TOML)
                 data = tomllib.loads(text)
-                self.assertEqual(data.get("gate", {}).get("skip"), ["ci"], text)
+                # MIGRATED at CR-MDB-104 (§S2.1): was ["ci"].
+                self.assertEqual(data.get("gate", {}).get("skip"), GATE_SKIP, text)
                 self.assertNotIn("client", data,
                                  "no [client]: the install's [client] url is used; a client "
                                  "refuses when neither declares one")
-                self.assertEqual(gate_comment_findings(text), [], text)
+                # MIGRATED at CR-MDB-104 (§S5.3): the gate_comment_findings call is removed.
                 planned, emitted = axi.get("planned", []), axi.get("emitted", [])
                 self.assertEqual((planned.count(CRUCIBLE_TOML), emitted.count(CRUCIBLE_TOML)),
                                  (1, 1), f"planned={planned!r} emitted={emitted!r}")
@@ -182,26 +173,21 @@ class ScaffoldCrucibleTomlTest(_setup._Case):
                                  text=True, timeout=30, check=True).stdout.splitlines()
         self.assertIn(CRUCIBLE_TOML, tracked)
 
-    def test_the_comment_detector_both_ways(self):
-        good = ("# no-mistakes' `ci` step is PR-based: a git-flow project that merges directly\n"
-                "# has no PR for it to watch.\n[gate]\nskip = [\"ci\"]\n")
-        self.assertEqual(gate_comment_findings(good), [])
-        for cut in ("PR-based", "merges directly", "has no PR"):
-            with self.subTest(cut=cut):
-                self.assertTrue(gate_comment_findings(good.replace(cut, "x")))
-        self.assertTrue(gate_comment_findings("[gate]\nskip = [\"ci\"]  # PR-based\n"),
-                        "a rationale outside a comment line is not the comment")
+    # MIGRATED at CR-MDB-104 (§S5.3): test_the_comment_detector_both_ways, the proof of the
+    # removed gate_comment_findings, is removed with it.
 
 
 class ModelBCrucibleTomlTest(unittest.TestCase):
-    """§S2/AC — Model B's repository tracks ``crucible.toml`` with ``[gate]`` ``skip = ["ci"]``."""
+    """§S2/AC — Model B's repository tracks ``crucible.toml`` with ``[gate]``
+    ``skip = ["push", "pr", "ci"]`` (CR-MDB-104 §S2.2)."""
 
     def test_the_repository_tracks_crucible_toml_declaring_the_gate_skip(self):
         tracked = subprocess.run(["git", "-C", str(REPO_ROOT), "ls-files", "--", CRUCIBLE_TOML],
                                  capture_output=True, text=True, timeout=30, check=True)
         self.assertEqual(tracked.stdout.splitlines(), [CRUCIBLE_TOML], "crucible.toml is tracked")
         data = tomllib.loads((REPO_ROOT / CRUCIBLE_TOML).read_text(encoding="utf-8"))
-        self.assertEqual(data.get("gate", {}).get("skip"), ["ci"], data)
+        # MIGRATED at CR-MDB-104 (§S2.2): was ["ci"].
+        self.assertEqual(data.get("gate", {}).get("skip"), GATE_SKIP, data)
 
 
 # ------------------------------------------------------------------ §S3 skill ----

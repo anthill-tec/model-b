@@ -1,4 +1,8 @@
 # - npm: environment `npm`, which admits the version tags, because the
 #   release event's ref is the tag; the repository secret NPM_TOKEN for
-#   the first publish, then add the npm trusted publisher and delete the
-#   token;
+#   the very first publish only; after it, revoke the token and delete
+#   the secret; then add the npm trusted publisher (this repository,
+#   release.yml, environment `npm`) within the two days before the next
+#   release's publish, with "publish directly with `npm publish`"
+#   ticked (the job stays `npm publish`); finally set the package to
+#   require two-factor authentication and disallow tokens;

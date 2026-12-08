@@ -1,13 +1,15 @@
 # Crucible client configuration for Model B (read from the repository root).
 #
-# [gate] skip: the no-mistakes steps `gate-run` never runs here. no-mistakes'
-# `ci` step is PR-based, and a git-flow project that merges directly has no PR
-# for it to watch, so the gate would otherwise block until `ci_timeout`. An
-# explicit `gate-run --skip` replaces this list; `--skip ""` skips nothing.
+# [gate] skip: the no-mistakes steps `gate-run` never runs here. `push` would
+# push the branch the gate runs on (a release branch's push fires the release
+# rehearsal). `pr` would open a pull request, which a git-flow project that
+# merges directly never has. `ci` watches that pull request's checks, so the
+# gate would otherwise block until `ci_timeout`. An explicit `gate-run --skip`
+# replaces this list; `--skip ""` skips nothing.
 #
 # No [client] table here: a client then takes [client] url from the install's
 # crucible.toml (beside its clients/), and refuses to run when neither file
 # declares one. The crucible.toml Crucible ships with its clients declares no
 # board: the installer writes the install's.
 [gate]
-skip = ["ci"]
+skip = ["push", "pr", "ci"]

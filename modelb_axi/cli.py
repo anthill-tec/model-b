@@ -245,7 +245,7 @@ def _add_release_workflow_parser(subparsers) -> None:
 
 def _add_release_check_parser(subparsers) -> None:
     """The `release-check` subcommand — report the project's release
-    readiness (CR-MDB-071 §S5). Read-only: it writes nothing."""
+    readiness (CR-MDB-071 §S5). Read-only: it writes nothing to the project."""
     cmd = subparsers.add_parser(
         "release-check",
         help="report the release readiness of the project in the current directory",
@@ -253,9 +253,11 @@ def _add_release_check_parser(subparsers) -> None:
             "Report the release readiness of the project in the current directory "
             "(the directory holding .env): the rendered release files, each target's "
             "version and prerequisites and CHANGELOG.md; the GitHub environments and "
-            "repository secrets, read with `gh api --method GET`; and a checklist of each "
-            "registry's publisher. Writes nothing. Exit 0 when nothing is missing, 1 when "
-            "anything is, 2 on a refusal."
+            "repository secrets, read with `gh api --method GET`; the host an SSH alias in "
+            "the origin stands for, read with `ssh -G`; whether an npm target's package is "
+            "published, read with `npm view`; and a checklist of each registry's publisher. "
+            "Writes nothing to the project. Exit 0 when nothing is missing, 1 when anything "
+            "is, 2 on a refusal."
         ),
     )
     # A global flag accepted after the subcommand too; SUPPRESS keeps a

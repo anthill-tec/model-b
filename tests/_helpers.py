@@ -1286,6 +1286,34 @@ def workflow_push_triggers(text: str) -> dict:
     return out
 
 
+#: CR-MDB-104 §S1.1 — the name of ``test-python``'s step that installs the project.
+INSTALL_PROJECT_STEP = "Install the project"
+#: CR-MDB-104 §S1.1 — the step's ``run: |`` script, line by line as :func:`workflow_steps` reads it
+#: (dedented, blank lines dropped): ``pyproject.toml`` read with ``tomllib`` at run time; a ``dev``
+#: extra installs ``-e ".[dev]"``, a ``[project]`` without one ``-e .``, no file or no ``[project]``
+#: nothing; a file that does not parse fails the step before any pip call. The test samples carry
+#: it, and ``tests.test_ci_workflow``'s ``STEP_ORDER`` holds it joined with " / ".
+INSTALL_PROJECT_RUN = (
+    "target=$(python -c '",
+    "import pathlib, tomllib",
+    'path = pathlib.Path("pyproject.toml")',
+    'data = tomllib.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}',
+    'if "project" in data:',
+    '    extras = data["project"].get("optional-dependencies", {})',
+    '    print(".[dev]" if "dev" in extras else ".")',
+    "')",
+    'if [ -n "$target" ]; then',
+    '  python -m pip install -e "$target"',
+    "fi",
+)
+
+
+def install_project_step(indent: str = "      ") -> str:
+    """The CR-MDB-104 §S1.1 step as workflow text, its ``- `` at ``indent`` (a sample's steps)."""
+    body = "".join(f"{indent}    {line}\n" for line in INSTALL_PROJECT_RUN)
+    return f"{indent}- name: {INSTALL_PROJECT_STEP}\n{indent}  run: |\n{body}"
+
+
 def _find_pi_package_root(pi_binary_resolved: Path) -> Path | None:
     """Walk up from the resolved `pi` binary looking for the un-bundled
     package root (needs `dist/core/extensions/loader.js` -- the compiled

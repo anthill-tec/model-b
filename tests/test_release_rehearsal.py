@@ -84,6 +84,7 @@ from pathlib import Path
 
 from tests import test_package_publishing as publishing
 from tests._helpers import (
+    install_project_step,
     workflow_job,
     workflow_job_key,
     workflow_job_permissions,
@@ -986,6 +987,7 @@ def step_shape(step: dict) -> dict:
 #: header, the ``test-python`` job without sandbox variables, ``needs: [test-python]``, the version
 #: check and the stamp through ``stamp_version.py`` with the versioned targets, the CHANGELOG.md copy
 #: from ``$GITHUB_WORKSPACE``.
+#: MIGRATED at CR-MDB-104 (§S1.1): ``test-python`` gains "Install the project" before the suite.
 CONFORMING_RELEASE = r"""# Release workflow: the project's test jobs gate every publish.
 #
 # The test jobs run in every run. They carry no `if:` and must never be
@@ -1182,7 +1184,8 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish --provenance --access public
-""".replace("@PIN", "@" + _SHA)
+""".replace("@PIN", "@" + _SHA).replace(
+    "      - name: Run the tests\n", install_project_step() + "      - name: Run the tests\n")
 
 
 class _ReleaseSource:

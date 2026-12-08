@@ -29,7 +29,11 @@ Class map:
   ``java`` or ``quarkus`` missing; with the stack, ready.
 - ``ReleaseCheckChangelogTest`` — ``CHANGELOG.md`` absent missing; no ``[Unreleased]`` a note.
 - ``ReleaseCheckOriginTest`` — the three URL forms with and without ``.git``; another host and no
-  remote make every GitHub item ``unknown`` and run no ``gh``.
+  remote make every GitHub item ``unknown`` and run no ``gh``. An SSH host alias (CR-MDB-104 §S3)
+  is resolved by ``ssh -G -- <host>``: GitHub is read when it resolves to ``github.com`` (any
+  case), and otherwise every GitHub item is ``unknown`` naming the host — resolved elsewhere, a
+  failing ``ssh``, no ``hostname`` line, no ``ssh``; a host starting with ``-`` never reaches
+  ``ssh``, nor does ``github.com`` itself.
 - ``ReleaseCheckGhTest`` — the argv (``api --method GET --paginate <path>``) and the three paths;
   no ``gh``, ``gh`` exit 1, a 403 on the secrets list and unparseable output each ``unknown``.
 - ``ReleaseCheckEnvironmentPolicyTest`` — each environment present or absent; the policy semantics
@@ -38,7 +42,12 @@ Class map:
 - ``ReleaseCheckSecretsTest`` — each secret the rendered jobs name; ``NPM_TOKEN`` and
   ``CARGO_REGISTRY_TOKEN`` ``unknown`` when absent; organisation and environment secrets not read.
 - ``ReleaseCheckRegistryTest`` — each target's publisher ``unknown``, its detail naming the fields.
-- ``ReleaseCheckReadOnlyTest`` — the sandbox byte for byte unchanged; only the three subprocesses.
+- ``ReleaseCheckNpmStateTest`` (CR-MDB-104 §S4.3) — ``secret NPM_TOKEN`` and ``npm trusted
+  publisher`` follow the npm state ``npm view <name> version`` reports (run once, in the package's
+  directory, whatever the origin) and whether the secrets list can be read;
+  ``CARGO_REGISTRY_TOKEN`` is unchanged.
+- ``ReleaseCheckReadOnlyTest`` — the sandbox byte for byte unchanged; only the admitted
+  subprocesses (``ssh -G`` for an alias and ``npm view`` for the npm target: CR-MDB-104).
 - ``ReleaseCheckCliEntryTest`` — ``python -m modelb_axi release-check`` in a sandbox project.
 
 Isolation: every project is built by hand under a ``mkdtemp`` sandbox (``.env``, the files
@@ -48,8 +57,13 @@ directory, with ``os.environ`` replaced by a sandbox environment whose ``PATH`` 
 ``bin`` directory holding a ``git`` and a ``python3`` that exec the real ones, and the ``gh`` stub
 (or no ``gh``) — so the stub always wins and a real ``gh`` is never reachable, on any machine.
 ``subprocess.Popen`` is wrapped to record every argv the verb starts. The stub ``gh`` logs its
-argv and answers from a fixture file keyed by the API path. Area names are the spec's three
-headings: ``local``, ``github``, ``registry``.
+argv and answers from a fixture file keyed by the API path. A stub ``ssh`` (CR-MDB-104 §S5.1) is
+absent unless a test installs it with :meth:`_CheckCase.install_ssh`; it logs its argv and
+answers as ``ssh -G`` does. A stub ``npm`` (CR-MDB-104 §S4.3) is absent unless a test installs
+it with :meth:`_CheckCase.set_npm`; it logs its argv and working directory and answers as ``npm
+view`` does: not found (E404, in today's or an older npm's words), published, failing
+(``ENOTFOUND``) or printing nothing. Area names are the spec's three headings: ``local``,
+``github``, ``registry``.
 
 Stdlib only.
 """
@@ -103,6 +117,62 @@ OTHER_HOST_ORIGINS = (
     "git@gitlab.com:acme/widget.git",
     "ssh://git@bitbucket.org/acme/widget.git",
 )
+#: CR-MDB-104 §S3 — an SSH host alias, and the SSH forms naming it: the scp-like form with and
+#: without a user, and ``ssh://`` with a user and port, and without either (a trailing ``/``).
+ALIAS = "github.com-work"
+ALIAS_ORIGINS = (
+    f"git@{ALIAS}:acme/widget.git",
+    f"{ALIAS}:acme/widget",
+    f"ssh://git@{ALIAS}:2222/acme/widget.git",
+    f"ssh://{ALIAS}/acme/widget/",
+)
+#: CR-MDB-104 §S3.1 — a host starting with ``-`` is not parsed, so it never reaches ``ssh``.
+DASH_HOST_ORIGINS = (
+    "-oProxyCommand=x:acme/widget",
+    "git@-oProxyCommand:acme/widget.git",
+    "ssh://-oProxyCommand/acme/widget.git",
+)
+#: What ``ssh`` prints on stderr with its stdin closed (CR-MDB-104, measured at gap analysis).
+PSEUDO_TERMINAL = "Pseudo-terminal will not be allocated because stdin is not a terminal.\r\n"
+#: ``ssh_stub_source``'s two failure shapes.
+SSH_FAILS, SSH_NO_HOSTNAME = "fails", "no-hostname"
+#: CR-MDB-104 §S4.3 — the stub ``npm``'s modes for ``npm view <name> version``: not found (the
+#: package not yet published), published, a failure that is not E404, and exit 0 printing nothing.
+NPM_NOT_FOUND, NPM_PUBLISHED, NPM_FAILS, NPM_EMPTY = "not-found", "published", "fails", "empty"
+#: Not found as an older npm (6 and earlier) reports it, its stderr lines prefixed ``npm ERR!``.
+NPM_NOT_FOUND_OLDER = "not-found-older"
+#: The version the stub prints for a published package.
+PUBLISHED_VERSION = "1.2.2"
+#: npm 12's stderr for an unpublished package, exit 1 (CR-MDB-104, measured at gap analysis).
+NPM_E404 = (
+    "npm error code E404\n"
+    "npm error 404 Not Found - GET https://registry.npmjs.org/widget - Not found\n"
+    "npm error 404\n"
+    "npm error 404  'widget@*' is not in this registry.\n"
+    "npm error A complete log of this run can be found in: /home/u/.npm/_logs/debug-0.log\n")
+#: An older npm's stderr for an unpublished package, exit 1.
+NPM_E404_OLDER = (
+    "npm ERR! code E404\n"
+    "npm ERR! 404 Not Found - GET https://registry.npmjs.org/widget - Not found\n"
+    "npm ERR! 404 \n"
+    "npm ERR! 404  'widget@latest' is not in the npm registry.\n"
+    "npm ERR! A complete log of this run can be found in:\n"
+    "npm ERR!     /home/u/.npm/_logs/debug.log\n")
+#: npm's stderr offline: a failure that is not E404, exit 1.
+NPM_ENOTFOUND = (
+    "npm error code ENOTFOUND\n"
+    "npm error syscall getaddrinfo\n"
+    "npm error errno ENOTFOUND\n"
+    "npm error network request to https://registry.npmjs.org/widget failed, reason: "
+    "getaddrinfo ENOTFOUND registry.npmjs.org\n")
+#: Each mode's stdout, stderr and exit status.
+NPM_ANSWERS = {
+    NPM_NOT_FOUND: ("", NPM_E404, 1),
+    NPM_NOT_FOUND_OLDER: ("", NPM_E404_OLDER, 1),
+    NPM_PUBLISHED: (PUBLISHED_VERSION + "\n", "", 0),
+    NPM_FAILS: ("", NPM_ENOTFOUND, 1),
+    NPM_EMPTY: ("", "", 0),
+}
 
 VERSION = "1.2.3"
 #: A version-tag pattern a tag policy carries (§S5: shown in the detail, not evaluated).
@@ -226,6 +296,56 @@ def gh_stub_source(log: Path, fixture: Path) -> str:
         "",
     ))
 
+def ssh_stub_source(log: Path, answer_with: str) -> str:
+    """An ``ssh`` that appends its argv (JSON) to ``log`` and answers as ``ssh -G <host>`` does,
+    on stdout: a ``host`` line naming its last argument, ``user git``, ``hostname <answer_with>``
+    and ``port 22``, with the pseudo-terminal note on stderr, exit 0. :data:`SSH_NO_HOSTNAME`
+    leaves the ``hostname`` line off stdout and puts ``hostname github.com`` on stderr instead,
+    so only a stdout reader is right. :data:`SSH_FAILS` exits 255 with a configuration error on
+    stderr, after a ``hostname github.com`` line on stdout, so only a reader of the exit status is
+    right."""
+    if answer_with == SSH_FAILS:
+        stdout, stderr, status = (
+            "hostname github.com\n",
+            "/home/u/.ssh/config: line 3: Bad configuration option: matchy\n"
+            "/home/u/.ssh/config: terminating, 1 bad configuration options\n", 255)
+    elif answer_with == SSH_NO_HOSTNAME:
+        stdout, stderr, status = ("user git\nport 22\n",
+                                  PSEUDO_TERMINAL + "hostname github.com\n", 0)
+    else:
+        stdout, stderr, status = (f"user git\nhostname {answer_with}\nport 22\n",
+                                  PSEUDO_TERMINAL, 0)
+    return "\n".join((
+        f"#!{sys.executable}",
+        "import json",
+        "import sys",
+        f"with open({str(log)!r}, 'a', encoding='utf-8') as handle:",
+        "    handle.write(json.dumps(sys.argv[1:]) + '\\n')",
+        f"if {status} == 0:",
+        "    sys.stdout.write('host ' + sys.argv[-1] + '\\n')",
+        f"sys.stdout.write({stdout!r})",
+        f"sys.stderr.write({stderr!r})",
+        f"sys.exit({status})",
+        "",
+    ))
+
+def npm_stub_source(log: Path, mode: str) -> str:
+    """An ``npm`` that appends its argv and working directory (JSON) to ``log`` and answers as
+    ``npm view`` does in ``mode`` (:data:`NPM_ANSWERS`)."""
+    stdout, stderr, status = NPM_ANSWERS[mode]
+    return "\n".join((
+        f"#!{sys.executable}",
+        "import json",
+        "import os",
+        "import sys",
+        f"with open({str(log)!r}, 'a', encoding='utf-8') as handle:",
+        "    handle.write(json.dumps({'argv': sys.argv[1:], 'cwd': os.getcwd()}) + '\\n')",
+        f"sys.stdout.write({stdout!r})",
+        f"sys.stderr.write({stderr!r})",
+        f"sys.exit({status})",
+        "",
+    ))
+
 def exec_wrapper(real: str) -> str:
     return f"#!/bin/sh\nexec {shlex.quote(real)} \"$@\"\n"
 
@@ -245,6 +365,13 @@ class Run(NamedTuple):
     calls: list
     #: Every argv the ``gh`` stub received (without ``gh``).
     gh: list
+    #: Every argv the ``ssh`` stub received (without ``ssh``); empty when it is absent.
+    ssh: list
+    #: CR-MDB-104 §S4.3 — every ``{"argv", "cwd"}`` the ``npm`` stub logged (argv without ``npm``);
+    #: empty when it is absent.
+    npm: list
+    #: The ``stdin`` each started ``npm`` was given.
+    npm_stdin: list
 
 # ------------------------------------------------------------------ the sandbox ----
 
@@ -273,6 +400,11 @@ class _CheckCase(unittest.TestCase):
         write_executable(self.bin, "python3", exec_wrapper(sys.executable))
         self.gh_log = self.stub / "gh.log"
         self.gh_fixture = self.stub / "gh.json"
+        self.ssh_log = self.stub / "ssh.log"
+        self.npm_log = self.stub / "npm.log"
+        #: CR-MDB-104 §S4.3: when set, starting ``npm`` raises the timeout ``subprocess.run``
+        #: raises, so a timed-out ``npm view`` is proved without a real wait.
+        self.npm_times_out = False
         self.set_github(github_answers())
         self.project = self.root / "proj"
         self.serial = 0
@@ -290,6 +422,26 @@ class _CheckCase(unittest.TestCase):
 
     def set_github(self, answers: dict) -> None:
         self.gh_fixture.write_text(json.dumps(answers), encoding="utf-8")
+
+    def install_ssh(self, answer_with: str) -> None:
+        """Put the stub ``ssh`` in the sandbox ``bin``, answering ``hostname <answer_with>``, or
+        :data:`SSH_FAILS` / :data:`SSH_NO_HOSTNAME` (CR-MDB-104 §S5.1). Absent by default."""
+        write_executable(self.bin, "ssh", ssh_stub_source(self.ssh_log, answer_with))
+
+    def set_npm(self, mode: str | None) -> None:
+        """Put the stub ``npm`` in the sandbox ``bin`` answering in ``mode``, or take it away
+        (``None``) (CR-MDB-104 §S5.1). Absent by default."""
+        if mode is None:
+            (self.bin / "npm").unlink(missing_ok=True)
+        else:
+            write_executable(self.bin, "npm", npm_stub_source(self.npm_log, mode))
+
+    def set_origin_raw(self, url: str) -> None:
+        """Record ``url`` as the project's origin by writing ``.git/config`` directly, for a URL
+        ``git remote add`` would read as an option."""
+        config = self.project / ".git" / "config"
+        with config.open("a", encoding="utf-8") as handle:
+            handle.write(f'[remote "origin"]\n\turl = {url}\n')
 
     def git(self, *args: str, cwd: Path) -> None:
         subprocess.run([str(self.bin / "git"), *args], cwd=str(cwd), env=self.env(),
@@ -371,13 +523,22 @@ class _CheckCase(unittest.TestCase):
         else:
             stub.unlink(missing_ok=True)
         self.gh_log.unlink(missing_ok=True)
+        self.ssh_log.unlink(missing_ok=True)
+        self.npm_log.unlink(missing_ok=True)
         calls: list = []
+        npm_stdin: list = []
+        npm_times_out = self.npm_times_out
         real_popen = subprocess.Popen
 
         class _Recording(real_popen):
             def __init__(self, args, *rest, **kwargs):
-                calls.append([str(a) for a in args] if isinstance(args, (list, tuple))
-                             else [str(args)])
+                argv = ([str(a) for a in args] if isinstance(args, (list, tuple))
+                        else [str(args)])
+                calls.append(argv)
+                if Path(argv[0]).name == "npm":
+                    npm_stdin.append(kwargs.get("stdin"))
+                    if npm_times_out:
+                        raise subprocess.TimeoutExpired(argv, 60)
                 super().__init__(args, *rest, **kwargs)
 
         out, err = io.StringIO(), io.StringIO()
@@ -394,7 +555,14 @@ class _CheckCase(unittest.TestCase):
         gh_calls = ([json.loads(line) for line in
                      self.gh_log.read_text(encoding="utf-8").splitlines()]
                     if self.gh_log.is_file() else [])
-        return Run(rc, decode_axi(out.getvalue()), err.getvalue(), calls, gh_calls)
+        ssh_calls = ([json.loads(line) for line in
+                      self.ssh_log.read_text(encoding="utf-8").splitlines()]
+                     if self.ssh_log.is_file() else [])
+        npm_calls = ([json.loads(line) for line in
+                      self.npm_log.read_text(encoding="utf-8").splitlines()]
+                     if self.npm_log.is_file() else [])
+        return Run(rc, decode_axi(out.getvalue()), err.getvalue(), calls, gh_calls, ssh_calls,
+                   npm_calls, npm_stdin)
 
     # -------------------------------------------------------------- readers ----
 
@@ -846,6 +1014,95 @@ class ReleaseCheckOriginTest(_CheckCase):
         self.make_project(origin=None)
         self.assert_every_github_item_unknown(self.check())
 
+    # ---------------------------------------------- CR-MDB-104 §S3: an SSH host alias ----
+
+    def assert_github_read(self, run: Run) -> None:
+        """GitHub read for ``acme/widget``, exactly as for a plain GitHub origin (§S3.4)."""
+        self.assert_ready(run)
+        paths = [argv[-1] for argv in run.gh]
+        self.assertIn(f"{REPOS}/environments", paths, f"§S3: got {run.gh!r}")
+        self.assertIn(f"{REPOS}/actions/secrets", paths, f"§S3: got {run.gh!r}")
+        self.assertEqual([p for p in paths if not p.startswith(REPOS + "/")], [],
+                         "§S3: every path names (acme, widget), without `.git` or the port")
+        self.assertEqual([i for i in self.area(run, "github") if i["state"] != "ready"], [],
+                         "§S3: a resolved alias with gh answering leaves every GitHub item ready")
+
+    def assert_unknown_naming(self, run: Run, *needles: str) -> None:
+        """Every GitHub item ``unknown``, gh never run, each detail naming every needle (§S3.3)."""
+        self.assert_every_github_item_unknown(run)
+        for item in self.area(run, "github"):
+            for needle in needles:
+                self.assertIn(needle, item["detail"],
+                              f"§S3.3: the reason names {needle!r}; got {item!r}")
+
+    def test_an_alias_resolving_to_github_com_reads_github_for_the_repository(self):
+        cases = ([(origin, "github.com") for origin in ALIAS_ORIGINS]
+                 + [(ALIAS_ORIGINS[0], "GitHub.com"), (ALIAS_ORIGINS[1], "GITHUB.COM")])
+        for origin, hostname in cases:
+            with self.subTest(origin=origin, hostname=hostname):
+                self.install_ssh(hostname)
+                self.make_project(origin=origin)
+                run = self.check()
+                self.assertEqual(run.ssh, [["-G", "--", ALIAS]],
+                                 "§S3.2: `ssh -G -- <host>`, once")
+                self.assert_github_read(run)
+
+    def test_an_alias_resolving_elsewhere_names_the_host_and_what_it_resolved_to(self):
+        self.install_ssh("gitlab.com")
+        self.make_project(origin=ALIAS_ORIGINS[0])
+        run = self.check()
+        self.assertEqual(run.ssh, [["-G", "--", ALIAS]], "§S3.2: `ssh -G -- <host>`, once")
+        self.assert_unknown_naming(run, ALIAS, "gitlab.com")
+
+    def test_a_well_known_ssh_host_still_goes_through_ssh_g(self):
+        self.install_ssh("gitlab.com")
+        self.make_project(origin="git@gitlab.com:acme/widget.git")
+        run = self.check()
+        self.assertEqual(run.ssh, [["-G", "--", "gitlab.com"]],
+                         "§S3.2: no host list; every SSH host but github.com goes through ssh -G")
+        self.assert_unknown_naming(run, "gitlab.com")
+
+    def test_an_ssh_that_fails_or_prints_no_hostname_names_the_host(self):
+        for answer_with in (SSH_FAILS, SSH_NO_HOSTNAME):
+            with self.subTest(ssh=answer_with):
+                self.install_ssh(answer_with)
+                self.make_project(origin=ALIAS_ORIGINS[0])
+                run = self.check()
+                self.assertEqual(run.ssh, [["-G", "--", ALIAS]],
+                                 "§S3.2: `ssh -G -- <host>`, once")
+                self.assert_unknown_naming(run, ALIAS)
+
+    def test_no_ssh_on_path_names_the_host_and_that_ssh_is_absent(self):
+        self.make_project(origin=ALIAS_ORIGINS[0])
+        self.assertFalse((self.bin / "ssh").exists(), "sandbox: ssh is absent by default")
+        self.assert_unknown_naming(self.check(), ALIAS, "ssh is not on PATH")
+
+    def test_a_host_starting_with_a_dash_never_reaches_ssh(self):
+        for origin in DASH_HOST_ORIGINS:
+            with self.subTest(origin=origin):
+                # Were it run, this ssh would resolve the host to github.com and GitHub be read.
+                self.install_ssh("github.com")
+                self.make_project(origin=None)
+                self.set_origin_raw(origin)
+                run = self.check()
+                self.assertEqual(run.ssh, [], "§S3.1: a host starting with `-` is not parsed")
+                self.assertEqual([c for c in run.calls if Path(c[0]).name == "ssh"], [],
+                                 "§S3.1: ssh is never started")
+                self.assert_every_github_item_unknown(run)
+
+    def test_github_com_itself_and_an_https_origin_never_run_ssh(self):
+        for origin in (*GITHUB_ORIGINS, "https://gitlab.com/acme/widget.git"):
+            with self.subTest(origin=origin):
+                # Were it run and honoured, this ssh would take GitHub away.
+                self.install_ssh("gitlab.com")
+                self.make_project(origin=origin)
+                run = self.check()
+                self.assertEqual(run.ssh, [], "§S3.1-2: github.com and https never reach ssh")
+                if "github.com" in origin:
+                    self.assert_github_read(run)
+                else:
+                    self.assert_every_github_item_unknown(run)
+
 class ReleaseCheckGhTest(_CheckCase):
     """§S5 — ``gh api --method GET --paginate <path>``; each failure ``unknown`` with its error."""
 
@@ -1135,6 +1392,227 @@ class ReleaseCheckRegistryTest(_CheckCase):
         self.assert_ready(run)
         self.assertEqual(self.area(run, "registry"), [], "§S5: github-assets has no registry")
 
+# ------------------------------------------------- CR-MDB-104 §S4.3: the npm state ----
+
+#: What the trusted publisher's detail names in every npm state (§S4.3): the two-day window
+#: before the release's publish, the direct-publish tick ("publish directly with `npm publish`")
+#: and the two-factor end state.
+PUBLISHER_EVERY_STATE = ("two days", "npm publish", "two-factor")
+#: What it adds for a package not yet published: npm takes a trusted publisher only for a
+#: published package.
+PUBLISHER_NOT_YET_PUBLISHED = "published package"
+#: The npm state named in an unreadable secrets list's ``NPM_TOKEN`` detail.
+NOT_YET_PUBLISHED = "not yet published"
+#: A sentinel mode of :meth:`ReleaseCheckNpmStateTest.npm_project`: ``npm`` times out.
+NPM_TIMES_OUT = "times-out"
+#: Each cannot-tell cause (§S4.3) as ``(label, npm mode, package.json change, what the detail
+#: names)``: the npm call failing (its error), printing nothing (the call), absent, timing out;
+#: ``package.json`` without a ``name``, missing, or naming a package that starts with ``-``, a
+#: name npm would read as an option (npm then never runs).
+CANNOT_TELL = (
+    ("failing", NPM_FAILS, None, ("ENOTFOUND",)),
+    ("empty", NPM_EMPTY, None, ("npm view",)),
+    ("absent", None, None, ("not on PATH",)),
+    ("timeout", NPM_TIMES_OUT, None, ("timed out",)),
+    ("no name", NPM_PUBLISHED, "no-name", ("package.json",)),
+    ("no package.json", NPM_PUBLISHED, "missing", ("package.json",)),
+    ("dash name", NPM_PUBLISHED, "dash-name", ("package.json", "not passed to npm")),
+)
+
+
+class ReleaseCheckNpmStateTest(_CheckCase):
+    """CR-MDB-104 §S4.3 — ``secret NPM_TOKEN`` and ``npm trusted publisher`` follow the npm state
+    ``npm view <name> version`` reports through the stub ``npm`` (not yet published, published,
+    cannot tell) and whether the secrets list can be read."""
+
+    TOKEN_ITEM = "secret NPM_TOKEN"
+    PUBLISHER_ITEM = "npm trusted publisher"
+
+    def npm_project(self, npm: str | None, *, token: bool, target: str = "npm:pkg",
+                origin: str | None = GITHUB_ORIGINS[1], package: str | None = None) -> None:
+        """A python project releasing ``target`` (its ``package.json`` naming ``widget``), the
+        stub ``npm`` in mode ``npm`` (``None``: absent; :data:`NPM_TIMES_OUT`: a published stub
+        whose start times out) and the secrets list holding ``NPM_TOKEN`` when ``token``.
+        ``package``: ``"no-name"`` drops the name, ``"missing"`` the file, ``"dash-name"`` names
+        the package ``-x``."""
+        self.make_project(targets=(target,), origin=origin)
+        self.npm_times_out = npm == NPM_TIMES_OUT
+        self.set_npm(NPM_PUBLISHED if npm == NPM_TIMES_OUT else npm)
+        self.set_github(github_answers(
+            secrets=("RELEASE_PAT", "NPM_TOKEN") if token else ("RELEASE_PAT",)))
+        directory = workflows.parse_target(target)[1]
+        manifest = self.project / directory / "package.json"
+        if package == "no-name":
+            manifest.write_text(f'{{\n  "version": "{VERSION}"\n}}\n', encoding="utf-8")
+        elif package == "missing":
+            manifest.unlink()
+        elif package == "dash-name":
+            manifest.write_text(f'{{\n  "name": "-x",\n  "version": "{VERSION}"\n}}\n',
+                                encoding="utf-8")
+
+    def one(self, run: Run, area: str, name: str) -> dict:
+        found = [i for i in self.area(run, area) if i.get("item") == name]
+        self.assertEqual(len(found), 1,
+                         f"§S4.3: exactly one {name!r} item; got {self.items(run)!r}")
+        return found[0]
+
+    def token(self, run: Run) -> dict:
+        return self.one(run, "github", self.TOKEN_ITEM)
+
+    def publisher(self, run: Run) -> dict:
+        return self.one(run, "registry", self.PUBLISHER_ITEM)
+
+    def assert_item(self, item: dict, state: str, *needles: str) -> None:
+        self.assertEqual(item["state"], state, f"§S4.3: {item['item']} is {state}; got {item!r}")
+        for needle in needles:
+            self.assertIn(needle, item["detail"],
+                          f"§S4.3: the detail names {needle!r}; got {item!r}")
+
+    # ------------------------------------------------- the secrets list readable ----
+
+    def test_not_yet_published_the_token_is_ready_and_without_it_missing_exit_1(self):
+        for target in ("npm:pkg", "npm"):
+            with self.subTest(target=target, token=True):
+                self.npm_project(NPM_NOT_FOUND, token=True, target=target)
+                run = self.check()
+                self.assert_ready(run)
+                self.assert_item(self.token(run), "ready")
+            with self.subTest(target=target, token=False):
+                self.npm_project(NPM_NOT_FOUND, token=False, target=target)
+                run = self.check()
+                missing = self.assert_only_missing(run, "NPM_TOKEN")
+                self.assertEqual(missing, self.token(run), "§S4.3: the token is what is missing")
+                self.assert_item(missing, "missing", "first publish")
+
+    def test_an_older_npms_err_e404_is_not_yet_published_too(self):
+        """Older npm prefixes its stderr ``npm ERR!``; its ``code E404`` reads as not yet
+        published, the token ready with it and missing without it."""
+        self.npm_project(NPM_NOT_FOUND_OLDER, token=True)
+        run = self.check()
+        self.assert_ready(run)
+        self.assert_item(self.token(run), "ready")
+        self.assert_item(self.publisher(run), "unknown", PUBLISHER_NOT_YET_PUBLISHED)
+        self.npm_project(NPM_NOT_FOUND_OLDER, token=False)
+        missing = self.assert_only_missing(self.check(), "NPM_TOKEN")
+        self.assert_item(missing, "missing", "first publish")
+
+    def test_published_without_the_token_is_ready_and_with_it_ready_with_a_revoke_note(self):
+        self.npm_project(NPM_PUBLISHED, token=False)
+        run = self.check()
+        self.assert_ready(run)
+        absent = self.token(run)
+        self.assert_item(absent, "ready", "trusted publisher")
+        self.assertNotIn("revoke", absent["detail"], "§S4.3: no token to revoke")
+        self.npm_project(NPM_PUBLISHED, token=True)
+        run = self.check()
+        self.assert_ready(run)
+        self.assert_item(self.token(run), "ready", "revoke", "delete")
+
+    def test_when_the_npm_state_cannot_be_told_the_token_item_is_todays_naming_why(self):
+        for label, npm, package, why in CANNOT_TELL:
+            with self.subTest(cause=label, token=True):
+                self.npm_project(npm, token=True, package=package)
+                run = self.check()
+                self.assert_item(self.token(run), "ready")
+                if package != "missing":
+                    self.assert_ready(run)
+            with self.subTest(cause=label, token=False):
+                self.npm_project(npm, token=False, package=package)
+                run = self.check()
+                self.assert_item(self.token(run), "unknown", "first publish", *why)
+                if package != "missing":
+                    self.assert_ready(run)
+                if package is not None:
+                    self.assertEqual(run.npm, [], "§S4.3: with no name, npm is not run")
+
+    # ----------------------------------------------- the secrets list unreadable ----
+
+    def test_an_unreadable_secrets_list_leaves_the_token_unknown_with_the_npm_state(self):
+        states = ((NPM_NOT_FOUND, (NOT_YET_PUBLISHED,)), (NPM_PUBLISHED, ("published",)),
+                  (NPM_FAILS, ("ENOTFOUND",)))
+        ways = (("no gh", None, ("gh",)), ("gh failing", UNAUTHENTICATED, ("gh auth login",)),
+                ("no repository", "other-host", ()))
+        for way, gh_answer, reason in ways:
+            for npm, state in states:
+                with self.subTest(way=way, npm=npm):
+                    self.npm_project(npm, token=False, origin=(
+                        OTHER_HOST_ORIGINS[0] if gh_answer == "other-host" else GITHUB_ORIGINS[1]))
+                    if isinstance(gh_answer, dict):
+                        self.set_github({"*": gh_answer})
+                    run = self.check(gh=way != "no gh")
+                    self.assert_ready(run)
+                    item = self.token(run)
+                    self.assert_item(item, "unknown", *reason, *state)
+                    if npm == NPM_PUBLISHED:
+                        self.assertNotIn(NOT_YET_PUBLISHED, item["detail"],
+                                         "§S4.3: the npm state is published")
+                    self.assertEqual(len(run.npm), 1, "§S4.3: npm view runs regardless")
+
+    # ------------------------------------------------------ the trusted publisher ----
+
+    def test_the_trusted_publisher_is_unknown_in_every_state_naming_window_tick_and_two_factor(
+            self):
+        for npm in (NPM_NOT_FOUND, NPM_PUBLISHED, NPM_FAILS, NPM_EMPTY, None):
+            for readable in (True, False):
+                with self.subTest(npm=npm, readable=readable):
+                    self.npm_project(npm, token=True)
+                    if not readable:
+                        self.set_github({"*": UNAUTHENTICATED})
+                    run = self.check()
+                    self.assert_item(self.publisher(run), "unknown", "release.yml",
+                                     *PUBLISHER_EVERY_STATE)
+
+    def test_a_not_yet_published_package_takes_a_trusted_publisher_only_once_published(self):
+        self.npm_project(NPM_NOT_FOUND, token=True)
+        self.assert_item(self.publisher(self.check()), "unknown", PUBLISHER_NOT_YET_PUBLISHED)
+        self.npm_project(NPM_PUBLISHED, token=False)
+        published = self.publisher(self.check())
+        self.assertNotIn(PUBLISHER_NOT_YET_PUBLISHED, published["detail"],
+                         f"§S4.3: the addition is for a package not yet published; {published!r}")
+
+    def test_when_the_npm_state_cannot_be_told_the_trusted_publisher_names_why(self):
+        for label, npm, package, why in CANNOT_TELL:
+            with self.subTest(cause=label):
+                self.npm_project(npm, token=True, package=package)
+                self.assert_item(self.publisher(self.check()), "unknown",
+                                 *PUBLISHER_EVERY_STATE, *why)
+
+    # ----------------------------------------------------------------- the call ----
+
+    def test_npm_view_runs_once_in_the_packages_directory_whatever_the_origin(self):
+        for target, name in (("npm:pkg", "widget"), ("npm", "@acme/widget")):
+            for origin in (GITHUB_ORIGINS[1], OTHER_HOST_ORIGINS[0], None):
+                with self.subTest(target=target, origin=origin):
+                    self.npm_project(NPM_PUBLISHED, token=True, target=target, origin=origin)
+                    directory = self.project / workflows.parse_target(target)[1]
+                    (directory / "package.json").write_text(json.dumps(
+                        {"name": name, "version": VERSION}), encoding="utf-8")
+                    run = self.check()
+                    self.assertEqual([e["argv"] for e in run.npm], [["view", name, "version"]],
+                                     "§S4.3: `npm view <name> version`, once")
+                    self.assertEqual(Path(run.npm[0]["cwd"]).resolve(), directory.resolve(),
+                                     "§S4.3: run in the package's directory")
+                    self.assertEqual(run.npm_stdin, [subprocess.DEVNULL],
+                                     "§S4.3: started once, stdin closed")
+        with self.subTest(target="pypi"):
+            self.make_project()
+            self.set_npm(NPM_PUBLISHED)
+            run = self.check()
+            self.assert_ready(run)
+            self.assertEqual(run.npm, [], "§S4.3: no npm target, no npm call")
+
+    def test_cargo_registry_token_does_not_follow_the_npm_state(self):
+        for npm in (NPM_NOT_FOUND, NPM_PUBLISHED):
+            with self.subTest(npm=npm):
+                self.make_project(FULL_STACKS, FULL_TARGETS)
+                self.set_npm(npm)
+                self.set_github(github_answers(
+                    secrets=[s for s in ALL_SECRETS if s != "CARGO_REGISTRY_TOKEN"]))
+                run = self.check()
+                self.assert_ready(run)
+                self.assert_item(self.one(run, "github", "secret CARGO_REGISTRY_TOKEN"),
+                                 "unknown", "first publish")
+
 # ------------------------------------------------------------------ read-only ----
 
 class ReleaseCheckReadOnlyTest(_CheckCase):
@@ -1155,34 +1633,53 @@ class ReleaseCheckReadOnlyTest(_CheckCase):
                 self.assertEqual(self.tree_state(), before, "§S5: it never writes")
 
     def test_only_git_remote_gh_api_get_and_the_stamp_script_read_are_run(self):
-        self.make_project(FULL_STACKS, FULL_TARGETS)
-        run = self.check()
-        self.assert_ready(run)
-        script = (self.project / workflows.STAMP_SCRIPT).resolve()
-        git, gh, python, other = [], [], [], []
-        for argv in run.calls:
-            program = Path(argv[0]).name
-            if program == "git":
-                git.append(argv)
-            elif program == "gh":
-                gh.append(argv)
-            elif (program.startswith("python") and len(argv) > 2
-                  and (self.project / argv[1]).resolve() == script and argv[2] == "read"):
-                python.append(argv)
-            else:
-                other.append(argv)
-        self.assertEqual(other, [], "§S5: no other subprocess")
-        self.assertEqual([a[1:] for a in git], [["remote", "get-url", "origin"]],
-                         "§S5: `git remote get-url origin`, once")
-        self.assertTrue(gh, "§S5: gh is run")
-        for argv in gh:
-            self.assertEqual(argv[1:4], ["api", "--method", "GET"], f"§S5: GET only; {argv!r}")
-        self.assertEqual(len(gh), len(run.gh), "every gh run reached the stub")
-        self.assertTrue(python, "§S5: the stamp script reads the versions")
-        read = {workflows.parse_target(t) for argv in python for t in argv[3:]}
-        self.assertEqual(read, {("pypi", "."), ("npm", "pkg"), ("crates", "."),
-                                ("maven-central", ".")},
-                         "§S5: every versioned target, from its dir")
+        # CR-MDB-104 §S5.1: an origin on an SSH host alias admits `ssh -G -- <host>`, once; a
+        # plain GitHub origin runs no ssh. The npm target admits `npm view <name> version`, once.
+        for origin, ssh_expected in ((GITHUB_ORIGINS[1], []),
+                                     (ALIAS_ORIGINS[0], [["-G", "--", ALIAS]])):
+            with self.subTest(origin=origin):
+                self.install_ssh("github.com")
+                self.set_npm(NPM_PUBLISHED)
+                self.make_project(FULL_STACKS, FULL_TARGETS, origin=origin)
+                run = self.check()
+                self.assert_ready(run)
+                script = (self.project / workflows.STAMP_SCRIPT).resolve()
+                git, gh, ssh, npm, python, other = [], [], [], [], [], []
+                for argv in run.calls:
+                    program = Path(argv[0]).name
+                    if program == "git":
+                        git.append(argv)
+                    elif program == "gh":
+                        gh.append(argv)
+                    elif program == "ssh":
+                        ssh.append(argv)
+                    elif program == "npm":
+                        npm.append(argv)
+                    elif (program.startswith("python") and len(argv) > 2
+                          and (self.project / argv[1]).resolve() == script
+                          and argv[2] == "read"):
+                        python.append(argv)
+                    else:
+                        other.append(argv)
+                self.assertEqual(other, [], "§S5: no other subprocess")
+                self.assertEqual([a[1:] for a in git], [["remote", "get-url", "origin"]],
+                                 "§S5: `git remote get-url origin`, once")
+                self.assertEqual([a[1:] for a in ssh], ssh_expected,
+                                 "CR-MDB-104 §S3.2: `ssh -G -- <host>` once for an alias only")
+                self.assertEqual(len(ssh), len(run.ssh), "every ssh run reached the stub")
+                self.assertEqual([a[1:] for a in npm], [["view", "widget", "version"]],
+                                 "CR-MDB-104 §S4.3: `npm view <name> version` once")
+                self.assertEqual(len(npm), len(run.npm), "every npm run reached the stub")
+                self.assertTrue(gh, "§S5: gh is run")
+                for argv in gh:
+                    self.assertEqual(argv[1:4], ["api", "--method", "GET"],
+                                     f"§S5: GET only; {argv!r}")
+                self.assertEqual(len(gh), len(run.gh), "every gh run reached the stub")
+                self.assertTrue(python, "§S5: the stamp script reads the versions")
+                read = {workflows.parse_target(t) for argv in python for t in argv[3:]}
+                self.assertEqual(read, {("pypi", "."), ("npm", "pkg"), ("crates", "."),
+                                        ("maven-central", ".")},
+                                 "§S5: every versioned target, from its dir")
 
 # ------------------------------------------------------------------ the real entry ----
 

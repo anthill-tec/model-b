@@ -19,9 +19,10 @@ classes that need the new ``stamp_version.py`` (``RehearseStampExecutionTest``,
 ``CreateReleaseCheckExecutionTest``) have no sample proof: the script does not exist yet.
 
 CR-MDB-068 C5 RED (VERIFY F6/F7) adds the setup-wording classes: ``SetupWordingCheckerProofTest``
-(:func:`npm_token_faults`, :func:`tag_admission_faults` and :func:`setup_items` proved both ways
-on sample text), ``NpmSetupTaskTest`` (``init``'s npm setup task) and ``RenderedHeaderSetupTest``
-(the rendered header's setup items).
+(:func:`tag_admission_faults` and :func:`setup_items` proved both ways on sample text) and
+``RenderedHeaderSetupTest`` (the rendered header's setup items). CR-MDB-104 §S5.3 removes their
+npm-order pins (``npm_token_faults``, ``NpmSetupTaskTest`` and the npm header item's order check),
+prose pins on a text §S4 changes.
 
 CR-MDB-071 (§S1-§S4) extends the matrix with the target sets ``crates``, ``maven-central``,
 ``crates:a,maven-central:b`` and all five (:data:`FULL_TARGETS`, which :data:`SAMPLE_FULL` now
@@ -31,14 +32,20 @@ action's pin (``CratesAuthActionPinTest``), the bundle check run under ``bash -e
 (``MavenBundleCheckExecutionTest``), and ``init``'s crates task (``CratesSetupTaskTest``). The
 first-publish reader takes the token (:func:`first_publish_token_faults`).
 
+CR-MDB-104 §S1.1/§S5.1 adds ``test-python``'s "Install the project" step: its rendered ``run`` lines
+executed under ``bash -eo pipefail`` against five sample projects with a stub ``pip``
+(``InstallTheProjectExecutionTest``), and the job's five steps, the install step fourth.
+
 Stdlib only.
 """
 
 import itertools
+import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -46,6 +53,8 @@ from pathlib import Path
 
 from modelb_axi import scaffold
 from tests._helpers import (
+    INSTALL_PROJECT_STEP,
+    install_project_step,
     workflow_job,
     workflow_job_env,
     workflow_job_key,
@@ -501,6 +510,10 @@ _PUBLISH_CRATES_MAVEN = f"""\
         run: ./mvnw -B -ntp -f ./pom.xml deploy -DskipTests -DautoPublish=true -DwaitUntil=PUBLISHED
 """
 
+#: CR-MDB-104 §S1.1 — the samples' ``test-python`` install step, before the suite.
+# MIGRATED at CR-MDB-104 (§S1.1): both samples' test-python jobs gain it.
+_INSTALL = install_project_step()
+
 _SAMPLE_FULL_JOBS = f"""\
   test-python:
     runs-on: ubuntu-latest
@@ -512,7 +525,7 @@ _SAMPLE_FULL_JOBS = f"""\
         with:
           python-version: "3.14"
       - uses: {_UV}
-      - name: Run the tests
+{_INSTALL}      - name: Run the tests
         run: python -m unittest discover -s tests -t .
 
 """ + _CREATE_RELEASE.format(needs="test-python", co=_CO, check="""\
@@ -630,7 +643,7 @@ _SAMPLE_ALL_STACKS_JOBS = f"""\
         with:
           python-version: "3.14"
       - uses: {_UV}
-      - run: python -m unittest discover -s tests -t .
+{_INSTALL}      - run: python -m unittest discover -s tests -t .
 
   test-bun:
     runs-on: ubuntu-latest
@@ -810,9 +823,17 @@ class RenderedTestJobsTest(_RenderSource, unittest.TestCase):
                                  [("actions/checkout", {"fetch-depth": "0"}),
                                   ("actions/setup-python", {"python-version": "3.14"}),
                                   ("astral-sh/setup-uv", {})])
-                self.assertEqual(len(steps), 4, steps)
-                self.assertEqual((steps[3]["uses"], steps[3]["run"], steps[3]["env"],
-                                  steps[3]["working-directory"]), (None, [PYTHON_TEST], {}, None),
+                # MIGRATED at CR-MDB-104 (§S1.1, §S5.2): five steps, "Install the project"
+                # fourth (its script is proved by InstallTheProjectExecutionTest); was four, the
+                # suite fourth.
+                self.assertEqual(len(steps), 5, steps)
+                self.assertEqual((steps[3]["name"], steps[3]["uses"], steps[3]["env"],
+                                  steps[3]["working-directory"], steps[3]["if"]),
+                                 (INSTALL_PROJECT_STEP, None, {}, None, None),
+                                 "CR-MDB-104 §S1.1: the install step, at the root, unconditional")
+                self.assertTrue(steps[3]["run"], "CR-MDB-104 §S1.1: the install step runs a script")
+                self.assertEqual((steps[4]["uses"], steps[4]["run"], steps[4]["env"],
+                                  steps[4]["working-directory"]), (None, [PYTHON_TEST], {}, None),
                                  "§S4/§S7: the suite at the root, no sandbox variables")
 
     def _assert_row(self, stack: str, setup: list[str], lines: list[str]):
@@ -1581,6 +1602,93 @@ class ArduinoTestJobExecutionTest(_ExecutionCase):
         self.assertNotEqual(self._run("#!/bin/sh\nexit 3\n").returncode, 0)
 
 
+#: CR-MDB-104 §S5.1 — a stub ``pip`` package: ``python -m pip`` logs its arguments, one JSON list a
+#: line, to ``$PIP_STUB_LOG``, and installs nothing.
+_PIP_STUB_MAIN = ("import json, os, sys\n"
+                  "with open(os.environ['PIP_STUB_LOG'], 'a', encoding='utf-8') as log:\n"
+                  "    log.write(json.dumps(sys.argv[1:]) + '\\n')\n")
+#: CR-MDB-104 §S1.1 — the sample projects' ``pyproject.toml`` texts.
+_PROJECT = '[project]\nname = "fixture"\nversion = "0.1.0"\n'
+PYPROJECT_DEV_EXTRA = (_PROJECT + '\n[project.optional-dependencies]\n'
+                       'dev = ["ruff"]\ndocs = ["sphinx"]\n')
+PYPROJECT_NO_DEV_EXTRA = _PROJECT + '\n[project.optional-dependencies]\ndocs = ["sphinx"]\n'
+PYPROJECT_TOOL_ONLY = '[tool.ruff]\nline-length = 100\n\n[tool.coverage.run]\nsource = ["x"]\n'
+PYPROJECT_UNPARSABLE = '[project\nname = "fixture\n'
+
+
+class InstallTheProjectExecutionTest(_ExecutionCase):
+    """CR-MDB-104 §S1.1/§S5.1 — ``test-python``'s "Install the project" step, its ``run`` lines
+    from the render run under ``bash -eo pipefail`` (GitHub's default ``run`` shell) in a sample
+    project, the real interpreter as ``python``, a stub ``pip`` first on ``PYTHONPATH``: a ``dev``
+    extra installs ``-e .[dev]``, a ``[project]`` without one ``-e .``, a tool-settings-only
+    ``pyproject.toml`` or none installs nothing and succeeds, and one that does not parse fails
+    before any pip call. Starts processes; nothing is installed and nothing reaches the network."""
+
+    def _combos(self):
+        """The single-combination renders: ``test-python`` does not vary with the targets."""
+        return self.each(lambda stacks, targets: (stacks, targets) in (FULL, ALL_STACKS_NO_TARGET))
+
+    def _install_lines(self, stacks, targets) -> list[str]:
+        job = self.job(stacks, targets, "test-python")
+        steps = workflow_steps(job)
+        found = [step for step in steps if step["name"] == INSTALL_PROJECT_STEP]
+        self.assertEqual(len(found), 1, f"§S1.1: test-python has one {INSTALL_PROJECT_STEP!r} "
+                         f"step; its steps: {[s['name'] or s['uses'] or s['run'] for s in steps]}")
+        step = found[0]
+        self.assertEqual((step["uses"], step["working-directory"],
+                          workflow_job_working_directory(job)), (None, None, None),
+                         "§S1.1: a run step at the repository root")
+        return step["run"]
+
+    def _run(self, lines: list[str], pyproject: str | None) -> tuple:
+        """``lines`` run in a sample project holding ``pyproject`` (none when ``None``):
+        ``(the run, the pip calls logged, each an argument list)``."""
+        repo = self.repo({} if pyproject is None else {"pyproject.toml": pyproject})
+        work = repo.parent
+        (work / "bin" / "python").symlink_to(sys.executable)
+        stub = work / "stub" / "pip"
+        stub.mkdir(parents=True)
+        (stub / "__init__.py").write_text("", encoding="utf-8")
+        (stub / "__main__.py").write_text(_PIP_STUB_MAIN, encoding="utf-8")
+        log = work / "pip-calls.log"
+        env = self.env(repo, PYTHONPATH=str(stub.parent), PIP_STUB_LOG=str(log))
+        result = subprocess.run(
+            [shutil.which("bash") or "/bin/bash", "--noprofile", "--norc", "-eo", "pipefail",
+             "-c", "\n".join(lines) + "\n"],
+            cwd=repo, env=env, capture_output=True, text=True, encoding="utf-8", timeout=60,
+            stdin=subprocess.DEVNULL)
+        calls = ([json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+                 if log.exists() else [])
+        return result, calls
+
+    def _assert_installs(self, pyproject: str | None, calls: list, *, ok: bool = True):
+        for stacks, targets, _text in self._combos():
+            with self.subTest(stacks=stacks, targets=targets):
+                result, logged = self._run(self._install_lines(stacks, targets), pyproject)
+                if ok:
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                else:
+                    self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(logged, calls)
+
+    def test_a_dev_extra_installs_the_project_editable_with_it(self):
+        self._assert_installs(PYPROJECT_DEV_EXTRA, [["install", "-e", ".[dev]"]])
+
+    def test_a_project_with_no_dev_extra_installs_it_editable_alone(self):
+        for pyproject in (PYPROJECT_NO_DEV_EXTRA, _PROJECT):
+            with self.subTest(pyproject=pyproject):
+                self._assert_installs(pyproject, [["install", "-e", "."]])
+
+    def test_a_pyproject_with_no_project_table_installs_nothing_and_succeeds(self):
+        self._assert_installs(PYPROJECT_TOOL_ONLY, [])
+
+    def test_no_pyproject_installs_nothing_and_succeeds(self):
+        self._assert_installs(None, [])
+
+    def test_a_pyproject_that_does_not_parse_fails_the_step_before_any_pip_call(self):
+        self._assert_installs(PYPROJECT_UNPARSABLE, [], ok=False)
+
+
 # ------------------------------------------------------------------ the new script, executed ----
 
 def _version_sources(version: str) -> dict[str, str]:
@@ -1725,6 +1833,10 @@ class ArduinoTestJobExecutionConformingSampleProofTest(ArduinoTestJobExecutionTe
     SAMPLES = SAMPLES
 
 
+class InstallTheProjectExecutionConformingSampleProofTest(InstallTheProjectExecutionTest):
+    SAMPLES = SAMPLES
+
+
 class SampleBiteProofTest(_ExecutionCase):
     """The checks bite: each sample broken in one place fails the check that guards it."""
 
@@ -1864,10 +1976,10 @@ class SampleBiteProofTest(_ExecutionCase):
 # setup items say their environment admits the version tags, because the release event's
 # ref is the tag. (The git-workflow skill's targets table: tests.test_install_guide.)
 
-#: F6 - each fault :func:`npm_token_faults` reports.
-NO_NPM_TOKEN = " ".join(("names", "no", 'NPM_TOKEN'))
-NOT_A_REPOSITORY_SECRET = " ".join(("does not call", 'NPM_TOKEN', "a repository", "secret"))
-AN_ENVIRONMENT_SECRET = " ".join(("calls", 'NPM_TOKEN', "an environment", "secret"))
+# MIGRATED at CR-MDB-104 (§S5.3): NO_NPM_TOKEN, NOT_A_REPOSITORY_SECRET and
+# AN_ENVIRONMENT_SECRET, npm_token_faults's faults, are removed with it (PRD D6: a prose pin on a
+# changed text is removed, not rewritten). NO_ORDER stays: first_publish_token_faults reports it.
+#: F6 - the order fault :func:`first_publish_token_faults` reports.
 NO_ORDER = ("does not give the order: the token for the first publish, then the trusted "
             "publisher added and the token deleted")
 
@@ -1903,9 +2015,9 @@ def first_publish_token_faults(text: str, token: str) -> list[str]:
     return out
 
 
-def npm_token_faults(text: str) -> list[str]:
-    """F6: :func:`first_publish_token_faults` for ``NPM_TOKEN``."""
-    return first_publish_token_faults(text, "NPM_TOKEN")
+# MIGRATED at CR-MDB-104 (§S5.3): npm_token_faults (first_publish_token_faults for NPM_TOKEN) is
+# removed: §S4.1's npm order (the token, then revoked and deleted, then the trusted publisher)
+# fails its order check, and the npm texts are reviewed, not tested (PRD D6).
 
 
 #: CR-MDB-071 §S3 — what the maven-central setup item names (normalised: lower-cased,
@@ -1966,11 +2078,9 @@ def setup_text(text: str) -> str:
     return " ".join(setup_items(text).values())
 
 
-#: Conforming samples: the wording F6/F7 settle, as a renderer or ``init`` may give it.
-SAMPLE_NPM_TASK = ("Create the `npm` environment in the repository settings and add the "
-                   "`NPM_TOKEN` repository secret for the first publish; then add `release.yml` "
-                   "as the package's trusted publisher on npm (environment `npm`) and delete the "
-                   "token")
+#: Conforming samples: the wording F7 settles, as a renderer may give it. Its npm item is the
+#: tag-admission reader's sample, a data copy never compared with the render.
+# MIGRATED at CR-MDB-104 (§S5.3): SAMPLE_NPM_TASK, npm_token_faults's sample, is removed.
 SAMPLE_SETUP_HEADER = """\
 # One-time setup:
 # - repository secret RELEASE_PAT: fine-grained, this repository only,
@@ -1980,9 +2090,14 @@ SAMPLE_SETUP_HEADER = """\
 #   the `testpypi` environment admits the `release/**` and `hotfix/**`
 #   branches and carries no required reviewers; pending trusted
 #   publishers on pypi.org and test.pypi.org for this workflow;
-# - npm: environment `npm`, which admits the version tags; the
-#   repository secret NPM_TOKEN for the first publish, then add the npm
-#   trusted publisher and delete the token;
+# - npm: environment `npm`, which admits the version tags, because the
+#   release event's ref is the tag; the repository secret NPM_TOKEN for
+#   the very first publish only; after it, revoke the token and delete
+#   the secret; then add the npm trusted publisher (this repository,
+#   release.yml, environment `npm`) within the two days before the next
+#   release's publish, with "publish directly with `npm publish`"
+#   ticked (the job stays `npm publish`); finally set the package to
+#   require two-factor authentication and disallow tokens;
 # - github-assets: an executable .github/scripts/build-assets.
 
 name: release
@@ -1992,44 +2107,18 @@ name: release
 class SetupWordingCheckerProofTest(unittest.TestCase):
     """The three readers proved both ways on sample text."""
 
+    # MIGRATED at CR-MDB-104 (§S5.3): its npm part, npm_token_faults over SAMPLE_NPM_TASK and the
+    # sample's npm item, is removed (PRD D6).
     def test_the_sample_task_and_header_pass(self):
-        self.assertEqual(npm_token_faults(SAMPLE_NPM_TASK), [])
         items = setup_items(SAMPLE_SETUP_HEADER)
         self.assertEqual(list(items), ["repository secret RELEASE_PAT", "pypi", "npm",
                                        "github-assets"])
-        self.assertEqual(npm_token_faults(items["npm"]), [])
         self.assertEqual(tag_admission_faults(items["pypi"], "pypi"), [])
         self.assertEqual(tag_admission_faults(items["npm"], "npm"), [])
         self.assertRegex(normalise(setup_text(SAMPLE_SETUP_HEADER)), TAG_REF_REASON)
 
-    def test_npm_token_faults_bite_on_todays_wording(self):
-        today_task = ("Create the `npm` environment in the repository settings with the "
-                      "`NPM_TOKEN` secret, and add `release.yml` as the package's trusted "
-                      "publisher on npm (environment `npm`)")
-        self.assertEqual(npm_token_faults(today_task),
-                         [NOT_A_REPOSITORY_SECRET, AN_ENVIRONMENT_SECRET, NO_ORDER])
-        today_item = ("npm: environment `npm`; the NPM_TOKEN secret for the first publish, "
-                      "deleted once the npm trusted publisher exists;")
-        self.assertEqual(npm_token_faults(today_item), [NOT_A_REPOSITORY_SECRET, NO_ORDER],
-                         "deleted before the publisher is added is the wrong order")
-
-    def test_npm_token_faults_bite_once_per_defect(self):
-        good = SAMPLE_NPM_TASK
-        cases = (
-            ("`NPM_TOKEN` repository secret", "`NPM_TOKEN` secret", [NOT_A_REPOSITORY_SECRET]),
-            ("repository secret", "environment secret",
-             [NOT_A_REPOSITORY_SECRET, AN_ENVIRONMENT_SECRET]),
-            (" for the first publish", "", [NO_ORDER]),
-            (" and delete the token", "", [NO_ORDER]),
-            ("`NPM_TOKEN`", "a token", [NO_NPM_TOKEN]),
-        )
-        for old, new, faults in cases:
-            with self.subTest(old=old, new=new):
-                self.assertEqual(good.count(old), 1, old)
-                self.assertEqual(npm_token_faults(good.replace(old, new)), faults)
-        swapped = ("Add the `NPM_TOKEN` repository secret for the first publish; delete the "
-                   "token, then add the trusted publisher")
-        self.assertEqual(npm_token_faults(swapped), [NO_ORDER], "delete comes after the publisher")
+    # MIGRATED at CR-MDB-104 (§S5.3): test_npm_token_faults_bite_on_todays_wording and
+    # test_npm_token_faults_bite_once_per_defect, npm_token_faults's proofs, are removed with it.
 
     def test_tag_admission_faults_bite(self):
         items = setup_items(SAMPLE_SETUP_HEADER)
@@ -2057,14 +2146,8 @@ class SetupWordingCheckerProofTest(unittest.TestCase):
         self.assertEqual(setup_items("name: release\n"), {})
 
 
-class NpmSetupTaskTest(unittest.TestCase):
-    """F6 - ``init``'s npm setup task calls ``NPM_TOKEN`` a repository secret and gives the order."""
-
-    def test_the_npm_setup_task_meets_f6(self):
-        tasks = [task for task in scaffold.release_setup_tasks(["python"], ["npm:pkg"])
-                 if "NPM_TOKEN" in task]
-        self.assertEqual(len(tasks), 1, f"one npm task; got {tasks!r}")
-        self.assertEqual(npm_token_faults(tasks[0]), [], tasks[0])
+# MIGRATED at CR-MDB-104 (§S5.3): NpmSetupTaskTest (init's npm task read by npm_token_faults) is
+# removed: the task gives §S4.1's order, reviewed, not tested (PRD D6).
 
 
 class CratesSetupTaskTest(unittest.TestCase):
@@ -2097,11 +2180,9 @@ class RenderedHeaderSetupTest(unittest.TestCase):
             text = render_files(["python"], list(targets))[RELEASE_YML]
             yield targets, {target.partition(":")[0] for target in targets}, text
 
-    def test_the_npm_setup_item_calls_npm_token_a_repository_secret_in_order(self):
-        for targets, names, text in self.each():
-            if "npm" in names:
-                with self.subTest(targets=targets):
-                    self.assertEqual(npm_token_faults(setup_items(text).get("npm", "")), [])
+    # MIGRATED at CR-MDB-104 (§S5.3): test_the_npm_setup_item_calls_npm_token_a_repository_secret_
+    # in_order is removed: the header's npm item gives §S4.1's order, which the shared detector's
+    # order check would refuse (PRD D6).
 
     def test_the_crates_setup_item_calls_the_cargo_token_a_repository_secret_in_order(self):
         # CR-MDB-071 §S3: the first-publish reader, extended to the crates item.

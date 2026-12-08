@@ -855,9 +855,11 @@ CR-MDB-108, Crucible #1619).
 `gate-run` reads the steps a project never runs from `crucible.toml` `[gate] skip`; an explicit `--skip`
 replaces the declaration.
 - **`init` writes one `crucible.toml`**, at the root beside the root `.env`, declaring
-  `[gate] skip = ["ci"]` (a monorepo sub-project gets none: the client resolves the project directory
-  to the repository root, which holds the project's only `CRUCIBLE_PROJECT_KEY`, measured 2026-10-13): no-mistakes' `ci` step is PR-based, and a git-flow
-  project that merges directly has no PR for it to watch. It writes no `[client]` table, so the project's
+  `[gate] skip = ["push", "pr", "ci"]` (a monorepo sub-project gets none: the client resolves the project directory
+  to the repository root, which holds the project's only `CRUCIBLE_PROJECT_KEY`, measured 2026-10-13): `push` would push
+  the branch the gate runs on (a release branch's push fires the release rehearsal); `pr` would open a pull request, which
+  a git-flow project that merges directly never has; and `ci` watches that pull request's checks, so the gate would block
+  until `ci_timeout` (CR-MDB-104 §S2). It writes no `[client]` table, so the project's
   board is the one the install's `crucible.toml` declares. Model B's own repository tracks one too.
 - **Model B never steers a client through the environment,** in a skill, a scaffolded file or a test.
   A test that needs a stub board writes the stub's address into the project's `crucible.toml`.
