@@ -255,8 +255,9 @@ def _add_release_check_parser(subparsers) -> None:
             "version and prerequisites and CHANGELOG.md; the GitHub environments and "
             "repository secrets, read with `gh api --method GET`; the host an SSH alias in "
             "the origin stands for, read with `ssh -G`; whether an npm target's package is "
-            "published, read with `npm view`; and a checklist of each registry's publisher. Writes nothing to the project. Exit 0 when nothing is missing, 1 when "
-            "anything is, 2 on a refusal."
+            "published, read with `npm view`; and a checklist of each registry's publisher. "
+            "Writes nothing to the project. Exit 0 when nothing is missing, 1 when anything "
+            "is, 2 on a refusal."
         ),
     )
     # A global flag accepted after the subcommand too; SUPPRESS keeps a

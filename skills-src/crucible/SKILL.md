@@ -200,8 +200,9 @@ Display/classification context survives as env vars:
   is given. The declaration exists because `push` would push the branch the gate runs on
   (a release branch's push fires the release rehearsal), `pr` would open a pull request,
   which a git-flow project that merges directly never has, and `ci` watches that pull
-  request's checks, so a gate that ran it would block until `ci_timeout`. An explicit `--skip <steps>` replaces the declaration (forwarded
-  VERBATIM to `no-mistakes axi run --skip`), and `--skip ""` skips nothing.
+  request's checks, so a gate that ran it would block until `ci_timeout`. An explicit
+  `--skip <steps>` replaces the declaration (forwarded VERBATIM to
+  `no-mistakes axi run --skip`), and `--skip ""` skips nothing.
   `gate-run --intent <goal> --release <label> --agent <id>` names the release a gate gates
   (a gate naming one is exempt from pruning until that release records) — omit it unless the gate really gates a release.
 - **`project-meta` — the project's metadata map.** A read, `project-meta` alone,
