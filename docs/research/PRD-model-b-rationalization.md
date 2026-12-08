@@ -230,6 +230,12 @@ The `~/.claude` user space grew organically into 24 memory files, ~50 skills, 29
   - **The red agent gains a refactor mode** (P13): it refactors existing tests in a refactor cycle the user granted or in a chore, every passing test still passing and no assertion weakened; CR-MDB-109 adds it and CR-MDB-113's chore brief points to it.
   - **The wiring gate needs a production-wiring test of whatever tier it earns** (P10): a test that drives the real production wiring from the entry point to the result; an in-process one is `unit`, and a seam across a process, network or vendor boundary is proven by the pyramid's one live module per feature (#1619 B7).
 
+  **AMENDED 2026-12-08 (user rulings at CR-MDB-113's gap analysis).**
+  - **`git-workflow`'s "never commit directly to develop" is CR-MDB-113's to reconcile:** it gains the chore and the
+    develop-docs exceptions there, and CR-MDB-100's item 5 keeps only its other two reconciliations (the mis-cut
+    hotfix abandoned with `git flow hotfix delete`, and the merge of develop into a feature branch named).
+  - **CR-MDB-113 is re-scored at 8 points** (13 before), item 11 having moved to CR-MDB-109.
+
   **AMENDED 2026-12-07 (user ruling after CR-MDB-108's merge): Model B's own sessions run off the repository, never the user-space install.**
   - **A merge reaches the user space only through a release.** The installed copy under `~/.agents` is production; the orchestrator never asks for a redeploy after a merge, and a CR's close-out has no redeploy step.
   - **Model B's sessions and their sub-agents load the material under development from the repository:** the agent definitions from `.pi/agents/`, the hooks from `.pi/extensions/`, and the skills from `skills-src/`, named in the machine's own `.pi/settings.json` (`"skills"`, never committed, like the rest of `.pi/`). Pi ranks a project's skills above the user's, so a bundle in `skills-src/` takes the place of the installed one of the same name.

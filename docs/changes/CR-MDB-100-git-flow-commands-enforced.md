@@ -51,9 +51,9 @@ for git.
    a shell command doing a forbidden form is blocked, naming the git flow command to use. Missing git or no
    repository: allow. git flow not initialised: the gap analysis decides between allowing and blocking a
    flow-shaped raw form with the message "run `git flow init` first" (item 2).
-5. **The texts reconciled:** "NEVER commit directly to `develop`" gains its exceptions (chores, standalone
-   docs); `git branch -D` for a mis-cut hotfix becomes `git flow hotfix delete`; "merges develop in by
-   hand" names the merge.
+5. **The texts reconciled:** `git branch -D` for a mis-cut hotfix becomes `git flow hotfix delete`; "merges
+   develop in by hand" names the merge. ("NEVER commit directly to `develop`" gaining its chore and docs exceptions
+   moved to CR-MDB-113: user, 2026-12-08, at its gap analysis; PRD D6.)
 6. **Model B's own repository** follows it: solo, main tree, git flow commands.
 7. **The orchestration mode is a registry key** (user 2026-11-08). Today `init` requires `--mode
    solo|multi:<N>` (`scaffold._validate_mode`) and keeps it only as `ORCHESTRATOR_LABEL`'s prefix
