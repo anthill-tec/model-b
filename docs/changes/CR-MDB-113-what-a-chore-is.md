@@ -5,7 +5,9 @@ split out of CR-MDB-054's item 12; widened the same day by the user, with Crucib
 its correction #1700). Gap analysis and the spec happen in order when this CR starts.
 Pre-review: due (the user's rulings were needed). **Widened 2026-12-06 (user, on Crucible's #1839 §7 and §3 of its
 note):** items 11–13, tests test features and never guard, the two 2026-11-22 skill edits brought into
-`skills-src/`, and the prune procedure; 8 points become 13.
+`skills-src/`, and the prune procedure; 8 points become 13. **Narrowed 2026-12-08 (user, at CR-MDB-109's gap
+analysis):** item 11's statement in the templates moves to CR-MDB-109 §S1.4; the points are re-measured at this
+CR's gap analysis.
 **Type:** workflow (skills, orchestration rules, the generated red, green, fix and verify agents)
 **Priority:** P1 — release 1.0.0, wave 2, after CR-MDB-109 (board-authoritative: read `queue`).
 **Depends on:** none.
@@ -61,13 +63,11 @@ skills carry the older definition only in part, and one rule contradicts it.
 9. **The contradiction removed:** `orchestration-common`'s "Never skip RED — even for chores/lint" is reworded:
    RED binds every CR cycle, and a chore has none.
 10. **The guards move with the text,** each named at gap analysis; the generated definitions are re-rendered.
-11. **Tests test features, never guard** (user, 2026-12-04, relayed by #1839 §7; PRD D6 2026-12-06): a test
-    exercises a feature of the system under test through its behaviour, and never pins a file list, a version,
-    a count or size, an exact key set, or the shape of source or prose. The RED, GREEN, FIX and VERIFY
-    definitions (`generator/templates/`) and the test-writing rules state it; VERIFY reports a guard test as a
-    finding.
+11. **Moved to CR-MDB-109** (user, 2026-12-08, at CR-MDB-109's gap analysis): "tests test features, never
+    guard" (#1839 §7) is stated once in the templates by CR-MDB-109 §S1.4, with B8 as its instance. Items 12 and
+    13 state the rule's consequences here and point to the templates' statement.
 12. **The 2026-11-22 skill edits reach the source.** Two edits made by hand in the deployed skills on
-    2026-11-22 are not in `skills-src/`, and a redeploy would revert them; they state item 11's rule and are
+    2026-11-22 are not in `skills-src/`, and a redeploy would revert them; they state the rule CR-MDB-109 §S1.4 puts in the templates and are
     carried into the source here: `cr-authoring` gains the rule that the SUT of every tested criterion is
     production code that runs, a criterion on docs, specs, comments or config text being marked **(reviewed,
     not tested)**; `gap-analysis` replaces "Volume that trips unrelated repo-wide guards" with "A criterion
@@ -85,7 +85,7 @@ skills carry the older definition only in part, and one rule contradicts it.
 - Every shipped line that defines, names or scopes a chore (`git grep -i chore` over `skills-src/`,
   `generator/`), and CR-MDB-054's item 1 (CI and release work), which item 12 qualified.
 - Whether the git flow hook (CR-MDB-100) needs to know a chore commit on develop is allowed.
-- Where item 11's rule is stated once and pointed to, and which of Model B's guard tests over the texts this CR
+- Where CR-MDB-109's statement of the rule is pointed to, and which of Model B's guard tests over the texts this CR
   changes are dropped rather than migrated.
 - The score (13 points, user 2026-12-06; 8 before, re-scored 2026-11-27 from 3 for #1699) and the behaviour
   units; whether items 11–13 split.
