@@ -1211,6 +1211,15 @@ Implemented by CR-MDB-079.
 - **The stack-file guard flags such a project's terms** once CR-MDB-084 and CR-MDB-087 have made those
   stacks general; the same holds for the electronics stack (CR-MDB-102).
 
+**AMENDED 2026-12-08 (user rulings, CR-MDB-084's gap analysis):**
+- **A stack's per-project toolchain settings are its Crucible client's own environment keys.** The arduino
+  stack names `ARDUINO_FQBN`, `ARDUINO_CLI` and `ARDUINO_CRUCIBLE_PROJECT_DIR`; a project sets them in its
+  root `.env`, which direnv loads. They are Crucible client configuration, not Model B registry keys: no
+  schema row and nothing asked at `init`, which only adds a Setup task naming them.
+- **An Arduino project's version source is the release target `arduino:<file>:<MACRO>`**, the one
+  `#define <MACRO> "X.Y.Z"` line of `<file>`: versioned and checked against the tag like every versioned
+  target, publishing nothing and never stamped.
+
 ### D26 — Each role runs the tests its phase needs; only the gate measures coverage
 
 **User rulings 2026-10-28**, on wide test runs by phase agents in every project that adopts the

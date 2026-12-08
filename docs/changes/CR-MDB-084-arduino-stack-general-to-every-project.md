@@ -1,57 +1,209 @@
-# CR-MDB-084 — The arduino stack is general to every Arduino project
+# CR-MDB-084 — The arduino stack is general to every Arduino project, and an Arduino project's version is a release source
 
-**Status:** PENDING — **SEED, not the finished spec** (filed 2026-10-28 into release 1.1.0, wave 3).
-Gap analysis, the spec and its pre-review happen in order when this CR starts.
-**Type:** refactor (generated stack file, agent definitions)
-**Priority:** P1 — release 1.0.0, wave 2, after CR-MDB-079 (moved from 1.1.0 by the user, 2026-10-30: CR-MDB-079's
-generality guard covers every stack file, with this stack a named exception until this CR removes it).
-**Depends on:** none known; the board is authoritative: read `queue`, not this line.
-**Labels:** stacks, arduino, generator, generality
-**Design reference:** DN-multi-harness-deploy-model §D25 (a stack carries what holds for every
-project on that runner; one project's architecture lives in that project; amended 2026-11-18: Model B
-owns no part of the project a stack was written from, and nothing names it); CR-MDB-079 (the same
-correction for the bun stack).
+**Status:** PENDING. Filed 2026-10-28 as a seed; specified 2026-12-08 from the gap analysis, with the user's rulings
+R1–R3. Pre-review: due — 8 points, and the gap analysis needed the user's rulings.
+**Type:** refactor + feature (generated stack file, agent definitions, the release workflow's version sources)
+**Priority:** P1 — release 1.0.0, wave 2 (moved from 1.1.0 by the user, 2026-10-30; board-authoritative: read
+`queue`).
+**Points:** 8 (re-scored at gap analysis from 2: item 7 joins, ruling R3).
+**Depends on:** none (board-authoritative: read `queue`, not this line). CR-MDB-083 later sets which rung of the
+test-scope ladder each arduino role runs; CR-MDB-099's later arduino CR writes the `[targets]` declaration.
+**Labels:** stacks, arduino, generator, generality, release, workflows
+**Design reference:** DN-multi-harness-deploy-model §D25 (amended 2026-11-18: no stack names the project it was
+written from; amended 2026-12-08 with R1 and R2); CR-MDB-079 (the same correction for bun); CR-MDB-068 §S1 and
+CR-MDB-071 §S1 (the release-target grammar and the versioned targets); P1 Extractor Fan Controller's
+request #1564 §2–§3.
 
 ## Context
 
-`generator/stacks/arduino.toml` was written for one firmware project, and every Arduino project
-that adopts Model B renders its text into its agent definitions. The stack file names that
-project's directory (`sheetal-firmware`, as `--project-dir` in every client command and in the test
-layout), its change requests (`CR-SHE-005` to `CR-SHE-009`, as the CRs that will bring tiers and
-coverage), its design documents (`PRD-arduino-test-stack.md`, `PRD-wokwi-simulation.md`), its display
-library and colour constants (`Arduino_GFX`, `RGB565_*`), and its name in the VERIFY description. None
-of that holds for another Arduino project.
+`generator/stacks/arduino.toml` was written for one firmware project, and every Arduino project that adopts
+Model B renders its text into its four agent definitions:
 
-## Scope (seed)
+- its directory, as `--project-dir sheetal-firmware` in `test_command`, `register_command` and every gate;
+- its change requests (`CR-SHE-007` and others), its design documents, its display library (`Arduino_GFX`) and
+  colour constants (`RGB565_*`);
+- its board, as `--fqbn arduino:renesas_uno:minima` in raw `arduino-cli compile` lines;
+- its name, in `display_name` ("Arduino firmware (Sheetal)") and the VERIFY description.
 
-1. **The stack file holds only what holds for every Arduino project:** the `arduino-crucible.py`
-   client and its verbs, `arduino-cli` compile, the native host test build and the test pyramid in
-   general terms. The project directory, test layout, tiers and coverage arrive through the
-   project's own configuration (its registry or `crucible.toml`, as the client resolves them), never
-   as a literal in the stack.
-2. **One project's facts leave the stack:** its CR ids, PRDs, libraries, constants, simulator and
-   name. They leave Model B and go nowhere: not into a memory template, which `init` copies into every
-   Arduino project, and not into that project (user ruling 2026-11-18, DN §D25: Model B owns no part
-   of it; it was a template for Arduino firmware and the electronics stack, used as guidance only).
-3. **The client's surface as installed:** the verbs and tiers the stack names match the installed
-   `arduino-crucible.py`, including `regression` (whole native suite, optional coverage) and, from
-   Crucible 0.4.0, `test`/`unit --tests` (CR-CRU-211) and the test-scope ladder (DN §D26,
-   CR-MDB-083).
-4. **The generated arduino definitions are re-rendered**, and every guard naming the removed text is
-   updated; an Arduino project takes the change with `modelb-axi agents`.
-5. **Nothing in Model B names the project the text came from** (user ruling 2026-11-18, DN §D25):
-   no agent, skill, stack file, template or generated definition names it or hardcodes its directory,
-   ids, documents or constants, and the stack-file guard flags its terms once the arduino exception is
-   removed. Every example the stack needs is generic. The project is not told; this CR has no
-   cross-project step.
-6. **The board and its toolchain come from the project** (P1 Extractor Fan Controller #1564, 2026-11-10):
-   the FQBN (`arduino:renesas_uno:minima` in the stack today) and the `arduino-cli` command arrive through
-   the project's registry or `crucible.toml`, as the client resolves them — P1 Fan keeps `ARDUINO_FQBN` and
-   `ARDUINO_CLI=arduino-cli` in its `.env`. P1 Fan is a second Arduino consumer (`--project-dir firmware`,
-   `esp32:esp32:esp32c3:CDCOnBoot=cdc`) and today overrides the directory, the FQBN and the test layout in
-   every brief. Which keys, and whether the client already resolves them, is measured at gap analysis.
-7. **An arduino release target in `stamp_version.py`** (#1564): `workflows-src/stamp_version.py` reads
-   pypi, npm, crates and maven version sources (CR-MDB-071) and has no arduino one. An Arduino project's
-   version source is one header line, `#define <NAME> "X.Y.Z"` (P1 Fan: `firmware/src/app/Version.h`,
-   `PFC_FW_VERSION`, CR-PFC-001); the target reads, checks and stamps it. How a project declares the file
-   and the macro is settled at gap analysis. P1 Fan needs it before its release gates.
+A second Arduino project (P1 Extractor Fan Controller, #1564) overrides the directory, the board and the test layout
+in every brief. It also has no way to have its release tag checked against its firmware version: the release
+workflow's version sources are pypi, npm, crates and maven only.
+
+### Measured at gap analysis (2026-12-08)
+
+- **The installed `arduino-crucible.py` (Crucible 0.5.0):**
+  - It resolves the project directory as `--project-dir`, then `$ARDUINO_CRUCIBLE_PROJECT_DIR`, then the cwd. The
+    directory must hold `.env`; the tiers run in `tests/native` (`unit`), `tests/sim` (`integration`) and
+    `tests/hil` (`e2e`), and `--dir` names another test directory.
+  - It reads the board and the CLI **only from the process environment**: `ARDUINO_FQBN` (default
+    `arduino:renesas_uno:minima`) and `ARDUINO_CLI` (default the Arduino IDE's bundled CLI path). From the project's
+    `.env` it reads only `CRUCIBLE_PROJECT_KEY`.
+  - `check` and `compile` run `arduino-cli compile --fqbn <FQBN> --build-path <dir>/build <dir>` themselves.
+  - The verbs: `register`, `unregister`, `test`, `unit` (with `--tests <stem>…` and `--name <fragment>,…`),
+    `module`, `integration`, `e2e`, `regression` (`--dir`, `--coverage`), `check`, `compile`, `pre-merge-gate`,
+    plus the board verbs. The stack file's "no per-test filter" premise is false against it.
+- **Model B's `init`** writes `.envrc` (`dotenv`) beside each `.env`, and its Setup section asks for direnv
+  (CR-MDB-047), so a key in a project's root `.env` reaches the client's environment.
+- **Crucible client config already lives in `.env` outside Model B's registry:** `NOT_REGISTRY_KEYS` lists the mvn
+  client's `CRUCIBLE_MAVEN_DIR` and others as "Crucible's contract".
+- **P1 Fan's** `.env` files hold no `ARDUINO_*` key today; its firmware directory holds no sources yet.
+- **The project's name and specifics appear only in** `generator/stacks/arduino.toml` and the four rendered
+  `generator/agents/arduino-*-agent.md`. No skill, template, hook, script or package module names it. In the
+  tests, `test_harness_neutral_skills` pins `sheetal-firmware/AGENTS.md` in `arduino.toml`; the ambient tests and
+  `test_client_run_rule` use the directory name only as fixture data; the generality guard's flagged terms list it
+  to forbid it.
+- **`STACK_GENERALITY_EXCEPTIONS`** = `{"arduino": "CR-MDB-084", "quarkus": "CR-MDB-087"}`; the guard is
+  data-driven, so removing one entry leaves the other's checks intact.
+- **The release workflow** (`modelb_axi/workflows.py`): a target is `name` or `name:<dir>`; `_VERSIONED` names the
+  targets whose version `stamp_version.py check <tag>` compares in `create-release` and `stamp` checks in the
+  rehearsal; every parsed target renders a `setup-`, a `rehearse-` and a `publish-<name>.yml` part. `release-check`
+  reads each versioned target through the project's rendered `stamp_version.py read`.
+- **Baseline** (36 modules that read the stack, the definitions, the release targets or the release check):
+  2165 tests, 6022 results, 0 failed (`/tmp/mdb084/base.out`).
+
+### Rulings (user, 2026-12-08)
+
+- **R1 — the board, the CLI and the directory come from the client's own environment keys.** The stack names
+  `ARDUINO_FQBN`, `ARDUINO_CLI` and `ARDUINO_CRUCIBLE_PROJECT_DIR`; a project sets them in its root `.env`, which
+  direnv loads. They are Crucible client configuration, not Model B registry keys: no schema row, nothing asked at
+  `init`. `init` adds a Setup task for an arduino project.
+- **R2 — an Arduino version source is `arduino:<file>:<MACRO>`.** A versioned target that publishes nothing and is
+  never stamped, like `crates` and `maven-central`'s rehearsal: the tag check compares it, `read` prints it and
+  `release-check` reports it.
+- **R3 — one CR at 8 points**, item 7 included; two red-green cycles and VERIFY.
+
+## Scope
+
+### §S1 — The stack file holds only what holds for every Arduino project
+
+`generator/stacks/arduino.toml` is rewritten so that:
+
+1. `display_name` is `Arduino firmware`; `test_command`, `register_command` and every gate carry no
+   `--project-dir` literal. The stack says once how the client finds the project directory (`--project-dir`,
+   then `ARDUINO_CRUCIBLE_PROJECT_DIR`, then the cwd: the directory holding `.env` and `tests/native/`), and that
+   a run in a worktree passes `--project-dir <absolute path of that directory in the worktree>` (multi-track
+   only, as rust's line says).
+2. The board and the CLI come from `ARDUINO_FQBN` and `ARDUINO_CLI` in the project's `.env`; the compile gate is
+   the client's `check`/`compile` verb. No line names a board, an FQBN or a raw `arduino-cli compile` command.
+   The stack says the client's own defaults fit no project in particular, so both keys are set.
+3. The test layout is the client's: `tests/native` (`unit`), `tests/sim` (`integration`), `tests/hil` (`e2e`),
+   another directory through `--dir`. A host mock tier (for example ArduinoFake, a general Arduino mocking library)
+   is named only as an example of `--dir`.
+4. Every verb and flag the stack names exists in the installed client (§Measured). Its verbs are the ones it
+   offers; no line claims a limit the client lacks (the "no per-test filter" premise goes). Which rung of the
+   test-scope ladder each role runs is unchanged here: CR-MDB-083 moves GREEN and FIX to `--tests`.
+5. The general firmware gotchas stay (verify the exact part before a register-level driver; hardware identity is
+   the first bring-up gate; the native host build and the target build both stay green). Every line that holds
+   for one project only goes, and goes nowhere: its CR ids, design documents, display library, colour constants,
+   simulator documents, directory and name (DN §D25).
+6. The two checks over the stack file are kept: `test_client_run_rule`'s arduino check (`tests/native` and
+   `arduino-crucible.py` named together; no `make junit` and no "via `make`") and `ArduinoMovesTest`'s
+   "Hardware drivers" gotcha in GREEN and FIX.
+
+### §S2 — The guards
+
+1. `STACK_GENERALITY_EXCEPTIONS` loses its `arduino` entry, so the generality guard runs over `arduino.toml`.
+2. The guard's flagged terms gain this project's specifics that "Sheetal" does not already catch: `CR-SHE`,
+   `Arduino_GFX`, `RGB565`, `renesas_uno`, `PRD-arduino-test-stack`, `PRD-wokwi-simulation`. Each is a `WORD`
+   entry, and the guard's own bite tests still pass. (As at CR-MDB-079, the term list names the terms in order to
+   forbid them.)
+3. `test_harness_neutral_skills`' `test_arduino_stack_names_agents_md_at_both_sheetal_levels` is removed with a
+   `# MIGRATED at CR-MDB-084` note: the stack no longer names one project's layout. Its `CLAUDE.md` half survives
+   as the existing repo-wide `CLAUDE.md` checks, if any already cover `arduino.toml`; otherwise it is dropped with
+   the note.
+4. Fixture data that merely uses the directory name (`test_ambient_*`, `test_client_run_rule`'s checker fixtures)
+   is left as it is: it is test input, not a stack, skill, template or definition.
+
+### §S3 — The client's environment keys are documented, not registered
+
+1. `NOT_REGISTRY_KEYS` (in `tests/test_project_registry_schema.py`) gains `ARDUINO_FQBN`, `ARDUINO_CLI` and
+   `ARDUINO_CRUCIBLE_PROJECT_DIR` under "Crucible client configuration", each described as the arduino client's
+   config, Crucible's contract.
+2. `modelb_axi/project_schema.toml` is unchanged.
+
+### §S4 — `init` tells an arduino project to set them
+
+1. An arduino project's `AGENTS.md` Setup section gains one task, after the direnv task: set `ARDUINO_FQBN` (the
+   board's FQBN) and `ARDUINO_CLI` (the `arduino-cli` command, for example `arduino-cli` when it is on `PATH`) in
+   the root `.env`, and `ARDUINO_CRUCIBLE_PROJECT_DIR` when the firmware is not at the root. It names no board.
+2. A project without the arduino stack gets no such task. The exact task text is asserted.
+3. The rendered definitions are re-rendered (`generator/build.py build`); an Arduino project takes them with
+   `modelb-axi agents`. The project is not told (DN §D25): this CR has no cross-project step, beyond the 1.0.0
+   notice that already lists P1's items.
+
+### §S5 — The `arduino` version source in `stamp_version.py`
+
+`workflows-src/stamp_version.py` gains the target `arduino:<file>:<MACRO>`:
+
+1. Its version source is the one line of `<file>` (relative to the repository root) matching
+   `#define <MACRO> "X…"`: optional leading blanks, optional blanks after `#`, one or more blanks between the
+   parts, an optional trailing `//` or `/* … */` comment, LF or CRLF. The version is the quoted text.
+2. **Refusals**, each one stderr line naming the file, exit 1, nothing written:
+   - the file is missing or unreadable;
+   - no such line;
+   - more than one such line;
+   - the macro is defined without a double-quoted string (for example a number or another macro);
+   - (as for every source) a version other than the ref's or the tag.
+3. It is never stamped: `stamp` checks it against the ref and leaves the file byte for byte unchanged, as for
+   `crates` and `maven-central`.
+4. `read arduino:<file>:<MACRO>` prints the target exactly as given, a tab, and the version.
+5. The module docstring's target list, forms and refusals name it. The tracked rendered copy
+   `.github/scripts/stamp_version.py` is kept in step (rendered in a sandbox and copied, never by running
+   `release-workflow` on the repository).
+
+### §S6 — The target in `RELEASE_TARGETS`, the rendered workflow and `release-check`
+
+1. `workflows.RELEASE_TARGETS` gains `arduino`, after `maven-central` and before `github-assets`.
+2. `parse_target` accepts `arduino:<file>:<MACRO>` and refuses, naming the bad part:
+   - `arduino` alone or `arduino:<file>` (no macro);
+   - a `<file>` breaking the existing dir rules (characters outside `[A-Za-z0-9._/-]`, absolute, `..`, blank);
+   - a `<MACRO>` that is not a C identifier (`[A-Za-z_][A-Za-z0-9_]*`).
+   The `init` validation (`release_targets_csv`) and every verb taking `RELEASE_TARGETS` follow from it.
+3. `arduino` is versioned and publishes nothing:
+   - it joins the `check "$TAG"` and the rehearsal's `stamp` target lists, written exactly as declared;
+   - it renders no setup item, no rehearsal step and no publish job;
+   - the header's "and the guarded publishes" appears only when a publishing target is declared, so a project
+     whose only target is `arduino` gets the header without it;
+   - `init` writes no release setup task for it.
+4. `release-check` reports `version arduino:<file>:<MACRO>` like every versioned target, through the project's
+   rendered `stamp_version.py read`.
+5. The texts naming the target forms name it: `cli.py`'s `RELEASE_TARGETS` help, `project_schema.toml`'s
+   `RELEASE_TARGETS` description, `docs/install-guide.md` (with `pi-package/README.md` regenerated) and
+   `git-workflow`'s release section. Shipped texts name no project and no CR id.
+
+## Acceptance criteria
+
+- **AC1 (§S1, §S2):** the generality guard runs over every stack file but `quarkus.toml` and finds nothing in
+  `arduino.toml` or the four arduino definitions, with the new flagged terms. The arduino definitions carry no
+  `--project-dir` literal, no FQBN and no raw `arduino-cli compile`. Each verb and flag they name exists in the
+  installed client's `--help`.
+- **AC2 (§S3, §S4):** `init --stacks arduino` writes the exact §S4.1 task after the direnv task; `init --stacks
+  python` does not. The three keys are listed in `NOT_REGISTRY_KEYS`.
+- **AC3 (§S5):** `stamp_version.py` reads, checks and never stamps an `arduino` source, including CRLF, a trailing
+  comment and leading blanks; each §S5.2 refusal exits 1 with its one line, writing nothing.
+- **AC4 (§S6):** `parse_target` accepts the form and refuses each §S6.2 case. A render with `arduino:<file>:<M>`
+  puts it in `check` and `stamp` exactly as declared, with no arduino setup, rehearsal or publish part; an
+  arduino-only render has no "guarded publishes". `release-check` reports its version.
+- **AC5:** `generator/build.py --check` is clean; the rendered `.github/scripts/stamp_version.py` equals its
+  source's render.
+- **Reviewed, not tested:** §S1.5's choice of which gotchas are general; the prose of the Setup task and the
+  install guide beyond the asserted text.
+
+## Non-goals
+
+- Which test-scope rung each arduino role runs (CR-MDB-083).
+- The arduino `[targets."tests/native/junit"]` declaration in `crucible.toml` (CR-MDB-099's later arduino CR).
+- `migrate` re-rendering an existing project's definitions or Setup section (CR-MDB-082).
+- Stamping a dev version into the firmware header for the rehearsal.
+- Reading `ARDUINO_*` from the project's `.env` inside the client: the client's own contract (Crucible).
+- The electronics stack (CR-MDB-102).
+
+## Cycle plan
+
+1. **red-green — "The stack general to every Arduino project (§S1–§S4)":** RED: the guard's exception removal and
+   terms, the definitions' no-literal and verb-surface checks, the Setup task, the three keys; the §S2.3 migration.
+   GREEN: `arduino.toml`, the re-render, `NOT_REGISTRY_KEYS`, the Setup task.
+2. **red-green — "The arduino version source (§S5–§S6)":** RED: `stamp_version.py`'s reader and refusals, the
+   target grammar, the render, `release-check`. GREEN: `stamp_version.py` and its tracked copy, `workflows.py`, the
+   help and description texts, the install guide and the regenerated README, `git-workflow`.
+3. **verify.**
