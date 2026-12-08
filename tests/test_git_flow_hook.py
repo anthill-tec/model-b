@@ -274,6 +274,16 @@ class MergingOnDevelopOrProductionTest(_GitFlowHookCase):
                 self.assert_blocks_initialised(
                     command, FIX["master"], [f"git flow {kind} finish", PULL_FF_ONLY])
 
+    def test_merging_a_remote_flow_branch_on_develop_names_its_kinds_finish(self):
+        # CR-MDB-100 VERIFY F4: the `<remote>/` part is stripped before the kind is looked up.
+        for command in ("git merge origin/feature/remote",
+                        "git merge --no-ff refs/remotes/origin/feature/remote",
+                        "git merge remotes/origin/feature/remote"):
+            with self.subTest(command=command):
+                reason = self.assert_blocks_initialised(
+                    command, FIX["flow"], ["git flow feature finish", PULL_FF_ONLY])
+                self.assertNotIn("<kind>", reason, f"{command!r}: {reason!r}")
+
     def test_merging_the_remote_develop_on_develop_blocks_naming_the_ff_only_pull(self):
         self.assert_blocks_initialised("git merge origin/develop", FIX["flow"],
                                        ["finish", PULL_FF_ONLY])
@@ -437,6 +447,28 @@ class CommandPositionsAndDirectoryTest(_GitFlowHookCase):
         self.assert_blocks_initialised("git checkout --detach && git merge feature/existing",
                                        FIX["flow"], self.FINISH)
         self.assert_allows("git checkout - && git merge origin/develop", FIX["feature"])
+
+    def test_a_tracking_checkout_of_a_remote_flow_branch_moves_the_branch_to_its_name(self):
+        # CR-MDB-100 VERIFY F3: `--track`/`-t` with a literal `<remote>/<name>` makes and checks
+        # out `<name>`, so a merge after it runs on that branch, never on develop.
+        for command in ("git switch --track origin/feature/remote && git merge develop",
+                        "git switch -t origin/feature/remote && git merge develop",
+                        "git checkout --track origin/feature/remote && git merge develop",
+                        "git checkout -t origin/feature/remote && git merge develop",
+                        "git checkout --track=direct origin/feature/remote && git merge develop",
+                        "git checkout -q --track remotes/origin/feature/remote; git merge develop"):
+            with self.subTest(command=command):
+                self.assert_allows(command, FIX["flow"])
+        self.assert_blocks_initialised(
+            "git checkout --track origin/develop && git merge feature/existing",
+            FIX["feature"], self.FINISH)
+
+    def test_a_plain_checkout_of_a_remote_tracking_branch_detaches(self):
+        # CR-MDB-100 VERIFY F3: no branch after it, so a merge is not on develop.
+        for command in ("git checkout origin/feature/remote && git merge feature/existing",
+                        "git checkout origin/develop && git merge feature/existing"):
+            with self.subTest(command=command):
+                self.assert_allows(command, FIX["flow"])
 
     def test_a_heredoc_body_or_a_quoted_argument_naming_git_merge_is_allowed(self):
         for command in ("cat <<EOF\ngit merge feature/existing\nEOF",

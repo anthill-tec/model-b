@@ -44,8 +44,11 @@ to right by a literal `cd` (a `cd` with no literal argument resets it), with `gi
 `env -C|--chdir` setting one invocation's directory; and, per work tree (keyed by
 `git rev-parse --show-toplevel`), a branch, starting at `git symbolic-ref --short HEAD`,
 moved by a creating checkout or switch and by a checkout or switch of a literal local or
-remote-tracking branch. `-`, `@{-N}`, `--detach` and any other argument leave it unknown,
-read as the work tree's current branch; a path checkout moves nothing.
+remote-tracking branch. `--track|-t <remote>/<name>` (no `-b`/`-c`) moves it to `<name>`; a
+plain `git checkout` of a literal `<remote>/<name>` detaches it, so it is no branch. `-`,
+`@{-N}`, `--detach` and any other argument leave it unknown, read as the work tree's current
+branch; a path checkout moves nothing. A merge's `<remote>/` part is stripped before its
+flow kind is named.
 
 git flow's names (§S1.4) are read from `git config`: the production branch
 (`gitflow.branch.master`, else `master` and `main`), develop (`gitflow.branch.develop`) and
@@ -353,6 +356,11 @@ def _checkout_action(args: list, making: dict, long_values) -> tuple | None:
     if dashdash or len(positionals) > 1:
         return None  # a path checkout moves nothing
     names = {name for name, _ in options}
+    if names & {"--track", "-t"} and positionals and not names & {"--detach", "-d"}:
+        # `--track <remote>/<name>` makes and checks out `<name>`.
+        tracked = (None if _NOT_LITERAL.search(positionals[0])
+                   else _remote_part_stripped(positionals[0]))
+        return ("checkout", tracked, "track") if tracked else ("checkout", None)
     if names & {"--detach", "-d", "--track", "-t"}:
         return ("checkout", None)
     if not positionals:
@@ -360,7 +368,17 @@ def _checkout_action(args: list, making: dict, long_values) -> tuple | None:
     target = positionals[0]
     if target == "-" or target.startswith("@{-"):
         return ("checkout", None)
-    return ("checkout", target)
+    return ("checkout", target, "plain" if making is _CHECKOUT_MAKING else "switch")
+
+
+def _remote_part_stripped(ref: str) -> str | None:
+    """`ref`, a literal `[refs/][remotes/]<remote>/<name>`, as `<name>`; `None` when it has
+    no `/` after the remote."""
+    for lead in ("refs/", "remotes/"):
+        if ref.startswith(lead):
+            ref = ref[len(lead):]
+    remote, slash, name = ref.partition("/")
+    return name if remote and slash and name else None
 
 
 def _branch_action(args: list) -> tuple | None:
@@ -557,6 +575,14 @@ class _Repositories:
                   if ref.startswith("refs/remotes/") and ref.split("/", 3)[-1] == name]
         return len(remote) == 1
 
+    def remote_tracking(self, tree: dict, name: str) -> bool:
+        """`name` is a literal remote-tracking branch, `[refs/][remotes/]<remote>/<branch>`:
+        a plain `git checkout` of it detaches HEAD. Called after :meth:`resolves`."""
+        ref = name if name.startswith("refs/") else (
+            "refs/" + name if name.startswith("remotes/") else "refs/remotes/" + name)
+        return ref.startswith("refs/remotes/") and ref in (
+            self.trees[tree["toplevel"]]["refs"] or ())
+
 
 def _flow_kind(names: dict, branch) -> str | None:
     """The flow kind whose prefix `branch` starts with, or `None`."""
@@ -568,6 +594,16 @@ def _flow_kind(names: dict, branch) -> str | None:
         if branch.startswith(prefix):
             return kind
     return None
+
+
+def _merged_kind(names: dict, ref: str) -> str | None:
+    """The flow kind of a branch a merge names: `ref` itself, or `ref` with a leading
+    `[refs/][remotes/]<remote>/` stripped, so a remote flow branch names its kind."""
+    kind = _flow_kind(names, ref)
+    if kind:
+        return kind
+    stripped = _remote_part_stripped(ref)
+    return _flow_kind(names, stripped) if stripped else None
 
 
 def _main_line(names: dict, branch) -> bool:
@@ -604,7 +640,7 @@ def _judge(action: tuple, branch, names: dict, what: str) -> str | None:
     if kind == "merge":
         if not _main_line(names, branch):
             return None
-        flow = next((k for k in (_flow_kind(names, arg) for arg in action[1]) if k), "<kind>")
+        flow = next((k for k in (_merged_kind(names, arg) for arg in action[1]) if k), "<kind>")
         return _reason(what, f"merges on `{branch}`, a git flow develop or production "
                              "branch, by hand.",
                        f"Finish the branch with `git flow {flow} finish` instead. To bring a "
@@ -646,8 +682,12 @@ def _verdict(steps: list, cwd: str, repositories: _Repositories) -> str | None:
             target = action[1]
             if target is None:
                 branches[toplevel] = tree["current"]
+            elif action[2] == "track":
+                branches[toplevel] = target
             elif repositories.resolves(tree, target):
                 branches[toplevel] = target
+            elif action[2] == "plain" and repositories.remote_tracking(tree, target):
+                branches[toplevel] = None
             elif not os.path.exists(os.path.join(where, target)):
                 branches[toplevel] = tree["current"]
             continue
