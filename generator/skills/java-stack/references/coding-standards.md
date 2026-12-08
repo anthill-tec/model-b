@@ -9,12 +9,12 @@
 
 ```java
 // ❌ WRONG - Full namespace
-com.example.entitystore.dto.BusinessEntityDto dto;
+com.example.orders.dto.OrderDto dto;
 
 // ✅ CORRECT - Import and use short name
-import com.example.entitystore.dto.BusinessEntityDto;
+import com.example.orders.dto.OrderDto;
 ...
-BusinessEntityDto dto;
+OrderDto dto;
 ```
 
 **Applies to:**
@@ -44,17 +44,17 @@ BusinessEntityDto dto;
 **Rationale:**
 - Java compiler warns about unused variables, accepts `_` as intentional placeholder
 - Signals "parameter exists for signature matching but is intentionally unused"
-- Java 21+ JEP 443 (Unnamed Patterns and Variables) officially supports `_`
+- Java 22+ (JEP 456, Unnamed Variables & Patterns; a preview in 21) supports `_` — apply this rule only where the project's Java version has it
 
 **Examples:**
 
 ```java
 // ❌ BAD - Unused parameter triggers compiler warning
-connectorInfoService.deleteVersion(id)
+versionService.delete(id)
     .map(deleted -> Response.noContent().build());
 
 // ✅ GOOD - Underscore signals intentional non-use
-connectorInfoService.deleteVersion(id)
+versionService.delete(id)
     .map(_ -> Response.noContent().build());
 
 // ❌ BAD - Unused 'throwable' parameter
@@ -85,9 +85,9 @@ connectorInfoService.deleteVersion(id)
 ## Java Version and Features
 
 ### Required Version
-- Use **Java 21+** features in all codebases
-- Use **Java 23** syntax and features for better readability
-- Ensure Maven compiler and JDK set to correct Java version in every project
+- Target the Java version the project's build declares (`pom.xml`: `maven.compiler.release`, `java.version` or the compiler plugin's `<release>`) — see `modern-syntax.md`, "Version Targeting Rules"
+- Use the newer language forms below where that version has them; never a feature newer than the target
+- Keep the Maven compiler setting and the JDK in step with that version
 
 ### Modern Java Features to Use
 - Records for simple DTO objects
@@ -95,6 +95,8 @@ connectorInfoService.deleteVersion(id)
 - Switch expressions
 - Text blocks
 - Sealed classes where appropriate
+
+Each has a minimum version (`modern-syntax.md`, "Quick Reference: Feature Availability by LTS").
 
 ## Data Transfer Objects (DTOs)
 
@@ -149,8 +151,6 @@ Use specific logging methods instead of generic `log()`:
 - `info()` - General informational messages
 - `warn()` - Warning messages for potentially harmful situations
 - `error()` - Error events that might still allow app to continue
-
-Easier to filter on browser side in JavaScript/TypeScript Bun/Node.js apps.
 
 ## Error Handling & Warnings (NON-NEGOTIABLE)
 

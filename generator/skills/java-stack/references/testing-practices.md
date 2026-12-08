@@ -53,6 +53,7 @@ Never big-bang across layers ("migrate 10 files then fix tests later") — each 
 
 **Integration Tests (`*IT.java`)**
 - Run through the client's `integration` verb, failsafe's run (`clean verify` with surefire's tests deselected, filing failsafe's reports alone; a declared `integration` profile runs instead), NOT `unit` or `module`
+- Plain `integration` runs the whole set; `integration --system-prop it.test=<Class>IT` runs one class
 - Use real infrastructure (TestContainers, DevServices)
 - Slower execution
 - Test actual integration with databases, message queues, etc.
@@ -66,11 +67,11 @@ Never big-bang across layers ("migrate 10 files then fix tests later") — each 
 
 ### Service Layer Testing Strategy
 
-**Complex Integration Services** (e.g., EntityCacheService with Redis+MongoDB):
+**Complex Integration Services** (e.g. a cache service over Redis and MongoDB):
 - **Primary:** Integration tests with TestContainers
 - **Minimal:** Unit tests for pure logic only
 
-**Business Logic Services** (e.g., BusinessEntityService):
+**Business Logic Services** (e.g. an order service):
 - **Primary:** Unit tests with mocked dependencies
 - **Secondary:** Integration tests for critical workflows
 
@@ -88,8 +89,8 @@ Never big-bang across layers ("migrate 10 files then fix tests later") — each 
 void testIndex() {
     MongoClient mongoClient = ...;
     MongoCollection<Document> collection = mongoClient
-        .getDatabase("EntityStoreTest")  // Hardcoded!
-        .getCollection("EntityStateSnapshots");
+        .getDatabase("my-app-test")  // Hardcoded!
+        .getCollection("snapshots");
     // ... direct operations
 }
 ```
@@ -105,8 +106,8 @@ void testIndex() {
 ```java
 // DO: Utility class + injected config
 @ApplicationScoped
-public class CacheIntegrationTestUtils {
-    public boolean verifyEntityStateSnapshotIndex(
+public class IntegrationTestUtils {
+    public boolean verifyIndex(
             MongoClient mongoClient,
             String databaseName) {
         // Reusable utility logic
@@ -115,14 +116,14 @@ public class CacheIntegrationTestUtils {
 
 // In test:
 @Inject
-CacheIntegrationTestUtils testUtils;
+IntegrationTestUtils testUtils;
 
 @ConfigProperty(name = "quarkus.mongodb.database")
 String databaseName;
 
 @Test
 void testIndex() {
-    boolean exists = testUtils.verifyEntityStateSnapshotIndex(
+    boolean exists = testUtils.verifyIndex(
         mongoClient,
         databaseName  // From config!
     );
@@ -175,26 +176,28 @@ public class MyServiceTest {
 **Example Unit Test with PanacheMock:**
 ```java
 @QuarkusTest
-public class BusinessEntityServiceTest {
+public class OrderServiceTest {
     
     @Inject
-    BusinessEntityService service;
+    OrderService service;
     
     @Test
     public void testFetchById() {
         // Mock static query method
-        PanacheMock.mock(BusinessEntity.class);
-        BusinessEntity mockEntity = new BusinessEntity();
-        when(BusinessEntity.findById(1L)).thenReturn(mockEntity);
+        PanacheMock.mock(Order.class);
+        Order mockEntity = new Order();
+        when(Order.findById(1L)).thenReturn(mockEntity);
         
         // Test business logic
-        BusinessEntity result = service.fetchById(1L);
+        Order result = service.fetchById(1L);
         assertNotNull(result);
     }
 }
 ```
 
 ## Reactive Testing with Mutiny
+
+When the project's code under test is reactive (Mutiny `Uni`/`Multi`, reactive Panache). An imperative project has no `Uni` to assert.
 
 ### @RunOnVertxContext Pattern
 
@@ -204,15 +207,12 @@ public class BusinessEntityServiceTest {
 @Test
 @RunOnVertxContext
 public void testReactive(UniAsserter asserter) {
-    asserter.execute(() -> {
-        return idGenerator.getNextIdFor("Entity", Long.class)
-            .chain(id -> EntityClass.getEntity(dto, id));
-    });
-    
-    asserter.assertThat(() -> repository.findById(id), entity -> {
-        assertNotNull(entity);
-        assertEquals("expected", entity.field);
-    });
+    asserter.assertThat(
+        () -> service.create(dto).chain(created -> repository.findById(created.id)),
+        entity -> {
+            assertNotNull(entity);
+            assertEquals("expected", entity.field);
+        });
 }
 ```
 
@@ -242,118 +242,111 @@ when(mockService.getData()).thenReturn(value);
 
 ### Testing Intermediate State Transitions
 
-**Context:** Testing state machines with multiple transitions (e.g., PENDING → HISTORICAL_FETCH → LIVE)
+**Context:** Testing state machines with multiple transitions (e.g. a job's `PENDING → PROCESSING → DONE`)
+
+The tests below drive the job through the application's public API and poll its state with Awaitility, so no
+test blocks on a `Uni`. A test that calls a reactive service directly uses `UniAsserter` instead (see
+"Reactive Testing with Mutiny").
 
 #### ❌ Incomplete Pattern: Only Test Final State
 ```java
-// INCOMPLETE: Ignores intermediate HISTORICAL_FETCH state
+// INCOMPLETE: Ignores the intermediate PROCESSING state
 @Test
-void testRegisterStream_IncrementalMode() {
-    StreamSubscription subscription = orchestrationService.registerStream(request)
-        .await().indefinitely();
+void testSubmitJob_ReachesDone() {
+    String jobId = submitJob(request);
 
     Awaitility.await()
         .atMost(10, TimeUnit.SECONDS)
-        .untilAsserted(() -> {
-            StreamSubscription updated = subscriptionService.getSubscription(streamId)
-                .await().indefinitely();
-            assertEquals(StreamStatus.LIVE, updated.status);
-        });
+        .untilAsserted(() -> assertEquals("DONE", jobStatus(jobId)));
 }
 ```
 
-**Problem:** If `updateStatus(HISTORICAL_FETCH)` silently fails, subscription stays PENDING forever, but test times out with unhelpful error.
+**Problem:** If the move to `PROCESSING` silently fails, the job stays `PENDING` forever, and the test times out with an unhelpful error.
 
 **Missing Coverage:**
-- Is HISTORICAL_FETCH status ever set?
-- Does PENDING → HISTORICAL_FETCH transition happen?
-- How long does HISTORICAL_FETCH last?
+- Is `PROCESSING` ever set?
+- Does the `PENDING → PROCESSING` transition happen?
+- How long does `PROCESSING` last?
 
 #### ✅ Complete Pattern: Test Full Lifecycle
 ```java
-// COMPLETE: Verifies intermediate transitions
+// COMPLETE: Verifies the intermediate transitions
 @Test
-void testRegisterStream_FullMode_VerifiesAllStatusTransitions() {
-    // Create 50+ entities (slow fetch to observe intermediate state)
-    createTestEntities(50);
+void testSubmitJob_VerifiesAllStatusTransitions() {
+    // Enough work that the intermediate state is observable
+    createTestItems(50);
 
-    StreamSubscription subscription = orchestrationService.registerStream(request)
-        .await().indefinitely();
+    String jobId = submitJob(request);
+    assertEquals("PENDING", jobStatus(jobId));
 
-    assertEquals(StreamStatus.PENDING, subscription.status);
-
-    // 1. Wait for HISTORICAL_FETCH status (intermediate state)
-    AtomicBoolean historicalFetchObserved = new AtomicBoolean(false);
+    // 1. Wait for PROCESSING (the intermediate state)
+    AtomicBoolean processingObserved = new AtomicBoolean(false);
 
     Awaitility.await()
         .atMost(5, TimeUnit.SECONDS)
         .pollInterval(100, TimeUnit.MILLISECONDS)
         .until(() -> {
-            StreamSubscription current = subscriptionService.getSubscription(streamId)
-                .await().indefinitely();
-
-            if (current.status == StreamStatus.HISTORICAL_FETCH) {
-                historicalFetchObserved.set(true);
+            String status = jobStatus(jobId);
+            if ("PROCESSING".equals(status)) {
+                processingObserved.set(true);
             }
-
-            return current.status == StreamStatus.HISTORICAL_FETCH ||
-                   current.status == StreamStatus.LIVE;
+            return "PROCESSING".equals(status) || "DONE".equals(status);
         });
 
-    assertTrue(historicalFetchObserved.get(),
-        "HISTORICAL_FETCH status should be observed");
+    assertTrue(processingObserved.get(), "PROCESSING status should be observed");
 
-    // 2. Wait for final LIVE status
+    // 2. Wait for the final DONE status
     Awaitility.await()
         .atMost(10, TimeUnit.SECONDS)
         .pollInterval(500, TimeUnit.MILLISECONDS)
         .untilAsserted(() -> {
-            StreamSubscription finalState = subscriptionService.getSubscription(streamId)
-                .await().indefinitely();
-            assertEquals(StreamStatus.LIVE, finalState.status);
-            assertTrue(finalState.historicalFetchCount >= 50);
+            JobDto job = given().get("/jobs/" + jobId).then().statusCode(200).extract().as(JobDto.class);
+            assertEquals("DONE", job.status());
+            assertTrue(job.processedCount() >= 50);
         });
+}
+
+// Helpers: the job is driven and read through the public API
+private String submitJob(JobRequest request) {
+    return given().contentType(ContentType.JSON).body(request)
+        .post("/jobs").then().statusCode(201).extract().path("id");
+}
+
+private String jobStatus(String jobId) {
+    return given().get("/jobs/" + jobId).then().statusCode(200).extract().path("status");
 }
 ```
 
 **What This Tests:**
-1. ✅ Initial PENDING status set
-2. ✅ Transition to HISTORICAL_FETCH happens
-3. ✅ HISTORICAL_FETCH visible during fetch
-4. ✅ Transition to LIVE after completion
-5. ✅ Final metadata (historicalFetchCount) populated
-
-**Critical Insight:** "We were only testing LIVE fetch mode and ignoring the automatic transition from HISTORICAL to LIVE fetch."
+1. ✅ Initial `PENDING` status set
+2. ✅ Transition to `PROCESSING` happens
+3. ✅ `PROCESSING` visible while the work runs
+4. ✅ Transition to `DONE` after completion
+5. ✅ Final metadata (`processedCount`) populated
 
 ### Test Strategy for State Machines
 
 1. **Unit tests:** Test each transition directly
-   - `testExecuteFull_VerifiesHistoricalFetchTransition`
-   - `testExecuteIncremental_VerifiesHistoricalFetchTransition`
+   - `testStart_MovesPendingToProcessing`
+   - `testComplete_MovesProcessingToDone`
 
-2. **Integration tests:** Test full lifecycle via orchestration
-   - `testRegisterStream_FullMode_VerifiesAllStatusTransitions`
-   - `testRegisterStream_IncrementalMode_VerifiesHistoricalFetchStatus`
+2. **Integration tests:** Test the full lifecycle through the public API
+   - `testSubmitJob_VerifiesAllStatusTransitions`
 
 3. **Edge cases:** Test boundary conditions
-   - `testExecuteFull_HistoricalFetchTransitionEvenWhenEmpty` (empty result)
-   - `testUnregisterStream_HistoricalFetchInProgress` (cancel during transition)
-
-**Test Count Impact:**
-- **Before:** 2 tests (only final state)
-- **After:** 5 tests (full lifecycle + edge cases)
-- **Coverage improvement:** Catches silent transition failures
+   - `testSubmitJob_PassesThroughProcessingEvenWhenEmpty` (empty input)
+   - `testCancelJob_WhileProcessing` (cancel during a transition)
 
 ## Integration Testing with TestContainers
 
 ### MongoDB TestContainers Pattern (CRITICAL)
 
-**ALWAYS use this annotation for MongoDB integration tests:**
+When the project uses MongoDB. **ALWAYS use this annotation for MongoDB integration tests:**
 
 ```java
 @QuarkusTest
 @QuarkusTestResource(value = MongoTestResource.class, restrictToAnnotatedClass = true)
-public class BusinessEntityRepositoryIT {
+public class OrderRepositoryIT {
     // Test implementation
 }
 ```
@@ -384,6 +377,8 @@ public class BusinessEntityRepositoryIT {
 
 ### MongoDB DevServices
 
+When the project uses MongoDB.
+
 **Use `%prod.` prefix** for production config to enable DevServices in dev/test:
 
 ```properties
@@ -400,7 +395,7 @@ public class BusinessEntityRepositoryIT {
 
 ### Redis DevServices
 
-Use `@QuarkusTest` with Redis DevServices for caching layer testing:
+When the project uses Redis, use `@QuarkusTest` with Redis DevServices for caching-layer testing:
 - Automatic Redis instance provisioning
 - No manual container management
 - Fresh instance per test class (test isolation)
@@ -413,7 +408,7 @@ Use `@QuarkusTest` with Redis DevServices for caching layer testing:
 
 #### ❌ The Mistake
 
-When encountering HTTP 500 from `CDCStreamResource.registerStream()`:
+When encountering HTTP 500 from `OrderResource.create()`:
 1. Modified working service layer code (commented out validation)
 2. Added debug logging to try to "see" the error
 3. Made multiple speculative changes without verifying impact
@@ -424,14 +419,14 @@ When encountering HTTP 500 from `CDCStreamResource.registerStream()`:
 
 ```bash
 # 1. Find tests for the method being called
-find src/test -name "*StreamSubscription*IT.java"
+find src/test -name "*Order*IT.java"
 
 # 2. Check if service layer method has tests
-grep "createSubscription" StreamSubscriptionServiceIT.java
+grep "createOrder" OrderServiceIT.java
 
-# 3. Run those tests
-python3 ~/.crucible/clients/mvn-crucible.py unit --test StreamSubscriptionServiceIT --agent <agent-id>
-# Result: 16/16 tests GREEN ✅
+# 3. Run those tests — an *IT class runs through `integration`, selected by --system-prop
+python3 ~/.crucible/clients/mvn-crucible.py integration --system-prop it.test=OrderServiceIT --agent <agent-id>
+# Result: all GREEN ✅
 ```
 
 **Result:** Immediately identified problem is NOT in service layer → Must be in REST layer (resource, serialization, DI, HTTP layer).
@@ -497,7 +492,7 @@ quarkus.test.continuous-testing=false
 cat target/surefire-reports/*.txt | grep -E "(Tests run:|Failures:|Errors:)"
 
 # Check specific test class result
-cat target/surefire-reports/com.example.entitystore.service.MyServiceIT.txt
+cat target/surefire-reports/com.example.service.MyServiceIT.txt
 
 # Check failsafe reports (if used separately)
 cat target/failsafe-reports/*.txt | grep -E "(Tests run:|Failures:|Errors:)"
@@ -589,7 +584,7 @@ Prevent container conflicts:
 ### @TempDir with @QuarkusTest (CRITICAL)
 - **NEVER use field-level `@TempDir`** with `@QuarkusTest` — CDI proxy injection causes an NPE.
 - **ALWAYS use a method-parameter `@TempDir`:** `void myTest(@TempDir Path tmpDir) { ... }`.
-- Or use a `TempProjectResource` (`QuarkusTestResourceLifecycleManager`) for configurable temp paths.
+- Or provide the temp path from a `QuarkusTestResourceLifecycleManager` of your own, for a configurable temp path.
 - This mistake has been repeated by nearly every agent — check for it in review.
 
 ## Exception Handling Tests
@@ -604,7 +599,7 @@ public void testDelete_Success() {
 @Test
 public void testDelete_NotFound() {
     // Test deletion of non-existent entity
-    assertThrows(InvalidDataFetchException.class, () -> {
+    assertThrows(NotFoundException.class, () -> {  // the project's not-found exception
         service.deleteById(999L);
     });
 }
@@ -612,45 +607,34 @@ public void testDelete_NotFound() {
 
 ## E2E Black-Box Testing (@QuarkusIntegrationTest)
 
-### Bootstrap Mode for Test Data Setup
+### Seeding State for `@QuarkusIntegrationTest`
 
-**Problem:** E2E tests run against native Docker containers where `@Startup` beans (like `TestSchemaRegistration`) don't execute. Schema Registry is empty, causing 500 errors.
+**Problem:** a `@QuarkusIntegrationTest` runs against the packaged (JVM or native) app, where test-only `@Startup`
+beans do not run. A DevService behind it starts empty, so state a `@QuarkusTest` gets from such a bean is missing.
 
-**Solution:** Use **bootstrap mode** — include `avroSchema` field in `EntityTypeRegistrationRequest` to push schema TO the registry from the test side.
+**Solution:** seed the state from the test, through the app's public API, before the test needs it:
 
 ```java
-// Use TestDataFactory for schema JSON (single source of truth)
-String propertySchema = TestDataFactory.getPropertySchemaJson(
-    "com.example.entitystore.entity", "Property");
-
-Map<String, Object> requestBody = new LinkedHashMap<>();
-requestBody.put("typeName", "com.example.entitystore.entity.Property");
-requestBody.put("indexedFieldNames", List.of("id", "status", "address.city"));
-requestBody.put("defaultTTL", "PT168H");
-requestBody.put("ttlRefreshPolicy", "PRESERVE");
-requestBody.put("authorizedFeeds", List.of(1, 2));
-requestBody.put("avroSchema", propertySchema);  // ← ENABLES BOOTSTRAP MODE
-
-given()
-    .contentType(ContentType.JSON)
-    .body(requestBody)
-.when()
-    .post("/store/entity-types/register")
-.then()
-    .statusCode(anyOf(equalTo(201), equalTo(200), equalTo(409)));  // NO MORE 500!
+@BeforeAll
+static void seed() {
+    given()
+        .contentType(ContentType.JSON)
+        .body(TestDataFactory.newCategoryRequest("books"))
+    .when()
+        .post("/categories")
+    .then()
+        .statusCode(anyOf(equalTo(201), equalTo(409)));  // created, or already there
+}
 ```
 
-**Key Points:**
-- `avroSchema` field triggers bootstrap mode in `BusinessEntityServiceImpl.registerEntityType()`
-- Schema is registered TO Schema Registry (not fetched FROM it)
-- 59 integration tests validate this code path (`BusinessEntityServiceSchemaBootstrapIT`)
-- `TestDataFactory.getPropertySchemaJson()` generates valid Avro schemas matching POJOs
+**Never accept a 500 as a passing status.** A seed or a test that lists 500 among its expected codes tests nothing:
+it passes on the very failure it should catch.
 
 ### SSE Testing with Vert.x WebClient (E2E)
 
 **Problem:** REST-assured has limitations with chunked transfer encoding for SSE streams.
 
-**Solution:** Use standalone Vert.x WebClient (`SseTestClient`) for SSE-specific tests.
+**Solution:** Use a small standalone Vert.x `WebClient` helper (the project's own SSE test client; `SseTestClient` below) for SSE-specific tests.
 
 ```java
 // Create standalone client (no CDI required)
@@ -662,33 +646,29 @@ static void setup() {
 }
 
 @Test
-void shouldListStreamsViaSSE() {
-    var response = sseClient.sendGet("/store/streams", Duration.ofSeconds(10));
+void shouldOpenTheEventStream() {
+    var response = sseClient.sendGet("/api/events", Duration.ofSeconds(10));
     assertEquals(200, response.statusCode());
     assertTrue(response.getHeader("content-type").contains("text/event-stream"));
 }
 
 @Test
 void shouldCollectSSEEvents() {
-    List<String> events = sseClient.collectEvents("/store/streams", Duration.ofSeconds(10));
+    List<String> events = sseClient.collectEvents("/api/events", Duration.ofSeconds(10));
     // events = list of "data:" payloads
 }
 ```
 
 **When to use which tool:**
 - **REST-assured:** HTTP status codes, JSON responses, basic SSE content-type
-- **Vert.x WebClient (SseTestClient):** SSE protocol verification, event collection, streaming behavior
+- **Vert.x WebClient (the SSE helper):** SSE protocol verification, event collection, streaming behavior
 - **Typed REST client:** Integration tests (NOT E2E) where CDI context is available
 
-### TestDataFactory as Schema Source of Truth
+### One Fixture Factory
 
-**Rule:** Always use `TestDataFactory.get*SchemaJson()` for schema generation — never inline raw schema JSON in tests.
-
-Available generators:
-- `getPropertySchemaJson(namespace, name)` — Property with Address, Pricing, enums
-- `getContactSchemaJson(namespace, name)` — Contact with ContactType, ContactStatus
-- `getTenancySchemaJson(namespace, name)` — Tenancy with TenancyType, dates
-- `getPropertySchemaV2Json(namespace, name)` — V2 with "description" field (evolution)
+**Rule:** build test data — entities, request bodies, schemas, JSON — through one fixture factory (e.g. a
+`TestDataFactory`), never inline in a test. A change to the model then changes one place, and every test builds
+data that matches the model.
 
 ### E2E test kinds (smoke / black-box / load / flow-based)
 | Kind | What | How |
@@ -766,7 +746,7 @@ Route every Maven test run + Crucible ingest through `~/.crucible/clients/mvn-cr
 - ❌ Asserts only that "no exception was thrown"
 
 ### Service-layer review gates
-- **Services that do real I/O** (DB / cache / message queues — e.g. EntityCacheService, repository-backed services) MUST have **integration tests** (`@QuarkusTest` + real infra via DevServices/TestContainers, `@Inject` the real service, `@BeforeEach` cleanup). A `@InjectMock` on such a service tests Mockito, not your code → ~0% real coverage = FAIL.
+- **Services that do real I/O** (DB / cache / message queues — e.g. a cache service, repository-backed services) MUST have **integration tests** (`@QuarkusTest` + real infra via DevServices/TestContainers, `@Inject` the real service, `@BeforeEach` cleanup). A `@InjectMock` on such a service tests Mockito, not your code → ~0% real coverage = FAIL.
 - This refines, not replaces, the nuanced **Service Layer Testing Strategy** above: pure business-logic services with no I/O may still be primarily unit-tested with mocks; the integration-test mandate applies to I/O-backed services.
 
 ### Reviewer checklist — FAIL the review if any are violated
@@ -776,15 +756,15 @@ Route every Maven test run + Crucible ingest through `~/.crucible/clients/mvn-cr
 4. **Corner cases:** no edge-case / error-path tests = FAIL.
 5. **Coding standards:** unused imports, wrong naming, empty catch blocks = FAIL (see `coding-standards.md`).
 6. **Test naming:** descriptive pattern (`testMethodName_scenario_expectedResult` or equivalent). Vague names (`test1`, `testIt`, `testCreate`) = FAIL.
-7. **SSE events:** all mutation operations emit SSE events (where the service exposes SSE).
+7. **Events:** where the project's contract says a mutation emits an event (SSE or messaging), a test asserts that it does.
 8. **Deduplication:** repeated operations are idempotent or properly guarded.
-9. **Reactive correctness:** all DB operations return `Uni<T>` / `Multi<T>`; no blocking calls.
+9. **Reactive correctness (reactive projects):** DB operations return `Uni<T>` / `Multi<T>`; nothing blocks an event-loop thread.
 10. **Validation:** inputs validated, proper HTTP status codes on errors.
 11. **Clean code:** no dead/commented-out code, meaningful variable names.
 
 ## DevOps Environment (DevServices & Container Runtime)
 
-Unique DevServices / container-runtime operational detail not covered by the sections above (merged in from the retired global devops memory file).
+Unique DevServices / container-runtime operational detail not covered by the sections above.
 
 ### DevServices Port Allocation
 
@@ -854,13 +834,13 @@ Docker remains the recommended container runtime (see "Container Runtime Compati
 sudo apt install podman podman-docker
 loginctl enable-linger $USER
 systemctl --user enable --now podman.socket
-export DOCKER_HOST=unix:///run/user/1000/podman/podman.sock
+export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock
 export TESTCONTAINERS_RYUK_DISABLED=true
 ```
 
-`~/.testcontainers.properties`:
+`~/.testcontainers.properties` (the file expands no variables: write your `$XDG_RUNTIME_DIR`, usually `/run/user/<uid>`):
 ```properties
-docker.host=unix:///run/user/1000/podman/podman.sock
+docker.host=unix:///run/user/<uid>/podman/podman.sock
 ryuk.disabled=true
 docker.client.strategy=org.testcontainers.dockerclient.UnixSocketClientProviderStrategy
 ```

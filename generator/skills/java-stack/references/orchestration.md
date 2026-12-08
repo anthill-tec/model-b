@@ -12,7 +12,7 @@ in the quarkus-{red,green,verify,fix}-agent definitions and the `java-stack` ski
 > feature branch; RED+GREEN cycles; VERIFY; FIX; regression+merge; CR/PRD/DN docs). Only the
 > mechanics differ. Where this file is silent, the universal tier governs.
 >
-> **CR / PRD / DN doc conventions → the `cr-authoring` skill** (universal; CReq/CRes pattern in its `references/creq-cres.md`). Java/Quarkus projects use the same `docs/changes/` (CR specs; the queue is on the Crucible board) + `docs/research/` (PRD/DN) layout, the same `Context/Scope §S/ACs/Risk/Non-goals` CR structure, text status states, and integration-AC discipline. Legacy `Architecture.md`/`Implementation.md` remain for system overview + phase tracking.
+> **CR / PRD / DN doc conventions → the `cr-authoring` skill** (universal; CReq/CRes pattern in its `references/creq-cres.md`). Java/Quarkus projects use the same `docs/changes/` (CR specs; the queue is on the Crucible board) + `docs/research/` (PRD/DN) layout, the same `Context/Scope §S/ACs/Risk/Non-goals` CR structure, text status states, and integration-AC discipline.
 
 ## Tooling (the workflow is embodied here — don't hand-roll)
 - **`~/.crucible/clients/mvn-crucible.py`** (Crucible's installed client, listed in `~/.crucible/crucible-clients.json`) — single entry for Maven test runs + Crucible ingest. Test tiers + lifecycle + docker. **Use the CLI, NEVER inline curl/python** — a stable signature gets one-time permission approval; per-call inline re-prompts every run. Subcommands:
@@ -42,14 +42,14 @@ Quarkus emits two JaCoCo outputs; only one is correct for Quarkus-managed classe
 ## Layered enterprise architecture (Quarkus-specific — folded into the universal agents)
 
 ### Planning the layers (orchestrator — architecture + cycle planning)
-When chopping a layered feature into cycles, sequence bottom-up and choose the right RED test kind per layer (the dispatch prompt tells the RED agent which):
+When the project is layered (the common Quarkus shape) and a feature is chopped into cycles, sequence bottom-up and choose the right RED test kind per layer (the dispatch prompt tells the RED agent which):
 - **Model** (entities / enums / value objects) → **pure POJO tests, plain JUnit 5, NO `@QuarkusTest`** (no CDI container needed).
 - **DTO** (API request/response contracts — the layer between Service and Resource) → pure POJO / serialization tests (usually test-light; this is why the test-migration order in the `java-stack` skill's `references/testing-practices.md` lists the test-bearing layers Model→Repository→Service→Resource).
-- **Repository** (Panache reactive data access) → `@QuarkusTest` + DevServices/TestContainers integration.
-- **Service** (business logic + events) → `@QuarkusTest` + DevServices/TestContainers integration (`@InjectMock` only for non-I/O collaborators).
+- **Repository** (data access only — e.g. a Panache entity or repository) → `@QuarkusTest` + DevServices/TestContainers integration.
+- **Service** (business logic) → `@QuarkusTest` + DevServices/TestContainers integration (`@InjectMock` only for non-I/O collaborators).
 - **Resource** (REST) → REST-assured / `@RegisterRestClient` IT.
 
-Full order: **Model → DTO → Repository → Service → Resource.**
+Full order, for a layered project: **Model → DTO → Repository → Service → Resource.** A project with another layout plans its cycles by its own layers.
 
 ## Disk / cache hygiene
 `mvn clean` wipes `target/`. Local `~/.m2/repository` grows over time — periodic `du -sh ~/.m2` + prune is orchestrator-side, not per-cycle. Native builds + GraalVM are RAM-heavy (watch memory, not disk).
