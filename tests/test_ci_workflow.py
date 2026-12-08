@@ -6,9 +6,9 @@ Contract: ``docs/changes/CR-MDB-070-one-workflow-tests-gate-every-publish.md`` �
 release``, workflow ``permissions: contents: read``, pushes to ``master``, ``release/**`` and
 ``hotfix/**`` plus ``release: types: [published]`` and ``workflow_dispatch`` (no tag pattern, no
 ``develop``, no ``pull_request``); a ``test`` job on ``ubuntu-latest`` among the jobs, with no
-``if:`` and no ``needs``, whose four steps are CR-MDB-067 §S3's as amended by CR-MDB-069 §S2 —
-checkout with ``fetch-depth: 0``, ``actions/setup-python`` with ``python-version: "3.14"``,
-``setup-uv``, and the suite run directly with the three sandbox variables under
+``if:`` and no ``needs``, whose five steps are CR-MDB-067 §S3's as amended by CR-MDB-069 §S2 and
+CR-MDB-104 §S1 — checkout with ``fetch-depth: 0``, ``actions/setup-python`` with
+``python-version: "3.14"``, ``setup-uv``, "Install the project" (CR-MDB-104 §S1.1), and the suite run directly with the three sandbox variables under
 ``${{ runner.temp }}``; every publish job (``rehearse``, ``create-release``, ``publish-pypi``,
 ``publish-npm``) ``needs: test``; ``ci.yml`` no longer exists.
 
@@ -50,6 +50,12 @@ the rendered test job carries no sandbox variables (a hosted runner is disposabl
 must be is proved by ``tests.test_rendered_release_workflow``; these checks stay retargeted at
 Model B's own file.
 
+MIGRATED at CR-MDB-104 (§S1.1, §S5.2): ``STEP_ORDER`` lists five steps, the install step fourth
+(its whole script joined with " / ", :data:`tests._helpers.INSTALL_PROJECT_RUN`);
+:data:`CONFORMING_CI` gains the step; ``test_the_four_steps_run_in_order`` is
+``test_the_five_steps_run_in_order``. Updated in place, the smallest change: the prune chore
+decides these guards' fate.
+
 Stdlib only.
 """
 
@@ -58,6 +64,8 @@ import unittest
 from pathlib import Path
 
 from tests._helpers import (
+    INSTALL_PROJECT_RUN,
+    install_project_step,
     md_section,
     workflow_job,
     workflow_job_key,
@@ -100,7 +108,9 @@ SUITE_LINE = "python -m unittest discover -s tests -t ."
 #: (§S7): the rendered test job sets none of them.
 SANDBOX_VARS = ("MODELB_HOME", "XDG_DATA_HOME", "PI_CODING_AGENT_DIR")
 # MIGRATED at CR-MDB-069 C1 RED (§S2): was five steps, with BUILD_LINE fourth.
-STEP_ORDER = [CHECKOUT, SETUP_PYTHON, SETUP_UV, SUITE_LINE]
+# MIGRATED at CR-MDB-104 (§S1.1): was four steps; the install step, its script joined, is fourth.
+INSTALL_LINE = " / ".join(line.strip() for line in INSTALL_PROJECT_RUN)
+STEP_ORDER = [CHECKOUT, SETUP_PYTHON, SETUP_UV, INSTALL_LINE, SUITE_LINE]
 
 _QUOTED_PYTHON_VERSION = re.compile(r"""\s*python-version:\s*(["'])3\.14\1\s*(?:#.*)?""")
 _BUILD_TOOL = re.compile(r"\b(?:build|hatchling)\b")
@@ -201,7 +211,8 @@ def needs_faults(text: str) -> list[str]:
 
 
 def step_order_faults(text: str) -> list[str]:
-    """§S3 as amended by CR-MDB-069 §S2 — the four steps, in order, and nothing else."""
+    """§S3 as amended by CR-MDB-069 §S2 and CR-MDB-104 §S1 — the five steps, in order, and
+    nothing else."""
     found = [_action(step["uses"]) or " / ".join(ln.strip() for ln in step["run"])
              for step in _test_steps(text)]
     return [] if found == STEP_ORDER else [f"the steps are {found!r}, not {STEP_ORDER!r}"]
@@ -357,7 +368,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: echo npm
-""".replace("@PIN", "@" + _SHA)
+""".replace("@PIN", "@" + _SHA).replace(
+    # MIGRATED at CR-MDB-104 (§S1.1): the install step, before the suite.
+    "      - name: The suite\n", install_project_step() + "      - name: The suite\n")
 
 _EXTRA_JOB = "  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo lint\n"
 _REHEARSE = "  rehearse:\n    needs: test-python\n"
@@ -641,7 +654,8 @@ class CiWorkflowTest(unittest.TestCase):
         self.assertEqual(needs_faults(_ci_text()), [])
 
     # MIGRATED at CR-MDB-069 C1 RED (§S2): was test_the_five_steps_run_in_order.
-    def test_the_four_steps_run_in_order(self):
+    # MIGRATED at CR-MDB-104 (§S1.1): was test_the_four_steps_run_in_order.
+    def test_the_five_steps_run_in_order(self):
         self.assertEqual(step_order_faults(_ci_text()), [])
 
     def test_the_checkout_fetches_the_whole_history(self):

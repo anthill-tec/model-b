@@ -7,7 +7,8 @@ Scope of THIS module (cycle C2 of CR-MDB-017):
   each paired with its own ``--cycle-kind``; every documented workflow-verb invocation
   carries ``--agent``; the refusal rules are stated.
 - §S4b — the gate verb: ``gate-run`` is THE gate verb, ``gate-report`` may only appear in a
-  retired/legacy ROLE, and the ``--skip`` rationale is stated. The released-only rule
+  retired/legacy ROLE, and the gate is shown without ``--skip`` (MIGRATED at CR-MDB-104 §S5.3:
+  the ``--skip`` rationale pin is removed). The released-only rule
   (``portRule`` / the ``/api/health`` listener block) rides with this class because it is the
   same family: which verbs/flags a Model B doc is allowed to teach.
 - §S4c — the design docs Model B owns (PRD §D3.4 / §D7, ``DN-rationalization-plan-review.md``),
@@ -441,37 +442,8 @@ class ClientVerbSweepS4bTest(unittest.TestCase):
             "gate-report line to rewrite):\n" + _fmt(offenders),
         )
 
-    def test_s4b_skip_rationale_is_stated_with_the_gate_verb(self):
-        """The ``[gate] skip`` declaration, ``--skip`` replacing it, ``--skip ""`` and the
-        rationale (PR-based ``ci`` step vs a git-flow direct merge) are stated on every gate
-        surface.
-
-        MIGRATED at CR-MDB-057 C1 RED (§S2/§S7): was the ``--skip`` flag plus its rationale on
-        the two normative surfaces; now the declaration form, on ``AGENTS.md`` too."""
-        required = (
-            re.compile(r"--skip(?![\w-])"),
-            re.compile(r"(?is)\bci\b[^\n]{0,200}(pull request|\bPR\b)|(pull request|\bPR\b)[^\n]{0,200}\bci\b"),
-            re.compile(r"(?i)ci_timeout"),
-            re.compile(r"crucible\.toml"),
-            re.compile(r"\[gate\]`?\s*`?skip\b"),
-            re.compile(r"(?is)--skip(?![\w-]).{0,120}\breplac\w*"),
-            re.compile(r'(?is)--skip ""`?.{0,60}\bskips? nothing\b'),
-        )
-        offenders = []
-        for rel in GATE_SURFACES:
-            missing = _missing_statement(rel, required)
-            if missing:
-                offenders.append(
-                    (rel, _anchor(rel, RE_GATE_RUN), "missing: " + " | ".join(missing))
-                )
-        self.assertEqual(
-            [],
-            offenders,
-            "the gate's skipped steps are not stated as a declaration (crucible.toml `[gate] "
-            "skip`; an explicit --skip replaces it; --skip \"\" skips nothing; no-mistakes' ci "
-            "step is PR-based, a git-flow project merging directly has no PR, and ci_timeout):\n"
-            + _fmt(offenders),
-        )
+    # MIGRATED at CR-MDB-104 (§S5.3, PRD D6 2026-12-06): test_s4b_skip_rationale_is_stated_with_the_gate_verb,
+    # a prose pin on the gate surfaces' `[gate] skip` rationale, is removed, not rewritten.
 
     def test_s4b_gate_run_is_shown_without_skip_on_every_gate_surface(self):
         """CR-MDB-057 §S2: every gate surface shows ``gate-run --intent <goal> --agent <id>``
@@ -513,27 +485,8 @@ class ClientVerbSweepS4bTest(unittest.TestCase):
             "declaration applies when it is omitted):\n" + _fmt(offenders),
         )
 
-    def test_s4b_gate_declaration_detectors_both_ways(self):
-        """The three gate detectors above, proven on synthetic text."""
-        good = (
-            "Run `gate-run --intent <goal> --agent <id>`. The project's `crucible.toml` "
-            "declares `[gate] skip = [\"ci\"]`: no-mistakes' `ci` step is PR-based, and a "
-            "git-flow project that merges directly has no PR for it to watch, so skipping "
-            "nothing the gate blocks until `ci_timeout`. An explicit `--skip` replaces the "
-            "declaration, and `--skip \"\"` skips nothing.\n"
-        )
-        stale_skip = re.compile(r"(?is)without\s+`?--skip`?[^.]{0,80}\bblocks?\b")
-        decl = re.compile(r"\[gate\]`?\s*`?skip\b")
-        replaces = re.compile(r"(?is)--skip(?![\w-]).{0,120}\breplac\w*")
-        nothing = re.compile(r'(?is)--skip ""`?.{0,60}\bskips? nothing\b')
-        for rx in (decl, replaces, nothing):
-            with self.subTest(rx=rx.pattern):
-                self.assertRegex(good, rx)
-        self.assertNotRegex(good, stale_skip)
-        self.assertNotRegex(good.replace("`[gate] skip", "`[gate]`"), decl)
-        self.assertNotRegex(good.replace("replaces the", "overrides the"), replaces)
-        self.assertNotRegex(good.replace('`--skip ""` skips nothing', ""), nothing)
-        self.assertRegex("so without `--skip` the gate blocks until `ci_timeout`", stale_skip)
+    # MIGRATED at CR-MDB-104 (§S5.3, PRD D6 2026-12-06): test_s4b_gate_declaration_detectors_both_ways,
+    # the proof of the removed rationale pin's detectors, is removed with it.
 
     def test_s4b_no_develop_only_port_rule_surface_is_documented(self):
         """No bundle/contract/AGENTS.md text teaches the unreleased ``portRule`` listener block."""

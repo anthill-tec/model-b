@@ -31,14 +31,20 @@ action's pin (``CratesAuthActionPinTest``), the bundle check run under ``bash -e
 (``MavenBundleCheckExecutionTest``), and ``init``'s crates task (``CratesSetupTaskTest``). The
 first-publish reader takes the token (:func:`first_publish_token_faults`).
 
+CR-MDB-104 §S1.1/§S5.1 adds ``test-python``'s "Install the project" step: its rendered ``run`` lines
+executed under ``bash -eo pipefail`` against five sample projects with a stub ``pip``
+(``InstallTheProjectExecutionTest``), and the job's five steps, the install step fourth.
+
 Stdlib only.
 """
 
 import itertools
+import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -46,6 +52,8 @@ from pathlib import Path
 
 from modelb_axi import scaffold
 from tests._helpers import (
+    INSTALL_PROJECT_STEP,
+    install_project_step,
     workflow_job,
     workflow_job_env,
     workflow_job_key,
@@ -501,6 +509,10 @@ _PUBLISH_CRATES_MAVEN = f"""\
         run: ./mvnw -B -ntp -f ./pom.xml deploy -DskipTests -DautoPublish=true -DwaitUntil=PUBLISHED
 """
 
+#: CR-MDB-104 §S1.1 — the samples' ``test-python`` install step, before the suite.
+# MIGRATED at CR-MDB-104 (§S1.1): both samples' test-python jobs gain it.
+_INSTALL = install_project_step()
+
 _SAMPLE_FULL_JOBS = f"""\
   test-python:
     runs-on: ubuntu-latest
@@ -512,7 +524,7 @@ _SAMPLE_FULL_JOBS = f"""\
         with:
           python-version: "3.14"
       - uses: {_UV}
-      - name: Run the tests
+{_INSTALL}      - name: Run the tests
         run: python -m unittest discover -s tests -t .
 
 """ + _CREATE_RELEASE.format(needs="test-python", co=_CO, check="""\
@@ -630,7 +642,7 @@ _SAMPLE_ALL_STACKS_JOBS = f"""\
         with:
           python-version: "3.14"
       - uses: {_UV}
-      - run: python -m unittest discover -s tests -t .
+{_INSTALL}      - run: python -m unittest discover -s tests -t .
 
   test-bun:
     runs-on: ubuntu-latest
@@ -810,9 +822,17 @@ class RenderedTestJobsTest(_RenderSource, unittest.TestCase):
                                  [("actions/checkout", {"fetch-depth": "0"}),
                                   ("actions/setup-python", {"python-version": "3.14"}),
                                   ("astral-sh/setup-uv", {})])
-                self.assertEqual(len(steps), 4, steps)
-                self.assertEqual((steps[3]["uses"], steps[3]["run"], steps[3]["env"],
-                                  steps[3]["working-directory"]), (None, [PYTHON_TEST], {}, None),
+                # MIGRATED at CR-MDB-104 (§S1.1, §S5.2): five steps, "Install the project"
+                # fourth (its script is proved by InstallTheProjectExecutionTest); was four, the
+                # suite fourth.
+                self.assertEqual(len(steps), 5, steps)
+                self.assertEqual((steps[3]["name"], steps[3]["uses"], steps[3]["env"],
+                                  steps[3]["working-directory"], steps[3]["if"]),
+                                 (INSTALL_PROJECT_STEP, None, {}, None, None),
+                                 "CR-MDB-104 §S1.1: the install step, at the root, unconditional")
+                self.assertTrue(steps[3]["run"], "CR-MDB-104 §S1.1: the install step runs a script")
+                self.assertEqual((steps[4]["uses"], steps[4]["run"], steps[4]["env"],
+                                  steps[4]["working-directory"]), (None, [PYTHON_TEST], {}, None),
                                  "§S4/§S7: the suite at the root, no sandbox variables")
 
     def _assert_row(self, stack: str, setup: list[str], lines: list[str]):
@@ -1581,6 +1601,93 @@ class ArduinoTestJobExecutionTest(_ExecutionCase):
         self.assertNotEqual(self._run("#!/bin/sh\nexit 3\n").returncode, 0)
 
 
+#: CR-MDB-104 §S5.1 — a stub ``pip`` package: ``python -m pip`` logs its arguments, one JSON list a
+#: line, to ``$PIP_STUB_LOG``, and installs nothing.
+_PIP_STUB_MAIN = ("import json, os, sys\n"
+                  "with open(os.environ['PIP_STUB_LOG'], 'a', encoding='utf-8') as log:\n"
+                  "    log.write(json.dumps(sys.argv[1:]) + '\\n')\n")
+#: CR-MDB-104 §S1.1 — the sample projects' ``pyproject.toml`` texts.
+_PROJECT = '[project]\nname = "fixture"\nversion = "0.1.0"\n'
+PYPROJECT_DEV_EXTRA = (_PROJECT + '\n[project.optional-dependencies]\n'
+                       'dev = ["ruff"]\ndocs = ["sphinx"]\n')
+PYPROJECT_NO_DEV_EXTRA = _PROJECT + '\n[project.optional-dependencies]\ndocs = ["sphinx"]\n'
+PYPROJECT_TOOL_ONLY = '[tool.ruff]\nline-length = 100\n\n[tool.coverage.run]\nsource = ["x"]\n'
+PYPROJECT_UNPARSABLE = '[project\nname = "fixture\n'
+
+
+class InstallTheProjectExecutionTest(_ExecutionCase):
+    """CR-MDB-104 §S1.1/§S5.1 — ``test-python``'s "Install the project" step, its ``run`` lines
+    from the render run under ``bash -eo pipefail`` (GitHub's default ``run`` shell) in a sample
+    project, the real interpreter as ``python``, a stub ``pip`` first on ``PYTHONPATH``: a ``dev``
+    extra installs ``-e .[dev]``, a ``[project]`` without one ``-e .``, a tool-settings-only
+    ``pyproject.toml`` or none installs nothing and succeeds, and one that does not parse fails
+    before any pip call. Starts processes; nothing is installed and nothing reaches the network."""
+
+    def _combos(self):
+        """The single-combination renders: ``test-python`` does not vary with the targets."""
+        return self.each(lambda stacks, targets: (stacks, targets) in (FULL, ALL_STACKS_NO_TARGET))
+
+    def _install_lines(self, stacks, targets) -> list[str]:
+        job = self.job(stacks, targets, "test-python")
+        steps = workflow_steps(job)
+        found = [step for step in steps if step["name"] == INSTALL_PROJECT_STEP]
+        self.assertEqual(len(found), 1, f"§S1.1: test-python has one {INSTALL_PROJECT_STEP!r} "
+                         f"step; its steps: {[s['name'] or s['uses'] or s['run'] for s in steps]}")
+        step = found[0]
+        self.assertEqual((step["uses"], step["working-directory"],
+                          workflow_job_working_directory(job)), (None, None, None),
+                         "§S1.1: a run step at the repository root")
+        return step["run"]
+
+    def _run(self, lines: list[str], pyproject: str | None) -> tuple:
+        """``lines`` run in a sample project holding ``pyproject`` (none when ``None``):
+        ``(the run, the pip calls logged, each an argument list)``."""
+        repo = self.repo({} if pyproject is None else {"pyproject.toml": pyproject})
+        work = repo.parent
+        (work / "bin" / "python").symlink_to(sys.executable)
+        stub = work / "stub" / "pip"
+        stub.mkdir(parents=True)
+        (stub / "__init__.py").write_text("", encoding="utf-8")
+        (stub / "__main__.py").write_text(_PIP_STUB_MAIN, encoding="utf-8")
+        log = work / "pip-calls.log"
+        env = self.env(repo, PYTHONPATH=str(stub.parent), PIP_STUB_LOG=str(log))
+        result = subprocess.run(
+            [shutil.which("bash") or "/bin/bash", "--noprofile", "--norc", "-eo", "pipefail",
+             "-c", "\n".join(lines) + "\n"],
+            cwd=repo, env=env, capture_output=True, text=True, encoding="utf-8", timeout=60,
+            stdin=subprocess.DEVNULL)
+        calls = ([json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+                 if log.exists() else [])
+        return result, calls
+
+    def _assert_installs(self, pyproject: str | None, calls: list, *, ok: bool = True):
+        for stacks, targets, _text in self._combos():
+            with self.subTest(stacks=stacks, targets=targets):
+                result, logged = self._run(self._install_lines(stacks, targets), pyproject)
+                if ok:
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                else:
+                    self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(logged, calls)
+
+    def test_a_dev_extra_installs_the_project_editable_with_it(self):
+        self._assert_installs(PYPROJECT_DEV_EXTRA, [["install", "-e", ".[dev]"]])
+
+    def test_a_project_with_no_dev_extra_installs_it_editable_alone(self):
+        for pyproject in (PYPROJECT_NO_DEV_EXTRA, _PROJECT):
+            with self.subTest(pyproject=pyproject):
+                self._assert_installs(pyproject, [["install", "-e", "."]])
+
+    def test_a_pyproject_with_no_project_table_installs_nothing_and_succeeds(self):
+        self._assert_installs(PYPROJECT_TOOL_ONLY, [])
+
+    def test_no_pyproject_installs_nothing_and_succeeds(self):
+        self._assert_installs(None, [])
+
+    def test_a_pyproject_that_does_not_parse_fails_the_step_before_any_pip_call(self):
+        self._assert_installs(PYPROJECT_UNPARSABLE, [], ok=False)
+
+
 # ------------------------------------------------------------------ the new script, executed ----
 
 def _version_sources(version: str) -> dict[str, str]:
@@ -1722,6 +1829,10 @@ class MavenBundleCheckExecutionConformingSampleProofTest(MavenBundleCheckExecuti
 
 
 class ArduinoTestJobExecutionConformingSampleProofTest(ArduinoTestJobExecutionTest):
+    SAMPLES = SAMPLES
+
+
+class InstallTheProjectExecutionConformingSampleProofTest(InstallTheProjectExecutionTest):
     SAMPLES = SAMPLES
 
 
