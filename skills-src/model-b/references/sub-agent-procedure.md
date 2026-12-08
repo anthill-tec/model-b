@@ -45,7 +45,7 @@
 4. Only now write production code.
 5. Run → GREEN. Ingest.
 6. STOP — do NOT run the full suite (that's the orchestrator's regression gate).
-- **Refactor (inverted TDD):** refactor → tests go RED → ingest → update tests → GREEN → ingest. Multiple cycles is normal; same ingest discipline.
+- **Refactor (inverted TDD):** refactor → tests go RED → ingest → update tests → GREEN → ingest — except in the red agent's refactor mode, inside a refactor cycle the user granted, where every passing test still passes. Multiple cycles is normal; same ingest discipline.
 
 ## Long runs
 - A run longer than a minute or two gets a tool timeout longer than the run — a timeout that kills a run mid-flight loses its ingest.
