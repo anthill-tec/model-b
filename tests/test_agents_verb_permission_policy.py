@@ -60,6 +60,16 @@ AGENT_RELS = tuple(str(Path(".pi") / "agents" / f"{STACK}-{role}-agent.md") for 
 #: MIGRATED at CR-MDB-103 (§S2.2): the verb also places the project's one general-purpose
 #: definition with the agents.
 GENERAL_PURPOSE_REL = str(Path(".pi") / "agents" / "general-purpose.md")
+
+
+def _stray_agent_definitions(paths) -> list[str]:
+    """MIGRATED at CR-MDB-103 (§S4.3): each listed ``.pi/agents/`` definition that is neither one
+    of the stack's phase agents nor the general-purpose definition — the absence half of the
+    loosened written-set checks."""
+    agents_dir = Path(".pi") / "agents"
+    return sorted(p for p in paths if Path(p).parent == agents_dir
+                  and p not in (*AGENT_RELS, GENERAL_PURPOSE_REL))
+
 #: CR-MDB-120 §S2.1: the python stack's per-project report bundle, rendered by `init`/`agents`.
 PYTHON_BUNDLE_REL = ".agents/skills/crucible-report-python/SKILL.md"
 #: The definition each "same warning" case seeds beside the policy.
@@ -232,9 +242,13 @@ class AgentsVerbPlacesThePolicyTest(_AgentsVerbPolicyCase):
         # MIGRATED at CR-MDB-091 (§S3): the verb also places the project's lean-ctx config,
         # `.lean-ctx.toml`, after the policy (was the agent files and the policy only).
         # MIGRATED at CR-MDB-103 (§S2.2): and the general-purpose definition, an agent file.
-        self.assertEqual(sorted(written), sorted((*AGENT_RELS, GENERAL_PURPOSE_REL, POLICY_REL,
-                                                  ".lean-ctx.toml")),
-                         "the agent files, the policy and the lean-ctx config, nothing else")
+        # MIGRATED at CR-MDB-103 (§S4.3; PRD D6 2026-12-06: no exact lists): the exact written set
+        # is loosened to presence and absence; the order check below stays.
+        expected = {*AGENT_RELS, GENERAL_PURPOSE_REL, POLICY_REL, ".lean-ctx.toml"}
+        self.assertEqual(expected - set(written), set(),
+                         "the agent files, the policy and the lean-ctx config are written")
+        self.assertEqual(_stray_agent_definitions(written), [],
+                         "no agent definition beyond the stack's phase agents and general-purpose")
         self.assertGreater(written.index(POLICY_REL),
                            max(written.index(r) for r in (*AGENT_RELS, GENERAL_PURPOSE_REL)),
                            "§S3: the policy is placed after the agent definitions")
@@ -390,9 +404,15 @@ class AgentsVerbPolicyFailurePathsTest(_AgentsVerbPolicyCase):
         self.assertIn(PYTHON_BUNDLE_REL, axi.get("written") or [],
                       "CR-MDB-120 §S2.1: the python report bundle")
         # MIGRATED at CR-MDB-103 (§S2.2): the agents include the general-purpose definition.
-        self.assertEqual(sorted(without_project_bundles(axi.get("written") or [])),
-                         sorted((*AGENT_RELS, GENERAL_PURPOSE_REL)),
+        # MIGRATED at CR-MDB-103 (§S4.3; PRD D6 2026-12-06: no exact lists): the exact written set
+        # is loosened to presence and absence — the agents are listed, no stray agent is, and
+        # neither the failed policy nor the lean-ctx config placed after it is.
+        written = without_project_bundles(axi.get("written") or [])
+        self.assertEqual({*AGENT_RELS, GENERAL_PURPOSE_REL} - set(written), set(),
                          "§S3: the envelope lists the files already written, the agents")
+        self.assertEqual(_stray_agent_definitions(written), [], "no unexpected agent definition")
+        self.assertEqual([r for r in (POLICY_REL, ".lean-ctx.toml") if r in written], [],
+                         "§S3: neither the failed policy nor what follows it is listed written")
         self.assertEqual(blocker.read_text(encoding="utf-8"), "not a directory\n")
 
     def test_a_run_without_a_env_exits_2_and_creates_no_policy(self):

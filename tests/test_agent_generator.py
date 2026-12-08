@@ -335,9 +335,12 @@ class BuildPyIdempotenceS3Test(unittest.TestCase):
             f"{tracked} must be untouched by the drift test",
         )
 
-    def test_s3_build_py_target_list_is_exactly_the_20_generated_files(self):
+    def test_s3_build_py_target_list_names_every_generated_file(self):
         """CR-MDB-024 \u00a7S2: renamed from ..._16_small_stack_files (the count is
-        no longer 16 once rust joins the generator's own census)."""
+        no longer 16 once rust joins the generator's own census). MIGRATED at
+        CR-MDB-103 (\u00a7S4.3; PRD D6 2026-12-06: no exact lists): was
+        test_s3_build_py_target_list_is_exactly_the_20_generated_files; the
+        exact set is loosened to presence and absence."""
         self.assertTrue(BUILD_PY.is_file(), f"{BUILD_PY} must exist to run --list")
         result = subprocess.run(
             [sys.executable, str(BUILD_PY), "--list"],
@@ -371,21 +374,29 @@ class BuildPyIdempotenceS3Test(unittest.TestCase):
             GENERATOR_AGENTS_DIR / name for name in TARGET_AGENT_NAMES_WITH_RUST
         } | {build_module.CODEC_TARGET, PI_README_TARGET,
              GENERATOR_AGENTS_DIR / "general-purpose.md"}
-        # POSITIVE/EXACT -- the target list is exactly the 20 small-stack
-        # agent files (16 legacy + 4 rust) plus the generated codec.
+        # MIGRATED at CR-MDB-103 (§S4.3): the exact set equality and the
+        # written count are loosened to presence and absence (PRD D6).
+        # POSITIVE -- every phase agent for the stacks, general-purpose.md,
+        # the codec and the Pi package README are listed.
+        missing = expected_paths - set(listed_paths)
         self.assertEqual(
-            set(listed_paths), expected_paths,
-            f"--list must report exactly the 20 small-stack agent files plus "
-            f"the generated codec {build_module.CODEC_TARGET}, got "
-            f"{sorted(str(p) for p in listed_paths)}, expected "
-            f"{sorted(str(p) for p in expected_paths)}",
+            missing, set(),
+            f"--list must report every generated file; missing "
+            f"{sorted(str(p) for p in missing)}, got "
+            f"{sorted(str(p) for p in listed_paths)}",
         )
-        # bound -- each target is listed exactly once (no duplicated line
-        # hidden by the set comparison above).
+        # NEGATIVE -- no agent definition beyond the expected ones is listed.
+        stray = {p for p in listed_paths
+                 if p.parent == GENERATOR_AGENTS_DIR and p not in expected_paths}
         self.assertEqual(
-            len(listed_paths), len(expected_paths),
-            f"--list must report each target exactly once, got "
-            f"{len(listed_paths)} lines for {len(expected_paths)} targets",
+            stray, set(),
+            f"--list must name no unexpected agent definition, found "
+            f"{sorted(str(p) for p in stray)}",
+        )
+        # bound -- each target is listed once (no duplicated line).
+        self.assertEqual(
+            len(listed_paths), len(set(listed_paths)),
+            f"--list must report each target once, got {listed_paths}",
         )
         # NEGATIVE -- zero bespoke names present in the target list.
         listed_names = {p.name for p in listed_paths}
@@ -633,9 +644,12 @@ class BespokeUntouchedS4Test(unittest.TestCase):
         )
         return result
 
-    def test_s4_isolated_build_writes_exactly_the_20_target_files(self):
+    def test_s4_isolated_build_writes_every_target_file_and_no_stray_agent(self):
         """CR-MDB-024 \u00a7S2: renamed from ..._16_target_files (16 legacy + 4
-        rust = 20 once rust joins the generator's own census)."""
+        rust = 20 once rust joins the generator's own census). MIGRATED at
+        CR-MDB-103 (\u00a7S4.3; PRD D6 2026-12-06: no exact lists): was
+        test_s4_isolated_build_writes_exactly_the_20_target_files; the exact
+        set and the written count 23 are loosened to presence and absence."""
         self._run_isolated_build()
         self.assertTrue(
             self._tmp_output_agents_dir.is_dir(),
@@ -647,23 +661,26 @@ class BespokeUntouchedS4Test(unittest.TestCase):
         # STACKS tuple names "rust". Still diffs the WHOLE isolated repo tree
         # against the fixture inputs, so a missing target, or an extra file
         # written anywhere, still fails.
-        # POSITIVE/EXACT -- an isolated build's written-file set is exactly
-        # the declared targets, no more and no fewer.
+        # MIGRATED at CR-MDB-103 (§S4.3): the exact set equality and the
+        # written count (23) are loosened to presence and absence (PRD D6).
+        # POSITIVE -- every phase agent for the stacks, general-purpose.md,
+        # the codec and the Pi package README are written.
+        missing = self._expected_written - written
         self.assertEqual(
-            written, self._expected_written,
-            f"an isolated build must write exactly its declared targets (the "
-            f"20 small-stack agent files plus the generated codec), got "
-            f"{sorted(written)}, expected {sorted(self._expected_written)}",
+            missing, set(),
+            f"an isolated build must write every declared target; missing "
+            f"{sorted(missing)}, got {sorted(written)}",
         )
-        # bound -- exactly 22 files land on disk (20 agent defs + 1 codec +
-        # the Pi package README, CR-MDB-029 \u00a7S1 migration 21 -> 22),
-        # nothing extra silently emitted alongside them.
-        # MIGRATED at CR-MDB-103 (§S2.4, §S4.3): 22 -> 23, the general-purpose
-        # definition beside the 20 phase definitions.
+        # NEGATIVE -- no agent definition beyond the expected ones lands in
+        # the agents directory.
+        agents_prefix = self._tmp_output_agents_dir.relative_to(
+            self._tmp_repo_root).as_posix() + "/"
+        stray = {rel for rel in written
+                 if rel.startswith(agents_prefix) and rel not in self._expected_written}
         self.assertEqual(
-            len(written), 23,
-            f"expected exactly 23 written files (20 agent defs + general-purpose.md "
-            f"+ 1 generated codec + pi-package/README.md), got {len(written)}",
+            stray, set(),
+            f"an isolated build must write no unexpected agent definition, "
+            f"found {sorted(stray)}",
         )
 
     def test_s4_isolated_build_never_writes_a_bespoke_agent_file(self):

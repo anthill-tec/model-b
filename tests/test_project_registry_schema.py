@@ -1085,7 +1085,15 @@ class _Shared:
             emitted = _emitted_files(self._target)
             self.assertIn(_policy_pins.PYTHON_BUNDLE_REL, emitted,
                           "CR-MDB-120 §S2.1: the python report bundle")
-            self.assertEqual(set(without_project_bundles(emitted)), expected)
+            # MIGRATED at CR-MDB-103 (§S4.3; PRD D6 2026-12-06: no exact lists): the exact emitted
+            # set is loosened to presence and absence — every expected file is emitted, and no agent
+            # definition (a file in a `.pi/agents/`) beyond the reference's phase agents and
+            # general-purpose.md is.
+            emitted = set(without_project_bundles(emitted))
+            self.assertEqual(expected - emitted, set(), "every expected file is emitted")
+            self.assertEqual(sorted(rel for rel in emitted - expected
+                                    if Path(rel).parent.parts[-2:] == (".pi", "agents")), [],
+                             "no unexpected agent definition is emitted")
 
 
 class SoloStandaloneInitAgainstTodayTest(_Shared.InitAgainstToday):

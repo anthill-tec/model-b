@@ -612,11 +612,17 @@ class AgentsVerbLeanCtxConfigFailurePathsTest(_AgentsVerbConfigCase):
         # filtered out of the pin, the python report bundle checked present.
         self.assertIn(_policy.PYTHON_BUNDLE_REL, axi.get("written") or [],
                       "CR-MDB-120 §S2.1: the python report bundle")
-        self.assertEqual(sorted(without_project_bundles(axi.get("written") or [])),
-                         # MIGRATED at CR-MDB-103 (§S2.2): and the general-purpose definition.
-                         sorted((*_policy.AGENT_RELS, _policy.GENERAL_PURPOSE_REL,
-                                 _policy.POLICY_REL)),
+        # MIGRATED at CR-MDB-103 (§S2.2): and the general-purpose definition.
+        # MIGRATED at CR-MDB-103 (§S4.3; PRD D6 2026-12-06: no exact lists): the exact written set
+        # is loosened to presence and absence — the agent files and the policy are listed, no stray
+        # agent definition is, and the failed config is not.
+        written = without_project_bundles(axi.get("written") or [])
+        self.assertEqual({*_policy.AGENT_RELS, _policy.GENERAL_PURPOSE_REL, _policy.POLICY_REL}
+                         - set(written), set(),
                          "§S3: written lists the agent files and the policy")
+        self.assertEqual(_policy._stray_agent_definitions(written), [],
+                         "no unexpected agent definition")
+        self.assertNotIn(CONFIG_RELPATH, written, "§S3: the failed config is not listed written")
         self.assertTrue(self.config.is_dir(), "the directory is left as it was")
 
     def test_a_run_without_a_env_exits_2_and_creates_no_config(self):
