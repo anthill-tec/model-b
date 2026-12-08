@@ -1,6 +1,9 @@
 # CR-MDB-103 — A general-purpose agent definition with the approved tools
 
-**Status:** PENDING. Filed 2026-11-10 as a seed by the user's rulings, relayed as Crucible #1572. The spec was
+**Status:** COMPLETED (plan 275, cycles 363–366; VERIFY 365 found F1–F2, both fixed by the user's ruling in FIX
+cycle 366; pre-merge gate 4936 tests, 12,335 results, 0 failed, 1 pending; empty `HOME` 4936 tests, 12 skips, the
+home left empty; clean runner 4875 tests, 0 failed, 26 skips; coverage 6520/7054, 92.4%, no drop; merge approved by
+the user 2026-12-08). Filed 2026-11-10 as a seed by the user's rulings, relayed as Crucible #1572. The spec was
 written 2026-12-08 from the gap analysis and the user's two rulings there. The pre-review's findings P1–P15 were
 folded the same day, with three further rulings (3–5 below).
 Pre-review: ran — it supersedes a ruling, changes the lean-ctx contract, and the gap analysis needed the user's
