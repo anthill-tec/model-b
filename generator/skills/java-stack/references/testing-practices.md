@@ -266,44 +266,31 @@ void testSubmitJob_ReachesDone() {
 **Missing Coverage:**
 - Is `PROCESSING` ever set?
 - Does the `PENDING → PROCESSING` transition happen?
-- How long does `PROCESSING` last?
+
+A poll sees an intermediate state only if it runs while that state lasts, and a status read straight after the
+submit may already have moved on: on a fast machine either check fails at random. Assert the transitions from a
+record the job keeps (below, a status history its API returns), or, in a `@QuarkusTest`, hold the work in
+`PROCESSING` with a test-controlled latch, assert, then release it.
 
 #### ✅ Complete Pattern: Test Full Lifecycle
 ```java
-// COMPLETE: Verifies the intermediate transitions
+// COMPLETE: Verifies every transition, in order, with no dependence on timing
 @Test
 void testSubmitJob_VerifiesAllStatusTransitions() {
-    // Enough work that the intermediate state is observable
     createTestItems(50);
 
     String jobId = submitJob(request);
-    assertEquals("PENDING", jobStatus(jobId));
 
-    // 1. Wait for PROCESSING (the intermediate state)
-    AtomicBoolean processingObserved = new AtomicBoolean(false);
-
-    Awaitility.await()
-        .atMost(5, TimeUnit.SECONDS)
-        .pollInterval(100, TimeUnit.MILLISECONDS)
-        .until(() -> {
-            String status = jobStatus(jobId);
-            if ("PROCESSING".equals(status)) {
-                processingObserved.set(true);
-            }
-            return "PROCESSING".equals(status) || "DONE".equals(status);
-        });
-
-    assertTrue(processingObserved.get(), "PROCESSING status should be observed");
-
-    // 2. Wait for the final DONE status
+    // 1. Wait for the final DONE status
     Awaitility.await()
         .atMost(10, TimeUnit.SECONDS)
         .pollInterval(500, TimeUnit.MILLISECONDS)
-        .untilAsserted(() -> {
-            JobDto job = given().get("/jobs/" + jobId).then().statusCode(200).extract().as(JobDto.class);
-            assertEquals("DONE", job.status());
-            assertTrue(job.processedCount() >= 50);
-        });
+        .untilAsserted(() -> assertEquals("DONE", jobStatus(jobId)));
+
+    // 2. Assert the transitions from the job's recorded history, never from what a poll happened to see
+    JobDto job = given().get("/jobs/" + jobId).then().statusCode(200).extract().as(JobDto.class);
+    assertEquals(List.of("PENDING", "PROCESSING", "DONE"), job.statusHistory());
+    assertTrue(job.processedCount() >= 50);
 }
 
 // Helpers: the job is driven and read through the public API
@@ -320,9 +307,8 @@ private String jobStatus(String jobId) {
 **What This Tests:**
 1. ✅ Initial `PENDING` status set
 2. ✅ Transition to `PROCESSING` happens
-3. ✅ `PROCESSING` visible while the work runs
-4. ✅ Transition to `DONE` after completion
-5. ✅ Final metadata (`processedCount`) populated
+3. ✅ Transition to `DONE` after completion, in that order
+4. ✅ Final metadata (`processedCount`) populated
 
 ### Test Strategy for State Machines
 

@@ -385,7 +385,7 @@ When the project uses MongoDB with Panache.
 
 ### Field Naming in Queries (CRITICAL - ALWAYS FOLLOW)
 
-**RULE:** Panache MongoDB queries and sorts require the **stored field name** (the name `@BsonProperty` declares), NOT the Java field name. The examples below store fields under capitalised names.
+**RULE:** a `Sort` and a native (JSON) query require the **stored field name** (the name `@BsonProperty` declares), NOT the Java field name: Panache copies them to MongoDB as written. A PanacheQL query accepts either name, because Panache swaps each Java field name for its `@BsonProperty` value. The examples below store fields under capitalised names.
 
 #### Sort Parameters
 ```java
@@ -398,11 +398,15 @@ Sort.descending("updatedOn")
 
 #### Query Filters
 ```java
-// ✅ CORRECT - MongoDB field name
+// ✅ CORRECT - PanacheQL: either name; Panache maps the Java field name to the stored one
 find("OwnerId = :ownerId", sort, params)
-
-// ❌ WRONG - Java field name (returns wrong results)
 find("ownerId = :ownerId", sort, params)
+
+// ✅ CORRECT - native query: the stored name
+find("{'OwnerId': :ownerId}", sort, params)
+
+// ❌ WRONG - native query with the Java field name (matches nothing)
+find("{'ownerId': :ownerId}", sort, params)
 ```
 
 #### PanacheQL Limitations
@@ -632,21 +636,33 @@ eventSource.close();
 
 ### Testing SSE Endpoints
 
-Use REST-assured for blackbox testing:
+The stream above never completes, so REST-assured, which waits for the whole body, would hang. Subscribe
+through a typed client, whose `SseEvent<T>` carries each event's name, and bound the wait by an item count and a
+timeout, then cancel:
 ```java
+@Path("/api/events")
+@RegisterRestClient
+public interface EventsApi {
+
+    @GET
+    @Path("/{id}")
+    @Produces(MediaType.SERVER_SENT_EVENTS)
+    @RestStreamElementType(MediaType.APPLICATION_JSON)
+    Multi<SseEvent<UpdateDto>> events(@PathParam("id") String id);
+}
+
 @Test
 void testEvents_ReceivesNamedEvents() {
     createTestItems(5);
 
-    given()
-        .contentType(ContentType.JSON)
-        .accept(MediaType.SERVER_SENT_EVENTS)
-    .when()
-        .get("/api/events/" + id)
-    .then()
-        .statusCode(200)
-        .contentType(MediaType.SERVER_SENT_EVENTS)
-        .body(containsString("event: update"));
+    AssertSubscriber<SseEvent<UpdateDto>> subscriber = eventsClient.events(id)
+        .subscribe().withSubscriber(AssertSubscriber.create(5));
+
+    List<SseEvent<UpdateDto>> events = subscriber.awaitItems(5, Duration.ofSeconds(5)).getItems();
+    subscriber.cancel();  // the stream is endless: stop it once the items are in
+
+    assertEquals(5, events.size());
+    events.forEach(event -> assertEquals("update", event.name()));
 }
 ```
 
@@ -1219,7 +1235,7 @@ Running `./mvnw clean compile` wipes `target/` including `quarkus-artifact.prope
 2. "Am I returning Response objects?" → Return DTOs/Void
 3. "Have I read the tests first?" → Read tests before refactoring
 4. "Have I checked existing patterns?" → Check the project's existing resources and exception mappers
-5. "Using MongoDB Panache queries?" → Use the stored field names (@BsonProperty)
+5. "Using a MongoDB Panache Sort or native query?" → Use the stored field names (@BsonProperty)
 
 **BEFORE creating REST client:**
 1. "Need custom exceptions?" → Use @ClientExceptionMapper
