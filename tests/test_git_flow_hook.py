@@ -358,20 +358,27 @@ class TaggingByHandTest(_GitFlowHookCase):
 
 
 class DeletingFlowBranchTest(_GitFlowHookCase):
-    """§S1.6.5 — deleting a flow branch blocks, naming ``git flow <kind> delete``."""
+    """§S1.6.5 — deleting a flow branch blocks, naming the working ``git flow <kind> delete -f
+    <name>``, with the branch's own name short of its prefix (CR-MDB-100 VERIFY F2)."""
 
     CASES = (
-        ("git branch -d feature/existing", "feature"),
-        ("git branch -D release/1.0", "release"),
-        ("git branch --delete hotfix/1.0.1", "hotfix"),
-        ("git branch -d topic feature/existing", "feature"),
-        ("git branch -D bugfix/old", "bugfix"),
+        ("git branch -d feature/existing", "`git flow feature delete -f existing`"),
+        ("git branch -D release/1.0", "`git flow release delete -f 1.0`"),
+        ("git branch --delete hotfix/1.0.1", "`git flow hotfix delete -f 1.0.1`"),
+        ("git branch -d topic feature/existing", "`git flow feature delete -f existing`"),
+        ("git branch -D bugfix/old", "`git flow bugfix delete -f old`"),
     )
 
     def test_each_delete_form_blocks_naming_its_kinds_delete(self):
-        for command, kind in self.CASES:
+        for command, use in self.CASES:
             with self.subTest(command=command):
-                self.assert_blocks_initialised(command, FIX["flow"], [f"git flow {kind} delete"])
+                reason = self.assert_blocks_initialised(command, FIX["flow"], [use])
+                self.assertNotIn("delete <name>", reason, f"{command!r}: {reason!r}")
+
+    def test_the_reason_says_the_name_is_the_branch_without_its_prefix(self):
+        reason = self.assert_blocks_initialised("git branch -D feature/x", FIX["flow"],
+                                                ["`git flow feature delete -f x`"])
+        self.assertIn("`x` is `feature/x` without its `feature/` prefix", reason)
 
 
 class CommandPositionsAndDirectoryTest(_GitFlowHookCase):
@@ -524,7 +531,7 @@ class ConfiguredNamesTest(_GitFlowHookCase):
         self.assert_blocks_initialised("git checkout -b feat/x", FIX["custom"],
                                        ["git flow feature start"])
         self.assert_blocks_initialised("git branch -d feat/old", FIX["custom"],
-                                       ["git flow feature delete"])
+                                       ["`git flow feature delete -f old`"])
         self.assert_allows("git checkout -b feature/x", FIX["custom"])
 
     def test_a_renamed_develop_is_develop(self):
@@ -551,7 +558,7 @@ class GitFlowStateMessagesTest(_GitFlowHookCase):
             ("git switch -c bugfix/x", ["git flow bugfix start"]),
             ("git merge feature/x", ["git flow feature finish", PULL_FF_ONLY]),
             ("git tag v1.0", TAG_COMMANDS),
-            ("git branch -d release/1.0", ["git flow release delete"]),
+            ("git branch -d release/1.0", ["`git flow release delete -f 1.0`"]),
             ("git branch -f master", REWRITE_NAMES),
             ("git branch -f main", REWRITE_NAMES),
         ):

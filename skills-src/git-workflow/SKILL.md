@@ -65,7 +65,9 @@ reason names the git flow command to use:
    `git flow … finish`, and `git pull --ff-only` from their remote.
 4. **Tagging by hand** — creating or deleting a tag with `git tag`. Tags are made by
    `git flow release finish` or `git flow hotfix finish`.
-5. **Deleting a flow branch** — `git branch -d|-D <flow>`. Use `git flow <kind> delete <name>`.
+5. **Deleting a flow branch** — `git branch -d|-D <flow>`. Use `git flow <kind> delete -f <name>`,
+   the name without its `<kind>/` prefix (`git branch -D feature/x` becomes
+   `git flow feature delete -f x`).
 
 Where git flow is not initialised, the hook judges by git flow's default names and says to run
 `git flow init` first; where git-flow is not installed, it says to install it.

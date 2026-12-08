@@ -23,7 +23,8 @@ The forbidden forms (§S1.6), each blocked with the git flow command to use:
    onto that name. It moves only through `git flow … finish` and `git pull --ff-only`.
 4. Tagging by hand: `git tag`'s creating form, or `-d|--delete`. Tags are made by `git flow
    release finish` or `git flow hotfix finish`.
-5. Deleting a flow branch: `git branch -d|-D|--delete <flow>…`. Use `git flow <kind> delete`.
+5. Deleting a flow branch: `git branch -d|-D|--delete <flow>…`. Use `git flow <kind> delete -f
+   <name>`, `<name>` the branch without its `<kind>/` prefix.
 
 An option's value is the next word, attached to a short option (`-bfeature/x`) or after
 `=` on a long one (`--create=feature/x`). `git branch` and `git tag` in list mode (`-l`,
@@ -655,8 +656,12 @@ def _judge(action: tuple, branch, names: dict, what: str) -> str | None:
         for name in action[1]:
             flow = _flow_kind(names, name)
             if flow:
+                branch_name = name.removeprefix("refs/heads/")
+                prefix = dict(names["prefixes"])[flow]
+                short = branch_name[len(prefix):]
                 return _reason(what, f"deletes the git flow branch `{name}` by hand.",
-                               f"Use `git flow {flow} delete <name>` instead.", names)
+                               f"Use `git flow {flow} delete -f {short}` instead: `{short}` is "
+                               f"`{branch_name}` without its `{prefix}` prefix.", names)
     return None
 
 
