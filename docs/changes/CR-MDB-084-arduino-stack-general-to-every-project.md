@@ -1,6 +1,9 @@
 # CR-MDB-084 — The arduino stack is general to every Arduino project, and an Arduino project's version is a release source
 
-**Status:** PENDING. Filed 2026-10-28 as a seed; specified 2026-12-08 from the gap analysis, with the user's rulings
+**Status:** COMPLETED (plan 278, cycles 377–380; VERIFY 379 found F1–F4 and three nits, all fixed by the user's
+ruling in FIX cycle 380; editable-install run 5092 tests, 0 failed, 1 skip; pre-merge gate 5092 tests, 13,787 results,
+0 failed, 1 pending; empty `HOME` 5092 tests, 13 skips, the home left empty; clean runner 5029 tests, 0 failed, 28
+skips; coverage 7115/7697, 92.4%, no drop; merge approved by the user 2026-12-09). Filed 2026-10-28 as a seed; specified 2026-12-08 from the gap analysis, with the user's rulings
 R1–R3. Pre-review: ran — 8 points, and the gap analysis needed the user's rulings. Its P1–P9 are folded
 (2026-12-08); P9, a conflict with DN §D21, is ruling R4.
 **Type:** refactor + feature (generated stack file, agent definitions, the release workflow's version sources)
