@@ -32,6 +32,12 @@ action's pin (``CratesAuthActionPinTest``), the bundle check run under ``bash -e
 (``MavenBundleCheckExecutionTest``), and ``init``'s crates task (``CratesSetupTaskTest``). The
 first-publish reader takes the token (:func:`first_publish_token_faults`).
 
+CR-MDB-084 §S6.3 extends the matrix with the arduino target sets (:data:`ARDUINO_TARGET_SETS`):
+an ``arduino:<file>:<MACRO>`` target is versioned (the check and stamp lines) and publishes nothing
+(no setup item, rehearsal step or publish job; :func:`publishing`), and the header names "the
+guarded publishes" only with a publishing target. ``RenderedArduinoTargetTest`` pins its lines
+exactly; ``ArduinoTargetExecutionTest`` runs them under ``bash -e``.
+
 CR-MDB-104 §S1.1/§S5.1 adds ``test-python``'s "Install the project" step: its rendered ``run`` lines
 executed under ``bash -eo pipefail`` against five sample projects with a stub ``pip``
 (``InstallTheProjectExecutionTest``), and the job's five steps, the install step fourth.
@@ -111,8 +117,14 @@ STACK_SETS = tuple((stack,) for stack in ALL_STACKS) + (ALL_STACKS,)
 FULL_TARGETS = ("pypi", "npm:pkg", "crates", "maven-central", "github-assets")
 #: CR-MDB-071 §S3 AC — crates and maven-central each in a sub-directory.
 CRATES_MAVEN_DIRS = ("crates:a", "maven-central:b")
+#: CR-MDB-084 §S6 — an arduino version source, in canonical form.
+ARDUINO_TARGET = "arduino:fw/v.h:FW_VERSION"
+#: CR-MDB-084 §S6.3 AC — arduino alone, beside github-assets and beside pypi (canonical order).
+ARDUINO_TARGET_SETS = ((ARDUINO_TARGET,), (ARDUINO_TARGET, "github-assets"),
+                       ("pypi", ARDUINO_TARGET))
+# MIGRATED at CR-MDB-084 (§S6.3): the arduino target sets join (was: the sets up to FULL_TARGETS).
 TARGET_SETS = ((), ("pypi",), ("npm:pkg",), ("crates",), ("maven-central",), CRATES_MAVEN_DIRS,
-               ("github-assets",), FULL_TARGETS)
+               ("github-assets",), FULL_TARGETS, *ARDUINO_TARGET_SETS)
 #: §S4 AC's matrix, plus a ``pypi`` sub-directory.
 MATRIX = tuple(itertools.product(STACK_SETS, TARGET_SETS)) + ((("python",), ("pypi:py",)),)
 
@@ -194,13 +206,27 @@ HEADER_FORBIDDEN = ("anthill", "modelb", "model b", "pi-package", "crucible", "d
 # ------------------------------------------------------------------ the model ----
 
 def parse_target(target: str) -> tuple[str, str]:
-    """``(name, dir)`` of a canonical target; ``dir`` is ``.`` when none is given."""
+    """``(name, dir)`` of a canonical target; ``dir`` is ``.`` when none is given.
+
+    MIGRATED at CR-MDB-084 (§S6.2): an ``arduino:<file>:<MACRO>`` target reads as
+    ``("arduino", "<file>:<MACRO>")`` — the split is at the first ``:`` only, so the macro stays
+    with its file, as ``workflows.parse_target`` returns it."""
     name, _sep, directory = target.partition(":")
     return name, directory or "."
 
 
 #: The targets carrying a version source (CR-MDB-071 §S1 adds crates and maven-central).
-VERSIONED_NAMES = ("pypi", "npm", "crates", "maven-central")
+# MIGRATED at CR-MDB-084 (§S6.3): arduino is versioned too (was: the four publishing targets).
+VERSIONED_NAMES = ("pypi", "npm", "crates", "maven-central", "arduino")
+#: CR-MDB-084 §S6.3 — the versioned targets that publish nothing: no setup item, no rehearsal
+#: step, no publish job.
+NON_PUBLISHING_NAMES = ("arduino",)
+
+
+def publishing(targets) -> list[str]:
+    """The names of ``targets`` that render a setup item and a publish job (CR-MDB-084 §S6.3)."""
+    return [name for name, _directory in map(parse_target, targets)
+            if name not in NON_PUBLISHING_NAMES]
 
 
 def versioned(targets) -> list[str]:
@@ -222,8 +248,10 @@ def check_line(targets) -> str:
 
 
 def expected_jobs(stacks, targets) -> list[str]:
+    # MIGRATED at CR-MDB-084 (§S6.3): a publish job per publishing target only (was: one per
+    # target).
     return sorted([f"test-{stack}" for stack in stacks] + ["create-release", "rehearse"]
-                  + [f"publish-{parse_target(target)[0]}" for target in targets])
+                  + [f"publish-{name}" for name in publishing(targets)])
 
 
 def action(step: dict) -> str | None:
@@ -1004,6 +1032,10 @@ class RenderedRehearseTest(_RenderSource, unittest.TestCase):
                                  "CR-MDB-071 §S3: the bundle check runs from the root")
                 self.assertTrue(run_lines([check]), "CR-MDB-071 §S3: the bundle check runs")
                 at += 3
+            # MIGRATED at CR-MDB-084 (§S6.3): arduino renders no rehearsal step (it is only
+            # checked, by the stamp line).
+            elif name == "arduino":
+                continue
             elif name == "github-assets":
                 rest = steps[at:]
                 self.assertTrue(rest and all(step["uses"] is None for step in rest), rest)
@@ -1170,11 +1202,27 @@ class RenderedHeaderTest(_RenderSource, unittest.TestCase):
 
     def test_the_setup_items_are_release_pat_then_each_target_in_canonical_order(self):
         # CR-MDB-071 §S3: one item per rendered target, in the targets' canonical order.
+        # MIGRATED at CR-MDB-084 (§S6.3): one item per publishing target; arduino renders none
+        # (was: one per target).
         for stacks, targets, text in self.each():
-            names = [parse_target(t)[0] for t in targets]
+            names = publishing(targets)
             with self.subTest(stacks=stacks, targets=targets):
                 self.assertEqual(list(setup_items(text)),
                                  ["repository secret RELEASE_PAT", *names])
+
+    def test_the_guarded_publishes_are_named_exactly_when_a_target_publishes(self):
+        # CR-MDB-084 §S6.3: "and the guarded publishes" only with a publishing target declared,
+        # so an arduino-only project's header says a published release runs the tests alone.
+        for stacks, targets, text in self.each():
+            with self.subTest(stacks=stacks, targets=targets):
+                header = header_text(text)
+                if publishing(targets):
+                    self.assertIn("a published release runs the tests and the guarded "
+                                  "publishes. every publish needs the tests.", header)
+                else:
+                    self.assertIn("a published release runs the tests. every publish needs "
+                                  "the tests.", header)
+                    self.assertNotIn("guarded publishes", header)
 
     def test_the_crates_setup_item(self):
         # CR-MDB-071 §S3: the environment crates admitting the version tags; the repository
@@ -1208,6 +1256,77 @@ class RenderedHeaderTest(_RenderSource, unittest.TestCase):
                 flat = normalise(item)
                 for needle in MAVEN_SETUP_NEEDLES:
                     self.assertIn(needle, flat, needle)
+
+
+class RenderedArduinoTargetTest(unittest.TestCase):
+    """CR-MDB-084 §S6.3 — an ``arduino:<file>:<MACRO>`` target is versioned and publishes
+    nothing: it is in ``create-release``'s check line and the rehearsal's stamp line exactly in
+    canonical form, and nowhere else — no setup item, no rehearsal step, no publish job."""
+
+    #: (targets given, the check line's and the stamp line's target arguments).
+    CASES = (
+        ([ARDUINO_TARGET], " arduino:fw/v.h:FW_VERSION"),
+        ([ARDUINO_TARGET, "github-assets"], " arduino:fw/v.h:FW_VERSION"),
+        (["github-assets", ARDUINO_TARGET], " arduino:fw/v.h:FW_VERSION"),
+        (["pypi", ARDUINO_TARGET], " pypi:. arduino:fw/v.h:FW_VERSION"),
+        ([ARDUINO_TARGET, "pypi"], " pypi:. arduino:fw/v.h:FW_VERSION"),
+        (["arduino:./fw//v.h:FW_VERSION"], " arduino:fw/v.h:FW_VERSION"),
+    )
+
+    def release_text(self, targets) -> str:
+        return render_files(["python"], list(targets))[RELEASE_YML]
+
+    def test_the_check_and_stamp_lines_carry_it_in_canonical_form(self):
+        for targets, args in self.CASES:
+            with self.subTest(targets=targets):
+                text = self.release_text(targets)
+                check = workflow_steps(workflow_job(text, "create-release"))[2]
+                self.assertEqual(run_lines([check]), [
+                    'python3 .github/scripts/stamp_version.py check "$TAG"' + args])
+                stamp = workflow_steps(workflow_job(text, "rehearse"))[1]
+                self.assertEqual(run_lines([stamp]), [
+                    'version=$(python3 .github/scripts/stamp_version.py stamp "$GITHUB_REF_NAME" '
+                    f'"$GITHUB_RUN_NUMBER"{args})', NOTES_CHECK])
+
+    def test_the_file_appears_on_the_check_and_stamp_lines_only(self):
+        for targets, _args in self.CASES:
+            with self.subTest(targets=targets):
+                lines = [line.strip() for line in self.release_text(targets).splitlines()
+                         if "fw/v.h" in line or "FW_VERSION" in line]
+                self.assertEqual(len(lines), 2, lines)
+                self.assertTrue(lines[0].startswith("run: python3 .github/scripts/stamp_version.py "
+                                                    "check "), lines)
+                self.assertTrue(lines[1].startswith("version=$(python3 .github/scripts/"
+                                                    "stamp_version.py stamp "), lines)
+
+    def test_no_setup_item_rehearsal_step_or_publish_job_is_rendered_for_it(self):
+        for targets, _args in self.CASES:
+            with self.subTest(targets=targets):
+                text = self.release_text(targets)
+                others = [name for name in publishing(targets)]
+                self.assertEqual(list(setup_items(text)),
+                                 ["repository secret RELEASE_PAT", *others])
+                self.assertEqual(sorted(workflow_job_names(text)), sorted(
+                    ["test-python", "create-release", "rehearse",
+                     *(f"publish-{name}" for name in others)]))
+                if not others:
+                    self.assertEqual(len(workflow_steps(workflow_job(text, "rehearse"))), 2,
+                                     "§S6.3: checkout and the stamp-and-notes step only")
+
+    def test_an_arduino_only_header_has_no_guarded_publishes(self):
+        header = header_text(self.release_text([ARDUINO_TARGET]))
+        self.assertIn("a published release runs the tests. every publish needs the tests.",
+                      header)
+        self.assertNotIn("guarded publishes", header)
+        for targets in ([ARDUINO_TARGET, "github-assets"], ["pypi", ARDUINO_TARGET]):
+            with self.subTest(targets=targets):
+                self.assertIn("a published release runs the tests and the guarded publishes.",
+                              header_text(self.release_text(targets)))
+
+    def test_a_second_arduino_target_is_refused_as_a_duplicate(self):
+        with self.assertRaises(ValueError) as caught:
+            self.release_text([ARDUINO_TARGET, "arduino:fw/w.h:OTHER"])
+        self.assertIn("arduino twice", str(caught.exception))
 
 
 class CratesAuthActionPinTest(unittest.TestCase):
@@ -1783,6 +1902,59 @@ class CreateReleaseCheckExecutionTest(_ExecutionCase):
         self.assertIn("pyproject.toml", result.stderr)
 
 
+class ArduinoTargetExecutionTest(_ExecutionCase):
+    """CR-MDB-084 §S6.3 — an arduino target's check and stamp lines run under ``bash -e`` with the
+    rendered ``stamp_version.py``: the header at the tag passes and is never written; off the tag
+    or the ref it fails naming the header, a pypi source beside it unstamped."""
+
+    TARGETS = ("pypi", ARDUINO_TARGET)
+    HEADER = '#pragma once\n#define FW_VERSION "{version}" // the firmware version\n'
+
+    def _sources(self, header_version: str) -> dict[str, str]:
+        return {"pyproject.toml": _version_sources("1.2.3")["pyproject.toml"],
+                "fw/v.h": self.HEADER.format(version=header_version)}
+
+    def _repo(self, header_version: str, **extra: str) -> Path:
+        files = render_files(["python"], list(self.TARGETS))
+        return self.repo({STAMP: files[STAMP], SECTION: files[SECTION], **extra,
+                          **self._sources(header_version)})
+
+    def _check(self, tag: str, header_version: str) -> subprocess.CompletedProcess:
+        job = self.job(("python",), self.TARGETS, "create-release")
+        repo = self._repo(header_version)
+        return self.run_steps(job, [workflow_steps(job)[2]], repo, self.env(repo, TAG=tag))
+
+    def _stamp(self, header_version: str) -> tuple[subprocess.CompletedProcess, Path]:
+        job = self.job(("python",), self.TARGETS, "rehearse")
+        repo = self._repo(header_version, **{"CHANGELOG.md": CHANGELOG_GOOD})
+        env = self.env(repo, GITHUB_REF_NAME="release/1.2.3", GITHUB_RUN_NUMBER="7")
+        return self.run_steps(job, [workflow_steps(job)[1]], repo, env), repo
+
+    def test_the_check_passes_with_the_header_at_the_tag(self):
+        result = self._check("1.2.3", "1.2.3")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_the_check_fails_naming_the_header_off_the_tag(self):
+        result = self._check("1.2.3", "1.2.2")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("fw/v.h: version 1.2.2 is not the tag 1.2.3", result.stderr)
+        self.assertNotIn("pyproject.toml", result.stderr)
+
+    def test_the_stamp_stamps_pypi_and_leaves_the_header_byte_for_byte(self):
+        result, repo = self._stamp("1.2.3")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('version = "1.2.3.dev7"', (repo / "pyproject.toml").read_text(encoding="utf-8"))
+        self.assertEqual((repo / "fw/v.h").read_text(encoding="utf-8"),
+                         self.HEADER.format(version="1.2.3"))
+
+    def test_the_stamp_fails_naming_the_header_off_the_ref_writing_nothing(self):
+        result, repo = self._stamp("1.2.2")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("fw/v.h", result.stderr)
+        self.assertEqual((repo / "pyproject.toml").read_text(encoding="utf-8"),
+                         self._sources("1.2.2")["pyproject.toml"], "nothing is stamped")
+
+
 # ------------------------------------------------------------------ sample proofs ----
 
 class RenderedWorkflowShapeConformingSampleProofTest(RenderedWorkflowShapeTest):
@@ -2161,6 +2333,19 @@ class CratesSetupTaskTest(unittest.TestCase):
         self.assertEqual(len(tasks), 1, f"one crates task; got {tasks!r}")
         self.assertEqual(first_publish_token_faults(tasks[0], CARGO_SECRET_NAME), [], tasks[0])
         self.assertIn("crates.io", tasks[0])
+
+
+class ArduinoSetupTaskTest(unittest.TestCase):
+    """CR-MDB-084 §S6.3 - ``init`` writes no release setup task for an arduino target:
+    ``release_setup_tasks`` skips it, beside any stack and any other target."""
+
+    def test_an_arduino_target_adds_no_release_setup_task(self):
+        for stacks, others in ((["arduino"], []), (["python"], ["pypi", "github-assets"]),
+                               (["arduino", "rust"], ["crates"])):
+            with self.subTest(stacks=stacks, others=others):
+                with_arduino = [*others[:1], ARDUINO_TARGET, *others[1:]]
+                self.assertEqual(scaffold.release_setup_tasks(stacks, with_arduino),
+                                 scaffold.release_setup_tasks(stacks, others))
 
 
 #: The target sets the header is read for: each holding a target with a publish environment.

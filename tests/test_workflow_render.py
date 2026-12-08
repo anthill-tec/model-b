@@ -415,7 +415,35 @@ class RenderRefusesAnUnsafeTargetDirTest(unittest.TestCase):
 #: CR-MDB-068 C5 RED (VERIFY F9) - the canonical target order, written once.
 # MIGRATED at CR-MDB-071 (§S1): crates and maven-central between npm and github-assets (was:
 # ("pypi", "npm", "github-assets")).
-RELEASE_TARGET_ORDER = ("pypi", "npm", "crates", "maven-central", "github-assets")
+# MIGRATED at CR-MDB-084 (§S6.1): arduino after maven-central, before github-assets (was:
+# ("pypi", "npm", "crates", "maven-central", "github-assets")).
+RELEASE_TARGET_ORDER = ("pypi", "npm", "crates", "maven-central", "arduino", "github-assets")
+
+#: CR-MDB-084 §S6.2 — ``(arduino target, (name, "<normalised file>:<MACRO>"))``.
+ARDUINO_PARSED = (
+    ("arduino:fw/src/Version.h:FW_VERSION", ("arduino", "fw/src/Version.h:FW_VERSION")),
+    ("arduino:./fw/v.h:FW_VERSION", ("arduino", "fw/v.h:FW_VERSION")),
+    ("arduino:fw//src/./v.h:_fw_version2", ("arduino", "fw/src/v.h:_fw_version2")),
+    ("arduino:Version.h:V", ("arduino", "Version.h:V")),
+)
+#: CR-MDB-084 §S6.2 — ``(refused arduino target, the bad part its refusal names)``.
+ARDUINO_REFUSED = (
+    ("arduino", "arduino"),
+    ("arduino:fw/v.h", "fw/v.h"),
+    ("arduino:fw/v h:FW_VERSION", "fw/v h"),
+    ("arduino:fw/v;h:FW_VERSION", "fw/v;h"),
+    ("arduino:/fw/v.h:FW_VERSION", "/fw/v.h"),
+    ("arduino:../v.h:FW_VERSION", "../v.h"),
+    ("arduino:fw/../v.h:FW_VERSION", "fw/../v.h"),
+    ("arduino: :FW_VERSION", "arduino"),
+    ("arduino::FW_VERSION", "arduino"),
+    ("arduino:.:FW_VERSION", "arduino"),
+    ("arduino:fw/:FW_VERSION", "fw/"),
+    ("arduino:fw/v.h:1FW", "1FW"),
+    ("arduino:fw/v.h:FW-VERSION", "FW-VERSION"),
+    ("arduino:fw/v.h:FW.VERSION", "FW.VERSION"),
+    ("arduino:fw/v.h:", "arduino"),
+)
 
 
 def _parsed_items(spy, real) -> list[str]:
@@ -479,6 +507,26 @@ class ReleaseTargetsDefinedOnceTest(unittest.TestCase):
                 with self.assertRaises(ValueError) as caught:
                     parse(item)
                 self.assertIn(named, str(caught.exception))
+
+    def test_parse_target_reads_the_arduino_form_as_the_file_and_the_macro(self):
+        # CR-MDB-084 §S6.2: ("arduino", "<normalised file>:<MACRO>"), the file normalised as a dir.
+        parse = workflows_module().parse_target
+        for item, expected in ARDUINO_PARSED:
+            with self.subTest(item=item):
+                self.assertEqual(parse(item), expected)
+
+    def test_parse_target_refuses_a_malformed_arduino_target_naming_the_bad_part(self):
+        # CR-MDB-084 §S6.2: no macro, a file breaking the dir rules or naming no file, a macro
+        # that is not a C identifier; arduino is a known target, refused for its parts.
+        parse = workflows_module().parse_target
+        for item, named in ARDUINO_REFUSED:
+            with self.subTest(item=item):
+                with self.assertRaises(ValueError) as caught:
+                    parse(item)
+                message = str(caught.exception)
+                self.assertIn(named, message)
+                self.assertIn("arduino", message)
+                self.assertNotIn("unknown", message, "§S6.2: a known target, refused for its parts")
 
     def test_the_validate_rule_parses_each_item_through_the_one_parser(self):
         module = workflows_module()

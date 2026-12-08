@@ -897,6 +897,41 @@ class ReleaseCheckVersionTest(_CheckCase):
                 self.assertIn(line, item["detail"], f"§S5: the script's line; got {item!r}")
                 self.assertEqual(item["area"], "local")
 
+    # CR-MDB-084 §S6.4: an arduino version source, reported like every versioned target through
+    # the project's rendered stamp_version.py read.
+    ARDUINO_TARGET = "arduino:fw/v.h:FW_VERSION"
+    ARDUINO_HEADER = f'#pragma once\n#define FW_VERSION "{VERSION}" // the firmware version\n'
+
+    def test_an_arduino_version_source_is_ready_with_its_version(self):
+        self.make_project(("arduino",), (self.ARDUINO_TARGET,))
+        self.write("fw/v.h", self.ARDUINO_HEADER)
+        run = self.check()
+        self.assert_ready(run)
+        found = [i for i in self.area(run, "local")
+                 if i.get("item") == f"version {self.ARDUINO_TARGET}"]
+        self.assertEqual(len(found), 1, f"§S6.4: one version item; got {self.items(run)!r}")
+        self.assertEqual(found[0]["state"], "ready", found)
+        self.assertEqual(found[0]["detail"].split()[0], VERSION, found)
+
+    def test_an_arduino_version_beside_pypi_is_ready(self):
+        self.make_project(("python", "arduino"), ("pypi", self.ARDUINO_TARGET))
+        self.write("fw/v.h", self.ARDUINO_HEADER)
+        run = self.check()
+        self.assert_ready(run)
+        items = {i.get("item"): i for i in self.area(run, "local")}
+        for target in ("pypi:.", self.ARDUINO_TARGET):
+            with self.subTest(target=target):
+                item = items.get(f"version {target}", {})
+                self.assertEqual((item.get("state"), item.get("detail", "").split()[:1]),
+                                 ("ready", [VERSION]), item)
+
+    def test_a_missing_arduino_header_is_missing_with_the_scripts_line(self):
+        self.make_project(("arduino",), (self.ARDUINO_TARGET,))
+        line = self.script_line(self.ARDUINO_TARGET)
+        self.assertIn("fw/v.h", line, "fixture: the script names the header")
+        item = self.assert_only_missing(self.check(), f"version {self.ARDUINO_TARGET}")
+        self.assertEqual((item["area"], item["detail"]), ("local", line))
+
 class ReleaseCheckPrerequisiteTest(_CheckCase):
     """§S5 — each stack's and target's prerequisite."""
 
