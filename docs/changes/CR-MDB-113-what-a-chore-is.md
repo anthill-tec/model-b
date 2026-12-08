@@ -55,6 +55,12 @@ skills carry the older definition only in part, and one rule contradicts it.
    approved deletions, the cardinal test rule and the pyramid in full); before-and-after runs of the affected
    tiers with the count change accounted for; a commit on develop with the chore scope, never a push, branch
    or stash; agents that change files run one at a time.
+   - **The refactor mode in a chore** (CR-MDB-109's VERIFY, F3, 2026-12-08). CR-MDB-109 gives the red agent a
+     refactor mode, usable "inside a refactor cycle the user granted, or a chore". As CR-MDB-109 merges, the chore
+     case cannot run as written: the red definition's First Actions register `--role RED --cycle <id>`, and a
+     chore has no cycle. `orchestration-common`'s "Never skip RED — even for chores" still stands (item 9).
+     Item 6 makes the red agent's registration in a chore `register --role report` with no cycle, and items 8
+     and 9 reconcile the rest.
 7. **After the agent:** the orchestrator re-runs the affected tiers (the full regression for a large change),
    pushes once no CI run is in progress, watches CI, and cleans the chore's scratch and `test-reports/<agent>`;
    no VERIFY, gate or `cr-close` unless the user asks for a review of a large cull.
