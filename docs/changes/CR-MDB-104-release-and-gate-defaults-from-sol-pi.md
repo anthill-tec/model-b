@@ -1,6 +1,10 @@
 # CR-MDB-104 — Release and gate defaults from SoL-Pi 0.1.0's release
 
-**Status:** PENDING. Filed 2026-11-11 as a seed by the user's ruling, from the generator notes in SoL-Pi #1599.
+**Status:** COMPLETED (plan 276, cycles 367–371; VERIFY 370 PASS with F1–F5, all fixed by the user's ruling in FIX
+cycle 371, with F6 — the relocation guard counting an editable install's own path — found by the pre-merge gate's
+editable-install run and fixed there; editable-install run 4956 tests, 0 failed, 1 skip; pre-merge gate 4956 tests,
+12,410 results, 0 failed, 1 pending; empty `HOME` 4956 tests, 12 skips, the home left empty; clean runner 4895 tests,
+0 failed, 26 skips; coverage 6602/7142, 92.4%, no drop; merge approved by the user 2026-12-08). Filed 2026-11-11 as a seed by the user's ruling, from the generator notes in SoL-Pi #1599.
 Widened 2026-11-11 by the user (SoL-Pi #1602, PRD D10's 2026-11-11 ruling): item 5 was added and the CR re-scored
 5 → 8. Specified 2026-12-08 from the gap analysis, with the user's rulings 1 and 2. Pre-review: ran — 8 points; it
 touches a contract (`contracts/crucible-envelope.md`) and another project's surface (the release workflow and
