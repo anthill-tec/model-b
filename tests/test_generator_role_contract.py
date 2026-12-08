@@ -48,14 +48,15 @@ DN_PLAN_REVIEW = "docs/research/DN-rationalization-plan-review.md"
 # ``--phase`` is retired fleet-wide; ``--phaseless`` etc. would still be a hit,
 # so the boundary only excludes word/hyphen continuation on the right.
 PHASE_RE = re.compile(r"--phase(?![\w-])")
-ROLE_RE = re.compile(r"--role(?![\w-])")
+# MIGRATED at CR-MDB-113 (§S4.1): ROLE_RE removed with the template role-flag scan it served.
 # Word-boundaried so ``--cycles`` (and ``--cycle-kind``) cannot satisfy a
 # ``--cycle`` requirement.
 CYCLE_RE = re.compile(r"--cycle(?![\w-])")
 
-CYCLE_WORD_RE = re.compile(r"(?i)(?:--cycle(?![\w-])|\bcycle\b)")
-REQUIRED_WORD_RE = re.compile(r"(?i)\b(required|mandatory|must)\b")
-REFUSAL_WORD_RE = re.compile(r"(?i)(\b409\b|refus|reject|unbound)")
+# MIGRATED at CR-MDB-113 (§S4.1, ruling 4): CYCLE_WORD_RE, REQUIRED_WORD_RE and REFUSAL_WORD_RE
+# removed with the prose check they served (the template's REQUIRED and 409 wording above its
+# register command). The data check reads the register commands themselves.
+REPORT_ROLE_RE = re.compile(r"--role\s+report(?![\w-])")
 DECLINED_RE = re.compile(
     r"(?i)(declined|closed|withdrawn|not to be built|never built|must not be built|"
     r"will not be built|won't be built)"
@@ -104,8 +105,8 @@ def _role_names():
     return sorted(p.name[: -len(".md.tmpl")] for p in TEMPLATES_DIR.glob("*.md.tmpl"))
 
 
-def _template_path(role):
-    return TEMPLATES_DIR / f"{role}.md.tmpl"
+# MIGRATED at CR-MDB-113 (§S4.1): _template_path removed; the role contract is checked on the
+# rendered definitions only.
 
 
 AGENT_NAME_RE = re.compile(r"^(?P<stack>.+)-(?P<role>[^-]+)-agent\.md$")
@@ -146,56 +147,47 @@ def _fmt(entries):
     return "\n".join(f"  {rel}:{lineno}: {text.strip()}" for rel, lineno, text in entries)
 
 
-#: CR-MDB-046 §S3 — the role flags a template may emit beside its own case-exact role: VERIFY's
-#: spec pre-review mode registers ``--role report``, and only on a register command that binds no
-#: ``--cycle``.
-EXTRA_ROLE_FLAGS = {"verify": ("report",)}
+# MIGRATED at CR-MDB-113 (§S4.1, ruling 4): EXTRA_ROLE_FLAGS removed — the exact key set that
+# made `report` VERIFY's alone. A `--role report` register command may stand in any definition;
+# the data check requires only that it binds no `--cycle`.
 
 
-def _role_flag_problems(role, numbered):
-    """``[(lineno, message)]`` for a template's ``(lineno, line)`` pairs: ``--role <ROLE>`` is
-    emitted, and every other ``--role`` value is either the role's own (exact) or one of its
-    :data:`EXTRA_ROLE_FLAGS` on a line that is not a register command carrying ``--cycle``."""
+def _register_commands(stack, path):
+    """``[(lineno, line)]`` for every line of a rendered definition that carries its stack's
+    register command (``register_command`` in ``generator/stacks/<stack>.toml``)."""
+    command = _stack_params(stack)["register_command"]
+    return [(lineno, line) for lineno, line in _lines(path) if command in line]
+
+
+def _role_flag_problems(role, commands):
+    """``[(lineno, message)]`` over a definition's register commands (``(lineno, line)`` pairs):
+    one of them carries ``--role <ROLE>``, the role's own case-exact enumeration, and every
+    ``--role report`` register command binds no ``--cycle``.
+
+    MIGRATED at CR-MDB-113 (§S4.1, ruling 4): no longer refuses a ``report`` flag outside VERIFY,
+    and reads the rendered register commands instead of the template lines."""
     expected = role.upper()
-    wanted = re.compile(r"--role\s+" + expected + r"(?![\w-])")
+    own = re.compile(r"--role\s+" + expected + r"(?![\w-])")
     problems = []
-    if not any(wanted.search(line) for _, line in numbered):
-        anchor = next((n for n, line in numbered if "${register_command}" in line), 1)
-        problems.append((anchor, f"expected `--role {expected}` — not present"))
-    for lineno, line in numbered:
-        if not ROLE_RE.search(line):
-            continue
-        emitted = re.search(r"--role\s+(\S+)", line)
-        if not emitted or emitted.group(1) == expected:
-            continue
-        extra = emitted.group(1).strip("`") in EXTRA_ROLE_FLAGS.get(role, ())
-        if extra and not ("${register_command}" in line and CYCLE_RE.search(line)):
-            continue
-        problems.append((lineno, f"emits `--role {emitted.group(1)}`, expected `{expected}`"))
+    if not any(own.search(line) for _, line in commands):
+        anchor = commands[0][0] if commands else 1
+        problems.append((anchor, f"expected a register command carrying `--role {expected}` — "
+                                 "not present"))
+    for lineno, line in commands:
+        if REPORT_ROLE_RE.search(line) and CYCLE_RE.search(line):
+            problems.append((lineno, "a `--role report` register command binds `--cycle`"))
     return problems
 
 
-def _cycle_binding_problems(role, numbered):
-    """``[(lineno, message)]``: strictly above the BRANCH-MODE register command — the first
-    ``${register_command}`` line carrying ``--role <ROLE>`` (CR-MDB-046 §S3: VERIFY's ``report``
-    command comes after it and is not the anchor) — one line binds "cycle" to a required marker
-    and one states the refusal of an unbound TDD registration."""
-    wanted = re.compile(r"--role\s+" + role.upper() + r"(?![\w-])")
-    command_lineno = next(
-        (n for n, line in numbered if "${register_command}" in line and wanted.search(line)), None)
-    if command_lineno is None:
-        return [(1, f"no ${{register_command}} line carrying `--role {role.upper()}` in template")]
-    above = [line for n, line in numbered if n < command_lineno]
-    problems = []
-    if not any(CYCLE_WORD_RE.search(line) and REQUIRED_WORD_RE.search(line) for line in above):
-        problems.append(
-            (command_lineno, "no line above the register command states that --cycle is REQUIRED"))
-    if not any(REFUSAL_WORD_RE.search(line) for line in above):
-        problems.append(
-            (command_lineno,
-             "no line above the register command states the 409 refusal of an "
-             "unbound TDD registration"))
-    return problems
+def _cycle_binding_problems(role, commands):
+    """``[(lineno, message)]``: every register command carrying the TDD role's own ``--role <ROLE>``
+    binds ``--cycle``, as the server refuses an unbound TDD registration (409).
+
+    MIGRATED at CR-MDB-113 (§S4.1): the prose check — a REQUIRED and a 409 line above the
+    template's register command — is removed; the command's own ``--cycle`` is what is checked."""
+    own = re.compile(r"--role\s+" + role.upper() + r"(?![\w-])")
+    return [(lineno, f"the `--role {role.upper()}` register command binds no `--cycle`")
+            for lineno, line in commands if own.search(line) and not CYCLE_RE.search(line)]
 
 
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
@@ -254,131 +246,42 @@ class GeneratorRoleContractS6aTest(unittest.TestCase):
             f"{len(found)} time(s) under generator/:\n{_fmt(found)}",
         )
 
-    def test_s6a_each_role_template_emits_case_exact_role_flag(self):
-        """Each role template emits `--role <ROLE>` in its own case-exact role.
+    # MIGRATED at CR-MDB-113 (§S4.1, ruling 4): test_s6a_each_role_template_emits_case_exact_role_flag
+    # and test_s6a_each_role_template_emits_cycle_flag removed — template-line checks the one data
+    # check over the rendered definitions below now carries (the own `--role <ROLE>`, its
+    # `--cycle`, and no `--cycle` on a `--role report` command).
 
-        Migrated by CR-MDB-046 §S3: VERIFY's spec pre-review line `--role report` (no
-        `--cycle`) is accepted beside its `--role VERIFY` line (``_role_flag_problems``).
+    # MIGRATED at CR-MDB-113 (§S4.1): test_s6a_templates_state_the_cycle_binding_rule_above_the_command
+    # removed — it pinned the template's REQUIRED and 409 wording above its register command, the
+    # First Actions 1 prose this CR rescopes to a CR's cycles.
+    # MIGRATED at CR-MDB-113 (§S4.1, ruling 4): test_s6a_role_flag_check_accepts_verifys_report_line_and_bites_elsewhere
+    # and test_s6a_cycle_binding_anchor_is_the_branch_mode_command removed — the helper's own proof
+    # that `report` is VERIFY's alone ("emits `--role report`, expected `RED`") and of its prose
+    # anchor.
+
+    def test_s6a_each_rendered_definition_registers_its_own_role_and_report_binds_no_cycle(self):
+        """The data check over the rendered definitions (``generator/agents/*.md``): each one's
+        register commands carry its own case-exact ``--role <ROLE>`` bound to ``--cycle``, and
+        every ``--role report`` register command binds no ``--cycle``.
+
+        MIGRATED at CR-MDB-113 (§S4.1, ruling 4; was test_s6a_all_generated_agents_carry_role_and_cycle,
+        which searched the whole text): the roles and the commands are read from the register
+        command lines, and a ``--role report`` command may stand in any role's definition.
         """
-        roles = _role_names()
-        self.assertTrue(roles, "no role templates found under generator/templates/")
-        problems = []
-        for role in roles:
-            path = _template_path(role)
-            problems.extend((_rel(path), lineno, message)
-                            for lineno, message in _role_flag_problems(role, _lines(path)))
-        self.assertEqual(
-            problems,
-            [],
-            "every role template must emit the case-exact role enumeration "
-            f"(CR-MDB-017 §S6a):\n{_fmt(problems)}",
-        )
-
-    def test_s6a_each_role_template_emits_cycle_flag(self):
-        """Each role template emits `--cycle` (word-boundaried: `--cycles` fails)."""
-        problems = []
-        for role in _role_names():
-            path = _template_path(role)
-            if not CYCLE_RE.search(_text(path)):
-                anchor = _hits(path, re.compile(r"\$\{register_command\}"))
-                lineno = anchor[0][0] if anchor else 1
-                problems.append(
-                    (_rel(path), lineno,
-                     "expected `--cycle <cycleId>` on the register command — not present")
-                )
-        self.assertEqual(
-            problems,
-            [],
-            "the four TDD role templates must bind the registration to a cycle "
-            f"(CR-MDB-017 §S6a):\n{_fmt(problems)}",
-        )
-
-    def test_s6a_templates_state_the_cycle_binding_rule_above_the_command(self):
-        """The binding rule is stated ABOVE the command the agent will run.
-
-        A rule stated below the fenced command is read after the agent has
-        already run it; the server 409s an unbound TDD registration, so the
-        prose must precede the command. Requires, strictly above the
-        `${register_command}` line: one line binding "cycle" to a
-        required/mandatory/must marker, plus a statement of the refusal
-        (409 / refused / rejected / unbound).
-
-        Migrated by CR-MDB-046 §S3: the anchor is the BRANCH-MODE register command
-        (`--role <ROLE>`), never VERIFY's later `--role report` pre-review command
-        (``_cycle_binding_problems``).
-        """
-        problems = []
-        for role in _role_names():
-            path = _template_path(role)
-            problems.extend((_rel(path), lineno, message)
-                            for lineno, message in _cycle_binding_problems(role, _lines(path)))
-        self.assertEqual(
-            problems,
-            [],
-            "the cycle-binding rule must be stated above the command the agent runs "
-            f"(CR-MDB-017 §S6a):\n{_fmt(problems)}",
-        )
-
-    def test_s6a_role_flag_check_accepts_verifys_report_line_and_bites_elsewhere(self):
-        """Detector proof for the CR-MDB-046 §S3 migration, on synthetic template lines."""
-        branch = (1, "   ${register_command} --role VERIFY --cycle <cycleId>")
-        prose = (2, "- It registers `--role report` with no `--cycle`, under the brief's id:")
-        report = (3, "  ${register_command} --role report")
-        # POSITIVE — VERIFY's branch line, its pre-review prose and its report command pass.
-        self.assertEqual(_role_flag_problems("verify", [branch, prose, report]), [])
-        # A report command that binds a cycle is refused.
-        cycled = (3, "  ${register_command} --role report --cycle <cycleId>")
-        self.assertEqual(_role_flag_problems("verify", [branch, cycled]),
-                         [(3, "emits `--role report`, expected `VERIFY`")])
-        # `report` is VERIFY's alone: RED emitting it is still a finding.
-        self.assertEqual(
-            _role_flag_problems("red", [(1, "${register_command} --role RED --cycle <id>"),
-                                        (2, "${register_command} --role report")]),
-            [(2, "emits `--role report`, expected `RED`")])
-        # Another role's flag, and a missing own flag, still bite for VERIFY.
-        self.assertEqual(_role_flag_problems("verify", [branch, (2, "--role GREEN")]),
-                         [(2, "emits `--role GREEN`, expected `VERIFY`")])
-        self.assertEqual(_role_flag_problems("verify", [report]),
-                         [(3, "expected `--role VERIFY` — not present")])
-
-    def test_s6a_cycle_binding_anchor_is_the_branch_mode_command(self):
-        """Detector proof: the anchor is the `--role <ROLE>` register command, not the first one."""
-        report_first = [
-            (1, "${register_command} --role report"),
-            (2, "`--cycle` is REQUIRED for this role; an unbound registration is refused 409."),
-            (3, "${register_command} --role VERIFY --cycle <cycleId>"),
-        ]
-        self.assertEqual(_cycle_binding_problems("verify", report_first), [])
-        rule_below = [
-            (1, "${register_command} --role VERIFY --cycle <cycleId>"),
-            (2, "`--cycle` is REQUIRED for this role; an unbound registration is refused 409."),
-        ]
-        self.assertEqual(
-            _cycle_binding_problems("verify", rule_below),
-            [(1, "no line above the register command states that --cycle is REQUIRED"),
-             (1, "no line above the register command states the 409 refusal of an "
-                 "unbound TDD registration")])
-        self.assertEqual(
-            _cycle_binding_problems("verify", [(1, "${register_command} --role report")]),
-            [(1, "no ${register_command} line carrying `--role VERIFY` in template")])
-
-    def test_s6a_all_generated_agents_carry_role_and_cycle(self):
-        """Every generated definition carries `--role <ROLE>` and `--cycle`."""
         agents = _generated_agents()
         self.assertTrue(agents, "no generated definitions found under generator/agents/")
         problems = []
-        for _stack, role, path in agents:
-            text = _text(path)
-            expected = role.upper()
-            if not re.search(r"--role\s+" + expected + r"(?![\w-])", text):
-                problems.append((_rel(path), 1, f"missing `--role {expected}`"))
-            if not CYCLE_RE.search(text):
-                problems.append((_rel(path), 1, "missing `--cycle <cycleId>`"))
+        for stack, role, path in agents:
+            commands = _register_commands(stack, path)
+            problems.extend((_rel(path), lineno, message)
+                            for lineno, message in _role_flag_problems(role, commands))
+            problems.extend((_rel(path), lineno, message)
+                            for lineno, message in _cycle_binding_problems(role, commands))
         self.assertEqual(
             problems,
             [],
-            f"all {len(agents)} generated definitions must carry --role and --cycle "
-            f"(CR-MDB-017 §S6a):\n{_fmt(problems)}",
+            f"every one of the {len(agents)} rendered definitions registers its own role bound to "
+            f"a cycle, and binds no cycle to a `--role report` registration:\n{_fmt(problems)}",
         )
 
     def test_s6a_generated_agents_are_not_hand_edited(self):

@@ -64,6 +64,9 @@ Where that content DOES go: a ruling to the PRD or a DN; a merge to `cr-close`, 
 ## ACs are precise testing gates (MANDATORY)
 Each AC must be directly translatable to a test assertion — exact field names/types/numbers, exact enum variant names + values, exact method signatures, exact observable outcomes. Test: *"Can I write the assertion directly from this AC?"* If no, it's too vague.
 - **Packaging/artifact ACs are verified by BUILDING the artifact and inspecting its contents** — never by parsing build-config keys.
+- **The SUT of every tested AC is production code that runs.** An AC on docs, CHANGELOG, comments, specs,
+  citation text or workflow and config text is marked **(reviewed, not tested)** — VERIFY reads it and no test
+  is written for it. No AC is proved by a test of other tests.
 - BAD: "StreamSchema message defined." GOOD: "StreamSchema has `type_name: string` at field 1 and `fields: repeated FieldSchema` at field 2."
 - BAD: "CheckpointAction enum defined." GOOD: "CheckpointAction has `COMMIT=0` and `ROLLBACK=1` (exactly 2 variants)."
 
@@ -74,8 +77,8 @@ Unit-only ACs ship half-features. For **every** new public method/function/type/
 3. **Integration test** — exercises the PRODUCTION DATA PATH (real entry point, drive data, observe the API fired). MUST NOT construct the new API directly.
 4. **Caller-existence AC (mechanically auditable)** — a grep returning ≥1 non-test caller by VERIFY time. Zero non-test callers ⇒ stub ⇒ not complete. VERIFY runs the grep itself.
 
-## CR vs task — do NOT file cleanup as a CR
-A **CR has a design surface** (new types/API/architecture, PRD coupling) → spec + filed on the board + feature branch + RED/GREEN/VERIFY. A **task does not** (lint cleanup, dead code, dep bumps, doc typos, test hygiene) → just do it, no spec doc. Ask "does this need a spec doc?" — if no, it's a task.
+## CR vs chore
+A **CR changes what the project ships** → a spec, filed on the board, run on its feature branch through RED, GREEN and VERIFY. A **chore fixes what is not the system under test**, done as `orchestration-common` § Chores says. Dead code, a dependency bump or build configuration in what the project ships is a CR. Ask the user when unsure.
 
 ## The CR queue — structure only (queue idiom, 2026-07-20)
 The **Crucible board holds the queue** and every CR's execution state; `docs/changes/` holds the

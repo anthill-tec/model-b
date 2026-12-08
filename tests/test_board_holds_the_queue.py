@@ -542,15 +542,10 @@ class CrAuthoringBoardFilingTest(unittest.TestCase):
         for gone in ("two-file", "both files", "queue row"):
             self.assertNotIn(gone, norm, f"'Closing a CR' still names {gone!r}")
 
-    def test_cr_vs_task_names_filing_on_the_board(self):
-        crt = section_matching(self.text, r"^cr vs task")
-        self.assertTrue(units_with(crt, r"\bspec\b", r"\bboard\b"),
-                        "'CR vs task' does not name filing on the board")
-        self.assertNotIn("queue row", normalise(crt))
-        # MIGRATED at CR-MDB-109 (§S2.7, §S4.2, PRD D6 2026-12-06, ruling 6): the patch-CR half
-        # (a "patch cr" unit naming the board, and none carrying a queue row) is removed, not
-        # rewritten — §S2.7 rewords cr-authoring's patch-CR line; reviewed under AC2. The method
-        # was test_cr_vs_task_and_patch_crs_name_filing_on_the_board.
+    # MIGRATED at CR-MDB-113 (§S2.4, §S4.2, PRD D6 2026-12-06): test_cr_vs_task_names_filing_on_the_board
+    # is removed, not rewritten. It pinned cr-authoring's heading "CR vs task" (one unit naming the
+    # spec and the board, none carrying a queue row), which §S2.4 renames to "CR vs chore"; the
+    # section is reviewed under AC1. CR-MDB-109 had already removed its patch-CR half.
 
     def test_docs_layout_lists_docs_changes_as_specs_only(self):
         sec = section_matching(self.text, r"^docs/ layout$")

@@ -37,6 +37,14 @@
   stack lines in ``tests.test_project_registry_schema``, the routing in
   ``tests.test_pi_worktree_isolation``.)
 
+  MIGRATED at CR-MDB-113 (§S4.3): the ``sub-agent-procedure.md`` pins (§S2's run-less ``report``
+  registration, §S4's Worktree boundary carve-out and toplevel check) are removed; that file's
+  lines now name the chore agent too. So are the real-file pins over the other ``report`` actor
+  lines (§S2.6): ``crucible`` § Identity and § Who runs what, and the ``model-b`` role table's
+  pre-review row (``CRUCIBLE_IDENTITY``, ``CRUCIBLE_WHO_RUNS``, ``MODEL_B_ROLE``, the
+  ``model-b:``/``crucible:`` ``S2_PINS`` checks and the crucible-identity ordering sample); the
+  rules stay as fixtures of the synthetic proofs.
+
 CR-MDB-096 (§S1, §S2, §S4.1; PRD D6, amended 2026-10-30) — the pre-review runs where it pays:
 
 - §S1 — the ``gap-analysis`` skill states the rule once: § When to Use and ``READY`` carry the
@@ -73,7 +81,7 @@ MAINLINE_REL = "skills-src/model-b/references/orchestration-mainline.md"
 TRACK_REL = "skills-src/model-b/references/orchestration-track.md"
 CRUCIBLE_REL = "skills-src/crucible/SKILL.md"
 MODEL_B_REL = "skills-src/model-b/SKILL.md"
-PROCEDURE_REL = "skills-src/model-b/references/sub-agent-procedure.md"
+# MIGRATED at CR-MDB-113 (§S4.3): PROCEDURE_REL removed with the sub-agent-procedure pins below.
 AGENTS_REL = "AGENTS.md"
 
 GA = r"\bgap[- ]analysis\b"
@@ -291,6 +299,11 @@ IN_WORKTREE_CLAIM = r"\bin-worktree\b|\b100% of cr work\b"
 #: … that still names the gap analysis or spec writing as worktree work.
 IN_WORKTREE_DESIGN_WORK = GA + r"|\bspec[- ]writing\b"
 
+# MIGRATED at CR-MDB-113 (§S2.6, §S4.3, PRD D6 2026-12-06): the real-file checks of the next three
+# rules are removed, not rewritten. They pinned the `report` actor lines §S2.6 rewrites to name the
+# chore agent, a `report` actor that ingests its runs (crucible § Identity and § Who runs what, the
+# model-b role table's pre-review row); those lines are reviewed under AC1. The three rules stay
+# only as fixtures of the synthetic detector proofs.
 #: crucible § Identity — the spec-review id, registered as report with no cycle.
 CRUCIBLE_IDENTITY = (
     r"cr-<acronym>-nnn-spec-review",
@@ -312,13 +325,8 @@ MODEL_B_ROLE = (
     r"\bboard\b",
     r"\boutside (?:any|a) cycle\b",
 )
-#: sub-agent procedure — a run-less report registration needs no heartbeat and no run to report.
-PROCEDURE_RUN_LESS = (
-    r"\brun-?less\b",
-    r"\breport\b.{0,20}\bregistration\b",
-    r"\bno heartbeat\b",
-    r"\bno run to report\b",
-)
+# MIGRATED at CR-MDB-113 (§S4.3): PROCEDURE_RUN_LESS removed — it pinned the procedure's run-less
+# `report` registration line ("the spec pre-review"), which now names the chore agent too.
 #: Model B AGENTS.md — the agent-id note names the spec-review form.
 AGENTS_ID_NOTE = (r"\bagent ids\b", r"cr-mdb-nnn-spec-review")
 
@@ -330,23 +338,9 @@ CR_AUTHORING_REL = "skills-src/cr-authoring/SKILL.md"
 SPEC_REVIEW_ID = r"cr-<acronym>-nnn-spec-review"
 EVEN_WHEN_EXISTS = r"\beven when\b.{0,60}\bworktree\b.{0,30}\bexists\b"
 
-#: Worktree boundary — the spec pre-review is the exception: main tree, read-only, a rerun after
-#: re-scoping included, even when the worktree exists (one unit).
-PROCEDURE_CARVE_OUT = (
-    SPEC_REVIEW_ID,
-    r"\bexception\b|\bexcept\b",
-    r"\bmain tree\b",
-    r"\bread-only\b",
-    r"\bre-?scop\w*\b",
-    EVEN_WHEN_EXISTS,
-)
-#: Worktree boundary — the pre-review asserts its toplevel is the main tree, and STOPs otherwise.
-PROCEDURE_PRE_REVIEW_TOPLEVEL = (
-    r"\bpre-review\b",
-    r"\btoplevel\b",
-    r"\bmain tree\b",
-    r"\bstop\b",
-)
+# MIGRATED at CR-MDB-113 (§S4.3): PROCEDURE_CARVE_OUT and PROCEDURE_PRE_REVIEW_TOPLEVEL removed —
+# they pinned sub-agent-procedure § Worktree boundary's pre-review exception, beside which the
+# chore exception now stands.
 #: The contract — the same carve-out, stated once (one unit).
 CONTRACT_CARVE_OUT = (SPEC_REVIEW_ID, r"\bmain tree\b", r"\bread-only\b", EVEN_WHEN_EXISTS)
 #: The contract's worktree.ts row — the extension roots a pre-review in the main tree, by its CR
@@ -915,19 +909,13 @@ class RoleDescriptionsPreReviewTest(_RuleAssertions):
     """§S2: the ``crucible`` skill's Identity and who-runs-what, the ``model-b`` skill § 2,
     ``sub-agent-procedure.md`` and Model B's ``AGENTS.md`` agent-id note."""
 
-    def test_crucible_identity_names_the_spec_review_id_registered_as_report_with_no_cycle(self):
-        self.assert_rule(_section(CRUCIBLE_REL, "## Identity"), CRUCIBLE_IDENTITY,
-                         f"{CRUCIBLE_REL} § Identity")
+    # MIGRATED at CR-MDB-113 (§S2.6, §S4.3): the real-file checks of CRUCIBLE_IDENTITY,
+    # CRUCIBLE_WHO_RUNS and MODEL_B_ROLE are removed — test_crucible_identity_names_the_spec_review_id_registered_as_report_with_no_cycle,
+    # test_crucible_who_runs_what_lists_the_pre_review_as_a_verify_duty_with_no_runs_or_ingest and
+    # test_model_b_section_two_makes_the_pre_review_a_report_actor_outside_any_cycle.
 
-    def test_crucible_who_runs_what_lists_the_pre_review_as_a_verify_duty_with_no_runs_or_ingest(self):
-        self.assert_rule(_section(CRUCIBLE_REL, "## Who runs what"), CRUCIBLE_WHO_RUNS,
-                         f"{CRUCIBLE_REL} § Who runs what")
-
-    def test_model_b_section_two_makes_the_pre_review_a_report_actor_outside_any_cycle(self):
-        self.assert_rule(_section(MODEL_B_REL, "## 2."), MODEL_B_ROLE, f"{MODEL_B_REL} § 2")
-
-    def test_the_sub_agent_procedure_needs_no_heartbeat_and_no_run_for_a_run_less_report(self):
-        self.assert_rule(_read(PROCEDURE_REL), PROCEDURE_RUN_LESS, PROCEDURE_REL)
+    # MIGRATED at CR-MDB-113 (§S4.3): test_the_sub_agent_procedure_needs_no_heartbeat_and_no_run_for_a_run_less_report
+    # removed with PROCEDURE_RUN_LESS.
 
     def test_model_b_agents_md_agent_id_note_names_the_spec_review_form(self):
         self.assert_rule(_read(AGENTS_REL), AGENTS_ID_NOTE, AGENTS_REL)
@@ -940,13 +928,9 @@ class WorktreeBoundaryPreReviewCarveOutTest(_RuleAssertions):
     spec pre-review out — main tree, read-only, a rerun after re-scoping included, even when the
     CR's worktree exists."""
 
-    def test_the_worktree_boundary_carves_out_the_pre_review_in_the_main_tree_even_with_a_worktree(self):
-        self.assert_rule(_section(PROCEDURE_REL, "## Worktree boundary"), PROCEDURE_CARVE_OUT,
-                         f"{PROCEDURE_REL} § Worktree boundary")
-
-    def test_the_pre_review_asserts_its_toplevel_is_the_main_tree_and_stops_otherwise(self):
-        self.assert_rule(_section(PROCEDURE_REL, "## Worktree boundary"),
-                         PROCEDURE_PRE_REVIEW_TOPLEVEL, f"{PROCEDURE_REL} § Worktree boundary")
+    # MIGRATED at CR-MDB-113 (§S4.3): test_the_worktree_boundary_carves_out_the_pre_review_in_the_main_tree_even_with_a_worktree
+    # and test_the_pre_review_asserts_its_toplevel_is_the_main_tree_and_stops_otherwise removed —
+    # pins on sub-agent-procedure § Worktree boundary's pre-review exception.
 
     def test_the_layout_contract_states_the_carve_out(self):
         self.assert_rule(_read(CONTRACT_REL), CONTRACT_CARVE_OUT, CONTRACT_REL)
@@ -1068,8 +1052,13 @@ class ReferencesFollowTheTriggerRuleTest(unittest.TestCase):
     def _lacking(self, prefix: str) -> list[str]:
         return [n for n in s2_pin_findings(_real(S2_FILES)) if n.startswith(prefix)]
 
-    def test_model_b_role_row_reviews_one_drafted_spec_when_a_trigger_applies(self):
-        self.assertEqual(self._lacking("model-b:"), [], f"{MODEL_B_REL} § 2")
+    # MIGRATED at CR-MDB-113 (§S2.6, §S4.3, PRD D6 2026-12-06):
+    # test_model_b_role_row_reviews_one_drafted_spec_when_a_trigger_applies and
+    # test_crucible_verify_duty_runs_when_the_cr_meets_a_trigger are removed, not rewritten. They
+    # pinned the model-b role table's pre-review row and crucible § Who runs what's pre-review
+    # bullet, the `report` actor lines §S2.6 rewrites to name the chore agent; reviewed under
+    # AC1. Their S2_PINS entries ("model-b: …", "crucible: …") stay as fixtures of the synthetic
+    # proofs in ReferencesTriggerRuleDetectorTest.
 
     def test_orchestration_common_makes_every_pre_review_mention_conditional(self):
         self.assertEqual(self._lacking("common:"), [], COMMON_REL)
@@ -1082,9 +1071,6 @@ class ReferencesFollowTheTriggerRuleTest(unittest.TestCase):
 
     def test_cr_authoring_design_phase_is_conditional_and_status_carries_the_record(self):
         self.assertEqual(self._lacking("cr-authoring:"), [], CR_AUTHORING_REL)
-
-    def test_crucible_verify_duty_runs_when_the_cr_meets_a_trigger(self):
-        self.assertEqual(self._lacking("crucible:"), [], f"{CRUCIBLE_REL} § Who runs what")
 
     def test_no_reference_restates_the_triggers_or_the_checklist(self):
         # Guard (passes today): the references point to Rule 21; none lists its triggers or
@@ -1116,8 +1102,10 @@ class PreReviewOrderingGuardTest(unittest.TestCase):
                          "a unit orders the pre-review without `when a trigger applies`")
 
     def test_the_real_units_this_cr_leaves_alone_pass_the_guard(self):
-        # Must-pass samples (AC3; pass today): Rule 23, the dispatch-description bullet, the
-        # VERIFY-word bullet and crucible's identity bullet.
+        # Must-pass samples (AC3; pass today): Rule 23, the dispatch-description bullet and the
+        # VERIFY-word bullet. MIGRATED at CR-MDB-113 (§S2.6, §S4.3): the "crucible identity"
+        # sample (exactly one § Identity unit saying "reviewing a drafted spec before approval") is
+        # removed, not rewritten — §S2.6 rewrites § Identity's `report` lines; reviewed under AC1.
         rules = section_body(_read(GAP_REL), "Rules") or ""
         samples = (
             ("rule 23", numbered_rule_units(rules, 23), r"\bsplit before the pre-review\b"),
@@ -1125,8 +1113,6 @@ class PreReviewOrderingGuardTest(unittest.TestCase):
              r"\bname the cr id in every dispatch description\b.*\bexcept a spec pre-review\b"),
             ("verify word", units(_read(COMMON_REL)),
              r"\bmay run in the design phase in its spec pre-review mode\b"),
-            ("crucible identity", units(_section(CRUCIBLE_REL, "## Identity")),
-             r"\breviewing a drafted spec before approval\b"),
         )
         for name, candidates, phrase in samples:
             with self.subTest(sample=name):
@@ -1328,10 +1314,7 @@ GOOD_MODEL_B = """\
 | **RED / GREEN / VERIFY / FIX** (phase agents) | one phase of one cycle | execute and report |
 | **Spec pre-review** (a VERIFY agent) | one drafted spec | a `report` actor on the board, outside any cycle |
 """
-GOOD_PROCEDURE = """\
-## Crucible lifecycle — register FIRST, unregister LAST
-- Heartbeat ~every 2 min. A run-less `report` registration needs no heartbeat, and has no run to report.
-"""
+# MIGRATED at CR-MDB-113 (§S4.3): GOOD_PROCEDURE removed with PROCEDURE_RUN_LESS.
 GOOD_AGENTS = """\
 - **Agent ids:** free-form — TDD-role agents by convention `CR-MDB-NNN-<cycle>-<ROLE>`, the spec
   pre-review `CR-MDB-NNN-SPEC-REVIEW` (registered `report`), orchestrator ops `vidushi-mdb`.
@@ -1542,7 +1525,7 @@ class PreReviewRuleDetectorTest(unittest.TestCase):
             (GOOD_CRUCIBLE_IDENTITY, CRUCIBLE_IDENTITY, "with no cycle", "bound to the cycle"),
             (GOOD_CRUCIBLE_WHO, CRUCIBLE_WHO_RUNS, " and no ingest", ""),
             (GOOD_MODEL_B, MODEL_B_ROLE, "outside any cycle", "inside the verify cycle"),
-            (GOOD_PROCEDURE, PROCEDURE_RUN_LESS, "needs no heartbeat", "heartbeats"),
+            # MIGRATED at CR-MDB-113 (§S4.3): the PROCEDURE_RUN_LESS case is removed.
             (GOOD_AGENTS, AGENTS_ID_NOTE, "`CR-MDB-NNN-SPEC-REVIEW`", "`CR-MDB-NNN-REVIEW`"),
         )
         for text, rule, old, new in cases:
@@ -1552,20 +1535,8 @@ class PreReviewRuleDetectorTest(unittest.TestCase):
                 self.assertEqual(satisfying(text.replace(old, new), rule), [])
 
 
-GOOD_PROCEDURE_BOUNDARY = """\
-## Worktree boundary (NON-NEGOTIABLE)
-- **If spawned in a worktree, that worktree is your ONLY writable root.** A dispatch naming a CR runs
-  rooted in that CR's worktree.
-- **The spec pre-review is the exception.** A spec pre-review (`CR-<ACRONYM>-NNN-SPEC-REVIEW`) runs
-  read-only in the main tree \u2014 a rerun after re-scoping included, even when the CR's worktree
-  already exists. Its first check asserts `git rev-parse --show-toplevel` is the main tree, not a
-  `.worktrees/<cr>`; if it is not, STOP and report.
-"""
-OLD_PROCEDURE_BOUNDARY = """\
-## Worktree boundary (NON-NEGOTIABLE)
-- **If spawned in a worktree, that worktree is your ONLY writable root.** A dispatch naming a CR runs
-  rooted in that CR's worktree. Establish it FIRST: `git rev-parse --show-toplevel` from cwd.
-"""
+# MIGRATED at CR-MDB-113 (§S4.3): GOOD_PROCEDURE_BOUNDARY and OLD_PROCEDURE_BOUNDARY removed with the
+# Worktree boundary pins.
 GOOD_CONTRACT = """\
 A spec pre-review (`CR-<ACRONYM>-NNN-SPEC-REVIEW`) is the exception: it runs read-only in the main
 tree, even when the CR's worktree already exists.
@@ -1658,10 +1629,7 @@ class ReachDetectorTest(unittest.TestCase):
     today's wording does not, and a one-phrase mutation bites."""
 
     CASES = (
-        ("boundary", GOOD_PROCEDURE_BOUNDARY, OLD_PROCEDURE_BOUNDARY, PROCEDURE_CARVE_OUT,
-         ", even when the CR's worktree\n  already exists", ""),
-        ("toplevel", GOOD_PROCEDURE_BOUNDARY, OLD_PROCEDURE_BOUNDARY, PROCEDURE_PRE_REVIEW_TOPLEVEL,
-         "STOP and report", "carry on"),
+        # MIGRATED at CR-MDB-113 (§S4.3): the "boundary" and "toplevel" cases are removed.
         ("contract", GOOD_CONTRACT, OLD_CONTRACT, CONTRACT_CARVE_OUT, "read-only ", ""),
         ("row", GOOD_CONTRACT, OLD_CONTRACT, CONTRACT_EXTENSION_ROW,
          ", by its CR id or with a root entered", ""),

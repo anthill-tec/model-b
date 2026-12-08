@@ -168,8 +168,9 @@ Specific smells, each of which has shipped as a defect:
 - **Cost concentrated in test infrastructure rather than product behaviour.** A criterion needing a
   stamp file, mtime arithmetic, a two-channel proof and a drift guard is describing a design, not a
   requirement.
-- **Volume that trips unrelated repo-wide guards.** If satisfying a criterion adds enough code or
-  prose to break citation/count guards elsewhere, the size is itself the finding.
+- **A criterion whose proof is a test of text.** A criterion on docs, CHANGELOG, comments, specs,
+  citation text or workflow and config text is reviewed, never tested: the SUT of every test is
+  production code that runs. Mark it `(reviewed, not tested)`.
 
 **Field evidence (CR-CRU-101, 2026-09-04):** an orchestrator-authored `AC6` read *"the corroboration
 is REPAIRED, not deleted."* It passed every other dimension. It cost four cycles, five sub-agents and
@@ -289,15 +290,11 @@ Any path that could break one gets an AC.
     section header in shipped source claiming five, which the next reader would have trusted. A
     sibling miss in the same CR: the one interrupt exit dropped the warning the other exits carried.
 16. **Ask what YOUR edit breaks elsewhere — the inverse blast radius** — the analysis reflexively
-    checks whether the code drifted from the spec. It must also ask what this CR's own insertions
-    will drift. Before the branch cut, for every file the CR will touch: grep the test tree for
-    line-number citations INTO that file (citation guards, `path:line` pins, docstring references),
-    and count what the CR's added prose will do to any repo-wide citation/count guard. Then plan
-    the re-record ONCE, as a close-out step in the cycle plan — not as an escalation per cycle.
-    **Field evidence:** one analysis re-pinned five of seven drifted citations in the spec it was
-    validating, then never asked whether its own `src/store.ts` insertions would drift other files'
-    pins into `src/store.ts`. They did. Separately, three `PROSE_CITATIONS` head re-records arrived
-    as three mid-cycle approval round-trips, though the first one made the remaining two certain.
+    checks whether the code drifted from the spec. It must also ask what this CR's own changes will
+    break: for every production symbol the CR changes, find its other production callers and the
+    behaviour tests that exercise them, and plan their migration in the cycle plan. Never plan a
+    re-record of a text guard (citation counts, `path:line` pins, line budgets): such guards break the
+    SUT rule, and where a project still carries one, deleting it is the fix.
 17. **Decide the direct refactor here, not a workaround later** — choose the direct refactor over a
     workaround or a compatibility shim during the analysis. A spec change forced mid-cycle is a
     gap-analysis miss: log it as one, and file the new scope as a patch CR ordered after its

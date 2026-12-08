@@ -88,7 +88,7 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 - **A serialized-format version bump reconciles every legacy version-byte assertion in ONE RED pass**, before GREEN — change only the emitted/round-trip version assertions, keep every data-integrity one.
 
 ## Never author code — dispatch with an accurate brief
-- The orchestrator NEVER authors RED/GREEN/FIX edits — dispatch the stack's sub-agent regardless of how trivial. No size threshold.
+- The orchestrator NEVER authors RED/GREEN/FIX edits — dispatch the stack's sub-agent regardless of how trivial, except the orchestrator's own chores (§ Chores). No size threshold.
 - **After approval the FIRST action is the RED dispatch** — no orchestrator pre-flight build or clean; agents own build and test.
 - **The brief is the orchestrator's paramount duty** — it is the accuracy lever, and it never compromises the workflow rules or the CR spec. It guides and does not over-specify: no dictated mechanisms, test names or code.
 - **The brief names the spec and the cycle's scope, points to the rules that bind the phase, and states the phase's boundaries** (plus the measured baseline and agent id / role / cycle); the agent definition carries the how.
@@ -170,7 +170,7 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 - **A runner log a client writes with `--log` is not an envelope:** searching it for a failure stays allowed. `--log` keeps that runner log beside the run, and does not take the run's output off the console.
 
 ## Workflow gates
-- Never skip RED — even for chores/lint (RED = a real failing test; a compile failure IS a RED). A refactor or an extraction has a real RED — the test or harness change, and tests for the extracted code's consumption contract — captured and reported, unless the user granted a refactor cycle (§ Cycle discipline).
+- Never skip RED in a CR's cycles: RED binds every RED→GREEN cycle, and a chore has none (RED = a real failing test; a compile failure IS a RED). A refactor or an extraction has a real RED — the test or harness change, and tests for the extracted code's consumption contract — captured and reported, unless the user granted a refactor cycle (§ Cycle discipline).
 - Never merge without explicit approval — present VERIFY findings and WAIT.
 - **Never close or merge until the FULL pre-merge gate is green**, workspace-wide obligations included — a red outside your module is still yours.
 - **A test leak** — state one test leaves for another: an environment variable, a stub, a global — is fixed at its source, never in the tests it breaks.
@@ -186,9 +186,80 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 - CR/PRD/DN: CR = implementation contract (Context, Steps §S1.., Acceptance Criteria); PRD/DN = design rationale. No design narrative or process meta in a CR.
 - ACs are precise testable gates: exact field names/types/numbers, enum variants, signatures.
 - Conventional commits (`type(scope): desc`); no AI attribution.
-- CR-coupled doc edits ride the feature branch; standalone docs commit to `develop`.
+- A change to a CR's own spec, once its branch exists, is committed on that branch (or, in multi mode, as the lane's rules say) and reaches develop when the feature finishes.
+- Before its branch exists, a CR's spec is a develop chore. Docs for a CR not in flight, the PRD or a DN are develop chores.
+- A CR in flight on another lane keeps the lane rules: Mainline never edits it on develop.
 - **Never rewrite commits the board or VERIFY has already recorded** — a rewritten merge orphans the sha the board carries; let untidy history merge and fix the habit instead.
 - A project's `AGENTS.md` describes what the code does; CR numbers and shipped-when status belong on the board, never in its prose.
+
+## Chores
+
+**What a chore is.** A lightweight fix to what is not the system under test: test infrastructure, documentation, CI, build and infrastructure configuration, and repository scripts.
+
+- The system under test is what the project ships. It changes only through a CR, or a FIX cycle of the CR in flight. Build configuration or a dependency the shipped artefact carries is part of it.
+- When the boundary is unclear, the orchestrator asks the user.
+
+**How a chore is done.**
+
+- Committed directly on develop, never on any branch: no `chore/*` branch, no git flow branch, no merge step.
+- The commit's scope is `chore` (`test(chore): …`, `docs(chore): …`, `chore(…): …`), with no CR id, except a docs chore on a CR's own spec, which names that CR.
+- The affected tests run through the project's Crucible client.
+- develop is pushed; where the project's CI runs on a develop push, it is pushed once no CI run is in progress, and the run is watched.
+- **A red CI after a chore** is repaired at once: by a follow-up chore, or by a CR the user approves when the repair touches what the project ships. develop is never left red.
+- A chore has no plan, cycle, RED, GREEN, VERIFY, spec or `cr-close`, and it never enters the queue.
+
+**When and where a chore runs.**
+
+- In the main tree with develop checked out, never in a CR's worktree or on its feature branch. With a CR in flight, it runs between that CR's agent dispatches, never while an agent works in the tree.
+- With a CR's worktree entered, the orchestrator exits it (`modelb_worktree_exit`) before the chore and enters it again (`modelb_worktree_enter`, the same path) after the chore, never writing through the write escape hatch (`ALLOW_WRITE_OUTSIDE_WORKTREE`).
+- In multi mode, Mainline does the chore; a Track that needs one sends Mainline a request.
+
+**How a chore runs on the board.**
+
+- The orchestrator's own runs go under its own identity, bound to no cycle and carrying no release label: project-scoped, the client's no-cycle warning expected.
+- An agent registers `--role report` with no cycle, under the id `chore-<YYYYMMDD>-<slug>-<ROLE>`, where ROLE names the agent type. It runs every test through the client under that id and unregisters last.
+- The board links a chore's run only by its id and its time.
+
+**Who does which chore.**
+
+- **The orchestrator itself** does a few lines of a test helper, a doc fix, or a small change to non-shipped CI and infrastructure scripts. This is the one exception to § Never author code, which still binds every CR phase.
+- **A larger non-test chore** (a larger repository script, a CI or build rewrite) is put to the user, who decides: the orchestrator, a named agent under a chore brief, or a CR.
+- **The stack's red agent, under a chore brief,** refactors existing tests (tiers, fixtures, speed, de-flaking) in its refactor mode, and deletes the tests the user approved.
+- **A cull of tests** follows the prune's steps (below): the verify agent's read-only survey, the user's approval of the list, then the red agent deletes exactly that list, slice by slice. Before a test file is deleted or moved, every path-string reference to it (manifest entries, allowlists, structure checks) is found; a file left with no tests is deleted, never left as a tombstone.
+- The verify agent never edits, deletes or commits, in a chore as anywhere.
+- Agents that change files run one at a time.
+
+**The chore brief** names the agent's chore mode (the red agent's chore brief, the verify agent's survey mode) and gives it:
+
+- the identity block and the `--role report` registration;
+- an explicit file allowlist, holding nothing the project ships;
+- the tests to delete or move, when the user approved a list;
+- the invariants it carries: every passing test still passes, no assertion weakened, only approved tests deleted, the cardinal test rule and the test pyramid in full.
+
+**After the agent:**
+
+- the orchestrator re-runs the affected tiers, or the full regression for a large change, plus every check the project's CI runs on them (a tier verdict included);
+- it pushes develop as § How a chore is done says, and watches CI where it runs;
+- it cleans the chore's scratch and `test-reports/<agent>`;
+- there is no VERIFY, gate or `cr-close`, unless the user asks for a review of a large cull.
+
+**The prune.** This is how a project removes the guard tests it already carries, as a chore on develop and never on a `feature/` branch, by Crucible's steps, adopted unchanged:
+
+1. **Survey.** Read-only verify agents sweep the suite, sliced by tier and directory so each slice is read in full. Each guard test is classed:
+   - G1: list pins;
+   - G2: version, count or size pins;
+   - G3: source, AST or stylesheet-text checks;
+   - G4: prose or help pins;
+   - G5: repository or test-tree censuses;
+   - G6: exact-shape pins;
+   - T: wrong tier;
+   - B: duplicates.
+
+   Each gets a proposed disposition: DELETE, REWRITE (naming the feature-level test that replaces it) or MOVE (naming the tier). A survey says which files it read in full and which only by search; unread files get a second pass before anything is removed.
+2. **Approval.** The orchestrator consolidates the slices into one index, with counts by class and disposition and the borderline cases listed apart with each survey's lean. The user approves the list. Nothing outside it is removed; a later finding goes back to the user.
+3. **Removal.** The red agent applies exactly the approved list, slice by slice, as a cull of tests above. A REWRITE lands before the guard it replaces when that guard is the only coverage. A REWRITE that exposes a real defect is skipped, its guard stays, and the defect goes to the user as its own CR.
+
+A guard over code or data that still earns a place is loosened to presence or absence, never re-recorded.
 
 ## Close-out
 The CR's close-out order:
@@ -218,16 +289,17 @@ Every other orchestrator run stays unbound:
 - baselines;
 - the post-merge develop gate;
 - the release's own verification gate, which runs under `--release` (`git-workflow` § Releases);
-- the orchestrator's runs during a CR, which carry the release label.
+- the orchestrator's runs for a CR, which carry the release label.
 
 The rest of the close-out:
 
 - Steps 5 and 7 bracket the merge: before the merge, the spec's `**Status:**` flip; after it, `cr-close --commit <merge sha> --agent <id>`, which transitions the CR's tracking state to COMPLETED on the Crucible board and posts `cr-merged` (it takes the merge's sha, so it waits for the merge commit). Do NOT hand-edit anything else for it: the README is RELEASE-branch only (version + CI badges) per the project's rules, NEVER a per-CR delivery entry in develop, and NEVER a track's job (parallel tracks editing the shared README collide). Never a `## Close-out` section in the CR spec. Run the stack's `check-cr-close` gate where the stack ships one.
+- **A lapsed `**Status:**` flip**, found after the merge, is repaired by a chore on develop, checked against the board.
 - **After `cr-close`,** Mainline or Solo lists the category and reconciles each fact naming the
   closed CR (§ "Memory").
 - **Read the Crucible plan before the last cycle's `cycle-done`** (every earlier cycle done), **and before proposing a merge, `finish` or `cr-close`** (every cycle, VERIFY included, done).
 - **A release-fix CR** follows steps 2–4 and 7: it has no feature branch to sync or merge, and its `cr-close` takes its last commit on the release branch (`git-workflow` § Releases).
-- **The close-out's `**Status:**` flip is the LAST commit on the feature branch** — after the merge, touch zero docs for the shipped CR (`cr-close` is a board write, not a doc edit). Run a post-merge develop gate only when develop moved since the branch point (or several CRs land together); never re-run a gate after a docs-only sync.
+- **The close-out's `**Status:**` flip is the LAST commit on the feature branch** — after the merge, touch zero docs for the shipped CR, except a lapsed flip's repair (§ Chores) (`cr-close` is a board write, not a doc edit). Run a post-merge develop gate only when develop moved since the branch point (or several CRs land together); never re-run a gate after a docs-only sync.
 
 ## Investigation discipline
 - **Read the actual errors first.** For zero or wrong output, read the real errors (dead-letter queue, logs, per-record errors) and rule out trivial causes before instrumenting the machinery. Mainline challenges a track's complex root-cause hypothesis with "what error do the records actually throw?" before relaying it.

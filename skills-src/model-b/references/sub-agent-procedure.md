@@ -6,6 +6,7 @@
 - **If spawned in a worktree, that worktree is your ONLY writable root.** A dispatch naming a CR runs rooted in that CR's worktree. Establish it FIRST: `git rev-parse --show-toplevel` from cwd — it MUST equal `…/.worktrees/<cr>/`, not the main tree. (Not spawned in a worktree — e.g. a non-Model-B project? This section does not apply; write normally.)
 - **The main repo tree is READ-ONLY to you. You have NO permission to write anywhere outside your worktree** — not the repo root, not a parent, not a sibling worktree (a cross-worktree write corrupts another track's tree; a main-tree write leaks your CR onto develop).
 - **The spec pre-review is the exception.** A spec pre-review (`CR-<ACRONYM>-NNN-SPEC-REVIEW`) runs read-only in the main tree, not in the CR's worktree — a rerun after re-scoping included, even when the CR's worktree already exists. Its first check asserts `git rev-parse --show-toplevel` is the main tree, not a `.worktrees/<cr>/`; if it is not, STOP and report. It writes nothing in either tree.
+- **A chore is the other exception.** A chore agent works in the main tree on `develop`, with no branch and no worktree. Its first check asserts both — `git rev-parse --show-toplevel` is the main tree and the branch is `develop` — and if either fails, it STOPs and reports.
 - **Absolute paths are the usual leak — cwd discipline does NOT protect an absolute path.** Before EVERY write, confirm the target's absolute path resolves UNDER your worktree root; re-derive it from `git rev-parse --show-toplevel`, never from a remembered/guessed main-tree path. A typo (`.claire/`, wrong `<cr>`) or a stale absolute path is a cross-boundary write. `pwd` before any write; if a computed target falls outside your root, STOP.
 - **NEVER "recover" a leak by copying files between trees** (`cp` / disk-copy / cross-root `git checkout` gymnastics) — that is itself a forbidden cross-boundary operation. If you wrote, or were about to write, outside your root: STOP and report to the orchestrator. Do not self-repair across trees.
 - **This is HARD-ENFORCED while the orchestrator has entered the worktree** (`modelb_worktree_enter`): the `block-write-outside-worktree` hook blocks file-tool writes outside your worktree, for the orchestrator and for every agent it dispatches. It governs file-tool writes, not writes a shell command makes — the boundary still binds a shell command's writes, and only your discipline holds them. Also holding: your agent definition's `tools` allowlist, always; the hook runs when the project is trusted — a worktree inside the repo inherits the project's trust. If you hit that block, your path was wrong — fix it to stay inside the worktree; do NOT try to bypass it (no sandbox override, no shell workaround). The `ALLOW_WRITE_OUTSIDE_WORKTREE=1` escape hatch is for ORCHESTRATORS only — never a sub-agent.
@@ -18,7 +19,7 @@
 ## Crucible lifecycle — register FIRST, unregister LAST
 - Register immediately on startup (before reading/running anything) with the `agentId` + `projectKey` from your prompt, bound to your cycle (`--cycle <cycleId>`) when your role is a TDD role. You register before you run anything, and unregister when done.
 - A client's implicit registration on a first heartbeat is a client fallback, not a workflow path: never rely on it in place of your own registration.
-- Liveness comes through your run ingests: every run you ingest keeps you live, and there is no ping loop. Unregister as your LAST action. Skipping either leaves a ghost agent. A run-less `report` registration (the spec pre-review) needs no heartbeat, and has no run to report; it still unregisters last.
+- Liveness comes through your run ingests: every run you ingest keeps you live, and there is no ping loop. Unregister as your LAST action. Skipping either leaves a ghost agent. A run-less `report` registration (the spec pre-review) needs no heartbeat, and has no run to report; it still unregisters last. The chore agent registers `report` too, with no cycle, and ingests its runs as any agent does.
 - Run tests + ingest through your stack's crucible script / `crucible-*` skill — never hand-roll raw `cargo`/`mvn`/`curl`.
 
 ## Test runs go through the client (NON-NEGOTIABLE)
@@ -45,7 +46,7 @@
 4. Only now write production code.
 5. Run → GREEN. Ingest.
 6. STOP — do NOT run the full suite (that's the orchestrator's regression gate).
-- **Refactor (inverted TDD):** refactor → tests go RED → ingest → update tests → GREEN → ingest — except in the red agent's refactor mode, inside a refactor cycle the user granted, where every passing test still passes. Multiple cycles is normal; same ingest discipline.
+- **Refactor (inverted TDD):** refactor → tests go RED → ingest → update tests → GREEN → ingest — except in the red agent's refactor mode, inside a refactor cycle the user granted or in a chore, where every passing test still passes. Multiple cycles is normal; same ingest discipline.
 
 ## Long runs
 - A run longer than a minute or two gets a tool timeout longer than the run — a timeout that kills a run mid-flight loses its ingest.
@@ -62,6 +63,7 @@
 - ONE class/module/file at a time; test after each; GREEN before moving on.
 - Never big-bang across layers; never "migrate many, fix tests later"; never advance while tests fail.
 - Test only YOUR dispatched SUT — don't author beyond your scope. Full-suite + coverage is orchestrator-owned.
+- A chore brief replaces the cycle. The agent registers `--role report` and commits on `develop`, as its definition's chore mode says.
 
 ## Code quality
 - Remove ALL unused imports; import instead of fully-qualified inline names; rename an unused lambda/closure parameter to `_`.
