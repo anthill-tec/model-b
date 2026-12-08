@@ -58,12 +58,13 @@ from tests._helpers import (
 from tests.pi_capability_sandbox import with_agent_dir
 from tests.test_installer_assets import HOOK_SCRIPT_NAMES
 
-#: What a solo ``--stacks python`` init emits (CR-MDB-062 §S7): the two always-on hooks and the
-#: python runner hook.
+#: What a solo ``--stacks python`` init emits (CR-MDB-062 §S7): the two always-on hooks, the
+#: python runner hook and (MIGRATED at CR-MDB-100 §S2.1) the git flow hook.
 PYTHON_SOLO_HOOKS = (
     "ambient-board-status",
     "post-regression-disk-reminder",
     "block-direct-python-test",
+    "block-raw-git-flow",
 )
 
 REINSTALL = "modelb-axi --reinstall"
@@ -132,6 +133,19 @@ class InitRefusesOnUnusableHookScriptTest(_InitCase):
         message = self.assert_refused(result, axi, self.target)
         self.assertIn("block-direct-python-test", message,
                       f"§S7: the message names the missing script; {message!r}")
+
+    def test_missing_git_flow_hook_script_refuses_naming_it(self):
+        # CR-MDB-100 §S2.3: the check takes the git flow hook's script like the others.
+        self.install()
+        script = self.store / "block-raw-git-flow"
+        self.assertTrue(script.is_file(), f"fixture: the store holds {script}")
+        script.unlink()
+        result, axi = self.init()
+        message = self.assert_refused(result, axi, self.target)
+        self.assertIn("block-raw-git-flow", message,
+                      f"§S2.3: the message names the missing script; {message!r}")
+        self.assertNotIn("block-direct-python-test", message,
+                         f"a usable script is not named; {message!r}")
 
     def test_non_executable_emitted_script_mode_0644_refuses_naming_it(self):
         self.install()
@@ -470,7 +484,8 @@ class InstallFixturesDeployHookScriptsTest(unittest.TestCase):
             "test_claude_era_retirement.pi_install_toml": lambda: _retirement.pi_install_toml(home),
         }
 
-    def test_every_fixture_store_holds_all_eight_scripts_executable(self):
+    def test_every_fixture_store_holds_all_nine_scripts_executable(self):
+        # MIGRATED at CR-MDB-100 §S2.3: block-raw-git-flow joins (eight to nine).
         names = sorted(self._fixtures(Path("/nonexistent")))
         for name in names:
             with self.subTest(fixture=name):
@@ -484,7 +499,7 @@ class InstallFixturesDeployHookScriptsTest(unittest.TestCase):
                 else:
                     found = sorted(p.name for p in store.iterdir()) if store.is_dir() else []
                 self.assertEqual(found, sorted(HOOK_SCRIPT_NAMES),
-                                 f"§S8: {name}'s store {store} holds all eight scripts")
+                                 f"§S8: {name}'s store {store} holds all nine scripts")
                 for script in found:
                     path = store / script
                     self.assertTrue(path.is_file() and os.access(path, os.X_OK),

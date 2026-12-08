@@ -364,15 +364,18 @@ def deploy_hook_scripts(store) -> Path:
     return store
 
 
-def run_hook(name: str, payload, *, cwd=None, timeout: int = 10) -> subprocess.CompletedProcess:
+def run_hook(name: str, payload, *, cwd=None, timeout: int = 10,
+             env=None) -> subprocess.CompletedProcess:
     """Run the REAL hook script ``hooks-src/scripts/<name>`` on the test's own interpreter with
     ``payload`` on stdin: a mapping or a list is sent as JSON, a ``str`` as written (so a test can
     send an unreadable payload). ``cwd`` is the script PROCESS's working directory, distinct from
-    the payload's ``cwd`` field — a test pins it to prove a hook never falls back to its own."""
+    the payload's ``cwd`` field — a test pins it to prove a hook never falls back to its own.
+    ``env``, when given, is the script's whole environment (a :func:`tool_env`, say); otherwise
+    it inherits the test process's."""
     data = payload if isinstance(payload, str) else json.dumps(payload)
     return subprocess.run(
         [sys.executable, str(HOOK_SCRIPTS_DIR / name)], input=data, capture_output=True,
-        text=True, timeout=timeout, cwd=cwd,
+        text=True, timeout=timeout, cwd=cwd, env=env,
     )
 
 
@@ -572,6 +575,28 @@ def git_repo(root, files=None, *, branch: str = "main", message: str = "fixture"
         write_files(root, files)
         git_commit_all(root, message)
     return root
+
+#: git flow's default prefixes, as ``git flow init -d`` writes them (CR-MDB-100 §S1.4).
+GIT_FLOW_DEFAULT_PREFIXES = {
+    "feature": "feature/", "bugfix": "bugfix/", "release": "release/",
+    "hotfix": "hotfix/", "support": "support/",
+}
+
+
+def init_git_flow(repo, *, master: str | None = "master", develop: str = "develop",
+                  prefixes=None) -> Path:
+    """Initialise git flow in the fixture repository ``repo`` the way ``git flow init`` leaves
+    it, by ``git config`` alone so no git-flow is needed (CR-MDB-100 §S7.1): ``gitflow.branch.
+    master`` (left unset when ``master`` is ``None``), ``gitflow.branch.develop``, each
+    ``gitflow.prefix.<kind>`` of ``prefixes`` (default :data:`GIT_FLOW_DEFAULT_PREFIXES`) and an
+    empty ``gitflow.prefix.versiontag``. Returns ``repo``."""
+    if master is not None:
+        repo_git(repo, "config", "gitflow.branch.master", master)
+    repo_git(repo, "config", "gitflow.branch.develop", develop)
+    for kind, prefix in (GIT_FLOW_DEFAULT_PREFIXES if prefixes is None else prefixes).items():
+        repo_git(repo, "config", f"gitflow.prefix.{kind}", prefix)
+    repo_git(repo, "config", "gitflow.prefix.versiontag", "")
+    return Path(repo)
 
 # ------------------------------------------------------------------ interpreter fixture ----
 

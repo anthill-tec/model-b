@@ -143,6 +143,7 @@ ROLES = ("red", "green", "verify", "fix")
 # tests/test_hook_retirement.py's job, not this deploy-shape pin's.
 # MIGRATED (CR-MDB-062 §S2/§S8): the python and bun runner hooks join --
 # eight scripts.
+# MIGRATED (CR-MDB-100 §S2.3): the git flow hook joins -- nine scripts.
 HOOKS_SRC_DIR = REPO_ROOT / "hooks-src"
 HOOKS_SRC_SCRIPTS_DIR = HOOKS_SRC_DIR / "scripts"
 HOOK_SCRIPT_NAMES = (
@@ -152,6 +153,7 @@ HOOK_SCRIPT_NAMES = (
     "block-direct-cargo-test",
     "block-direct-mvn-test",
     "block-direct-python-test",
+    "block-raw-git-flow",
     "block-write-outside-worktree",
     "post-regression-disk-reminder",
 )
@@ -1375,7 +1377,8 @@ class HookScriptsDeployEndToEndTest(unittest.TestCase):
         shutil.rmtree(self._tmp_bin, ignore_errors=True)
         shutil.rmtree(self._tmp_target_root, ignore_errors=True)
 
-    def test_end_to_end_install_deploys_eight_hook_scripts_with_manifest_entries(self):
+    def test_end_to_end_install_deploys_nine_hook_scripts_with_manifest_entries(self):
+        # MIGRATED at CR-MDB-100 §S2.3: block-raw-git-flow joins (eight to nine).
         result = _run_module(
             "--yes", "--harnesses", "pi",
             "--modelb-home", self._tmp_home,

@@ -810,6 +810,26 @@ class HooksSeamSoloRustEmissionTest(unittest.TestCase):
                 f"CR-MDB-062 §S7: `--stacks rust` must not emit {command!r}",
             )
 
+    def test_hooks_instances_holds_exactly_the_solo_rust_files(self):
+        # CR-MDB-100 §S2.1: the git flow hook joins every project's instances.
+        instances_dir = self._target / "hooks" / "instances"
+        self.assertEqual(
+            sorted(p.name for p in instances_dir.iterdir()) if instances_dir.is_dir() else None,
+            ["ambient-board-status.toml", "block-direct-cargo-test.toml",
+             "block-raw-git-flow.toml", "post-regression-disk-reminder.toml"],
+            f"init exit={self._result.returncode} stderr={self._result.stderr!r}",
+        )
+
+    def test_git_flow_hook_instance_emitted_and_wired_for_solo_rust(self):
+        path = self._instance_path("block-raw-git-flow")
+        self.assertTrue(path.is_file(), f"CR-MDB-100 §S2.1: expected {path}")
+        with open(path, "rb") as fh:
+            self.assertEqual(tomllib.load(fh), _GIT_FLOW_ROW)
+        self.assertTrue(
+            (self._target / ".pi" / "extensions" / "block-raw-git-flow.ts").is_file(),
+            "CR-MDB-100 §S2: the instance is compiled for pi like every other",
+        )
+
 
 class HooksSeamMultiPythonEmissionTest(unittest.TestCase):
     """§S5 AC (CR-MDB-015) -- a `--mode multi:2 --stacks python` init emits
@@ -927,6 +947,27 @@ class HooksSeamMultiPythonEmissionTest(unittest.TestCase):
             "CR-MDB-062 §S7: `--stacks python` must not emit the bun runner hook",
         )
 
+    def test_hooks_instances_holds_exactly_the_multi_python_files(self):
+        # CR-MDB-100 §S2.1: the git flow hook joins every project's instances.
+        instances_dir = self._target / "hooks" / "instances"
+        self.assertEqual(
+            sorted(p.name for p in instances_dir.iterdir()) if instances_dir.is_dir() else None,
+            ["ambient-board-status.toml", "block-cr-completed-without-spec-update.toml",
+             "block-direct-python-test.toml", "block-raw-git-flow.toml",
+             "block-write-outside-worktree.toml", "post-regression-disk-reminder.toml"],
+            f"init exit={self._result.returncode} stderr={self._result.stderr!r}",
+        )
+
+    def test_git_flow_hook_instance_emitted_and_wired_for_multi_python(self):
+        path = self._instance_path("block-raw-git-flow")
+        self.assertTrue(path.is_file(), f"CR-MDB-100 §S2.1: expected {path}")
+        with open(path, "rb") as fh:
+            self.assertEqual(tomllib.load(fh), _GIT_FLOW_ROW)
+        self.assertTrue(
+            (self._target / ".pi" / "extensions" / "block-raw-git-flow.ts").is_file(),
+            "CR-MDB-100 §S2: the instance is compiled for pi like every other",
+        )
+
 
 class PiWorktreeCarryAndClosedGuardsTest(unittest.TestCase):
     """§S6 AC (CR-MDB-030) -- the scaffold's `.gitignore` stops ignoring
@@ -940,10 +981,12 @@ class PiWorktreeCarryAndClosedGuardsTest(unittest.TestCase):
     RUN CONTEXT -- one `--mode multi:2 --stacks rust,java,python,bun` init
     fixture for a pi install (flipped from claude-code,pi by CR-MDB-031 §S1),
     shared by every test method below: multi mode + rust + java + python +
-    bun together select ALL SIX block-* instances (see
+    bun together select ALL SEVEN block-* instances (see
     HooksSeamSoloRustEmissionTest's derived selection table; MIGRATED at
     CR-MDB-062 C4 RED, §S7/§S8: python and bun added to the stacks, the
-    python and bun runner hooks to the `closed` list), and `pi` in
+    python and bun runner hooks to the `closed` list; MIGRATED at
+    CR-MDB-100 §S2: `block-raw-git-flow`, emitted for every stack and mode,
+    joins the `closed` list), and `pi` in
     the installed harness roster makes the §S4 compiler
     (`hooks.compile_wiring` -> `_emit_pi`) emit one `.pi/extensions/
     <command>.ts` per instance.
@@ -1007,6 +1050,7 @@ class PiWorktreeCarryAndClosedGuardsTest(unittest.TestCase):
             "block-direct-mvn-test",
             "block-direct-python-test",
             "block-direct-bun-test",
+            "block-raw-git-flow",
             "block-write-outside-worktree",
             "block-cr-completed-without-spec-update",
         ):
@@ -1262,12 +1306,15 @@ class HookInstancesRunnerRowsTest(unittest.TestCase):
                     f"§S7: no runner row for {stacks}; got {sorted(rows)}",
                 )
 
-    def test_every_stack_in_multi_mode_emits_exactly_the_eight_rows(self):
+    def test_every_stack_in_multi_mode_emits_exactly_the_nine_rows(self):
+        # MIGRATED at CR-MDB-100 §S2: the git flow hook's row joins the eight.
         rows = self._rows(["arduino", "bun", "python", "quarkus", "rust", "java"], "multi:2")
         self.assertEqual(
             sorted(rows),
-            sorted([*_UNCHANGED_HOOK_ROWS, "block-direct-python-test", "block-direct-bun-test"]),
-            "§S7: the six rows of today plus the two runner rows, nothing else",
+            sorted([*_UNCHANGED_HOOK_ROWS, "block-direct-python-test", "block-direct-bun-test",
+                    "block-raw-git-flow"]),
+            "§S7: the six rows of today plus the two runner rows and the git flow row, "
+            "nothing else",
         )
 
     def test_the_other_rows_are_unchanged(self):
@@ -1285,6 +1332,54 @@ class HookInstancesRunnerRowsTest(unittest.TestCase):
         for command in ("block-direct-python-test", "block-direct-bun-test"):
             self.assertIn(command, comment,
                           f"§S7: the table comment above _hook_instances lists {command}")
+
+
+#: CR-MDB-100 §S2.1 -- the git flow hook's one instance, for every stack and both modes.
+_GIT_FLOW_ROW = {
+    "event": "pre-tool-use", "matcher": "bash", "command": "block-raw-git-flow",
+    "tier": "core", "fail_direction": "closed",
+}
+
+
+class HookInstancesGitFlowRowTest(unittest.TestCase):
+    """CR-MDB-100 §S2.1 -- ``scaffold._hook_instances`` emits the ``block-raw-git-flow``
+    instance exactly once for every stack and both modes, after the stack guards and before
+    the multi-mode guards."""
+
+    def _commands(self, stacks, mode) -> list[str]:
+        from modelb_axi import scaffold
+
+        return [i["command"] for i in scaffold._hook_instances(list(stacks), mode)]
+
+    def test_every_stack_and_both_modes_emit_the_git_flow_row_exactly_once(self):
+        from modelb_axi import scaffold
+
+        for stacks in (["arduino"], ["bun"], ["java"], ["python"], ["quarkus"], ["rust"],
+                       ["arduino", "bun", "python", "quarkus", "rust", "java"]):
+            for mode in ("solo", "multi:2"):
+                with self.subTest(stacks=stacks, mode=mode):
+                    rows = [i for i in scaffold._hook_instances(list(stacks), mode)
+                            if i["command"] == "block-raw-git-flow"]
+                    self.assertEqual(rows, [_GIT_FLOW_ROW],
+                                     f"§S2.1: one git flow row for {stacks} in {mode}")
+
+    def test_the_git_flow_row_follows_the_stack_guards_and_precedes_the_multi_guards(self):
+        self.assertEqual(
+            self._commands(["arduino", "bun", "python", "quarkus", "rust", "java"], "multi:2"),
+            ["ambient-board-status", "post-regression-disk-reminder",
+             "block-direct-cargo-test", "block-direct-mvn-test",
+             "block-direct-python-test", "block-direct-bun-test",
+             "block-raw-git-flow",
+             "block-write-outside-worktree", "block-cr-completed-without-spec-update"],
+            "§S2.1: after the stack guards, before the multi-mode guards",
+        )
+
+    def test_a_stack_with_no_guard_in_solo_mode_emits_the_git_flow_row_after_the_always_rows(self):
+        self.assertEqual(
+            self._commands(["arduino"], "solo"),
+            ["ambient-board-status", "post-regression-disk-reminder", "block-raw-git-flow"],
+            "§S2.1: a solo arduino project gets the git flow row and no other guard",
+        )
 
 
 class MonorepoEmissionTest(unittest.TestCase):
