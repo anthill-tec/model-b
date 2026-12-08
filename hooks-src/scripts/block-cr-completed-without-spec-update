@@ -102,7 +102,7 @@ def main() -> int:
             f"⛔ BLOCKED: the commit message says COMPLETED for CR(s) [{crs}] "
             "but the staged diff does not include the CR spec file(s) under "
             "docs/changes/. The close-out's `**Status:**` flip (the model-b "
-            "skill's orchestration-common.md § Close-out, step 6) is a "
+            "skill's orchestration-common.md § Close-out, step 5) is a "
             "docs-only commit on the feature branch before the merge: flip the "
             "spec's `**Status:**` field to COMPLETED, `git add` the spec, then "
             "retry. To bypass (rare — a docs-only commit that does not close "
