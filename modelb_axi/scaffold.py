@@ -2432,10 +2432,15 @@ _RELEASE_PAT = "RELEASE_PAT"
 _FIRST_PUBLISH_TOKENS = frozenset({"NPM_TOKEN", "CARGO_REGISTRY_TOKEN"})
 _SECRET_REF = re.compile(r"secrets\.([A-Z][A-Z0-9_]*)")
 _SECRETS_SCOPE = "organisation and environment secrets are not read"
-#: The three GitHub origin forms, each with or without ``.git``: the one origin-URL parser.
+#: The three origin forms, each with an optional user and port, ending in ``.git``, ``/`` or
+#: neither: ``https://github.com/o/r``, the scp-like ``[user@]host:o/r`` and
+#: ``ssh://[user@]host[:port]/o/r``; the one origin-URL parser. An SSH host never starts with
+#: ``-``, so it never reaches ``ssh`` as an option (CR-MDB-104 §S3.1).
 _GITHUB_ORIGIN = re.compile(
-    r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
-    r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?")
+    r"(?:https://github\.com/"
+    r"|ssh://(?:[^@/:\s]+@)?(?P<ssh_host>(?!-)[A-Za-z0-9._-]+)(?::[0-9]+)?/"
+    r"|(?:[^@/:\s]+@)?(?P<scp_host>(?!-)[A-Za-z0-9._-]+):)"
+    r"(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+?)(?:\.git)?/?")
 _UNRELEASED = re.compile(r"^##[ \t]*\[Unreleased\]", re.M)
 _SUBPROCESS_TIMEOUT = 60
 
@@ -2453,16 +2458,51 @@ def _no_env_refusal(root: Path, verb: str) -> str:
     return f"no .env in {root}; `modelb-axi {verb}` reads the project's .env: {where}"
 
 
-def _github_repository(url: str) -> tuple[str, str] | None:
-    """``(owner, repository)`` of a GitHub origin URL in one of the three forms
-    (``https://github.com/o/r``, ``git@github.com:o/r``, ``ssh://git@github.com/o/r``, each with
-    or without ``.git``); None for any other URL (CR-MDB-071 §S5)."""
+def _ssh_hostname(host: str) -> tuple[str | None, str]:
+    """``(hostname or None, why not)``: the ``hostname`` line ``ssh -G -- <host>`` prints on
+    stdout, run with its stdin closed (CR-MDB-104 §S3.2-3)."""
+    try:
+        result = subprocess.run(
+            ["ssh", "-G", "--", host], capture_output=True, text=True,
+            timeout=_SUBPROCESS_TIMEOUT, stdin=subprocess.DEVNULL)
+    except FileNotFoundError:
+        return None, f"the origin's SSH host {host} cannot be resolved: ssh is not on PATH"
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return None, f"`ssh -G -- {host}` failed ({exc})"
+    if result.returncode != 0:
+        return None, f"`ssh -G -- {host}` exited {result.returncode}"
+    for line in result.stdout.splitlines():
+        key, _, value = line.strip().partition(" ")
+        if key.lower() == "hostname" and value.strip():
+            return value.strip(), ""
+    return None, f"`ssh -G -- {host}` printed no hostname"
+
+
+def _github_repository(url: str) -> tuple[tuple[str, str] | None, str]:
+    """``((owner, repository) or None, why not)`` of an origin URL in one of the three forms
+    (``https://github.com/o/r``, scp-like ``[user@]host:o/r``, ``ssh://[user@]host[:port]/o/r``,
+    each ending in ``.git``, ``/`` or neither) (CR-MDB-071 §S5). An SSH host other than
+    ``github.com`` is GitHub's when ``ssh -G`` resolves it to ``github.com``, compared
+    case-insensitively (CR-MDB-104 §S3); any other URL is not GitHub's."""
     match = _GITHUB_ORIGIN.fullmatch(url.strip())
-    return (match.group(1), match.group(2)) if match else None
+    if match is None:
+        return None, "the origin remote is not on github.com; GitHub not read"
+    repository = (match.group("owner"), match.group("repo"))
+    host = match.group("ssh_host") or match.group("scp_host")
+    if host is None or host == "github.com":
+        return repository, ""
+    hostname, why = _ssh_hostname(host)
+    if hostname is None:
+        return None, f"{why}; GitHub not read"
+    if hostname.lower() != "github.com":
+        return None, (f"the origin's SSH host {host} resolves to {hostname}, not github.com; "
+                      "GitHub not read")
+    return repository, ""
 
 
 def _origin_repository(root: Path) -> tuple[tuple[str, str] | None, str]:
-    """``(repository or None, why not)`` from ``git remote get-url origin`` in ``root``."""
+    """``(repository or None, why not)`` from ``git remote get-url origin`` in ``root``; an SSH
+    host alias is resolved through ``ssh -G`` (CR-MDB-104 §S3)."""
     try:
         result = subprocess.run(
             ["git", "remote", "get-url", "origin"], cwd=str(root), capture_output=True,
@@ -2471,10 +2511,7 @@ def _origin_repository(root: Path) -> tuple[tuple[str, str] | None, str]:
         return None, f"`git remote get-url origin` failed ({exc}); GitHub not read"
     if result.returncode != 0:
         return None, "no origin remote; GitHub not read"
-    repository = _github_repository(result.stdout)
-    if repository is None:
-        return None, "the origin remote is not on github.com; GitHub not read"
-    return repository, ""
+    return _github_repository(result.stdout)
 
 
 def _json_documents(text: str) -> list:
