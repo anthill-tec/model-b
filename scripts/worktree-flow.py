@@ -696,7 +696,8 @@ def cmd_finish(args):
             sys.exit(f"[worktree-flow] ERROR: `git merge --no-ff {branch}` failed (exit "
                      f"{mg.returncode}) — merge ABORTED, {develop} left clean, worktree and "
                      f"branch untouched (nothing lost). This is unexpected after the catch-up merge; "
-                     f"inspect {wt_dir} and merge manually if needed.")
+                     f"inspect {wt_dir}, resolve the cause there, then run `worktree-flow.py "
+                     f"finish --cr {args.cr}` again — never a hand merge on {develop}.")
 
         r = _git(["worktree", "remove", wt_dir], main_wt)
         if r.returncode != 0:

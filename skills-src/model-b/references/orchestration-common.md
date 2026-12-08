@@ -136,7 +136,7 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 Worktrees apply when `ORCHESTRATION_MODE` in the project's `.env` is `multi:<N>`. A solo orchestrator (`solo`) works in the main tree, on the feature branch `git flow feature start` creates, and finishes it with `git flow feature finish` (`git-workflow` § The git flow commands); the worktree bullets below do not apply to it.
 
 ### In every mode
-- **Crucible owns what used to live in the DB** (queue membership, release, wave, seq, dependencies, readiness) — CR-MDB-028.
+- **Crucible owns what used to live in the DB** (queue membership, release, wave, seq, dependencies, readiness) — CR-MDB-028. In multi-track, **`worktree-flow` owns what it derives from git** (worktrees, ahead/behind, phase, merge).
 - Readiness is `~/.crucible/clients/python-crucible.py next`'s answer (`NEXT` / `HOLD` / `DRAINED`) — never a local board, never a schedule md.
 - A feature branch starts from LOCAL `develop` HEAD.
 - **Never switch branches in a shared working tree while an agent runs in it**; file other CRs' docs before the dispatch or after the agent returns.
@@ -147,7 +147,6 @@ Worktrees apply when `ORCHESTRATION_MODE` in the project's `.env` is `multi:<N>`
 - Resync a stale branch by merging `develop` INTO it (not a long re-conflicting rebase): a CR's worktree branch with `worktree-flow.py sync --cr <cr>`; a main-tree feature branch (solo), with no worktree, by merging develop into the feature branch while on it, until behind=0 — `sync` needs `.worktrees/<cr>`.
 
 ### Multi-track only (`multi:<N>`): the worktree
-- **`worktree-flow` owns what it derives from git** (worktrees, ahead/behind, phase, merge). **Crucible owns what used to live in the DB** (queue membership, release, wave, seq, dependencies, readiness), in every mode — CR-MDB-028.
 - Each parallel CR gets its own working folder via the worktree tool; the merge is a serialized critical section.
 - Read pre-merge state from `worktree-flow status` / `finish --dry-run`, not raw git.
 - Once your worktree exists, the MAIN tree is HANDS-OFF — all CR-coupled edits land in the worktree.
