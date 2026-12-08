@@ -1,6 +1,9 @@
 # CR-MDB-087 — The Java material is general to every Java project
 
-**Status:** PENDING. Filed 2026-10-28 as a seed; specified 2026-12-09 from the gap analysis, with the user's rulings
+**Status:** COMPLETED (plan 279, cycles 381–385; VERIFY 384 found F1–F9, all fixed by the user's ruling in FIX
+cycle 385; editable-install run 5102 tests, 0 failed, 1 skip; pre-merge gate 5102 tests, 13,866 results, 0 failed,
+1 pending; empty `HOME` 5102 tests, 13 skips, the home left empty; clean runner 5039 tests, 0 failed, 28 skips;
+coverage 7115/7697, 92.4%, unchanged; merge approved by the user 2026-12-09). Filed 2026-10-28 as a seed; specified 2026-12-09 from the gap analysis, with the user's rulings
 R1–R5. Pre-review: ran — 8 points, and the gap analysis needed the user's rulings. Its P1–P9 are folded
 (2026-12-09); P4, a conflict with DN §D25, is ruling R5.
 **Type:** refactor (stack skill content, stack file, generated definitions, the generality guard)
