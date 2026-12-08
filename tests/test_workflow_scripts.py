@@ -27,6 +27,10 @@ Class map:
   ``CratesMavenStampTest``, ``CratesMavenCheckTest``, ``CratesMavenRefusalsTest``,
   ``ReadSubcommandTest`` and ``StampVersionTargetSurfacesTest`` — the ``crates`` and
   ``maven-central`` version sources under ``stamp``, ``check`` and the new ``read``.
+- CR-MDB-084 §S5: ``ArduinoVersionSourceTest``, ``ArduinoStampTest``, ``ArduinoCheckTest``,
+  ``ArduinoSourceRefusalsTest`` and ``ArduinoMalformedTargetTest`` — the ``arduino:<file>:<MACRO>``
+  version source: its one ``#define <MACRO> "X..."`` line read (leading blanks, blanks after ``#``,
+  a trailing comment, CRLF), checked, never stamped, and each refusal.
 - ``WorkflowScriptsSourceTest`` — both: Python 3.12 syntax, stdlib imports, and docstrings saying
   the script is rendered into a project by ``modelb-axi`` and is not part of the ``modelb_axi``
   package.
@@ -619,8 +623,11 @@ class WorkflowScriptsSourceTest(unittest.TestCase):
 # ``read`` prints each version or exits 1; one stderr line per refusal; nothing written. No tree
 # holds a ``Cargo.lock``.
 
-#: §S1/§S2 — the four targets with a version source, as ``stamp_version.py`` takes them.
-VERSION_SOURCE_FORMS = ("pypi:<dir>", "npm:<dir>", "crates:<dir>", "maven-central:<dir>")
+#: §S1/§S2 — the targets with a version source, as ``stamp_version.py`` takes them.
+# MIGRATED at CR-MDB-084 (§S5.2): the arduino form joins (was: the four pypi, npm, crates and
+# maven-central forms).
+VERSION_SOURCE_FORMS = ("pypi:<dir>", "npm:<dir>", "crates:<dir>", "maven-central:<dir>",
+                        "arduino:<file>:<MACRO>")
 
 # ------------------------------------------------------------------ fixtures ----
 
@@ -1028,6 +1035,273 @@ class StampVersionTargetSurfacesTest(_TreeCase):
                        "[workspace.package]", "<parent>"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, doc)
+
+
+# ================================================================== CR-MDB-084 ====
+# The ``arduino:<file>:<MACRO>`` version source (CR-MDB-084 §S5): the one line of ``<file>``
+# matching ``#define <MACRO> "X..."`` (optional leading blanks, optional blanks after ``#``, one or
+# more blanks between the parts, any run of trailing ``/* ... */`` comments optionally ending in one
+# ``//`` comment, LF or CRLF, a leading UTF-8 byte-order mark ignored); read, checked, never stamped; each refusal one stderr line naming the file, exit 1, nothing
+# written; a malformed target refused by the existing ``target ... is not <forms>`` line.
+
+#: §S5 — a firmware header, relative to the repository root, and the target naming its macro.
+ARDUINO_HEADER = "fw/src/Version.h"
+ARDUINO_TARGET = f"arduino:{ARDUINO_HEADER}:FW_VERSION"
+#: §S5.1 — the plain define line of version 1.2.3.
+FW_DEFINE = '#define FW_VERSION "1.2.3"'
+
+
+def version_header(define_line: str = FW_DEFINE) -> str:
+    """A firmware header holding ``define_line`` among decoys no ``FW_VERSION`` source may match:
+    the include guard ``FW_VERSION_H``, the longer macro ``FW_VERSION_MAJOR`` and two other quoted
+    versions."""
+    return ("#ifndef FW_VERSION_H\n"
+            "#define FW_VERSION_H\n"
+            "\n"
+            "#define FW_VERSION_MAJOR 1\n"
+            '#define FW_NAME "fan-controller 9.9.9"\n'
+            f"{define_line}\n"
+            '#define BOARD_VERSION "9.9.9"\n'
+            "\n"
+            "#endif\n")
+
+
+#: §S5.1 — every accepted shape of the one define line, each of version 1.2.3.
+ACCEPTED_DEFINES = (
+    FW_DEFINE,
+    '   #define FW_VERSION "1.2.3"',
+    '\t #define FW_VERSION "1.2.3"',
+    '#  define FW_VERSION "1.2.3"',
+    '# \tdefine\tFW_VERSION \t "1.2.3"',
+    '#define FW_VERSION "1.2.3" // the release version',
+    '#define FW_VERSION "1.2.3"  /* the release version */',
+    '  #  define  FW_VERSION  "1.2.3"  // leading blanks, blanks after #, a trailing comment',
+)
+
+
+class ArduinoVersionSourceTest(_SourceCase):
+    """§S5.1/§S5.4 — ``read`` prints the target as given, a tab and the quoted text of the one
+    ``#define <MACRO> "X..."`` line; ``check`` passes at the tag; nothing written."""
+
+    def test_each_accepted_define_line_is_read_and_checked(self):
+        for line in ACCEPTED_DEFINES:
+            with self.subTest(line=line):
+                files = {ARDUINO_HEADER: version_header(line)}
+                self.assert_reads(files, [ARDUINO_TARGET], ["1.2.3"])
+                self.assert_checks(files, "1.2.3", [ARDUINO_TARGET])
+
+    def test_a_crlf_header_is_read_and_checked(self):
+        for line in (FW_DEFINE, '#define FW_VERSION "1.2.3" // the release version',
+                     '  # define FW_VERSION "1.2.3" /* the release version */'):
+            with self.subTest(line=line):
+                files = {ARDUINO_HEADER: crlf(version_header(line))}
+                self.assert_reads(files, [ARDUINO_TARGET], ["1.2.3"])
+                self.assert_checks(files, "1.2.3", [ARDUINO_TARGET])
+
+    def test_a_header_at_the_repository_root_is_read(self):
+        self.assert_reads({"Version.h": version_header()}, ["arduino:Version.h:FW_VERSION"],
+                          ["1.2.3"])
+
+    def test_the_macro_after_the_last_colon_selects_the_line(self):
+        self.assert_reads({ARDUINO_HEADER: version_header()},
+                          [f"arduino:{ARDUINO_HEADER}:BOARD_VERSION", ARDUINO_TARGET],
+                          ["9.9.9", "1.2.3"])
+
+    def test_read_prints_the_quoted_text_as_it_is_beside_another_source(self):
+        files = {ARDUINO_HEADER: version_header('#define FW_VERSION "2.0.0-beta.1"'),
+                 "pyproject.toml": pyproject_static("1.2.3")}
+        self.assert_reads(files, ["pypi:.", ARDUINO_TARGET], ["1.2.3", "2.0.0-beta.1"])
+
+
+class ArduinoCheckTest(_SourceCase):
+    """§S5.2 — ``check <tag>`` refuses an arduino source off the tag with the one line every source
+    gives, naming the header, and writes nothing."""
+
+    def assert_check_output(self, files: dict[str, str], targets: list[str], expected_err: str):
+        for label, tree, (code, out, err) in self.run_both(files, ["check", "1.2.4", *targets]):
+            with self.subTest(runner=label, targets=targets):
+                self.assertEqual((code, out, err), (1, "", expected_err))
+                self.assertEqual(snapshot(tree), snapshot(self.tree(files)),
+                                 "§S5.2: check writes nothing")
+
+    def test_a_header_off_the_tag_fails_with_its_one_line(self):
+        self.assert_check_output({ARDUINO_HEADER: version_header()}, [ARDUINO_TARGET],
+                                 f"{ARDUINO_HEADER}: version 1.2.3 is not the tag 1.2.4\n")
+
+    def test_a_crlf_header_off_the_tag_names_its_version_without_a_carriage_return(self):
+        self.assert_check_output({ARDUINO_HEADER: crlf(version_header())}, [ARDUINO_TARGET],
+                                 f"{ARDUINO_HEADER}: version 1.2.3 is not the tag 1.2.4\n")
+
+    def test_only_the_source_off_the_tag_is_named(self):
+        files = {ARDUINO_HEADER: version_header(), "pyproject.toml": pyproject_static("1.2.4")}
+        self.assert_check_output(files, ["pypi:.", ARDUINO_TARGET],
+                                 f"{ARDUINO_HEADER}: version 1.2.3 is not the tag 1.2.4\n")
+
+
+class ArduinoStampTest(_TreeCase):
+    """§S5.3 — never stamped: ``stamp`` checks the header against the ref, prints ``X.Y.Z`` and
+    leaves it byte for byte; a pypi source beside it is still stamped."""
+
+    def assert_stamps(self, files: dict[str, str], targets: list[str], expected: dict[str, str]):
+        for label, tree, (code, out, err) in self.run_both(
+                files, ["stamp", "release/1.2.3", "7", *targets]):
+            with self.subTest(runner=label, targets=targets):
+                self.assertEqual((code, out, err), (0, "1.2.3\n", ""))
+                self.assertEqual(snapshot(tree), snapshot(self.tree(expected)))
+
+    def test_a_header_at_the_refs_version_is_left_byte_for_byte(self):
+        for text in (version_header(), crlf(version_header(ACCEPTED_DEFINES[-1]))):
+            with self.subTest(text=text[:40]):
+                files = {ARDUINO_HEADER: text}
+                self.assert_stamps(files, [ARDUINO_TARGET], files)
+
+    def test_a_pypi_target_beside_it_is_still_stamped(self):
+        py = pyproject_static("1.2.3")
+        files = {"pyproject.toml": py, ARDUINO_HEADER: version_header()}
+        expected = dict(files, **{"pyproject.toml": with_version(
+            py, 'version = "1.2.3"\ndependencies', 'version = "1.2.3.dev7"\ndependencies')})
+        self.assert_stamps(files, ["pypi:.", ARDUINO_TARGET], expected)
+
+    def test_a_header_version_other_than_the_refs_is_refused_writing_nothing(self):
+        for version in ("1.2.2", "1.2.3-dev.7", "1.2.4"):
+            with self.subTest(version=version):
+                files = {"pyproject.toml": pyproject_static("1.2.3"),
+                         ARDUINO_HEADER: version_header(f'#define FW_VERSION "{version}"')}
+                self.assert_refused(files, ["stamp", "release/1.2.3", "7", "pypi:.",
+                                            ARDUINO_TARGET], ARDUINO_HEADER, version, "1.2.3")
+
+
+class ArduinoSourceRefusalsTest(_TreeCase):
+    """§S5.2 — each refusal of a well-formed arduino target, under ``stamp``, ``check`` and
+    ``read``: exit 1, one stderr line naming the file, nothing written (a pypi source beside it
+    unstamped)."""
+
+    ARGVS = (["stamp", "release/1.2.3", "7", "pypi:.", ARDUINO_TARGET],
+             ["check", "1.2.3", ARDUINO_TARGET], ["read", ARDUINO_TARGET])
+
+    def assert_source_refused(self, files: dict[str, str]):
+        """Each subcommand refused with one line naming the header — a refusal of its source, not
+        the malformed-target line (``target ... is not <forms>``), which names it too."""
+        for argv in self.ARGVS:
+            with self.subTest(subcommand=argv[0]):
+                self.assert_refused(files, argv, ARDUINO_HEADER)
+                for label, _tree, (_code, _out, err) in self.run_both(files, argv):
+                    with self.subTest(runner=label):
+                        self.assertFalse(err.startswith("target "),
+                                         f"§S5.2: a well-formed target's source refusal; {err!r}")
+
+    def assert_refused_everywhere(self, header: str | None):
+        files = {"pyproject.toml": pyproject_static("1.2.3")}
+        if header is not None:
+            files[ARDUINO_HEADER] = header
+        self.assert_source_refused(files)
+
+    def test_a_missing_header_is_refused_naming_it(self):
+        self.assert_refused_everywhere(None)
+
+    def test_an_unreadable_header_is_refused_naming_it(self):
+        self.assert_source_refused({
+            "pyproject.toml": pyproject_static("1.2.3"),
+            f"{ARDUINO_HEADER}/placeholder": "a directory where the header should be\n"})
+
+    def test_a_header_with_no_such_line_is_refused_naming_it(self):
+        for text in (version_header(""),
+                     version_header('// #define FW_VERSION "1.2.3"'),
+                     version_header('#define FW_VERSION_STRING "1.2.3"'),
+                     version_header('#undef FW_VERSION')):
+            with self.subTest(text=text):
+                self.assert_refused_everywhere(text)
+
+    def test_a_header_with_two_such_lines_is_refused_naming_it(self):
+        for second in (FW_DEFINE, '  #  define FW_VERSION "1.2.4" // the other branch'):
+            with self.subTest(second=second):
+                self.assert_refused_everywhere(version_header(f"{FW_DEFINE}\n{second}"))
+
+    def test_a_macro_defined_without_a_double_quoted_string_is_refused_naming_it(self):
+        for line in ("#define FW_VERSION 123", "#define FW_VERSION FW_BASE_VERSION",
+                     "#define FW_VERSION '1.2.3'", "#define FW_VERSION 1.2.3"):
+            with self.subTest(line=line):
+                self.assert_refused_everywhere(version_header(line))
+
+
+#: §S5.1 (VERIFY F3) — define lines whose trailing comments are a run of ``/* ... */`` comments,
+#: optionally ending in one ``//`` comment, each of version 1.2.3.
+COMMENT_RUN_DEFINES = (
+    '#define FW_VERSION "1.2.3" /* a */ // b',
+    '#define FW_VERSION "1.2.3" /* a */ /* b */',
+    '#define FW_VERSION "1.2.3"/* a *//* b */  /* c */\t// d',
+)
+#: §S5.1 — values that are not a double-quoted string, behind a run of trailing comments or
+#: followed by text that is no comment.
+NOT_A_STRING_DEFINES = (
+    "#define FW_VERSION 123 /* a */ // b",
+    "#define FW_VERSION FW_BASE_VERSION /* a */ /* b */",
+    '#define FW_VERSION "1.2.3" /* a */ junk',
+)
+#: §S5.1 (VERIFY F4) — the UTF-8 byte-order mark a header may lead with.
+BYTE_ORDER_MARK = "\ufeff"
+
+
+class ArduinoCommentRunAndByteOrderMarkTest(_SourceCase):
+    """§S5.1 (VERIFY F3, F4) — a run of trailing ``/* ... */`` comments, optionally ending in one
+    ``//`` comment, is read; a leading byte-order mark is ignored and never written back; a value
+    that is not a double-quoted string is still refused with its one line."""
+
+    def test_a_run_of_trailing_comments_is_read_and_checked(self):
+        for line in COMMENT_RUN_DEFINES:
+            for text in (version_header(line), crlf(version_header(line))):
+                with self.subTest(text=text):
+                    files = {ARDUINO_HEADER: text}
+                    self.assert_reads(files, [ARDUINO_TARGET], ["1.2.3"])
+                    self.assert_checks(files, "1.2.3", [ARDUINO_TARGET])
+
+    def test_a_header_leading_with_a_byte_order_mark_is_read_and_checked(self):
+        for text in (BYTE_ORDER_MARK + FW_DEFINE + "\n",
+                     BYTE_ORDER_MARK + version_header(),
+                     crlf(BYTE_ORDER_MARK + FW_DEFINE + " /* a */ // b\n")):
+            with self.subTest(text=text):
+                files = {ARDUINO_HEADER: text}
+                self.assert_reads(files, [ARDUINO_TARGET], ["1.2.3"])
+                self.assert_checks(files, "1.2.3", [ARDUINO_TARGET])
+
+    def test_stamp_leaves_a_byte_order_mark_header_byte_for_byte(self):
+        files = {ARDUINO_HEADER: BYTE_ORDER_MARK + FW_DEFINE + "\n"}
+        for label, tree, (code, out, err) in self.run_both(
+                files, ["stamp", "release/1.2.3", "7", ARDUINO_TARGET]):
+            with self.subTest(runner=label):
+                self.assertEqual((code, out, err), (0, "1.2.3\n", ""))
+                self.assertEqual((tree / ARDUINO_HEADER).read_bytes(),
+                                 b"\xef\xbb\xbf" + FW_DEFINE.encode() + b"\n")
+
+    def test_a_value_that_is_not_a_double_quoted_string_is_still_refused_exactly(self):
+        expected = f"{ARDUINO_HEADER}: #define FW_VERSION is not a double-quoted string\n"
+        for line in NOT_A_STRING_DEFINES:
+            for text in (version_header(line), BYTE_ORDER_MARK + line + "\n"):
+                files = {ARDUINO_HEADER: text}
+                for label, tree, (code, out, err) in self.run_both(
+                        files, ["check", "1.2.3", ARDUINO_TARGET]):
+                    with self.subTest(text=text, runner=label):
+                        self.assertEqual((code, out, err), (1, "", expected))
+                        self.assertEqual(snapshot(tree), snapshot(self.tree(files)))
+
+
+class ArduinoMalformedTargetTest(_TreeCase):
+    """§S5.2 — a malformed arduino target (no macro, an empty file, a macro that is not a C
+    identifier) is refused by the existing ``target ... is not <forms>`` line, its forms naming
+    ``arduino:<file>:<MACRO>``; the macro is what follows the last ``:``."""
+
+    MALFORMED = ("arduino", f"arduino:{ARDUINO_HEADER}", "arduino::FW_VERSION",
+                 f"arduino:{ARDUINO_HEADER}:", f"arduino:{ARDUINO_HEADER}:1FW",
+                 f"arduino:{ARDUINO_HEADER}:FW-VERSION", f"arduino:{ARDUINO_HEADER}:FW.VERSION")
+
+    def test_each_malformed_target_is_refused_naming_it_and_every_form(self):
+        files = {ARDUINO_HEADER: version_header()}
+        for target in self.MALFORMED:
+            for argv in (["stamp", "release/1.2.3", "7", target], ["check", "1.2.3", target],
+                         ["read", target]):
+                with self.subTest(target=target, subcommand=argv[0]):
+                    self.assert_refused(files, argv, f"target {target!r} is not ",
+                                        *VERSION_SOURCE_FORMS)
 
 
 if __name__ == "__main__":

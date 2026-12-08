@@ -14,7 +14,7 @@ Class map (one per C2 acceptance criterion):
 - ``HarnessToolNameGateTest`` — zero Claude Code tool / MCP-verb names in ``skills-src/``,
   ``generator/``, ``hooks-src/`` and ``scripts/``.
 - ``ClaudeMdGateTest`` — zero ``CLAUDE.md`` in the shipped surfaces; project context is
-  ``AGENTS.md`` (the four role templates and the Sheetal line of ``arduino.toml``).
+  ``AGENTS.md`` (the four role templates).
 - ``ToolRatchetDrainedTest`` — CR-MDB-020 §S4's ratchet passes with ``TOOL_BASELINE == {}``.
 - ``SandeshCliFormTest`` — a ``sandesh send``, ``sandesh fetch`` and ``sandesh reply`` form each
   survive in ``skills-src/``.
@@ -290,7 +290,7 @@ class HarnessToolNameGateTest(_SurfacesExist):
 class ClaudeMdGateTest(_SurfacesExist):
     """AC 11 — zero ``CLAUDE.md`` in ``skills-src/``, ``generator/`` (templates, stacks, agents),
     ``hooks-src/``, ``scripts/``, ``modelb_axi/`` and ``.pi/agents/``; project context is named
-    ``AGENTS.md`` (Sheetal carries ``AGENTS.md`` at both levels)."""
+    ``AGENTS.md``."""
 
     def test_zero_claude_md_in_the_shipped_surfaces(self):
         self.assert_surfaces_exist(CLAUDE_MD_SURFACES)
@@ -307,13 +307,9 @@ class ClaudeMdGateTest(_SurfacesExist):
         self.assertEqual(wrong, {}, "§S2: each role template's one 'Read project context' step "
                                     "names AGENTS.md")
 
-    def test_arduino_stack_names_agents_md_at_both_sheetal_levels(self):
-        text = (STACKS_DIR / "arduino.toml").read_text(encoding="utf-8")
-        self.assertTrue("sheetal-firmware/AGENTS.md" in text,
-                        "§S2 (AC amended at C2 RED): Sheetal carries AGENTS.md at both levels "
-                        "(arduino.toml names no sheetal-firmware/AGENTS.md)")
-        self.assertFalse("sheetal-firmware/CLAUDE.md" in text,
-                         "§S2: arduino.toml still names sheetal-firmware/CLAUDE.md")
+    # MIGRATED at CR-MDB-084 (§S2.3): test_arduino_stack_names_agents_md_at_both_sheetal_levels
+    # removed — the stack no longer names one project's layout. Its CLAUDE.md half is covered by
+    # test_zero_claude_md_in_the_shipped_surfaces, which scans generator/ (stacks and agents).
 
     def test_detector_bites_in_dot_dirs_and_python_and_spares_agents_md(self):
         tmp, root = _fixture_root({

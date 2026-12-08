@@ -50,12 +50,19 @@ _TEST_PARTS = {"python": "test-python", "bun": "test-bun", "rust": "test-rust",
                "quarkus": "test-maven", "java": "test-maven", "arduino": "test-arduino"}
 #: The release targets ``RELEASE_TARGETS`` may name, in canonical order (CR-MDB-068 §S1): the
 #: one definition, which ``scaffold`` imports.
-RELEASE_TARGETS: tuple[str, ...] = ("pypi", "npm", "crates", "maven-central", "github-assets")
+RELEASE_TARGETS: tuple[str, ...] = ("pypi", "npm", "crates", "maven-central", "arduino",
+                                    "github-assets")
 #: The release targets that take a ``:<dir>`` and carry a version source (CR-MDB-068 §S1;
-#: ``crates`` and ``maven-central`` join at CR-MDB-071 §S1).
-_VERSIONED = ("pypi", "npm", "crates", "maven-central")
+#: ``crates`` and ``maven-central`` join at CR-MDB-071 §S1; ``arduino``, which takes
+#: ``:<file>:<MACRO>``, at CR-MDB-084 §S6.1).
+_VERSIONED = ("pypi", "npm", "crates", "maven-central", "arduino")
+#: The versioned targets that publish nothing: no setup item, rehearsal step or publish job
+#: (CR-MDB-084 §S6.3).
+_UNPUBLISHED = ("arduino",)
 #: A target ``dir`` the rendered workflow may write unquoted into a shell line (VERIFY F1).
 _SAFE_DIR = re.compile(r"[A-Za-z0-9._/-]+")
+#: An ``arduino`` target's macro: a C identifier (CR-MDB-084 §S6.2).
+_C_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 def _read(source_dir: Path, name: str) -> str:
@@ -86,26 +93,59 @@ def parse_target(item: str) -> tuple[str, str]:
     naming the bad part: an unknown name (listing the supported ones), a ``dir`` on a target that
     takes none, an empty or blank ``dir``, a ``dir`` holding a character outside
     ``[A-Za-z0-9._/-]`` (the workflow writes it unquoted into a shell line), and an absolute
-    ``dir`` or one holding ``..``."""
+    ``dir`` or one holding ``..``.
+
+    ``arduino:<file>:<MACRO>`` returns ``("arduino", "<file>:<MACRO>")``, the file normalised as
+    a dir is, and is refused with no macro, a file breaking the dir rules or naming no file
+    (``.``, ending in ``/``, or a last part of ``.`` such as ``fw/.``), or a macro that is not a
+    C identifier (CR-MDB-084 §S6.2)."""
     name, sep, raw = item.partition(":")
     if name not in RELEASE_TARGETS:
         raise ValueError(f"names an unknown release target {name!r}; "
                          f"supported: {', '.join(RELEASE_TARGETS)}")
+    if name == "arduino":
+        return name, _arduino_target(raw if sep else None)
     if not sep:
         return name, "."
     if name not in _VERSIONED:
         raise ValueError(f"gives a dir to {name}, which takes none")
+    return name, _target_dir(name, raw, "dir")
+
+
+def _arduino_target(raw: str | None) -> str:
+    """``<normalised file>:<MACRO>`` of an ``arduino`` target's ``<file>:<MACRO>``; raises
+    ``ValueError`` naming the bad part (CR-MDB-084 §S6.2)."""
+    if raw is None or ":" not in raw:
+        given = "" if raw is None else f" {raw.strip()!r}"
+        raise ValueError(f"gives arduino{given} no macro; the form is arduino:<file>:<MACRO>")
+    header, _colon, macro = raw.rpartition(":")
+    macro = macro.strip()
+    if not macro:
+        raise ValueError("gives arduino no macro; the form is arduino:<file>:<MACRO>")
+    if not _C_IDENTIFIER.fullmatch(macro):
+        raise ValueError(f"gives arduino the macro {macro!r}, which is not a C identifier "
+                         "([A-Za-z_][A-Za-z0-9_]*)")
+    file = _target_dir("arduino", header, "file")
+    if header.strip().rpartition("/")[2] in ("", "."):
+        raise ValueError(f"gives arduino the file {header.strip()!r}, which names no file")
+    return f"{file}:{macro}"
+
+
+def _target_dir(name: str, raw: str, noun: str) -> str:
+    """``raw`` stripped and normalised as a :class:`PurePosixPath`; raises ``ValueError``
+    naming it when blank, holding a character outside ``[A-Za-z0-9._/-]``, absolute or holding
+    ``..``."""
     directory = raw.strip()
     if not directory:
-        raise ValueError(f"gives {name} an empty dir")
+        raise ValueError(f"gives {name} an empty {noun}")
     if not _SAFE_DIR.fullmatch(directory):
-        raise ValueError(f"gives {name} the dir {directory!r}, which may hold only the "
+        raise ValueError(f"gives {name} the {noun} {directory!r}, which may hold only the "
                          "characters [A-Za-z0-9._/-]")
     path = PurePosixPath(directory)
     if path.is_absolute() or ".." in path.parts:
-        raise ValueError(f"gives {name} the dir {directory!r}, which must be relative "
+        raise ValueError(f"gives {name} the {noun} {directory!r}, which must be relative "
                          "and hold no `..`")
-    return name, str(path)
+    return str(path)
 
 
 def _parsed_targets(targets: list[str]) -> list[tuple[str, str]]:
@@ -174,13 +214,14 @@ def _publish_jobs(source_dir: Path, parsed: list[tuple[str, str]], needs: str,
 
 def _release_yml(stacks: list[str], targets: list[str], source_dir: Path) -> str:
     parsed = _parsed_targets(targets)
-    names = [name for name, _directory in parsed]
+    published = [(name, directory) for name, directory in parsed if name not in _UNPUBLISHED]
+    names = [name for name, _directory in published]
     needs = ", ".join(f"test-{stack}" for stack in stacks)
     versioned = "".join(f" {name}:{directory}" for name, directory in parsed
                         if name in _VERSIONED)
     build = _read(source_dir, "release/build-assets.yml")
     header = _fill(_read(source_dir, "release/header.yml"), {
-        "PUBLISHES": " and the guarded publishes" if parsed else "",
+        "PUBLISHES": " and the guarded publishes" if published else "",
         "SETUP": _setup(source_dir, names)})
     check = (_fill(_read(source_dir, "release/create-release-check.yml"),
                    {"VERSIONED": versioned}) if versioned else "")
@@ -191,9 +232,9 @@ def _release_yml(stacks: list[str], targets: list[str], source_dir: Path) -> str
         "NEEDS": needs, "VERSIONED": versioned,
         "ENVIRONMENT": "    environment: testpypi\n" if pypi else "",
         "ID_TOKEN": "      id-token: write\n" if pypi else "",
-        "TARGET_STEPS": _rehearse_steps(source_dir, parsed, build)})
+        "TARGET_STEPS": _rehearse_steps(source_dir, published, build)})
     jobs = [*_test_jobs(source_dir, stacks), create, rehearse,
-            *_publish_jobs(source_dir, parsed, needs, build)]
+            *_publish_jobs(source_dir, published, needs, build)]
     return header + "\n".join(jobs)
 
 

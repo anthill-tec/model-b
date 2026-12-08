@@ -31,6 +31,9 @@ Class map:
   §S4.7): the scaffolded capability contract's "project trust (Pi)" line says ``init`` and
   ``modelb-axi agents`` record the project root as trusted unless a saved ``false`` stands, and
   otherwise names ``/trust`` in Pi from the project root; its detector proven both ways.
+- ``RootSetupArduinoKeysTaskTest`` — CR-MDB-084 §S4/AC2: an arduino project's Setup section
+  carries the §S4.1 task byte for byte, once, directly after the direnv task and before the git
+  flow task; a python or rust project's ``AGENTS.md`` names no ``ARDUINO_`` key.
 
 Rules are checked phrase-level within ONE bullet, table row or paragraph (a "unit", as
 ``tests.test_board_holds_the_queue.units`` splits them), on normalised text; never line numbers.
@@ -700,6 +703,84 @@ class RootSetupGitFlowTaskTest(_Case):
         lines = [ln for ln in contract.splitlines() if ln.startswith(f"- `{GIT_FLOW_ID}`")]
         self.assertEqual(lines, [f"- `{GIT_FLOW_ID}` (recommended): unknown — {remediation}"],
                          f"§S5.1: one line, as for gh; contract={contract!r}")
+
+
+# ------------------------------------------------------------------ the arduino keys task ----
+
+#: CR-MDB-084 §S4.1: an arduino project's Setup task, byte for byte (the spec's ```text block).
+ARDUINO_KEYS_TASK = (
+    "- [ ] Set the arduino client's keys in the root `.env`: `ARDUINO_FQBN`, the board's FQBN "
+    "(`arduino-cli board listall` prints them), and `ARDUINO_CLI`, the `arduino-cli` command "
+    "(`arduino-cli` when it is on `PATH`); when the firmware is not at the root, also "
+    "`ARDUINO_CRUCIBLE_PROJECT_DIR`, the firmware's directory relative to the root, which must be "
+    "a declared sub-project holding its own `.env`; restart Pi after changing `.env`"
+)
+#: CR-MDB-084 §S4.2: what no line of a project without the arduino stack names.
+ARDUINO_KEY_PREFIX = "ARDUINO_"
+
+
+class RootSetupArduinoKeysTaskTest(_Case):
+    """CR-MDB-084 §S4/AC2, through the real ``run_init`` in the CR-MDB-045 sandbox: an arduino
+    project's ``## Setup`` section carries exactly the §S4.1 line once, directly after the direnv
+    task and directly before the git flow task (when ``init`` has not run git flow itself); a
+    project without the arduino stack carries no line naming an ``ARDUINO_`` key."""
+
+    def tasks_of(self, **fields) -> list[str]:
+        self.init_ok(**fields)
+        body = setup_body(self.text("AGENTS.md"))
+        self.assertTrue(body, "the root AGENTS.md carries a ## Setup section")
+        return [ln for ln in body.splitlines() if ln.startswith("- [")]
+
+    def direnv_index(self, tasks: list[str]) -> int:
+        direnv = [i for i, ln in enumerate(tasks) if "direnv allow" in ln]
+        self.assertEqual(len(direnv), 1, f"precondition: one direnv task; tasks={tasks!r}")
+        return direnv[0]
+
+    def test_an_arduino_project_carries_the_task_between_the_direnv_and_git_flow_tasks(self):
+        # git-flow unrecorded, so init does not run it and the Setup section carries its task.
+        for stacks in ("arduino", "python,arduino"):
+            for mode in ("solo", MULTI):
+                with self.subTest(stacks=stacks, mode=mode):
+                    self.target = self.root / f"proj-{stacks.replace(',', '-')}-{mode.replace(':', '')}"
+                    verdicts = _verdicts._complete_verdicts("detected")
+                    verdicts.pop(GIT_FLOW_ID, None)
+                    self.write_install(verdicts)
+                    tasks = self.tasks_of(stacks=stacks, mode=mode)
+                    at = self.direnv_index(tasks) + 1
+                    self.assertLess(at, len(tasks), f"§S4.1: a task follows direnv; {tasks!r}")
+                    self.assertEqual(tasks[at], ARDUINO_KEYS_TASK,
+                                     f"§S4.1: directly after the direnv task; tasks={tasks!r}")
+                    self.assertIn(GIT_FLOW_INIT, tasks[at + 1],
+                                  f"§S4.1: directly before the git flow task; tasks={tasks!r}")
+                    self.assertEqual(tasks.count(ARDUINO_KEYS_TASK), 1,
+                                     f"§S4.1: exactly once; tasks={tasks!r}")
+
+    def test_with_init_running_git_flow_the_task_still_follows_the_direnv_task(self):
+        self.write_install(_verdicts._complete_verdicts("detected"))
+        tasks = self.tasks_of(stacks="arduino", no_commit=False)
+        self.assertEqual([ln for ln in tasks if "git flow" in ln], [],
+                         f"precondition: init ran git flow, so no git flow task; tasks={tasks!r}")
+        self.assertEqual(tasks[self.direnv_index(tasks) + 1], ARDUINO_KEYS_TASK,
+                         f"§S4.1: directly after the direnv task; tasks={tasks!r}")
+
+    def test_the_task_is_one_whole_line_of_agents_md(self):
+        self.init_ok(stacks="arduino")
+        lines = self.text("AGENTS.md").splitlines()
+        self.assertEqual(lines.count(ARDUINO_KEYS_TASK), 1,
+                         "§S4.1: the task is written byte for byte, as one line")
+
+    def test_a_project_without_the_arduino_stack_carries_no_arduino_key_line(self):
+        for stacks in ("python", "rust"):
+            with self.subTest(stacks=stacks):
+                self.target = self.root / f"proj-{stacks}"
+                self.init_ok(stacks=stacks)
+                agents_md = self.text("AGENTS.md")
+                self.assertIn("direnv allow", setup_body(agents_md),
+                              "precondition: the Setup section carries the direnv task")
+                self.assertEqual(
+                    [ln for ln in agents_md.splitlines() if ARDUINO_KEY_PREFIX in ln], [],
+                    f"§S4.2: a {stacks} project's AGENTS.md names no {ARDUINO_KEY_PREFIX} key",
+                )
 
 
 # ------------------------------------------------------------------ header lines ----

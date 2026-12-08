@@ -127,6 +127,18 @@ checked as data (:data:`EXPECTED_DECLARATION`, :data:`STACK_SKILL_SOURCES`,
   :func:`tier_comment_findings` proved both ways on synthetic text, then the real ``bun.toml``, the
   spec's Appendix A and :data:`APPENDIX_A_BUN_TOML` carry one per-stack comment directly above
   ``tier_guidance``, read from the real file.
+- CR-MDB-084 §S2.1–§S2.2 (``docs/changes/CR-MDB-084-arduino-stack-general-to-every-project.md``):
+  ``arduino`` leaves :data:`STACK_GENERALITY_EXCEPTIONS`, the ``"*"`` terms gain the firmware
+  project's five specifics, and ``StackGeneralityTreeTest`` runs the guard over the four arduino
+  renders too.
+- ``ArduinoLiteralDetectorTest`` / ``ArduinoStackLiteralsTest`` — CR-MDB-084 AC1:
+  :func:`arduino_literal_findings` (a ``--project-dir`` value that is no ``<…>`` placeholder, an
+  FQBN, a raw ``arduino-cli compile``) proved both ways on synthetic text, then run over
+  ``arduino.toml`` and the four arduino renders.
+- ``ArduinoClientSurfaceDetectorTest`` / ``ArduinoStackClientSurfaceTest`` — CR-MDB-084 AC1:
+  :func:`client_surface_findings` proved both ways against a scripted client, then each verb and
+  flag ``arduino.toml`` names is checked against the installed arduino client's own ``--help``,
+  resolved through Crucible's manifest (skipping, naming it, when absent).
 
 MIGRATED (CR-MDB-060 §S1.1): the templates the CR-MDB-085 and CR-MDB-086 classes read —
 ``rust-orchestration.md``, ``arduino-orchestration.md``, ``java-orchestration.md`` — are the stack
@@ -151,6 +163,7 @@ from tests import test_deployed_script_invocation as deployed_gate
 from tests import test_gap_analysis_reach_and_pre_review as ordering_gate
 from tests import test_project_registry_schema as registry_gate
 from tests import test_raw_runner_guard as runner_gate
+from tests import test_skill_bundle_guards as bundle_gate
 from tests import test_skill_frontmatter as frontmatter_gate
 from tests import test_stack_skills as skills_gate
 from tests import test_tooling_detachment as tooling_gate
@@ -158,6 +171,7 @@ from tests import test_worktree_flow_surfaces as worktree_gate
 from tests._helpers import (
     ORCHESTRATION_REFERENCES,
     REPO_ROOT,
+    installed_crucible_file,
     md_section,
     read_text,
     retired_phrases,  # MIGRATED at CR-MDB-093 (§S4)
@@ -2167,6 +2181,12 @@ STACK_GENERALITY_TERMS = {
         (WORD, "PE3"),
         (SUBSTRING, "CR-SHE-"),
         (SUBSTRING, "integrations/"),
+        # CR-MDB-084 §S2.2: the firmware project's specifics "Sheetal" and CR-SHE- do not catch.
+        (WORD, "Arduino_GFX"),
+        (WORD, "RGB565"),
+        (WORD, "renesas_uno"),
+        (WORD, "PRD-arduino-test-stack"),
+        (WORD, "PRD-wokwi-simulation"),
     )
     + _PROJECT_NAME_TERMS,
     "bun": (
@@ -2194,7 +2214,8 @@ STACK_GENERALITY_TERMS = {
 }
 #: CR-MDB-079 §S5.3 — each stack that may still carry a flagged term, with the CR that makes it
 #: general and removes its entry.
-STACK_GENERALITY_EXCEPTIONS = {"arduino": "CR-MDB-084", "quarkus": "CR-MDB-087"}
+# MIGRATED at CR-MDB-084 (§S2.1): the arduino entry is removed; the guard runs over arduino.toml.
+STACK_GENERALITY_EXCEPTIONS = {"quarkus": "CR-MDB-087"}
 
 BUN_TOML = STACKS_DIR / "bun.toml"
 #: CR-MDB-079 §S2.2 — what the header comment and ``[description].red`` name.
@@ -2495,7 +2516,8 @@ class StackGeneralityTermsTest(unittest.TestCase):
             {WORD, CASE_WORD, SUBSTRING, PATTERN},
         )
         self.assertEqual(sorted(STACK_GENERALITY_TERMS), ["*", "bun"])
-        self.assertEqual((len(STACK_GENERALITY_TERMS["*"]), len(STACK_GENERALITY_TERMS["bun"])), (10, 20))
+        # MIGRATED at CR-MDB-084 (§S2.2): "*" gains five WORD terms, 10 -> 15.
+        self.assertEqual((len(STACK_GENERALITY_TERMS["*"]), len(STACK_GENERALITY_TERMS["bun"])), (15, 20))
 
     def test_every_term_alone_read_as_bun_yields_exactly_its_own_finding(self):
         for kind, term in STACK_GENERALITY_TERMS["*"] + STACK_GENERALITY_TERMS["bun"]:
@@ -2644,6 +2666,24 @@ class StackGeneralityTreeTest(unittest.TestCase):
             ],
             [],
             "§S5.5/AC4: the bun renders name no project (after GREEN regenerates them)",
+        )
+
+    def test_each_arduino_render_names_no_project(self):
+        # CR-MDB-084 §S2.1/AC1: with its exception gone, the four arduino renders are guarded too.
+        renders = arduino_renders()
+        self.assertEqual(
+            [path.name for path in renders],
+            [f"arduino-{role}-agent.md" for role in sorted(ROLES)],
+            "precondition: the four arduino renders",
+        )
+        self.assertEqual(
+            [
+                f"{path.name}: {hit}"
+                for path in renders
+                for hit in stack_generality_findings("arduino", read_text(path))
+            ],
+            [],
+            "CR-MDB-084 AC1: the arduino renders name no project (after GREEN regenerates them)",
         )
 
 
@@ -3101,6 +3141,264 @@ class TierCommentTest(unittest.TestCase):
     def test_appendix_a_bun_toml_carries_bun_tomls_comment(self):
         self.assertEqual(tier_comment_findings(APPENDIX_A_BUN_TOML, self.expected), [],
                          "AC8: APPENDIX_A_BUN_TOML is Appendix A verbatim")
+
+
+# ------------------------------------------------------------------ CR-MDB-084 ----
+
+ARDUINO_TOML = STACKS_DIR / "arduino.toml"
+#: CR-MDB-084 AC1 — ``--project-dir`` given a value that is not a ``<…>`` placeholder. A bare
+#: mention of the flag (closed by a backtick, a comma or a bracket) gives it no value.
+PROJECT_DIR_LITERAL = re.compile(r"--project-dir(?:=|[ \t]+)(?!<)(\S+)")
+#: CR-MDB-084 AC1 — an FQBN: a ``<vendor>:<arch>:<board>`` triple of three literal identifiers.
+#: A part opens with a letter and holds letters, digits, ``_`` and ``-`` (never ``.`` or ``/``, so a
+#: file such as ``fw/v.h`` is no part); nothing identifier-like, ``<``, ``/``, ``.`` or ``:`` comes
+#: directly before it, so a placeholder, a URL and a longer path are not triples. A fourth
+#: ``:option`` part may follow.
+FQBN = re.compile(
+    r"(?<![\w.<>/:-])[A-Za-z][A-Za-z0-9_-]*:[A-Za-z][A-Za-z0-9_-]*:[A-Za-z][A-Za-z0-9_-]*(?![\w-])"
+)
+#: CR-MDB-084 AC1 — the raw target build the client's ``check``/``compile`` verb replaces.
+RAW_ARDUINO_COMPILE = re.compile(r"\barduino-cli\s+compile\b")
+#: CR-MDB-084 AC1 — the client a stack line invokes, and the verb that follows it.
+ARDUINO_CLIENT_VERB = re.compile(r"(?<![\w-])arduino-crucible\.py[ \t]+([a-z][a-z0-9-]*)")
+#: A long flag, as the released-client flag check spells one.
+LONG_FLAG = bundle_gate.FLAG_RE
+_INLINE_SPAN = re.compile(r"`([^`\n]+)`")
+_FENCED_BLOCK = re.compile(r"^[ \t]*```[^\n]*\n(.*?)^[ \t]*```", re.MULTILINE | re.DOTALL)
+_ONE_LINE_TOML_STRING = re.compile(r'^[A-Za-z_][\w.-]*[ \t]*=[ \t]*"([^"\n]*)"[ \t]*$', re.MULTILINE)
+
+
+def arduino_renders() -> list[Path]:
+    """The rendered arduino definitions on disk, by name."""
+    return sorted(AGENTS_DIR.glob("arduino-*-agent.md"))
+
+
+def arduino_literal_findings(text: str) -> list[str]:
+    """CR-MDB-084 AC1 — each literal ``text`` must not carry, in order of kind then position: a
+    ``--project-dir`` value that is no ``<…>`` placeholder, an FQBN, an ``arduino-cli compile``."""
+    quotes = "`\"'"
+    found = [f"--project-dir given {m.group(1).strip(quotes)!r}"
+             for m in PROJECT_DIR_LITERAL.finditer(text)]
+    found += [f"names the FQBN {m.group(0)!r}" for m in FQBN.finditer(text)]
+    found += ["runs arduino-cli compile" for _ in RAW_ARDUINO_COMPILE.finditer(text)]
+    return found
+
+
+def _code_pieces(text: str) -> list[str]:
+    """The code in ``text``: each fenced block, each inline span, and each one-line TOML string
+    value (``test_command = "…"``), in that order."""
+    return (_FENCED_BLOCK.findall(text) + _INLINE_SPAN.findall(text)
+            + _ONE_LINE_TOML_STRING.findall(text))
+
+
+def arduino_client_verbs_named(text: str) -> list[str]:
+    """CR-MDB-084 AC1 — each verb ``text``'s code gives ``arduino-crucible.py``, first-seen order,
+    once each. Prose naming the client ("run through arduino-crucible.py and …") names no verb."""
+    verbs: list[str] = []
+    for piece in _code_pieces(text):
+        for verb in ARDUINO_CLIENT_VERB.findall(piece):
+            if verb not in verbs:
+                verbs.append(verb)
+    return verbs
+
+
+def long_flags_named(text: str) -> list[str]:
+    """CR-MDB-084 AC1 — each long flag ``text`` names anywhere, first-seen order, once each."""
+    flags: list[str] = []
+    for flag in LONG_FLAG.findall(text):
+        if flag not in flags:
+            flags.append(flag)
+    return flags
+
+
+def client_surface_findings(text: str, client_verbs, flags_of) -> list[str]:
+    """CR-MDB-084 AC1 — each verb ``text`` gives the client that ``client_verbs`` lacks, then each
+    flag it names that no verb it names takes (``flags_of(verb)``, the verb's usage flags; ``--help``
+    every verb takes)."""
+    verbs = arduino_client_verbs_named(text)
+    found = [f"names the verb {verb!r}, which the client does not offer"
+             for verb in verbs if verb not in client_verbs]
+    taken = {"--help"}
+    for verb in verbs:
+        if verb in client_verbs:
+            taken |= set(flags_of(verb) or ())
+    found += [f"names the flag {flag!r}, which no verb it names takes"
+              for flag in long_flags_named(text) if flag not in taken]
+    return found
+
+
+class ArduinoLiteralDetectorTest(unittest.TestCase):
+    """CR-MDB-084 AC1 — :func:`arduino_literal_findings` proved both ways on synthetic text: the
+    FQBN pattern bites on two real FQBNs and spares a placeholder, a URL, ``a::b`` and a release
+    target; the directory and the raw compile bite, a placeholder and a bare flag do not. Passes on
+    arrival (the detector is test code; :class:`ArduinoStackLiteralsTest` runs it)."""
+
+    def test_each_fqbn_bites_exactly_once(self):
+        for fqbn in ("arduino:renesas_uno:minima", "esp32:esp32:esp32c3"):
+            with self.subTest(fqbn=fqbn):
+                self.assertEqual(arduino_literal_findings(_neutral(f"`{fqbn}`")),
+                                 [f"names the FQBN {fqbn!r}"])
+                self.assertEqual(arduino_literal_findings(_neutral(f"--fqbn={fqbn}.")),
+                                 [f"names the FQBN {fqbn!r}"])
+
+    def test_an_fqbn_with_a_board_option_bites_on_its_triple(self):
+        self.assertEqual(arduino_literal_findings(_neutral("esp32:esp32:esp32c3:CDCOnBoot=cdc")),
+                         ["names the FQBN 'esp32:esp32:esp32c3'"])
+
+    def test_no_triple_of_three_literals_is_spared(self):
+        for sample in (
+            "`<vendor>:<arch>:<board>`",
+            "`arduino:<file>:<MACRO>`",
+            "https://downloads.arduino.cc/packages/package_index.json",
+            "http://localhost:8080/a:b",
+            "`a::b`",
+            "`std::vector`",
+            "`pypi:pkg`",
+            "`arduino:fw/version.h:FW_VERSION`",
+            "`arduino:version.h:FW_VERSION`",
+            "at 12:30:45",
+            "ALLOWED: `check`: run-only",
+        ):
+            with self.subTest(sample=sample):
+                self.assertEqual(arduino_literal_findings(_neutral(sample)), [])
+
+    def test_a_literal_project_dir_bites_in_each_form(self):
+        for sample, value in (
+            ("`arduino-crucible.py unit --project-dir sheetal-firmware`", "sheetal-firmware"),
+            ("`--project-dir=fw`", "fw"),
+            ('test_command = "x.py unit --project-dir firmware"', "firmware"),
+            ('`--project-dir "$DIR"`', "$DIR"),
+        ):
+            with self.subTest(sample=sample):
+                self.assertEqual(arduino_literal_findings(_neutral(sample)),
+                                 [f"--project-dir given {value!r}"])
+
+    def test_a_placeholder_or_a_bare_flag_is_spared(self):
+        for sample in (
+            "`--project-dir <dir>`",
+            "`--project-dir <absolute path of that directory in the worktree>`",
+            "`--project-dir=<dir>`",
+            "(`--project-dir`, then `ARDUINO_CRUCIBLE_PROJECT_DIR`, then the cwd)",
+            "`$ARDUINO_CRUCIBLE_PROJECT_DIR`",
+        ):
+            with self.subTest(sample=sample):
+                self.assertEqual(arduino_literal_findings(_neutral(sample)), [])
+
+    def test_a_raw_compile_bites_even_wrapped(self):
+        for sample in ("`arduino-cli compile --fqbn <fqbn> .`", "arduino-cli\n  compile"):
+            with self.subTest(sample=sample):
+                self.assertEqual(arduino_literal_findings(_neutral(sample)),
+                                 ["runs arduino-cli compile"])
+        for sample in ("`arduino-crucible.py compile`", "`arduino-cli board listall`",
+                       "the `arduino-cli` command"):
+            with self.subTest(spared=sample):
+                self.assertEqual(arduino_literal_findings(_neutral(sample)), [])
+
+    def test_every_kind_is_reported_in_order(self):
+        sample = ("`arduino-cli compile --fqbn arduino:avr:uno .` then "
+                  "`arduino-crucible.py unit --project-dir fw`")
+        self.assertEqual(arduino_literal_findings(_neutral(sample)), [
+            "--project-dir given 'fw'",
+            "names the FQBN 'arduino:avr:uno'",
+            "runs arduino-cli compile",
+        ])
+
+
+class ArduinoStackLiteralsTest(unittest.TestCase):
+    """CR-MDB-084 §S1.1–§S1.2/AC1 — the whole text of ``arduino.toml`` and of the four arduino
+    renders carries no literal directory, no FQBN and no raw ``arduino-cli compile``. Fails until
+    GREEN rewrites the stack file and regenerates the renders."""
+
+    def test_the_stack_file_names_no_directory_board_or_raw_compile(self):
+        self.assertEqual(arduino_literal_findings(read_text(ARDUINO_TOML)), [],
+                         "CR-MDB-084 AC1: arduino.toml")
+
+    def test_each_render_names_no_directory_board_or_raw_compile(self):
+        renders = arduino_renders()
+        self.assertEqual([path.name for path in renders],
+                         [f"arduino-{role}-agent.md" for role in sorted(ROLES)],
+                         "precondition: the four arduino renders")
+        self.assertEqual(
+            [f"{path.name}: {hit}" for path in renders
+             for hit in arduino_literal_findings(read_text(path))],
+            [],
+            "CR-MDB-084 AC1: the arduino renders (after GREEN regenerates them)",
+        )
+
+
+class ArduinoClientSurfaceDetectorTest(unittest.TestCase):
+    """CR-MDB-084 AC1 — :func:`arduino_client_verbs_named`, :func:`long_flags_named` and
+    :func:`client_surface_findings` proved both ways on synthetic text against a scripted client
+    surface. Passes on arrival."""
+
+    VERBS = frozenset({"unit", "register", "check"})
+    FLAGS = {"unit": frozenset({"--agent", "--tests", "--dir"}),
+             "register": frozenset({"--agent", "--role", "--cycle"}),
+             "check": frozenset({"--agent"})}
+
+    def findings(self, text: str) -> list[str]:
+        return client_surface_findings(text, self.VERBS, self.FLAGS.get)
+
+    def test_verbs_are_read_from_code_only_in_first_seen_order(self):
+        text = (
+            'test_command = "~/.crucible/clients/arduino-crucible.py unit --agent A"\n'
+            "- run through arduino-crucible.py and its tiers; then `arduino-crucible.py check`.\n"
+            "```bash\narduino-crucible.py register --agent A --role RED\n```\n"
+            "`arduino-crucible.py unit --tests t`\n"
+        )
+        self.assertEqual(arduino_client_verbs_named(text), ["register", "check", "unit"])
+
+    def test_prose_naming_the_client_names_no_verb(self):
+        self.assertEqual(arduino_client_verbs_named(
+            "# via arduino-crucible.py and its make contract\n- arduino-crucible.py runs it.\n"), [])
+
+    def test_long_flags_are_read_anywhere_once_each(self):
+        self.assertEqual(long_flags_named("pass --dir, then `--dir x --tests a` and -f"),
+                         ["--dir", "--tests"])
+
+    def test_a_surface_the_client_offers_yields_none(self):
+        text = ("`arduino-crucible.py unit --agent A --tests t`, `--dir` for another place; "
+                "`arduino-crucible.py register --agent A --role RED --cycle 1`; "
+                "`arduino-crucible.py check --help`")
+        self.assertEqual(self.findings(text), [])
+
+    def test_a_verb_the_client_lacks_yields_exactly_its_finding(self):
+        self.assertEqual(self.findings("`arduino-crucible.py flash --agent A`"),
+                         ["names the verb 'flash', which the client does not offer",
+                          "names the flag '--agent', which no verb it names takes"])
+
+    def test_a_flag_no_named_verb_takes_yields_exactly_its_finding(self):
+        for text, flag in (
+            ("`arduino-crucible.py check --agent A --fqbn x`", "--fqbn"),
+            ("`arduino-crucible.py check --agent A` and `--tests t`", "--tests"),
+            ("`arduino-crucible.py unit --agent A`; build with `--build-path b`", "--build-path"),
+        ):
+            with self.subTest(flag=flag):
+                self.assertEqual(self.findings(text),
+                                 [f"names the flag {flag!r}, which no verb it names takes"])
+
+
+class ArduinoStackClientSurfaceTest(unittest.TestCase):
+    """CR-MDB-084 §S1.4/AC1 — each ``arduino-crucible.py`` verb and each flag ``arduino.toml``
+    names exists in the installed client's ``--help`` and the named verbs' ``<verb> --help`` usage.
+    The client is resolved through ``~/.crucible/crucible-clients.json``; the test skips, naming
+    it, when the manifest, its entry or the file is missing. Fails today on the raw build's
+    ``--fqbn`` and ``--build-path``."""
+
+    def test_every_verb_and_flag_the_stack_names_is_the_installed_clients(self):
+        client, reason = installed_crucible_file("arduino")
+        if client is None:
+            self.skipTest(reason)
+        released = bundle_gate._ReleasedHelp({"arduino": client})
+        verbs = released.verbs("arduino")
+        self.assertIn("unit", verbs, "precondition: the client's usage lists its verbs")
+        text = read_text(ARDUINO_TOML)
+        self.assertTrue(arduino_client_verbs_named(text), "precondition: the stack names a verb")
+        self.assertEqual(
+            client_surface_findings(text, verbs, lambda verb: released.flags("arduino", verb)),
+            [],
+            "CR-MDB-084 AC1: arduino.toml names only the installed client's verbs and flags",
+        )
 
 
 if __name__ == "__main__":

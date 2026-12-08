@@ -14,5 +14,6 @@ hardware-driver rules live in the arduino agent definitions' GREEN and FIX gotch
 
 ## Test tiers and agents
 - **When an Arduino test tier or tool lands, raise it to Model B so its arduino stack definition is
-  updated; update this project's test-stack PRDs in the same change.** An agent definition must
+  updated; update the project's own test-stack documents in the same change.** An agent definition must
   never describe a stale toolset.
+- **`~/.crucible/clients/arduino-crucible.py`** — no project hardcoded: `--project-dir`/`$ARDUINO_CRUCIBLE_PROJECT_DIR`, else the cwd — the directory holding `.env` and `tests/native/`; reads `CRUCIBLE_PROJECT_KEY` (a UUID) from `<project-dir>/.env`. The project's root `.env`, loaded by direnv: `ARDUINO_FQBN` (the board's FQBN), `ARDUINO_CLI` (the `arduino-cli` command) and, when the firmware is a sub-project below the root, `ARDUINO_CRUCIBLE_PROJECT_DIR`. The client's own defaults fit no project in particular, so the project sets the first two.

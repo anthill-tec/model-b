@@ -54,7 +54,9 @@ RULE = "release_targets_csv"
 #: §S1 — the supported target names, in canonical order.
 # MIGRATED at CR-MDB-071 (§S1): crates and maven-central join, between npm and github-assets
 # (was: ("pypi", "npm", "github-assets")).
-SUPPORTED = ("pypi", "npm", "crates", "maven-central", "github-assets")
+# MIGRATED at CR-MDB-084 (§S6.1): arduino joins, after maven-central and before github-assets
+# (was: ("pypi", "npm", "crates", "maven-central", "github-assets")).
+SUPPORTED = ("pypi", "npm", "crates", "maven-central", "arduino", "github-assets")
 #: CR-MDB-071 §S1 — names no target answers to (an unknown name must still be refused).
 UNKNOWN_NAMES = ("cargo", "maven")
 
@@ -86,6 +88,28 @@ ACCEPTED = (
     ("maven-central,crates,npm:pkg,github-assets,pypi",
      "pypi,npm:pkg,crates,maven-central,github-assets"),
     (" maven-central:java , crates:rs ", "crates:rs,maven-central:java"),
+    # CR-MDB-084 §S6.2: arduino:<file>:<MACRO>, its file normalised, after maven-central.
+    ("arduino:fw/src/Version.h:FW_VERSION", "arduino:fw/src/Version.h:FW_VERSION"),
+    ("arduino:./fw/v.h:FW_VERSION", "arduino:fw/v.h:FW_VERSION"),
+    ("github-assets,arduino:fw/v.h:FW_VERSION,pypi", "pypi,arduino:fw/v.h:FW_VERSION,github-assets"),
+    ("arduino:fw/v.h:FW_VERSION,maven-central,crates", "crates,maven-central,arduino:fw/v.h:FW_VERSION"),
+    (" arduino:fw//v.h:V , npm:pkg ", "npm:pkg,arduino:fw/v.h:V"),
+)
+
+#: CR-MDB-084 §S6.2 — ``(value, what the refusal names)``: each malformed arduino target, and two
+#: arduino targets (the duplicate check).
+ARDUINO_REFUSED = (
+    ("arduino", "arduino"),
+    ("arduino:fw/v.h", "fw/v.h"),
+    ("arduino:fw/v h:FW_VERSION", "fw/v h"),
+    ("arduino:/fw/v.h:FW_VERSION", "/fw/v.h"),
+    ("arduino:fw/../v.h:FW_VERSION", "fw/../v.h"),
+    ("arduino: :FW_VERSION", "arduino"),
+    ("arduino:.:FW_VERSION", "arduino"),
+    ("arduino:fw/:FW_VERSION", "fw/"),
+    ("arduino:fw/version:1FW", "1FW"),
+    ("arduino:fw/v.h:FW-VERSION", "FW-VERSION"),
+    ("pypi,arduino:fw/a.h:A,arduino:fw/b.h:B", "arduino"),
 )
 
 #: (value, what the refusal names) — §S1's refusals.
@@ -242,6 +266,23 @@ class ReleaseTargetsCsvRefusalsTest(unittest.TestCase):
                 self.assertNotIn("unknown", message, "§S1: a known target, refused for its dir")
 
 
+    def test_a_malformed_arduino_target_is_refused_naming_the_bad_part_not_as_unknown(self):
+        # CR-MDB-084 §S6.2: arduino is a known target, refused for its file, its macro or a second
+        # arduino source.
+        for value, named in ARDUINO_REFUSED:
+            with self.subTest(value=value):
+                message = self._refusal(value)
+                self.assertIn(named, message)
+                self.assertIn("arduino", message)
+                self.assertNotIn("unknown", message)
+
+    def test_a_second_arduino_target_says_duplicate(self):
+        # CR-MDB-084 §S6.2: at most one arduino source, by the existing duplicate check.
+        for value in ("arduino:fw/a.h:A,arduino:fw/b.h:B", "arduino:v.h:V,arduino:v.h:V"):
+            with self.subTest(value=value):
+                self.assertIn("duplicate", self._refusal(value).lower())
+
+
 class ReleaseTargetsCsvUnsafeDirTest(unittest.TestCase):
     """CR-MDB-068 C5 RED (VERIFY F1) — a ``dir`` is refused when it holds any character outside
     ``[A-Za-z0-9._/-]``; the refusal names the target and the ``dir`` (as its ``repr``)."""
@@ -305,6 +346,20 @@ class ReleaseTargetsThroughTheRegistryTest(unittest.TestCase):
         self.assertEqual(self._resolve(
             release_targets="github-assets,maven-central:./java/,crates,pypi").get(KEY),
             "pypi,crates,maven-central:java,github-assets")
+
+    def test_an_arduino_target_is_recorded_in_canonical_form(self):
+        # CR-MDB-084 §S6.2: init --release-targets takes the arduino form through the one rule.
+        self.assertEqual(self._resolve(
+            release_targets="github-assets,arduino:./fw/src/Version.h:FW_VERSION,pypi").get(KEY),
+            "pypi,arduino:fw/src/Version.h:FW_VERSION,github-assets")
+
+    def test_a_malformed_arduino_target_names_the_key_and_its_flag(self):
+        with self.assertRaises(scaffold.ScaffoldError) as caught:
+            self._resolve(release_targets="arduino:fw/v.h")
+        message = str(caught.exception)
+        self.assertIn(f"{KEY} (--release-targets)", message)
+        self.assertIn("fw/v.h", message)
+        self.assertNotIn("unknown", message)
 
 
 #: CR-MDB-071 §S1 — the surfaces naming the supported targets: each names all five.

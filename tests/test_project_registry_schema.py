@@ -2025,6 +2025,11 @@ NOT_REGISTRY_KEYS = {
     "CRUCIBLE_COVERAGE_PROFILE": "Crucible mvn client config (JaCoCo profile), Crucible's contract",
     "MVN_CRUCIBLE_PROJECT_DIR": "Crucible mvn client --project-dir env override",
     "RUST_CRUCIBLE_PROJECT_DIR": "Crucible rust client --project-dir env override",
+    # CR-MDB-084 §S3.1: the arduino client reads its board, CLI and directory from its environment
+    "ARDUINO_FQBN": "Crucible arduino client config (the board's FQBN), Crucible's contract",
+    "ARDUINO_CLI": "Crucible arduino client config (the arduino-cli command), Crucible's contract",
+    "ARDUINO_CRUCIBLE_PROJECT_DIR": "Crucible arduino client config (--project-dir env "
+                                    "override), Crucible's contract",
     # CR-MDB-063 §S6: the bootstrap step resolves the test interpreter as the python client does
     "PY_CRUCIBLE_PROJECT_DIR": "Crucible python client --project-dir env override (bootstrap)",
     "PY_CRUCIBLE_PYTHON": "Crucible python client --python env override (bootstrap)",

@@ -851,7 +851,11 @@ def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = 
 
     CR-MDB-100 §S5.3: when ``init`` has not run ``git flow init -d`` itself
     (:func:`_git_flow_task`), the git flow task, after the direnv task and
-    before the Sandesh task."""
+    before the Sandesh task.
+
+    CR-MDB-084 §S4.1: when ``stacks`` include ``arduino``, the arduino client's
+    keys task (:data:`ARDUINO_KEYS_TASK`), directly after the direnv task; no
+    arduino stack, no task."""
     today = datetime.date.today().isoformat()
     tools = tools or {}
     orchestrator = f'"${ORCHESTRATOR_KEY}"'
@@ -898,6 +902,7 @@ def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = 
         "(registrations are manual in scaffold v1)\n"
         f"{project_meta_task}"
         f"{direnv_task}"
+        f"{ARDUINO_KEYS_TASK if 'arduino' in stacks else ''}"
         f"{_git_flow_task(tools, no_commit)}"
         f"{sandesh_task}"
         f"{python_task}"
@@ -906,6 +911,17 @@ def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = 
         "before the first wave-boundary gate\n"
     )
 
+
+#: The arduino client's keys task (CR-MDB-084 §S4.1; DN-multi-harness-deploy-model
+#: §D21 as amended by ruling R4): the client reads the board, the CLI and the
+#: project directory from its environment, which direnv loads from the root ``.env``.
+ARDUINO_KEYS_TASK = (
+    "- [ ] Set the arduino client's keys in the root `.env`: `ARDUINO_FQBN`, the board's FQBN "
+    "(`arduino-cli board listall` prints them), and `ARDUINO_CLI`, the `arduino-cli` command "
+    "(`arduino-cli` when it is on `PATH`); when the firmware is not at the root, also "
+    "`ARDUINO_CRUCIBLE_PROJECT_DIR`, the firmware's directory relative to the root, which must be "
+    "a declared sub-project holding its own `.env`; restart Pi after changing `.env`\n"
+)
 
 #: The requirement id of git flow (CR-MDB-100 §S5.1).
 GIT_FLOW_ID = "git-flow"
@@ -1565,7 +1581,8 @@ _RELEASE_TARGET_TASKS: dict[str, str] = {
 def release_setup_tasks(stacks: list[str], targets: list[str]) -> list[str]:
     """The release workflow's setup tasks (CR-MDB-068 §S5), each without its ``- [ ] ``
     prefix: one per stack (a task two stacks share, once), the ``RELEASE_PAT`` secret, then one
-    per canonical target (``name`` or ``name:dir``)."""
+    per canonical target (``name`` or ``name:dir``) that publishes: an ``arduino`` source needs
+    no setup (CR-MDB-084 §S6.3)."""
     tasks: list[str] = []
     for stack in stacks:
         task = _RELEASE_STACK_TASKS.get(stack)
@@ -1573,7 +1590,9 @@ def release_setup_tasks(stacks: list[str], targets: list[str]) -> list[str]:
             tasks.append(task)
     tasks.append(_RELEASE_PAT_TASK)
     for target in targets:
-        tasks.append(_RELEASE_TARGET_TASKS[target.partition(":")[0]])
+        name = target.partition(":")[0]
+        if name not in workflows._UNPUBLISHED:
+            tasks.append(_RELEASE_TARGET_TASKS[name])
     return tasks
 
 

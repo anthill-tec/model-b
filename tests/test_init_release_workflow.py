@@ -78,6 +78,11 @@ TARGET_VALUES = (
     ("maven-central:./b/,crates:a", ["crates:a", "maven-central:b"]),
     ("github-assets,maven-central,crates,npm:pkg,pypi",
      ["pypi", "npm:pkg", "crates", "maven-central", "github-assets"]),
+    # MIGRATED at CR-MDB-084 (§S6.2/§S6.3): an arduino version source, alone and beside pypi; it
+    # renders and records in canonical form and adds no release setup task (the TARGET_TOKENS
+    # loop attributes none to it, so a task for it would be a second unattributed task).
+    ("arduino:fw/v.h:FW_VERSION", ["arduino:fw/v.h:FW_VERSION"]),
+    ("arduino:./fw//v.h:FW_VERSION,pypi", ["pypi", "arduino:fw/v.h:FW_VERSION"]),
 )
 #: §S5 — the file each stack's release task names (the attribution key of its task).
 STACK_TOKENS = {

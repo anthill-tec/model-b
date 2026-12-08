@@ -350,6 +350,15 @@ TARGET_COLUMNS = {
           r"(?<![\w-])maven_gpg_private_key(?![\w-])",
           r"(?<![\w-])maven_gpg_passphrase(?![\w-])")),
     ),
+    # MIGRATED at CR-MDB-084 (§S6.5): an arduino row, between maven-central and github-assets: a
+    # version source that publishes nothing — its rehearsal the tag check only, no publish, no
+    # environment and no secret.
+    "arduino": (
+        ("rehearsal", "the tag check only", (r"\btag check only\b",)),
+        ("publish", "none", (rf"{_NONE_CELL}|\bnothing\b",)),
+        ("environment/secret", "no environment and no secret",
+         (rf"\bno environment\b|{_NONE_CELL}", rf"\bno secret\b|{_NONE_CELL}")),
+    ),
     "github-assets": (
         ("rehearsal", "the project's build-assets script, its output checked non-empty",
          (r"(?<![\w-])build-assets(?![\w-])", r"\bnon-empty\b|\bnot empty\b")),
@@ -552,6 +561,10 @@ REHEARSAL_AND_CI_PHRASES = (
     (REHEARSAL_AND_CI, "forms table: maven-central, X.Y.Z, the signed bundle, uploading nothing",
      (r"^\| maven-central \| x\.y\.z(?![\w.-])[^|]*\|", r"\bbundle\b", r"\bsign\w*\b",
       _UPLOADS_NOTHING)),
+    # MIGRATED at CR-MDB-084 (§S6.5): the arduino row, its version never stamped and its rehearsal
+    # the tag check only.
+    (REHEARSAL_AND_CI, "forms table: arduino, never stamped, the tag check only",
+     (r"^\| arduino \| never stamped \|", r"\btag check only\b")),
     (REHEARSAL_AND_CI, "forms table: github-assets, the project's build-assets script, "
      "dist-assets/ not empty",
      (r"(?<![\w-])github-assets(?![\w-])", r"(?<![\w-])build-assets(?![\w-])",
@@ -1196,8 +1209,16 @@ def check_release_check_verb(text: str) -> list[str]:
 #: per target the renderer renders (``pypi`` and ``npm`` take an optional ``:<dir>``).
 # MIGRATED at CR-MDB-071 (§S1/§S6): crates and maven-central, each with an optional dir, join
 # (was: ("pypi[:<dir>]", "npm[:<dir>]", "github-assets")).
+# MIGRATED at CR-MDB-084 (§S6.5): the arduino form joins, after maven-central (was: the five
+# forms above).
 RELEASE_TARGET_FORMS = ("pypi[:<dir>]", "npm[:<dir>]", "crates[:<dir>]", "maven-central[:<dir>]",
-                        "github-assets")
+                        "arduino:<file>:<MACRO>", "github-assets")
+
+
+def release_target_form_name(form: str) -> str:
+    """The target name a form of :data:`RELEASE_TARGET_FORMS` names: ``pypi`` for
+    ``pypi[:<dir>]``, ``arduino`` for ``arduino:<file>:<MACRO>`` (CR-MDB-084 §S6.5)."""
+    return form.partition("[")[0].partition(":")[0]
 
 
 def check_release_targets_forms(text: str) -> list[str]:
@@ -1519,10 +1540,12 @@ def _publish_and_rehearsal_faults(sec: str, found: list[str]) -> list[str]:
         out += _missing_steps(REHEARSAL_AND_CI_PHRASES, norm_units(body))
         # MIGRATED at CR-MDB-068 C3 RED (§S8): the rehearsal table is per target; a row keyed on a
         # stack is a fault (was: rows keyed on python, bun and the four notes-check-only stacks).
+        # MIGRATED at CR-MDB-084 (§S6.5): a name that is also a release target (arduino) keys
+        # the target's row, not the stack's (was: every KNOWN_STACKS name).
         out += [f"## Releases: {REHEARSAL_AND_CI}: {REHEARSAL_TABLE_STACK_ROW} {stack}"
                 for table in _tables(body) for row in table[1:]
                 for stack in (part.strip() for part in row[0].split(","))
-                if stack in KNOWN_STACKS]
+                if stack in KNOWN_STACKS and stack not in TARGET_COLUMNS]
         out += excluded_ref_faults(norm_units(body))
         flat = " ".join(body.lower().split())
         out += [f"## Releases: {REHEARSAL_AND_CI}: names the {kind} anchor {anchor!r}"
@@ -2324,6 +2347,8 @@ CONFORMING_RELEASES_BODY = (
     "through the Central Portal | environment `maven-central`, repository secrets "
     "`MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY` and "
     "`MAVEN_GPG_PASSPHRASE` |\n"
+    # MIGRATED at CR-MDB-084 (§S6.5): the arduino row.
+    "| `arduino` | the tag check only, the version never stamped | none | none |\n"
     "| `github-assets` | the project's `build-assets` script, its output checked non-empty | "
     "uploaded to the release | no environment, no secret |\n"
     "\n"
@@ -2383,6 +2408,8 @@ CONFORMING_REHEARSAL_AND_CI = (
     # MIGRATED at CR-MDB-071 (§S6): the crates and maven-central rows keep X.Y.Z.
     "| `crates` | `X.Y.Z` | the crate's dry-run publish |\n"
     "| `maven-central` | `X.Y.Z` | the signed Central bundle, which uploads nothing |\n"
+    # MIGRATED at CR-MDB-084 (§S6.5): the arduino row.
+    "| `arduino` | never stamped | the tag check only |\n"
     "| `github-assets` | — | the project's `build-assets` script and checks `dist-assets/` is "
     "not empty |\n"
     "| no target | — | the notes check only |\n"
@@ -3258,16 +3285,20 @@ class InstallGuideReleaseWorkflowTest(unittest.TestCase):
 
     # MIGRATED at CR-MDB-071 (§S6): the sentence names all five forms (was: pypi, npm and
     # github-assets).
+    # MIGRATED at CR-MDB-084 (§S6.5): the arduino form joins.
     FORMS_SENTENCE = ("`--release-targets` names where a release publishes (`pypi[:<dir>]`, "
-                      "`npm[:<dir>]`, `crates[:<dir>]`, `maven-central[:<dir>]`, `github-assets`, "
-                      "or none).\n")
+                      "`npm[:<dir>]`, `crates[:<dir>]`, `maven-central[:<dir>]`, "
+                      "`arduino:<file>:<MACRO>`, `github-assets`, or none).\n")
 
     def test_the_guides_release_targets_sentence_names_every_target_form(self):
         self.assertEqual(check_release_targets_forms(_read(GUIDE)), [])
 
     def test_the_forms_are_one_per_target_the_renderer_renders(self):
-        self.assertEqual(tuple(form.partition("[")[0] for form in RELEASE_TARGET_FORMS),
+        # MIGRATED at CR-MDB-084 (§S6.5): the name read through release_target_form_name (was:
+        # form.partition("[")[0], which cannot read the arduino form).
+        self.assertEqual(tuple(map(release_target_form_name, RELEASE_TARGET_FORMS)),
                          SUPPORTED_RELEASE_TARGETS)
+        self.assertEqual(release_target_form_name("arduino:<file>:<MACRO>"), "arduino")
 
     def test_release_targets_forms_checker_both_ways(self):
         good = self.SAMPLE + "\n" + self.FORMS_SENTENCE
@@ -3278,6 +3309,9 @@ class InstallGuideReleaseWorkflowTest(unittest.TestCase):
                                ("`crates[:<dir>]`, ", "", "crates[:<dir>]"),
                                ("`maven-central[:<dir>]`", "`maven-central`",
                                 "maven-central[:<dir>]"),
+                               # CR-MDB-084 §S6.5: the arduino form without its macro.
+                               ("`arduino:<file>:<MACRO>`", "`arduino:<file>`",
+                                "arduino:<file>:<MACRO>"),
                                ("`github-assets`, ", "", "github-assets")):
             with self.subTest(form=form):
                 self.assertEqual(good.count(old), 1, old)
@@ -3287,13 +3321,16 @@ class InstallGuideReleaseWorkflowTest(unittest.TestCase):
                              "publishes (`pypi`, `npm:<dir>`, `github-assets`, or none).\n")
         # MIGRATED at CR-MDB-071 (§S6): CR-MDB-068's three-target sentence now misses the crates
         # and maven-central forms too (was: the pypi and npm forms only).
+        # MIGRATED at CR-MDB-084 (§S6.5): it misses the arduino form too.
         self.assertEqual(check_release_targets_forms(today),
                          [fault.format("pypi[:<dir>]"), fault.format("npm[:<dir>]"),
-                          fault.format("crates[:<dir>]"), fault.format("maven-central[:<dir>]")])
+                          fault.format("crates[:<dir>]"), fault.format("maven-central[:<dir>]"),
+                          fault.format("arduino:<file>:<MACRO>")])
         prose = good.replace("(`pypi[:<dir>]`, `npm[:<dir>]`, `crates[:<dir>]`, "
-                             "`maven-central[:<dir>]`, `github-assets`, or none)",
+                             "`maven-central[:<dir>]`, `arduino:<file>:<MACRO>`, "
+                             "`github-assets`, or none)",
                              "(pypi[:<dir>], npm[:<dir>], crates[:<dir>], maven-central[:<dir>], "
-                             "github-assets, or none)")
+                             "arduino:<file>:<MACRO>, github-assets, or none)")
         self.assertEqual(check_release_targets_forms(prose),
                          [fault.format(form) for form in RELEASE_TARGET_FORMS],
                          "a form outside a code span is not named")
@@ -4391,6 +4428,8 @@ class InstallGuideCheckerProofTest(unittest.TestCase):
             # MIGRATED at CR-MDB-071 (§S6): the crates and maven-central rows.
             ("| `crates` | `X.Y.Z` |", "| `crates` | `X.Y.Z-dev.N` |"),
             (", which uploads nothing", ""),
+            # MIGRATED at CR-MDB-084 (§S6.5): the arduino row.
+            ("| `arduino` | never stamped |", "| `arduino` | `X.Y.Z.devN` |"),
             (" and checks `dist-assets/` is not empty", ""),
             ("| no target |", "| other |"),
             # MIGRATED at CR-MDB-070 C2 RED (§S6): the CI rule's steps are the test job's (was
@@ -4417,11 +4456,14 @@ class InstallGuideCheckerProofTest(unittest.TestCase):
             "rehearsal rule: pypi and npm stamp X.Y.Z with a dev marker and the CI run number in the "
             "target's own form",
             "rehearsal rule: crates and maven-central upload nothing and keep X.Y.Z"])
-        self.assertEqual(labels[5:11], [
+        # MIGRATED at CR-MDB-084 (§S6.5): seven rows, arduino's after maven-central's (was
+        # labels[5:11], six rows).
+        self.assertEqual(labels[5:12], [
             "forms table: pypi, X.Y.Z.devN, the upload to the test index",
             "forms table: npm, X.Y.Z-dev.N, the package manager's dry-run publish with a dist-tag",
             "forms table: crates, X.Y.Z, the crate's dry-run publish",
             "forms table: maven-central, X.Y.Z, the signed bundle, uploading nothing",
+            "forms table: arduino, never stamped, the tag check only",
             "forms table: github-assets, the project's build-assets script, dist-assets/ not empty",
             "forms table: no target, the notes check only"])
         for label, (old, new) in zip(labels, edits, strict=True):
@@ -4444,7 +4486,9 @@ class InstallGuideCheckerProofTest(unittest.TestCase):
         self.assertEqual(check_release_steps(moved),
                          # MIGRATED at CR-MDB-071 (§S6): the CI rule starts at labels[11]
                          # (was labels[8:]).
-                         [f"## Releases: {REHEARSAL_AND_CI}: {label}" for label in labels[11:]]
+                         # MIGRATED at CR-MDB-084 (§S6.5): at labels[12], after the arduino row
+                         # (was labels[11:]).
+                         [f"## Releases: {REHEARSAL_AND_CI}: {label}" for label in labels[12:]]
                          + [f"## Releases: {REHEARSAL_AND_CI}: {NO_CI_ON_DEVELOP_OR_PRS}"],
                          "a step counts only inside the ### Rehearsal and CI subsection")
 
@@ -4803,6 +4847,14 @@ class InstallGuideCheckerProofTest(unittest.TestCase):
             "maven-central and the repository secrets MAVEN_CENTRAL_USERNAME, "
             "MAVEN_CENTRAL_PASSWORD, MAVEN_GPG_PRIVATE_KEY and MAVEN_GPG_PASSPHRASE":
                 (", `MAVEN_GPG_PRIVATE_KEY` and", " and"),
+            # CR-MDB-084 §S6.5: each arduino cell bites on its own.
+            "arduino: the rehearsal cell does not say the tag check only":
+                ("| the tag check only, the version never stamped |",
+                 "| a dry-run, the version never stamped |"),
+            "arduino: the publish cell does not say none":
+                ("never stamped | none | none |", "never stamped | to the release | none |"),
+            "arduino: the environment/secret cell does not say no environment and no secret":
+                ("never stamped | none | none |", "never stamped | none | environment `fw` |"),
         }
         for fault, (old, new) in cells.items():
             with self.subTest(fault=fault):
@@ -4852,12 +4904,16 @@ class InstallGuideCheckerProofTest(unittest.TestCase):
                                                           "| `python` | `X.Y.Z.devN` |")),
                          [prefix + "forms table: pypi, X.Y.Z.devN, the upload to the test index",
                           prefix + f"{REHEARSAL_TABLE_STACK_ROW} python"])
+        # MIGRATED at CR-MDB-084 (§S6.5): the stacks are bun and rust (was: arduino and rust;
+        # arduino is now also a target, whose row the table carries).
         stacks = good.replace("| no target | — | the notes check only |\n",
                               "| no target | — | the notes check only |\n"
-                              "| `arduino`, `rust` | — | the notes check only |\n")
+                              "| `bun`, `rust` | — | the notes check only |\n")
         self.assertEqual(check_release_steps(stacks),
-                         [prefix + f"{REHEARSAL_TABLE_STACK_ROW} arduino",
+                         [prefix + f"{REHEARSAL_TABLE_STACK_ROW} bun",
                           prefix + f"{REHEARSAL_TABLE_STACK_ROW} rust"])
+        self.assertEqual(check_release_steps(good), [],
+                         "§S6.5: the arduino target's row is no stack row")
         self.assertEqual(check_release_steps(good.replace(
             "\n## Next\n", "\n| `rust` | the release body only |\n\n## Next\n")), [],
             "a stack row outside ### Rehearsal and CI is not the rehearsal table's")

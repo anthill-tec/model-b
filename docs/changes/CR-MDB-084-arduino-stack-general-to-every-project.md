@@ -1,6 +1,9 @@
 # CR-MDB-084 — The arduino stack is general to every Arduino project, and an Arduino project's version is a release source
 
-**Status:** PENDING. Filed 2026-10-28 as a seed; specified 2026-12-08 from the gap analysis, with the user's rulings
+**Status:** COMPLETED (plan 278, cycles 377–380; VERIFY 379 found F1–F4 and three nits, all fixed by the user's
+ruling in FIX cycle 380; editable-install run 5092 tests, 0 failed, 1 skip; pre-merge gate 5092 tests, 13,787 results,
+0 failed, 1 pending; empty `HOME` 5092 tests, 13 skips, the home left empty; clean runner 5029 tests, 0 failed, 28
+skips; coverage 7115/7697, 92.4%, no drop; merge approved by the user 2026-12-09). Filed 2026-10-28 as a seed; specified 2026-12-08 from the gap analysis, with the user's rulings
 R1–R3. Pre-review: ran — 8 points, and the gap analysis needed the user's rulings. Its P1–P9 are folded
 (2026-12-08); P9, a conflict with DN §D21, is ruling R4.
 **Type:** refactor + feature (generated stack file, agent definitions, the release workflow's version sources)
@@ -132,6 +135,11 @@ workflow's version sources are pypi, npm, crates and maven only.
    `ARDUINO_CRUCIBLE_PROJECT_DIR` under "Crucible client configuration", each described as the arduino client's
    config, Crucible's contract.
 2. `modelb_axi/project_schema.toml` is unchanged.
+3. The arduino stack skill (`generator/skills/arduino-stack`, its `SKILL.md` or `references/orchestration.md`) names
+   the three keys on the `.env` line, as the rust and java stack skills name `RUST_CRUCIBLE_PROJECT_DIR` and
+   `MVN_CRUCIBLE_PROJECT_DIR`: the registry gate (`RegistryKeysDeclaredGateTest`) reads only its gate roots, which
+   include `generator/skills` and not `generator/stacks`, so an allowlisted key must be named there (found at RED,
+   2026-12-08).
 
 ### §S4 — `init` tells an arduino project to set them
 
@@ -154,7 +162,9 @@ workflow's version sources are pypi, npm, crates and maven only.
 
 1. Its version source is the one line of `<file>` (relative to the repository root) matching
    `#define <MACRO> "X…"`: optional leading blanks, optional blanks after `#`, one or more blanks between the
-   parts, an optional trailing `//` or `/* … */` comment, LF or CRLF. The version is the quoted text.
+   parts, any run of trailing `/* … */` comments optionally ending in one `//` comment, LF or CRLF. A leading
+   UTF-8 byte-order mark is ignored (nothing is ever written back). The version is the quoted text (VERIFY F3, F4,
+   2026-12-08).
 2. **Refusals**, each one stderr line naming the file, exit 1, nothing written:
    - a malformed arduino target (`arduino:<file>` with no macro, an empty file, a macro that is not a C
      identifier): the existing `target … is not <forms>` line, the forms naming `arduino:<file>:<MACRO>`. The
@@ -179,7 +189,7 @@ workflow's version sources are pypi, npm, crates and maven only.
    (`./fw/v.h` → `fw/v.h`). It refuses, naming the bad part:
    - `arduino` alone or `arduino:<file>` (no macro);
    - a `<file>` breaking the existing dir rules (characters outside `[A-Za-z0-9._/-]`, absolute, `..`, blank),
-     or naming no file (`.`, or ending in `/`);
+     or naming no file (`.`, ending in `/`, or a last part of `.` such as `fw/.`);
    - a `<MACRO>` that is not a C identifier (`[A-Za-z_][A-Za-z0-9_]*`).
    A project has at most one arduino source: a second is refused by the existing "names the release target
    arduino twice" check. The `init` validation (`release_targets_csv`) and every verb taking `RELEASE_TARGETS`
@@ -195,8 +205,9 @@ workflow's version sources are pypi, npm, crates and maven only.
    rendered `stamp_version.py read`.
 5. The texts naming the target forms name it: `cli.py`'s `RELEASE_TARGETS` help, `project_schema.toml`'s
    `RELEASE_TARGETS` description, `docs/install-guide.md` (with `pi-package/README.md` regenerated) and
-   `git-workflow`'s release section. The install guide's targets table and `git-workflow`'s targets and
-   version-form tables each gain an `arduino` row: rehearsal "the tag check only", publish "none", environment
+   `git-workflow`'s release section. The install guide's `--release-targets` sentence names the form (the guide
+   has no targets table; corrected at RED, 2026-12-08), and `git-workflow`'s targets and version-form tables each
+   gain an `arduino` row: rehearsal "the tag check only", publish "none", environment
    and secret "none", version "never stamped". Shipped texts name no project and no CR id.
 
 ## Acceptance criteria
