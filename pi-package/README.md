@@ -417,8 +417,8 @@ modelb-axi release-check
 This reports the release readiness: each item is `ready`, `missing` or `unknown`. It reads the
 rendered workflow, the version sources and, through `gh`, the repository's environments and
 secrets. For an origin on an SSH host alias it asks `ssh` which host the alias is, and for an
-`npm` target it asks `npm` whether the package is published yet. It writes nothing, and exits
-non-zero while anything is missing.
+`npm` target it asks `npm` whether the package is published yet. It writes nothing to the
+project, and exits non-zero while anything is missing.
 
 ## Project trust
 

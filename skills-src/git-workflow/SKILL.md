@@ -125,7 +125,7 @@ that empties is a signal, not a decision.
 `git flow release start`, and fix what it reports missing. It reads the rendered workflow, the
 version sources and, through `gh`, the repository's environments and secrets; through `ssh`, the
 host an SSH alias in the origin stands for; and, through `npm`, whether an `npm` target's package
-is published yet. It writes nothing.
+is published yet. It writes nothing to the project.
 An `unknown` item names what to check by hand.
 
 **ALL releases MUST use `git flow release` commands.** Never manually tag, never bump version directly on develop/main. **Ask before releasing** — version bumps and releases require human approval.
