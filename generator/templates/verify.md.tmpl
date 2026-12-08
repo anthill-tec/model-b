@@ -62,7 +62,7 @@ A survey is a read-only sweep of one slice of the test suite for a cull or a pru
   ```bash
   ${register_command} --role report
   ```
-- **First check.** Assert that `git rev-parse --show-toplevel` is the main tree; otherwise STOP and report.
+- **First check.** Assert that `git rev-parse --show-toplevel` is the main tree and the branch is `develop`; otherwise STOP and report.
 - **What you read.** Read your slice in full, and say which files you read in full and which only by search.
 - **What you list.** For each test: the test, what it covers, its class and its proposed disposition (`orchestration-common` § Chores, the prune), and why.
 - **What you do not do.** You run nothing beyond what the brief names, and edit nothing, delete nothing and commit nothing.
