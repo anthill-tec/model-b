@@ -173,6 +173,7 @@ The `~/.claude` user space grew organically into 24 memory files, ~50 skills, 29
   - **Ruled 2026-12-08 (user, at CR-MDB-100's gap analysis):**
     - **The hook wiring is re-rendered by `migrate` (CR-MDB-082), not `agents`:** `agents` keeps the mode-dependent hooks in step no longer; `migrate` recomputes every hook, stack and mode alike, from `PROJECT_STACKS` and `ORCHESTRATION_MODE`.
     - **Where git flow is not initialised, the hook blocks** the flow-shaped forms judged by git flow's default names, saying to run `git flow init` first (or to install git-flow).
+    - **Rewriting develop or the production branch by hand is a forbidden form** (at CR-MDB-100's spec pre-review): `git checkout -B`, `git switch -C` and `git branch -f|-M|-C` onto develop or a production branch block like a merge onto it; the branch moves only through `git flow … finish`, or `git pull --ff-only` from its remote.
     - **git-flow is a requirement**, probed and recorded by the installer, and `init` runs `git flow init -d` after its commit when it is recorded present; otherwise (`--no-commit`, where git flow's init would make a commit, or git-flow absent) the Setup section says to run it.
 
   **AMENDED 2026-11-20 (user ruling, on Crucible #1619's item C13): a refactor of existing tests runs as a refactor cycle, without RED.**
