@@ -61,8 +61,9 @@ argv and answers from a fixture file keyed by the API path. A stub ``ssh`` (CR-M
 absent unless a test installs it with :meth:`_CheckCase.install_ssh`; it logs its argv and
 answers as ``ssh -G`` does. A stub ``npm`` (CR-MDB-104 §S4.3) is absent unless a test installs
 it with :meth:`_CheckCase.set_npm`; it logs its argv and working directory and answers as ``npm
-view`` does: not found (E404), published, failing (``ENOTFOUND``) or printing nothing. Area names
-are the spec's three headings: ``local``, ``github``, ``registry``.
+view`` does: not found (E404, in today's or an older npm's words), published, failing
+(``ENOTFOUND``) or printing nothing. Area names are the spec's three headings: ``local``,
+``github``, ``registry``.
 
 Stdlib only.
 """
@@ -138,6 +139,8 @@ SSH_FAILS, SSH_NO_HOSTNAME = "fails", "no-hostname"
 #: CR-MDB-104 §S4.3 — the stub ``npm``'s modes for ``npm view <name> version``: not found (the
 #: package not yet published), published, a failure that is not E404, and exit 0 printing nothing.
 NPM_NOT_FOUND, NPM_PUBLISHED, NPM_FAILS, NPM_EMPTY = "not-found", "published", "fails", "empty"
+#: Not found as an older npm (6 and earlier) reports it, its stderr lines prefixed ``npm ERR!``.
+NPM_NOT_FOUND_OLDER = "not-found-older"
 #: The version the stub prints for a published package.
 PUBLISHED_VERSION = "1.2.2"
 #: npm 12's stderr for an unpublished package, exit 1 (CR-MDB-104, measured at gap analysis).
@@ -147,6 +150,14 @@ NPM_E404 = (
     "npm error 404\n"
     "npm error 404  'widget@*' is not in this registry.\n"
     "npm error A complete log of this run can be found in: /home/u/.npm/_logs/debug-0.log\n")
+#: An older npm's stderr for an unpublished package, exit 1.
+NPM_E404_OLDER = (
+    "npm ERR! code E404\n"
+    "npm ERR! 404 Not Found - GET https://registry.npmjs.org/widget - Not found\n"
+    "npm ERR! 404 \n"
+    "npm ERR! 404  'widget@latest' is not in the npm registry.\n"
+    "npm ERR! A complete log of this run can be found in:\n"
+    "npm ERR!     /home/u/.npm/_logs/debug.log\n")
 #: npm's stderr offline: a failure that is not E404, exit 1.
 NPM_ENOTFOUND = (
     "npm error code ENOTFOUND\n"
@@ -157,6 +168,7 @@ NPM_ENOTFOUND = (
 #: Each mode's stdout, stderr and exit status.
 NPM_ANSWERS = {
     NPM_NOT_FOUND: ("", NPM_E404, 1),
+    NPM_NOT_FOUND_OLDER: ("", NPM_E404_OLDER, 1),
     NPM_PUBLISHED: (PUBLISHED_VERSION + "\n", "", 0),
     NPM_FAILS: ("", NPM_ENOTFOUND, 1),
     NPM_EMPTY: ("", "", 0),
@@ -1471,6 +1483,18 @@ class ReleaseCheckNpmStateTest(_CheckCase):
                 missing = self.assert_only_missing(run, "NPM_TOKEN")
                 self.assertEqual(missing, self.token(run), "§S4.3: the token is what is missing")
                 self.assert_item(missing, "missing", "first publish")
+
+    def test_an_older_npms_err_e404_is_not_yet_published_too(self):
+        """Older npm prefixes its stderr ``npm ERR!``; its ``code E404`` reads as not yet
+        published, the token ready with it and missing without it."""
+        self.npm_project(NPM_NOT_FOUND_OLDER, token=True)
+        run = self.check()
+        self.assert_ready(run)
+        self.assert_item(self.token(run), "ready")
+        self.assert_item(self.publisher(run), "unknown", PUBLISHER_NOT_YET_PUBLISHED)
+        self.npm_project(NPM_NOT_FOUND_OLDER, token=False)
+        missing = self.assert_only_missing(self.check(), "NPM_TOKEN")
+        self.assert_item(missing, "missing", "first publish")
 
     def test_published_without_the_token_is_ready_and_with_it_ready_with_a_revoke_note(self):
         self.npm_project(NPM_PUBLISHED, token=False)

@@ -2090,9 +2090,14 @@ SAMPLE_SETUP_HEADER = """\
 #   the `testpypi` environment admits the `release/**` and `hotfix/**`
 #   branches and carries no required reviewers; pending trusted
 #   publishers on pypi.org and test.pypi.org for this workflow;
-# - npm: environment `npm`, which admits the version tags; the
-#   repository secret NPM_TOKEN for the first publish, then add the npm
-#   trusted publisher and delete the token;
+# - npm: environment `npm`, which admits the version tags, because the
+#   release event's ref is the tag; the repository secret NPM_TOKEN for
+#   the very first publish only; after it, revoke the token and delete
+#   the secret; then add the npm trusted publisher (this repository,
+#   release.yml, environment `npm`) within the two days before the next
+#   release's publish, with "publish directly with `npm publish`"
+#   ticked (the job stays `npm publish`); finally set the package to
+#   require two-factor authentication and disallow tokens;
 # - github-assets: an executable .github/scripts/build-assets.
 
 name: release
