@@ -106,11 +106,13 @@ AGENTS_MD = REPO_ROOT / "AGENTS.md"
 # retired identifier is spelled ONLY there, never here).
 # MIGRATED (CR-MDB-062 §S2/§S8): the two new runner hooks join the roster --
 # eight protocol scripts in all.
+# MIGRATED (CR-MDB-100 §S1/§S7.3): the git flow hook joins -- nine in all.
 IMPORTED_SCRIPT_NAMES = [
     "block-direct-cargo-test",
     "block-direct-mvn-test",
     "block-direct-python-test",
     "block-direct-bun-test",
+    "block-raw-git-flow",
     "block-cr-completed-without-spec-update",
     "block-write-outside-worktree",
     "post-regression-disk-reminder",
@@ -207,8 +209,8 @@ class ProtocolScriptLibraryStructureTest(unittest.TestCase):
     C2) -- its own nonexistence is tests/test_hook_retirement.py's job, not
     this structural pin's."""
 
-    def test_all_eight_protocol_scripts_exist_executable_and_clean_of_forbidden_references(self):
-        self.assertEqual(len(ALL_SCRIPT_NAMES), 8)
+    def test_all_nine_protocol_scripts_exist_executable_and_clean_of_forbidden_references(self):
+        self.assertEqual(len(ALL_SCRIPT_NAMES), 9)
         failures = []
         for name in ALL_SCRIPT_NAMES:
             path = SCRIPTS_DIR / name
@@ -223,7 +225,7 @@ class ProtocolScriptLibraryStructureTest(unittest.TestCase):
                 failures.append(f"{name}: contains forbidden WORKFLOW_CYCLE_ID reference")
             if ".claude/scripts" in text:
                 failures.append(f"{name}: contains forbidden .claude/scripts client path")
-        # POSITIVE/EXACT -- zero failures across all eight scripts.
+        # POSITIVE/EXACT -- zero failures across all nine scripts.
         self.assertEqual(failures, [], "\n".join(failures))
 
 
@@ -1037,9 +1039,10 @@ class HookScriptRosterDocsTest(unittest.TestCase):
         self.assertEqual(_security_class_roster(sample), ["block-a-test", "block-b"])
         self.assertEqual(_security_class_roster("## Other\n`block-a`\n"), [])
 
-    def test_schema_security_class_roster_names_all_six_block_scripts(self):
+    def test_schema_security_class_roster_names_all_seven_block_scripts(self):
+        # MIGRATED at CR-MDB-100 §S2.2: block-raw-git-flow joins the roster (six to seven).
         expected = sorted(name for name in ALL_SCRIPT_NAMES if name.startswith("block-"))
-        self.assertEqual(len(expected), 6, "precondition: six block-* scripts in the roster")
+        self.assertEqual(len(expected), 7, "precondition: seven block-* scripts in the roster")
         roster = _security_class_roster(SCHEMA_MD.read_text(encoding="utf-8"))
         self.assertEqual(roster, expected,
                          "schema.md's security-class roster must name every block-* script")
@@ -1053,10 +1056,10 @@ class HookScriptRosterDocsTest(unittest.TestCase):
     def test_agents_md_states_the_real_hook_script_count(self):
         on_disk = sorted(p.name for p in SCRIPTS_DIR.iterdir() if p.is_file())
         self.assertEqual(on_disk, sorted(ALL_SCRIPT_NAMES),
-                         "hooks-src/scripts/ must hold exactly the eight protocol scripts")
+                         "hooks-src/scripts/ must hold exactly the nine protocol scripts")
         counts = AGENTS_HOOK_SCRIPT_COUNT.findall(AGENTS_MD.read_text(encoding="utf-8"))
-        self.assertEqual(counts, [str(len(ALL_SCRIPT_NAMES))],
-                         "AGENTS.md must state the hook-script count exactly once, as 8")
+        self.assertEqual(counts, ["9"],
+                         "AGENTS.md must state the hook-script count exactly once, as 9")
 
 
 if __name__ == "__main__":

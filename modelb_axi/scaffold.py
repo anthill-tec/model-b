@@ -76,7 +76,6 @@ KNOWN_STACKS: tuple[str, ...] = (
 # flag name); the registry's own required values come from the schema's
 # ask+required keys (CR-MDB-043 §S2), inserted at the matching positions.
 _PLAN_REQUIRED_FLAGS: tuple[tuple[str, str], ...] = (
-    ("mode", "--mode"),
     ("repo_shape", "--repo-shape"),
     ("target", "--target"),
 )
@@ -350,14 +349,6 @@ def parse_stacks(raw: str) -> list[str]:
     return stacks
 
 
-def _validate_mode(mode: str) -> None:
-    if mode == "solo":
-        return
-    if mode.startswith("multi:") and mode.removeprefix("multi:").isdigit():
-        return
-    raise ScaffoldError(f"--mode must be solo or multi:<N>; got {mode!r}")
-
-
 def _sub_projects(repo_shape: str) -> list[str]:
     """Sub-project dirs for the shape (empty for standalone)."""
     if repo_shape == "standalone":
@@ -407,6 +398,10 @@ RELEASE_TARGETS_KEY = "RELEASE_TARGETS"
 #: The registry key naming the session's orchestrator, which every
 #: orchestrator uses in every client and Sandesh call (CR-MDB-118 §S1).
 ORCHESTRATOR_KEY = "WORKFLOW_ORCHESTRATOR"
+
+#: The registry key holding the orchestration mode, ``solo`` or
+#: ``multi:<N>``, asked by ``--mode`` (CR-MDB-100 §S4).
+ORCHESTRATION_MODE_KEY = "ORCHESTRATION_MODE"
 
 
 def _workflow_orchestrator(mode: str, token: str) -> str:
@@ -521,6 +516,16 @@ def _check_release_targets_csv(value: str) -> str:
                     for name in RELEASE_TARGETS if name in found)
 
 
+def _check_orchestration_mode(value: str) -> str:
+    """Validate rule: an ``ORCHESTRATION_MODE``, ``solo`` or ``multi:<N>``
+    (CR-MDB-100 §S4.2) — the one check of ``--mode``."""
+    if value == "solo":
+        return value
+    if value.startswith("multi:") and value.removeprefix("multi:").isdigit():
+        return value
+    raise ValueError("must be solo or multi:<N>")
+
+
 def _has_control_character(value: str) -> bool:
     """Whether ``value`` carries a control character (Unicode ``Cc``,
     newline and tab included)."""
@@ -537,6 +542,7 @@ VALIDATE_RULES: dict = {
     "sandesh_id": _check_sandesh_id,
     "kebab_id": _check_kebab_id,
     "release_targets_csv": _check_release_targets_csv,
+    "orchestration_mode": _check_orchestration_mode,
 }
 
 _SCHEMA_FILES = (".env", ".env.local")
@@ -545,7 +551,7 @@ _SCHEMA_SOURCES = ("ask", "derive", "capture")
 
 #: ``init`` inputs a derive rule may name besides the schema's own keys —
 #: the argparse dests of ``init``'s plan flags (CR-MDB-043 §S2).
-DERIVE_INIT_INPUTS = frozenset({"mode", "repo_shape"})
+DERIVE_INIT_INPUTS = frozenset({"repo_shape"})
 
 
 def _is_text(value) -> bool:
@@ -810,7 +816,8 @@ def _remediation_first(tools: dict, rid: str, label: str) -> str:
 
 def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = None,
                           token: str = "", stacks: tuple[str, ...] | list[str] = (),
-                          release_setup: tuple[str, ...] | list[str] = ()) -> str:
+                          release_setup: tuple[str, ...] | list[str] = (),
+                          no_commit: bool = False) -> str:
     """The root ``AGENTS.md``'s ``## Setup`` section (CR-MDB-048 §S2): the
     setup tasks the retired queue README carried, as they stood — the dated
     scaffold line, the manual Crucible registration (registrations are
@@ -840,7 +847,11 @@ def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = 
     call time (never a copied string); no python stack, no task.
 
     CR-MDB-068 §S5: each of ``release_setup`` (:func:`release_setup_tasks`) as one
-    unchecked task, after the python task, before the ``REPO_OWNER`` check."""
+    unchecked task, after the python task, before the ``REPO_OWNER`` check.
+
+    CR-MDB-100 §S5.3: when ``init`` has not run ``git flow init -d`` itself
+    (:func:`_git_flow_task`), the git flow task, after the direnv task and
+    before the Sandesh task."""
     today = datetime.date.today().isoformat()
     tools = tools or {}
     orchestrator = f'"${ORCHESTRATOR_KEY}"'
@@ -887,12 +898,44 @@ def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = 
         "(registrations are manual in scaffold v1)\n"
         f"{project_meta_task}"
         f"{direnv_task}"
+        f"{_git_flow_task(tools, no_commit)}"
         f"{sandesh_task}"
         f"{python_task}"
         f"{release_tasks}"
         "- [ ] Confirm the remote owner matches `REPO_OWNER` in `.env` "
         "before the first wave-boundary gate\n"
     )
+
+
+#: The requirement id of git flow (CR-MDB-100 §S5.1).
+GIT_FLOW_ID = "git-flow"
+
+#: The command ``init`` runs, or the Setup section asks for (CR-MDB-100 §S5).
+_GIT_FLOW_INIT = ("flow", "init", "-d")
+
+
+def _runs_git_flow_init(tools: dict | None, no_commit: bool) -> bool:
+    """Whether ``init`` runs ``git flow init -d`` itself (CR-MDB-100 §S5.2):
+    after its commit, with git-flow recorded present."""
+    return not no_commit and (tools or {}).get(GIT_FLOW_ID) == TOOL_PRESENT
+
+
+def _git_flow_task(tools: dict | None, no_commit: bool) -> str:
+    """The Setup section's git flow task (CR-MDB-100 §S5.3); empty when
+    ``init`` runs ``git flow init -d`` itself."""
+    if _runs_git_flow_init(tools, no_commit):
+        return ""
+    before_first_commit = (
+        "before your first commit, run `git flow init -d`. It makes an empty initial "
+        "commit on `master` and `develop`; then commit the scaffold on `develop`. If you "
+        "have already committed, run `git branch master` first"
+    )
+    if (tools or {}).get(GIT_FLOW_ID) == TOOL_PRESENT:
+        return f"- [ ] Initialise git flow: {before_first_commit}\n"
+    remediation = requirements.requirement(GIT_FLOW_ID)["remediation"]
+    then = (f"then, {before_first_commit}" if no_commit
+            else "then run `git flow init -d` in the project root")
+    return f"- [ ] Initialise git flow: {remediation}; {then}\n"
 
 
 #: Pi reads ``AGENTS.md`` natively, so the scaffold emits no anchor file
@@ -1086,6 +1129,7 @@ def _render_agents_md(
     tools: dict | None = None, release_setup: list[str] | None = None,
     stack_skill_names: dict[str, list[str]] | None = None,
     bundle_names: dict[str, list[str]] | None = None,
+    no_commit: bool = False,
 ) -> str:
     """Project ``AGENTS.md`` override (§S3.3/§S3.8): identity from the
     registry, the design-reference lines (the retired queue README's
@@ -1136,9 +1180,10 @@ def _render_agents_md(
         "## Identity & naming (registry: `.env` at the project root)\n"
         f"- Project **{name}** · token `{token}` · acronym `{acronym}` · "
         f"owner `{owner}`.\n"
-        f"- Orchestrator: `{ORCHESTRATOR_KEY}` in `.env` is `{orchestrator}` "
-        f"(mode: {mode}; mode-aware — solo `vidushi-<token>`, multi "
-        "`Mainline-<token>`; a Track sets `track<N>-<token>` at launch).\n"
+        f"- Orchestrator: `{ORCHESTRATOR_KEY}` in `.env` is `{orchestrator}`; mode: "
+        f"`{ORCHESTRATION_MODE_KEY}` in `.env` is `{mode}` (mode-aware — solo "
+        "`vidushi-<token>`, multi `Mainline-<token>`; a Track sets `track<N>-<token>` "
+        "at launch).\n"
         f"- CR ids: `CR-{acronym}-NNN`. Crucible agentIds follow the stack "
         "client's agent-naming header — never improvised; see the "
         "`crucible` skill's Identity section.\n"
@@ -1156,7 +1201,7 @@ def _render_agents_md(
         "the Setup section below.\n"
         "\n"
         + _render_setup_section(mode, sandesh_project or "", tools, token, stacks,
-                                release_setup or ())
+                                release_setup or (), no_commit=no_commit)
         + "\n"
         f"## Skill freeze (derived from --stacks: {', '.join(stacks)})\n"
         f"{stack_lines}\n"
@@ -1196,8 +1241,10 @@ def _render_sub_agents_md(
 # guard iff a java/quarkus stack; the python runner guard
 # (`block-direct-python-test`) iff a python stack and the bun runner guard
 # (`block-direct-bun-test`) iff a bun stack, each `pre-tool-use` / `bash` /
-# `core` / `closed` (CR-MDB-062 §S7); the worktree + CR-completion guards iff
-# multi mode; ambient-board-status always. Unpinned row — this slice's
+# `core` / `closed` (CR-MDB-062 §S7); the git flow guard (`block-raw-git-flow`,
+# `pre-tool-use` / `bash` / `core` / `closed`) for every stack and both modes,
+# after the stack guards and before the multi-mode guards (CR-MDB-100 §S2);
+# the worktree + CR-completion guards iff multi mode; ambient-board-status always. Unpinned row — this slice's
 # documented choice: `post-regression-disk-reminder` is a stack-neutral AND
 # mode-neutral workflow-hygiene hook (the post-regression disk reminder
 # applies to solo and multi projects alike), so it is emitted ALWAYS.
@@ -1257,6 +1304,15 @@ def _hook_instances(stacks: list[str], mode: str) -> list[dict]:
                 "tier": "core",
                 "fail_direction": "closed",
             })
+    # CR-MDB-100 §S2: the git flow guard for every stack and both modes, after
+    # the stack guards and before the multi-mode guards.
+    instances.append({
+        "event": "pre-tool-use",
+        "matcher": "bash",
+        "command": "block-raw-git-flow",
+        "tier": "core",
+        "fail_direction": "closed",
+    })
     if mode != "solo":
         instances.append({
             "event": "pre-tool-use",
@@ -1651,6 +1707,19 @@ def _git(target: Path, *args: str) -> None:
         )
 
 
+def _git_flow_init(target: Path) -> None:
+    """Run ``git flow init -d`` in ``target`` (CR-MDB-100 §S5.2); a failure
+    raises :class:`ScaffoldError` naming the command and its remedy."""
+    command = "`git " + " ".join(_GIT_FLOW_INIT) + "`"
+    try:
+        _git(target, *_GIT_FLOW_INIT)
+    except ScaffoldError as exc:
+        raise ScaffoldError(
+            f"{command} failed in {target} ({exc}); the scaffold commit stays — "
+            f"run {command} in {target} to initialise git flow"
+        ) from exc
+
+
 def _emit_plan(
     target: Path,
     *,
@@ -1787,7 +1856,8 @@ def _emit_plan(
         _render_agents_md(name, token, acronym, mode, owner, stacks, harnesses,
                           knowledge_category, registry.get("SANDESH_PROJECT"),
                           tool_states, tools, release_setup,
-                          stack_skill_names=skill_names, bundle_names=bundle_names),
+                          stack_skill_names=skill_names, bundle_names=bundle_names,
+                          no_commit=no_commit),
     )
 
     # §S3.7 hooks seam — filled by CR-MDB-015 §S5: stack/mode-derived
@@ -1892,6 +1962,10 @@ def _emit_plan(
         _git(target, "add", "-A")
         _git(target, "commit", "-m", f"chore: scaffold {name} via modelb-axi init")
         _git(target, "checkout", "-b", "develop")
+        # CR-MDB-100 §S5.2: git flow, recorded present, is initialised on
+        # the new repository; its defaults match (`master`, `develop`).
+        if _runs_git_flow_init(tools, no_commit):
+            _git_flow_init(target)
     return emitted
 
 
@@ -1923,7 +1997,6 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
                 "(every setup query has a flag; supply them for a "
                 "non-interactive run)"
             )
-        _validate_mode(args.mode)
         stacks = parse_stacks(args.stacks)
         sub_projects = _sub_projects(args.repo_shape)
         # CR-MDB-045 §S2: the installation's recorded verdicts, read from

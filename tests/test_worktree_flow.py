@@ -1300,19 +1300,10 @@ def _hand_worktree_merges(sentence_list) -> list:
             and not _HAND_MERGE_SPARED.search(s)]
 
 
-#: A rule bringing a stale branch level with develop: a resync, a develop merge, "level with".
-_CATCH_UP_RULE = re.compile(r"\bresync\b|\bmerg(?:e|es|ing) develop (?:in|into)\b|\blevel with\b")
-
-#: What lets a catch-up rule stand: it names the tool's step for a worktree branch, it is the
-#: main-tree case with no worktree (§S4 keeps it), or it is the ``sync`` verb's own entry.
-_CATCH_UP_SPARED = re.compile(r"worktree-flow\.py sync --cr <cr>|\b(?:no|without a|without its) "
-                              r"worktree\b|^sync --cr <")
-
-
-def _catch_ups_without_sync(sentence_list) -> list:
-    """The catch-up rules naming no ``worktree-flow.py sync --cr <cr>`` for a worktree branch."""
-    return [s for s in sentence_list
-            if _CATCH_UP_RULE.search(s) and not _CATCH_UP_SPARED.search(s)]
+# MIGRATED at CR-MDB-100 (§S3.3, §S3.4, §S7.4, PRD D6): _CATCH_UP_RULE, _CATCH_UP_SPARED and
+# _catch_ups_without_sync removed with the catch-up test below — their spare clause pinned the
+# wording of orchestration-common's "merges develop in by hand" main-tree sentence, which §S3.3
+# rewords, and the solo alternatives §S3.4 adds to the rust reference.
 
 
 class SyncRuleSurfacesTest(unittest.TestCase):
@@ -1359,23 +1350,11 @@ class SyncRuleSurfacesTest(unittest.TestCase):
             with self.subTest(surface=name):
                 self.assertEqual(_hand_worktree_merges(found), [])
 
-    def test_every_catch_up_rule_names_sync_for_a_worktree_branch(self):
-        # The detector bites on a resync rule that names no tool step, and spares the tool's
-        # step, the main-tree case and the sync verb's own entry.
-        self.assertEqual(_catch_ups_without_sync([
-            "resync a stale branch by merging develop into it (not a long re-conflicting rebase).",
-            "bring the branch level with develop before finish.",
-            "resync a stale branch by merging develop into it: for a cr's worktree branch, "
-            "worktree-flow.py sync --cr <cr>.",
-            "a cr on a feature branch in the main tree, with no worktree, merges develop in by "
-            "hand until behind=0.",
-            "sync --cr <id> (merges develop into the cr's branch, never a rebase;",
-            "any develop-level need → relay to mainline;",
-        ]), ["resync a stale branch by merging develop into it (not a long re-conflicting rebase).",
-             "bring the branch level with develop before finish."])
-        for name, found in self._each_surface():
-            with self.subTest(surface=name):
-                self.assertEqual(_catch_ups_without_sync(found), [])
+    # MIGRATED at CR-MDB-100 (§S3.3, §S3.4, §S7.4, PRD D6):
+    # test_every_catch_up_rule_names_sync_for_a_worktree_branch removed — a prose pin on the
+    # shape of every catch-up sentence, spared only by the "with no worktree ... by hand" wording
+    # §S3.3 rewords (merge develop into the feature branch while on it) and bitten by the solo
+    # alternatives §S3.4 adds. The texts of §S3 are reviewed, not tested.
 
     def test_no_rule_surface_describes_worktree_flow_as_rebasing(self):
         for name, found in self._each_surface():
@@ -1626,7 +1605,7 @@ class AbortPathTest(_WorktreeFlowPathCase):
         self.assertEqual(result.stdout.splitlines(), [
             f"abort: removed worktree {self.wt}",
             "  → exit the worktree: modelb_worktree_exit",
-            f"abort: branch {BRANCH} kept (delete with: git -C {self.repo} branch -D {BRANCH})",
+            f"abort: branch {BRANCH} kept (delete with: worktree-flow.py abort --cr {CR} --delete-branch)",
             self.VOID,
         ])
         self.assertIsNone(self._config(f"wf.track.{CR}"), "the track label is unset")
@@ -1663,9 +1642,12 @@ class AbortPathTest(_WorktreeFlowPathCase):
         self.assertEqual(self._removals_and_deletes(), [["worktree", "remove", str(self.wt)]])
         self.assertFalse(self.wt.exists())
         self.assertEqual(self._head(BRANCH), own, "the branch is kept at its own commit")
+        # The advice names the tool's own verb, never `git branch -D`, which the
+        # block-raw-git-flow hook blocks (CR-MDB-100 §S3.6).
         self.assertIn(
-            f"abort: branch {BRANCH} kept (delete with: git -C {self.repo} branch -D {BRANCH})",
+            f"abort: branch {BRANCH} kept (delete with: worktree-flow.py abort --cr {CR} --delete-branch)",
             result.stdout.splitlines())
+        self.assertNotIn("branch -D", result.stdout)
         self.assertNotIn("deleted branch", result.stdout)
 
     # ------------------------------------------------------------------ no worktree ----
@@ -1795,9 +1777,13 @@ class AbortPathTest(_WorktreeFlowPathCase):
 
         result = self._abort("--delete-branch")
 
+        # --delete-branch cannot choose between them, so the advice names git flow's own
+        # delete, never `git branch -D` (CR-MDB-100 §S3.6), forced and with the short name
+        # (CR-MDB-100 VERIFY F2).
         self._assert_refused(result, (
             f"[worktree-flow] ERROR: more than one branch for {CR} ({BRANCH}, {SLUG_BRANCH}) — "
-            f"delete the one you mean with git branch -D.\n"))
+            f"delete the one you mean with git flow feature delete -f <name>, where <name> is "
+            f"the branch without its 'feature/' prefix.\n"))
         self.assertTrue(self._branch_exists(BRANCH))
         self.assertTrue(self._branch_exists(SLUG_BRANCH))
 
@@ -1809,7 +1795,8 @@ class AbortPathTest(_WorktreeFlowPathCase):
 
         self._assert_refused(result, (
             f"[worktree-flow] ERROR: more than one branch for {CR} ({BRANCH}, {SLUG_BRANCH}) — "
-            f"delete the one you mean with git branch -D.\n"))
+            f"delete the one you mean with git flow feature delete -f <name>, where <name> is "
+            f"the branch without its 'feature/' prefix.\n"))
 
     def test_abort_delete_branch_with_no_worktree_counts_only_the_crs_own_branches(self):
         repo_git(self.repo, "branch", SLUG_BRANCH, DEVELOP)

@@ -44,7 +44,7 @@ Coordinator-only rules. Read COMMON + MAINLINE. (Worker rules → TRACK; sub-age
 - A new CR that must run before an already-sequenced CR → re-send the wave order (`wave-sequence`); `cr-depends` alone does not reorder.
 
 ## Worktree contamination watch
-- On every status check, watch for dirty integration or sibling worktrees. Never clean another's stray change — surface it to its owner.
+- Under `multi:<N>`, on every status check, watch for dirty integration or sibling worktrees. Never clean another's stray change — surface it to its owner. A solo orchestrator has no worktrees: it watches the main tree, where its CR's feature branch is checked out, for changes that are not the CR's.
 - The integration tree rests on `develop`, clean.
 
 ## Inbox / coordination

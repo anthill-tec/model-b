@@ -1,6 +1,6 @@
 # Orchestration — TRACK
 
-Worker-orchestrator-only rules. Read COMMON + TRACK. (Coordinator rules → MAINLINE; sub-agent procedure → AGENTS.md.)
+Worker-orchestrator-only rules. Read COMMON + TRACK. (Coordinator rules → MAINLINE; sub-agent procedure → AGENTS.md.) This is the multi-track reference: Tracks, and the worktree each CR runs in, exist only when `ORCHESTRATION_MODE` is `multi:<N>`; a solo orchestrator reads COMMON + MAINLINE and works in the main tree with the git flow commands.
 
 ## Execute the assigned cycle; NEVER self-schedule
 - A track EXECUTES its assigned lane; Mainline DECIDES what runs and when. Never reschedule across lanes.

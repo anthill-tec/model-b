@@ -83,6 +83,9 @@ Install these in the order given; no step relies on one that comes after it.
      installer looks for their manifest at `~/.crucible/crucible-clients.json`;
    - `bash` and `jq` — from your operating system's package manager;
    - `gh` — the GitHub CLI, from https://cli.github.com;
+   - `git-flow` — git-flow (AVH Edition), from your operating system's package manager. It
+     provides the `git flow` commands the git-workflow skill gives; `modelb-axi init` runs
+     `git flow init -d` in a new project when the installer found it;
    - `direnv` — from your operating system's package manager, with its shell hook:
      `direnv hook fish | source` in fish, or `eval "$(direnv hook bash)"` in bash. It loads a
      project's `.env` through the `.envrc` that `modelb-axi init` writes; run `direnv allow` in
@@ -217,6 +220,7 @@ provides it. By requirement:
 | `python3` | the tool scripts and hook scripts, which are Python, will not run. |
 | `bash` | the tool scripts (gate-lock.sh) will not run. |
 | `gh` | the git-workflow skill cannot reach GitHub (pull requests, releases). |
+| `git-flow` | the git-workflow skill's git flow commands, and so every flow branch, are unavailable, and the block-raw-git-flow hook still blocks the raw git forms they replace. |
 | `jq` | the tool scripts that call it will not run. |
 | `direnv` | the project .envrc, which loads .env into the environment, never runs: a session started in the project does not get its Sandesh identity (`SANDESH_ADDRESS`, `SANDESH_PROJECT`) from the environment. |
 | `toolchain` | that stack's tests cannot run on this machine, so its agent definitions cannot carry out test-first work there; shown as `<tool>=absent` on the `stack <name>:` line. A python project's own interpreter is not checked here: it is checked when Model B's bootstrap runs in the project. |

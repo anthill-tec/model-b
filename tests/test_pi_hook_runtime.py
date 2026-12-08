@@ -91,7 +91,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests._helpers import _find_pi_package_root
+from tests._helpers import (
+    GIT_ISOLATION_ENV,
+    _find_pi_package_root,
+    git_repo,
+    init_git_flow,
+    repo_git,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FIXTURES_DIR = REPO_ROOT / "tests" / "fixtures"
@@ -994,6 +1000,43 @@ class PiHookCargoMvnGuardAcrossToolsTest(PiLoaderTestCase):
             ],
             "bun-crucible.py",
         )
+
+
+class PiHookGitFlowGuardTest(PiLoaderTestCase):
+    """CR-MDB-100 §S2 / AC2 -- the REAL ``block-raw-git-flow``, compiled into the pi shim as
+    every project compiles it, blocks one forbidden form and allows one plain form, through
+    ``bash``. The repository's git configuration alone initialises git flow; the host's git
+    configuration is excluded for the run."""
+
+    _compile_guard = PiHookCargoMvnGuardAcrossToolsTest._compile_guard
+    _drive_guard = PiHookCargoMvnGuardAcrossToolsTest._drive_guard
+
+    def _git_flow_repo(self) -> Path:
+        repo = git_repo(Path(tempfile.mkdtemp(dir=self.target)) / "repo", {"f": "x\n"},
+                        branch="master")
+        repo_git(repo, "checkout", "-q", "-b", "develop")
+        repo_git(repo, "branch", "feature/x")
+        return init_git_flow(repo)
+
+    def test_block_raw_git_flow_blocks_a_merge_on_develop_through_the_shim(self):
+        repo = self._git_flow_repo()
+        ext_path = self._compile_guard("block-raw-git-flow")
+        with mock.patch.dict(os.environ, GIT_ISOLATION_ENV):
+            result = self._drive_guard(ext_path, "bash", {"command": "git merge feature/x"},
+                                       cwd=str(repo))
+        self.assertIsInstance(result, dict, f"expected a block result, got {result!r}")
+        self.assertIs(result.get("block"), True, f"must block: {result!r}")
+        reason = " ".join((result.get("reason") or "").split())
+        self.assertIn("git flow feature finish", reason, f"the finish to use: {result!r}")
+        self.assertIn("ALLOW_RAW_GIT_FLOW=1", reason, f"the escape hatch: {result!r}")
+
+    def test_block_raw_git_flow_allows_a_plain_branch_through_the_shim(self):
+        repo = self._git_flow_repo()
+        ext_path = self._compile_guard("block-raw-git-flow")
+        with mock.patch.dict(os.environ, GIT_ISOLATION_ENV):
+            result = self._drive_guard(ext_path, "bash", {"command": "git checkout -b topic"},
+                                       cwd=str(repo))
+        self.assertEqual(result, {}, f"a non-flow branch is allowed: {result!r}")
 
 
 # --------------------------------------------------------------------------

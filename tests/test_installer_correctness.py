@@ -1424,11 +1424,12 @@ class MidEmissionFailureInsideWiringCompilationEmittedTest(unittest.TestCase):
     Re-derived for the Pi-only roster (CR-MDB-031 §S1 -- the cross-harness
     premise, a failure on the first write of the NEXT roster harness, is
     retired with the non-Pi emitters): for the default ``python``/``solo``
-    args this test uses, ``pi`` has exactly three instances
+    args this test uses, ``pi`` has exactly four instances
     (``ambient-board-status``, then ``post-regression-disk-reminder``, plus
     ``block-direct-python-test``, which a python stack emits since
-    CR-MDB-062 §S7 -- MIGRATED at CR-MDB-062 C4 RED, the count pinned by
-    ``test_python_solo_args_give_pi_exactly_three_instances``).
+    CR-MDB-062 §S7, and ``block-raw-git-flow``, which every project emits since
+    CR-MDB-100 §S2.1 -- MIGRATED at CR-MDB-062 C4 RED and CR-MDB-100, the count
+    pinned by ``test_python_solo_args_give_pi_exactly_four_instances``).
     ``FAIL_AFTER = 1`` lets the first extension land and raises on the
     second, INSIDE ``compile_wiring``'s per-instance loop -- so
     ``compile_wiring`` never returns, and the first file must still be
@@ -1447,7 +1448,8 @@ class MidEmissionFailureInsideWiringCompilationEmittedTest(unittest.TestCase):
         for root in (self._tmp_home, self._tmp_target):
             shutil.rmtree(root, ignore_errors=True)
 
-    def test_python_solo_args_give_pi_exactly_three_instances(self):
+    def test_python_solo_args_give_pi_exactly_four_instances(self):
+        # MIGRATED at CR-MDB-100 §S2.1: every project also gets block-raw-git-flow.
         from modelb_axi import scaffold
 
         commands = [i["command"] for i in scaffold._hook_instances(["python"], "solo")]
@@ -1458,15 +1460,15 @@ class MidEmissionFailureInsideWiringCompilationEmittedTest(unittest.TestCase):
             commands[:2], ["ambient-board-status", "post-regression-disk-reminder"],
             f"the always-on hooks lead the python/solo instances; got {commands!r}",
         )
-        # ... and the python stack adds exactly its runner hook (§S7): three
-        # instances, no more.
+        # ... and the python stack adds exactly its runner hook (§S7), and every
+        # project the git flow hook (CR-MDB-100 §S2.1): four instances, no more.
         self.assertEqual(
             sorted(commands),
             sorted(["ambient-board-status", "post-regression-disk-reminder",
-                    "block-direct-python-test"]),
-            f"CR-MDB-062 §S7: python/solo gives pi exactly three instances; got {commands!r}",
+                    "block-direct-python-test", "block-raw-git-flow"]),
+            f"python/solo gives pi exactly four instances; got {commands!r}",
         )
-        self.assertEqual(len(commands), 3, f"exactly three instances; got {commands!r}")
+        self.assertEqual(len(commands), 4, f"exactly four instances; got {commands!r}")
 
     def test_failure_inside_compile_wiring_still_lists_exact_partial_tree_in_emitted(self):
         from modelb_axi import scaffold

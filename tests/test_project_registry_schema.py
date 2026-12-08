@@ -77,8 +77,10 @@ SCHEMA_WHEEL_MEMBER = "modelb_axi/project_schema.toml"
 # MIGRATED at CR-MDB-118 (§S1.1): WORKFLOW_ORCHESTRATOR takes ORCHESTRATOR_LABEL's place.
 # MIGRATED at CR-MDB-118 (VERIFY F2, PRD D6 2026-12-06): no test asserts it as the exact key
 # set; each checks these keys present and the retired ORCHESTRATOR_LABEL absent.
+# MIGRATED at CR-MDB-100 (§S4.1, §S4.5): the ask key ORCHESTRATION_MODE joins them.
 SCHEMA_KEYS = frozenset({
-    "PROJECT_NAME", "PROJECT_TOKEN", "PROJECT_ACRONYM", "WORKFLOW_ORCHESTRATOR",
+    "PROJECT_NAME", "PROJECT_TOKEN", "PROJECT_ACRONYM", "ORCHESTRATION_MODE",
+    "WORKFLOW_ORCHESTRATOR",
     "REPO_OWNER", "PROJECT_STACKS", "CRUCIBLE_PROJECT_KEY", "SANDESH_PROJECT",
     "KNOWLEDGE_CATEGORY", "SANDESH_ADDRESS", "RELEASE_TARGETS",
 })
@@ -102,6 +104,8 @@ ASK_FLAGS = {
     "PROJECT_NAME": "--name",
     "PROJECT_TOKEN": "--token",
     "PROJECT_ACRONYM": "--acronym",
+    # MIGRATED at CR-MDB-100 (§S4.1, §S4.5): ORCHESTRATION_MODE is asked by `--mode`.
+    "ORCHESTRATION_MODE": "--mode",
     "REPO_OWNER": "--owner",
     "PROJECT_STACKS": "--stacks",
     # MIGRATED at CR-MDB-068 C1 RED (§S1): the optional ask key RELEASE_TARGETS.
@@ -109,8 +113,9 @@ ASK_FLAGS = {
 }
 
 #: `init` flags that set no registry key (plan inputs, run switches, globals).
+#: MIGRATED at CR-MDB-100 (§S4.1): `--mode` sets ORCHESTRATION_MODE, so it is not among them.
 NON_REGISTRY_INIT_FLAGS = frozenset({
-    "-h", "--help", "--mode", "--repo-shape", "--harnesses", "--target",
+    "-h", "--help", "--repo-shape", "--harnesses", "--target",
     "--dry-run", "--no-commit", "--register", "--yes", "--force-managed",
     "--modelb-home",
 })
@@ -221,6 +226,14 @@ def _key_lines(text: str, key: str) -> list[str]:
     return [line for line in text.splitlines(keepends=True) if line.startswith(key + "=")]
 
 
+def _line_before(text: str, key: str) -> str | None:
+    """The line directly before ``text``'s one ``<key>=`` line; ``None`` when there is no such
+    line, or more than one, or it is the first."""
+    lines = text.splitlines()
+    found = [i for i, line in enumerate(lines) if line.startswith(key + "=")]
+    return lines[found[0] - 1] if len(found) == 1 and found[0] > 0 else None
+
+
 def _without_keys(text: str, *keys: str) -> str:
     return "".join(
         line for line in text.splitlines(keepends=True)
@@ -253,7 +266,7 @@ ORCHESTRATOR_KEY = "WORKFLOW_ORCHESTRATOR"
 RETIRED_ORCHESTRATOR_KEY = "ORCHESTRATOR_LABEL"
 
 
-def _golden_env(*, with_stacks: bool) -> str:
+def _golden_env(*, with_stacks: bool, mode: str = "solo") -> str:
     # MIGRATED at CR-MDB-047 C4 FIX (VERIFY F1, spec "Quoting" amended at
     # 5dd8a36): a value containing whitespace is double-quoted whatever its
     # source, so the asked name renders as PROJECT_NAME="My Project" (was
@@ -261,11 +274,14 @@ def _golden_env(*, with_stacks: bool) -> str:
     # MIGRATED at CR-MDB-118 (§S1.2): the orchestrator's line left the golden (it was
     # ORCHESTRATOR_LABEL=<label>); the callers strip ORCHESTRATOR_KEY and check it, and the
     # retired key's absence, by presence and absence.
+    # MIGRATED at CR-MDB-100 (§S4.1, §S4.4): ORCHESTRATION_MODE, root and sub-project, in the
+    # schema's order — right before the stripped WORKFLOW_ORCHESTRATOR, so after PROJECT_ACRONYM.
     text = (
         "# Project naming registry (CR-MDB-013 scaffold; committed).\n"
         f'PROJECT_NAME="{NAME}"\n'
         f"PROJECT_TOKEN={TOKEN}\n"
         f"PROJECT_ACRONYM={ACRONYM}\n"
+        f"ORCHESTRATION_MODE={mode}\n"
         f"REPO_OWNER={OWNER}\n"
     )
     # MIGRATED at CR-MDB-068 C1 RED (§S1): the root .env records RELEASE_TARGETS, empty without
@@ -325,8 +341,19 @@ RETIRED_RULE_PREFIXES = ("- Queue (`docs/changes/README.md`)", "- Registrations 
 
 #: The scaffolded agent-naming line's opening, as ``_render_agents_md`` renders it today.
 GOLDEN_NAMING_LINE_PREFIX = f"- CR ids: `CR-{ACRONYM}-NNN`."
-#: CR-MDB-118 §S1.2: the golden's orchestrator identity line, whose form the spec leaves open.
-GOLDEN_ORCHESTRATOR_LINE_PREFIX = "- Orchestrator label:"
+#: CR-MDB-118 §S1.2: the golden's orchestrator identity line.
+#: MIGRATED at CR-MDB-100 (§S4.4): the line is now exactly the spec's text
+#: (:func:`_golden_orchestrator_line`), compared in place.
+GOLDEN_ORCHESTRATOR_LINE_PREFIX = "- Orchestrator:"
+
+
+def _golden_orchestrator_line(label: str, mode: str) -> str:
+    """CR-MDB-100 §S4.4: the scaffolded ``AGENTS.md``'s orchestrator line, exactly."""
+    return (
+        f"- Orchestrator: `WORKFLOW_ORCHESTRATOR` in `.env` is `{label}`; mode: "
+        f"`ORCHESTRATION_MODE` in `.env` is `{mode}` (mode-aware — solo `vidushi-<token>`, "
+        "multi `Mainline-<token>`; a Track sets `track<N>-<token>` at launch)."
+    )
 #: CR-MDB-046 §S2: a pointer to the ``crucible`` skill's Identity section, in either order.
 CRUCIBLE_IDENTITY_POINTER_RE = re.compile(
     r"`crucible` skill\b.{0,40}\bIdentity\b|\bIdentity\b.{0,40}`crucible` skill\b")
@@ -391,8 +418,8 @@ def _golden_agents_md(label: str, mode: str) -> str:
         "\n"
         "## Identity & naming (registry: `.env` at the project root)\n"
         f"- Project **{NAME}** · token `{TOKEN}` · acronym `{ACRONYM}` · owner `{OWNER}`.\n"
-        f"- Orchestrator label: `{label}` (mode: {mode}; mode-aware — solo "
-        "`vidushi-<token>`, multi `Mainline-<token>`).\n"
+        # MIGRATED at CR-MDB-100 (§S4.4): the orchestrator line is the spec's text.
+        f"{_golden_orchestrator_line(label, mode)}\n"
         f"- CR ids: `CR-{ACRONYM}-NNN`. Crucible agentIds follow the stack "
         "client's agent-naming header — never improvised.\n"
         "\n"
@@ -666,9 +693,11 @@ class ProjectSchemaAssetTest(unittest.TestCase):
         # test_orchestrator_label_derives_from_the_init_mode_and_the_token): the same
         # derivation, inputs and scope, under WORKFLOW_ORCHESTRATOR.
         entry = _entries_by_name().get(ORCHESTRATOR_KEY, {}) if SCHEMA_PATH.is_file() else {}
+        # MIGRATED at CR-MDB-100 (§S4.3): its inputs are the key ORCHESTRATION_MODE and
+        # PROJECT_TOKEN (was the init input `mode`).
         self.assertEqual(entry.get("source"), "derive", f"§S1: got {entry!r}")
-        self.assertIn("mode", entry.get("inputs", []), f"§S1: init input `mode`; got {entry!r}")
-        self.assertIn("PROJECT_TOKEN", entry.get("inputs", []), f"§S1: got {entry!r}")
+        self.assertEqual(entry.get("inputs"), ["ORCHESTRATION_MODE", "PROJECT_TOKEN"],
+                         f"CR-MDB-100 §S4.3: got {entry!r}")
         self.assertNotIn("override", entry, "the orchestrator key has no override flag")
 
     def test_workflow_orchestrator_is_required_root_and_sub_and_derives_the_mode_value(self):
@@ -681,9 +710,14 @@ class ProjectSchemaAssetTest(unittest.TestCase):
         self.assertEqual((entry.get("required"), entry.get("scope"), entry.get("file")),
                          (True, "root+sub", ".env"), f"§S1.1: got {entry!r}")
         rule = scaffold.DERIVE_RULES[entry["rule"]]
-        for mode, expected in (("solo", "vidushi-tok"), ("multi", "Mainline-tok")):
+        # MIGRATED at CR-MDB-100 (§S4.3): the rule reads ORCHESTRATION_MODE, with unchanged
+        # values; `multi:2` is a value the key's rule accepts.
+        self.assertEqual(entry["inputs"], ["ORCHESTRATION_MODE", "PROJECT_TOKEN"],
+                         f"CR-MDB-100 §S4.3: got {entry!r}")
+        for mode, expected in (("solo", "vidushi-tok"), ("multi:2", "Mainline-tok")):
             with self.subTest(mode=mode):
                 values = {"mode": mode, "PROJECT_TOKEN": "tok"}
+                values["ORCHESTRATION_MODE"] = values.pop("mode")
                 self.assertEqual(rule(*(values[i] for i in entry["inputs"])), expected)
 
     def test_the_schema_declares_no_orchestrator_label(self):
@@ -713,6 +747,8 @@ class ProjectSchemaAssetTest(unittest.TestCase):
             "PROJECT_ACRONYM": "root+sub", ORCHESTRATOR_KEY: "root+sub",
             "REPO_OWNER": "root+sub", "PROJECT_STACKS": "root",
             "CRUCIBLE_PROJECT_KEY": "root",
+            # MIGRATED at CR-MDB-100 (§S4.1): ORCHESTRATION_MODE is root+sub.
+            "ORCHESTRATION_MODE": "root+sub",
         }
         actual = {k: by_name.get(k, {}).get("scope") for k in expected}
         self.assertEqual(actual, expected)
@@ -803,8 +839,112 @@ class ProjectSchemaCliAgreementTest(unittest.TestCase):
         dests = {a.dest for a in self.parser._actions}
         inputs = {i for e in self.entries if e.get("source") == "derive"
                   for i in e.get("inputs", []) if i not in keys}
-        self.assertIn("mode", inputs)
+        # MIGRATED at CR-MDB-100 (§S4.3): the mode reaches a derive rule through the key
+        # ORCHESTRATION_MODE, never as the init input `mode`.
+        self.assertNotIn("mode", inputs)
         self.assertEqual(sorted(inputs - dests), [], "§S1: an init input is an `init` dest")
+
+
+# ------------------------------------------------------------------ ORCHESTRATION_MODE ----
+
+#: CR-MDB-100 §S4.2: the one message the ``orchestration_mode`` validate rule raises.
+MODE_RULE_MESSAGE = "must be solo or multi:<N>"
+
+
+class OrchestrationModeKeyTest(unittest.TestCase):
+    """CR-MDB-100 §S4 (AC3): the orchestration mode is the registry key ``ORCHESTRATION_MODE``,
+    asked by ``--mode``, checked by the one validate rule ``orchestration_mode`` before any write
+    and named once when missing; ``WORKFLOW_ORCHESTRATOR`` derives from it with unchanged values.
+    ``init`` runs in process, sandboxed."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="r100-mode-"))
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.env = _sandbox_env(self.root)
+        self.home = Path(self.env["MODELB_HOME"])
+        write_install_toml(str(self.home), harnesses=("pi",))
+
+    def test_the_schema_asks_the_key_by_mode_in_the_env_at_root_and_sub_scope(self):
+        by_name = {e["name"]: e for e in scaffold.load_schema(SCHEMA_PATH)}
+        entry = by_name.get("ORCHESTRATION_MODE", {})
+        self.assertEqual(
+            {k: entry.get(k) for k in ("required", "file", "scope", "source", "flag",
+                                       "validate")},
+            {"required": True, "file": ".env", "scope": "root+sub", "source": "ask",
+             "flag": "--mode", "validate": "orchestration_mode"},
+            f"CR-MDB-100 §S4.1; got {entry!r}")
+        names = [e["name"] for e in scaffold.load_schema(SCHEMA_PATH)]
+        self.assertEqual(names.index("ORCHESTRATION_MODE") + 1, names.index(ORCHESTRATOR_KEY),
+                         f"§S4.1: placed before {ORCHESTRATOR_KEY}; order={names!r}")
+
+    def test_the_orchestration_mode_rule_accepts_solo_and_multi_n_and_refuses_the_rest(self):
+        rule = scaffold.VALIDATE_RULES.get("orchestration_mode")
+        if rule is None:
+            self.fail("§S4.2: VALIDATE_RULES carries `orchestration_mode`")
+        for good in ("solo", "multi:2", "multi:12"):
+            with self.subTest(value=good):
+                self.assertEqual(rule(good), good)
+        for bad in ("multi", "multi:", "multi:x", "Solo", "duo"):
+            with self.subTest(value=bad):
+                with self.assertRaises(ValueError) as ctx:
+                    rule(bad)
+                self.assertEqual(str(ctx.exception), MODE_RULE_MESSAGE)
+
+    def test_a_bad_mode_fails_through_the_rule_before_any_write(self):
+        target = self.root / "bad-mode"
+        rc, axi, err = _run_init_in_process(self.env, self.home, target, mode="duo")
+        self.assertEqual((rc, axi.get("ok")), (2, False), f"stderr={err[-600:]!r}")
+        self.assertEqual(
+            axi.get("warnings"),
+            [f"ORCHESTRATION_MODE (--mode): value 'duo' {MODE_RULE_MESSAGE}"],
+            "§S4.2: the one check is the key's validate rule, named by its key and flag")
+        self.assertFalse(target.exists(), "§S4.2: refused before any write")
+
+    def test_a_missing_mode_is_named_once_in_schema_order(self):
+        target = self.root / "no-mode"
+        rc, axi, err = _run_init_in_process(self.env, self.home, target, mode=None, owner=None)
+        self.assertEqual((rc, axi.get("ok")), (2, False), f"stderr={err[-600:]!r}")
+        warnings = axi.get("warnings") or []
+        self.assertEqual(
+            warnings,
+            ["missing required value(s): --mode, --owner (every setup query has a flag; "
+             "supply them for a non-interactive run)"],
+            "§S4.2: --mode is the ask key's flag, named once, in the schema's order")
+        self.assertEqual(" ".join(warnings).count("--mode"), 1)
+        self.assertFalse(target.exists(), "refused before anything is written")
+
+    def test_init_writes_the_mode_and_derives_the_orchestrator_from_it(self):
+        for mode, orchestrator in (("solo", f"vidushi-{TOKEN}"), ("multi:2", f"Mainline-{TOKEN}")):
+            with self.subTest(mode=mode):
+                target = self.root / f"proj-{mode.replace(':', '')}"
+                rc, axi, err = _run_init_in_process(self.env, self.home, target, mode=mode,
+                                                    repo_shape="monorepo:a")
+                self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err[-600:]!r}")
+                for env_path in (target / ".env", target / "a" / ".env"):
+                    env = parse_env_file(env_path)
+                    self.assertEqual(
+                        (env.get("ORCHESTRATION_MODE"), env.get(ORCHESTRATOR_KEY)),
+                        (mode, orchestrator), f"§S4.3/§S4.4: {env_path}; env={env!r}")
+
+    def test_mode_is_no_longer_an_init_input_a_derive_rule_may_name(self):
+        """§S4.3: ``mode`` leaves ``DERIVE_INIT_INPUTS`` — nothing names it once
+        ``WORKFLOW_ORCHESTRATOR`` reads the key — so a schema deriving from it is refused."""
+        table, _entries = _schema_table()
+        path = _schema_with(self.root, (
+            f"\n[[{table}]]\n"
+            'name = "MODE_ECHO"\n'
+            'description = "fixture: derived from the init input mode"\n'
+            "required = false\n"
+            'file = ".env"\n'
+            'scope = "root"\n'
+            'source = "derive"\n'
+            'rule = "remove_whitespace"\n'
+            'inputs = ["mode"]\n'
+            'validate = "non_empty"\n'
+            'readers = ["fixture"]\n'))
+        with self.assertRaises(scaffold.ScaffoldError) as ctx:
+            scaffold.load_schema(path)
+        self.assertIn("derive input 'mode'", str(ctx.exception))
 
 
 # ------------------------------------------------------------------ §S2 byte-identity ----
@@ -874,12 +1014,16 @@ class _Shared:
                              f"CR-MDB-118 §S1.2: the mode's orchestrator; .env={text!r}")
             self.assertNotIn(RETIRED_ORCHESTRATOR_KEY, text,
                              f"CR-MDB-118 §S1.2: no .env carries the old key; .env={text!r}")
+            # MIGRATED at CR-MDB-100 (§S4.4): the golden carries ORCHESTRATION_MODE=<mode>, and
+            # it is the line directly before WORKFLOW_ORCHESTRATOR.
             self.assertEqual(
                 _without_keys(text, "SANDESH_PROJECT", "CRUCIBLE_PROJECT_KEY", "SANDESH_ADDRESS",
                               "KNOWLEDGE_CATEGORY", ORCHESTRATOR_KEY),
-                _golden_env(with_stacks=True),
+                _golden_env(with_stacks=True, mode=self.MODE),
                 "§S2/AC: every other root .env line is today's, in today's order",
             )
+            self.assertEqual(_line_before(text, ORCHESTRATOR_KEY), f"ORCHESTRATION_MODE={self.MODE}",
+                             f"CR-MDB-100 §S4.1: placed before {ORCHESTRATOR_KEY}; .env={text!r}")
 
         def test_env_local_carries_no_schema_key(self):
             text = self._read(".env.local")
@@ -980,16 +1124,19 @@ class _Shared:
             # MIGRATED at CR-MDB-118 (§S1.2): the orchestrator's identity line names the variable
             # and its value, in a form the spec leaves open; it is left out of the comparison and
             # checked by presence below.
+            # MIGRATED at CR-MDB-100 (§S4.4): the orchestrator line is exactly the spec's text,
+            # so it is compared in place, and it is the identity section's one orchestrator line.
             remaining = iter(a_identity.splitlines())
             missing = [line for line in g_identity.splitlines()
-                       if not line.startswith((GOLDEN_NAMING_LINE_PREFIX,
-                                               GOLDEN_ORCHESTRATOR_LINE_PREFIX))
+                       if not line.startswith(GOLDEN_NAMING_LINE_PREFIX)
                        and not any(line == seen for seen in remaining)]
             self.assertEqual(missing, [], "§S2/AC: today's identity lines are all kept, in order")
-            self.assertTrue(
-                any(ORCHESTRATOR_KEY in ln and self.LABEL in ln for ln in a_identity.splitlines()),
-                f"CR-MDB-118 §S1.2: an identity line names {ORCHESTRATOR_KEY} and its value "
-                f"{self.LABEL}; got {a_identity!r}")
+            self.assertEqual(
+                [ln for ln in a_identity.splitlines()
+                 if ln.startswith(GOLDEN_ORCHESTRATOR_LINE_PREFIX)],
+                [_golden_orchestrator_line(self.LABEL, self.MODE)],
+                f"CR-MDB-100 §S4.4: the orchestrator line names both keys and their values; "
+                f"got {a_identity!r}")
 
         def test_agents_md_naming_line_points_to_the_crucible_skill_identity_section(self):
             """CR-MDB-046 §S2: ``_render_agents_md``'s agent-naming line keeps the CR-id form
@@ -1127,9 +1274,13 @@ class SoloMonorepoInitAgainstTodayTest(_Shared.InitAgainstToday):
                                  f"CR-MDB-118 §S1.2: the root's orchestrator; {sub}/.env={text!r}")
                 self.assertNotIn(RETIRED_ORCHESTRATOR_KEY, text,
                                  f"CR-MDB-118 §S1.2: no .env carries the old key; {text!r}")
+                # MIGRATED at CR-MDB-100 (§S4.1, §S4.4): the sub .env carries ORCHESTRATION_MODE
+                # (scope root+sub), directly before WORKFLOW_ORCHESTRATOR.
                 self.assertEqual(_without_keys(text, "SANDESH_PROJECT", "SANDESH_ADDRESS",
                                                "KNOWLEDGE_CATEGORY", ORCHESTRATOR_KEY),
-                                 _golden_env(with_stacks=False))
+                                 _golden_env(with_stacks=False, mode=self.MODE))
+                self.assertEqual(_line_before(text, ORCHESTRATOR_KEY),
+                                 f"ORCHESTRATION_MODE={self.MODE}", f"{sub}/.env={text!r}")
 
 
 # ------------------------------------------------------------------ SANDESH_PROJECT ----
@@ -1864,6 +2015,7 @@ NOT_REGISTRY_KEYS = {
     "ALLOW_RAW_MVN": "block-direct-mvn-test escape hatch (per-command env)",
     "ALLOW_RAW_PYTHON": "block-direct-python-test escape hatch (per-command env)",
     "ALLOW_RAW_BUN": "block-direct-bun-test escape hatch (per-command env)",
+    "ALLOW_RAW_GIT_FLOW": "block-raw-git-flow escape hatch (per-command env)",
     "ALLOW_WRITE_OUTSIDE_WORKTREE": "block-write-outside-worktree escape hatch (env)",
     # Crucible client configuration — optional `.env` keys Crucible's clients own
     "CRUCIBLE_MAVEN_DIR": "Crucible mvn client config (non-root pom), Crucible's contract",

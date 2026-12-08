@@ -245,13 +245,16 @@ from pathlib import Path
 
 from modelb_axi import agents as agents_mod
 from modelb_axi import requirements as requirements_mod
-from tests._helpers import decode_envelope as _decode_envelope_c3
 from tests._helpers import (
+    GIT_ISOLATION_ENV,
     deploy_hook_scripts,
+    git_flow_calls,
+    git_flow_stub,
     md_section,
     write_executable,
     write_install_toml,
 )
+from tests._helpers import decode_envelope as _decode_envelope_c3
 from tests._helpers import parse_env_file as _parse_env_file_c3
 from tests._helpers import read_text_lenient as _read
 from tests._helpers import split_frontmatter as _split_frontmatter
@@ -1756,7 +1759,13 @@ class InstalledWheelInitRendersAgentsS6Test(unittest.TestCase):
         fake_bin = self._mkdtemp("modelb-axi-c3-e2e-fakebin-")
         sandesh_log = Path(fake_bin) / "sandesh.log"
         write_executable(fake_bin, "sandesh", fake_sandesh(log=sandesh_log))
+        # CR-MDB-100 VERIFY F1: a logging stand-in `git-flow` beside it, and the host's git
+        # configuration excluded, so the installer records the stand-in present and `init`'s
+        # `git flow init -d` runs it, never the host's git-flow or global git config.
+        git_flow_log = Path(fake_bin) / "git-flow.log"
+        write_executable(fake_bin, "git-flow", git_flow_stub(git_flow_log))
         run_env["PATH"] = fake_bin + os.pathsep + run_env.get("PATH", "")
+        run_env.update(GIT_ISOLATION_ENV)
 
         # Stage 1: a real installer run -> install.toml with asset_root
         # pointing INSIDE the installed package, harnesses=[pi].
@@ -1805,6 +1814,11 @@ class InstalledWheelInitRendersAgentsS6Test(unittest.TestCase):
             f"checkout -- REPO_ROOT is not even on PYTHONPATH here); got "
             f"exit={init_result.returncode} stdout={init_result.stdout!r} "
             f"stderr={init_result.stderr!r}",
+        )
+        self.assertEqual(
+            [(c["args"], c["cwd"]) for c in git_flow_calls(git_flow_log)],
+            [("init -d", str(Path(self._tmp_init_target).resolve()))],
+            "CR-MDB-100 VERIFY F1: init runs the stand-in `git flow init -d` once, in the target",
         )
         agents_dir = Path(self._tmp_init_target) / PI_AGENTS_RELDIR
         # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents (*-agent.md);

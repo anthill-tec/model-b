@@ -364,15 +364,18 @@ def deploy_hook_scripts(store) -> Path:
     return store
 
 
-def run_hook(name: str, payload, *, cwd=None, timeout: int = 10) -> subprocess.CompletedProcess:
+def run_hook(name: str, payload, *, cwd=None, timeout: int = 10,
+             env=None) -> subprocess.CompletedProcess:
     """Run the REAL hook script ``hooks-src/scripts/<name>`` on the test's own interpreter with
     ``payload`` on stdin: a mapping or a list is sent as JSON, a ``str`` as written (so a test can
     send an unreadable payload). ``cwd`` is the script PROCESS's working directory, distinct from
-    the payload's ``cwd`` field — a test pins it to prove a hook never falls back to its own."""
+    the payload's ``cwd`` field — a test pins it to prove a hook never falls back to its own.
+    ``env``, when given, is the script's whole environment (a :func:`tool_env`, say); otherwise
+    it inherits the test process's."""
     data = payload if isinstance(payload, str) else json.dumps(payload)
     return subprocess.run(
         [sys.executable, str(HOOK_SCRIPTS_DIR / name)], input=data, capture_output=True,
-        text=True, timeout=timeout, cwd=cwd,
+        text=True, timeout=timeout, cwd=cwd, env=env,
     )
 
 
@@ -572,6 +575,72 @@ def git_repo(root, files=None, *, branch: str = "main", message: str = "fixture"
         write_files(root, files)
         git_commit_all(root, message)
     return root
+
+#: git flow's default prefixes, as ``git flow init -d`` writes them (CR-MDB-100 §S1.4).
+GIT_FLOW_DEFAULT_PREFIXES = {
+    "feature": "feature/", "bugfix": "bugfix/", "release": "release/",
+    "hotfix": "hotfix/", "support": "support/",
+}
+
+
+def init_git_flow(repo, *, master: str | None = "master", develop: str = "develop",
+                  prefixes=None) -> Path:
+    """Initialise git flow in the fixture repository ``repo`` the way ``git flow init`` leaves
+    it, by ``git config`` alone so no git-flow is needed (CR-MDB-100 §S7.1): ``gitflow.branch.
+    master`` (left unset when ``master`` is ``None``), ``gitflow.branch.develop``, each
+    ``gitflow.prefix.<kind>`` of ``prefixes`` (default :data:`GIT_FLOW_DEFAULT_PREFIXES`) and an
+    empty ``gitflow.prefix.versiontag``. Returns ``repo``."""
+    if master is not None:
+        repo_git(repo, "config", "gitflow.branch.master", master)
+    repo_git(repo, "config", "gitflow.branch.develop", develop)
+    for kind, prefix in (GIT_FLOW_DEFAULT_PREFIXES if prefixes is None else prefixes).items():
+        repo_git(repo, "config", f"gitflow.prefix.{kind}", prefix)
+    repo_git(repo, "config", "gitflow.prefix.versiontag", "")
+    return Path(repo)
+
+
+#: The requirement id of git flow (CR-MDB-100 §S5.1): the ``[capabilities]`` key the installer
+#: records it under and the key of ``init``'s ``tools`` map.
+GIT_FLOW_ID = "git-flow"
+
+
+def git_flow_stub(log, *, exit_code: int = 0) -> str:
+    """The body of a stand-in ``git-flow`` (CR-MDB-100 §S5.4), so no test needs, or reaches, the
+    host's git-flow: each call appends one line to ``log`` -- its arguments, its working directory
+    (symlinks resolved), the branch ``HEAD`` names and the repository's commit count at the time
+    of the call, ``|``-separated -- and exits ``exit_code``. It makes no commit and writes no
+    configuration. Read the calls back with :func:`git_flow_calls`."""
+    return (
+        "#!/bin/sh\n"
+        "printf '%s|%s|%s|%s\\n' \"$*\" \"$(pwd -P)\" "
+        "\"$(git symbolic-ref --short -q HEAD 2>/dev/null)\" "
+        "\"$(git rev-list --all --count 2>/dev/null)\" "
+        f">> {shlex.quote(str(log))}\n"
+        f"exit {int(exit_code)}\n"
+    )
+
+
+def git_flow_calls(log) -> list[dict]:
+    """Every call :func:`git_flow_stub` logged to ``log``, in order, as ``{"args", "cwd",
+    "head", "commits"}``; none when the stub never ran."""
+    path = Path(log)
+    if not path.is_file():
+        return []
+    calls = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        args, cwd, head, commits = line.split("|")
+        calls.append({"args": args, "cwd": cwd, "head": head, "commits": commits})
+    return calls
+
+
+def requirement_row(requirement_id: str) -> dict:
+    """The one ``modelb_axi.requirements.REQUIREMENTS`` row with ``requirement_id``; an absent or
+    repeated id fails the test that names it (an ``AssertionError``, never a ``StopIteration``)."""
+    rows = [r for r in requirements_rows() if r.get("id") == requirement_id]
+    if len(rows) != 1:
+        raise AssertionError(
+            f"exactly one `{requirement_id}` requirement row expected; found {len(rows)}")
+    return rows[0]
 
 # ------------------------------------------------------------------ interpreter fixture ----
 

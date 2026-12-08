@@ -1,6 +1,10 @@
 # CR-MDB-100 — Flow branches are made, merged and tagged only by the git flow commands, and a hook enforces it
 
-**Status:** PENDING. Filed 2026-11-08 as a seed by the user's rulings (PRD D6 amendment of 2026-11-08). Specified
+**Status:** COMPLETED (plan 277, cycles 372–376; VERIFY 375 found F1–F5, all fixed by the user's ruling in FIX
+cycle 376, with the hook's delete reason and the skill's fifth forbidden form, which F2 made false, fixed there too;
+pre-merge gate 5030 tests, 12,726 results, 0 failed, 1 pending; empty `HOME` 5030 tests, 12 skips, the home left
+empty; clean runner 4967 tests, 0 failed, 27 skips; coverage 7071/7654, 92.4%, a 0.06-point drop approved by the user;
+merge approved by the user 2026-12-08). Filed 2026-11-08 as a seed by the user's rulings (PRD D6 amendment of 2026-11-08). Specified
 2026-12-08 from the gap analysis, with the user's rulings R1–R4. Pre-review: ran — it adds a blocking hook, a
 registry key and a requirement row, and is 8 points. Its P1–P16 are folded (2026-12-08); P5's rewrite form is
 ruling R5.

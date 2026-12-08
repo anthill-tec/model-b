@@ -11,7 +11,8 @@
 #   scope               `root`, or `root+sub` when a monorepo sub-project's
 #                       `.env` carries it too
 #   source              `ask` (with its `flag`), `derive` (a named `rule` over
-#                       `inputs` — schema keys or `init` inputs such as `mode` —
+#                       `inputs` — schema keys or `init` inputs such as
+#                       `repo_shape` —
 #                       optionally overridden by an `override` flag), or
 #                       `capture` (a named manual or tool `step`)
 #   validate            a named rule (modelb_axi.scaffold.VALIDATE_RULES)
@@ -56,6 +57,17 @@ validate = "non_empty"
 readers = ["model-b skill (naming registry, CR ids)"]
 
 [[key]]
+name = "ORCHESTRATION_MODE"
+description = "The orchestration mode: `solo`, or `multi:<N>` (N Tracks)."
+required = true
+file = ".env"
+scope = "root+sub"
+source = "ask"
+flag = "--mode"
+validate = "orchestration_mode"
+readers = ["bootstrap skill (Step 0.5, the rules it loads)", "orchestration-common (§ Worktree isolation)", "shutdown skill", "modelb-axi init (the hooks and AGENTS.md)", "modelb-axi migrate (the hook wiring)"]
+
+[[key]]
 name = "WORKFLOW_ORCHESTRATOR"
 description = "The orchestrator's id, which every orchestrator uses in every client and Sandesh call; mode-aware: vidushi-<token> solo, Mainline-<token> multi, and a Track sets track<N>-<token> at launch."
 required = true
@@ -63,7 +75,7 @@ file = ".env"
 scope = "root+sub"
 source = "derive"
 rule = "workflow_orchestrator"
-inputs = ["mode", "PROJECT_TOKEN"]
+inputs = ["ORCHESTRATION_MODE", "PROJECT_TOKEN"]
 validate = "non_empty"
 readers = ["model-b skill (orchestrator id)", "bootstrap/shutdown skills (the orchestrator's Crucible id)", "init's Setup section (the project-meta task's orchestrator)"]
 

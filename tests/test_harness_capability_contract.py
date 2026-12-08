@@ -209,6 +209,8 @@ class RequirementsDeclarationTest(unittest.TestCase):
         ("python3", 2, "required", True),
         ("bash", 2, "recommended", True),
         ("gh", 2, "recommended", True),
+        # CR-MDB-100 §S5.1: the tier-2 git-flow path probe.
+        ("git-flow", 2, "recommended", True),
         ("jq", 2, "recommended", True),
         # CR-MDB-047 §S1: the tier-2 direnv path probe.
         ("direnv", 2, "recommended", True),
@@ -256,9 +258,17 @@ class RequirementsDeclarationTest(unittest.TestCase):
     _ROW_ORDER = [
         "dispatch", "lean-ctx", "permissions", "worktree", "sandesh-pi",
         "processes", "web-search",
-        "uv", "sandesh", "crucible", "crucible-client", "python3", "bash", "gh", "jq",
-        "direnv", "toolchain",
+        # MIGRATED at CR-MDB-100 (§S5.1): git-flow sits after gh and before jq.
+        "uv", "sandesh", "crucible", "crucible-client", "python3", "bash", "gh", "git-flow",
+        "jq", "direnv", "toolchain",
     ]
+    #: CR-MDB-100 §S5.1 — the git-flow row's fields the spec gives exactly; its
+    #: ``absent_effect`` and ``remediation``, given by meaning, are checked apart.
+    _GIT_FLOW_ROW = {
+        "id": "git-flow", "tier": 2, "provider": "the git-flow (AVH Edition) project",
+        "policy": "recommended", "scope": "always", "probe": "path",
+        "asset_families": ("git-workflow skill", "the block-raw-git-flow hook"),
+    }
     #: Every other row's content as it stood before CR-MDB-089: the sha256 of
     #: ``json.dumps(row, sort_keys=True)``. A CR that changes a row on purpose re-pins its digest.
     _OTHER_ROW_DIGESTS = {
@@ -334,15 +344,33 @@ class RequirementsDeclarationTest(unittest.TestCase):
         import json
         # MIGRATED at CR-MDB-095 (§S4.2): CR-MDB-095's two rows are pinned field by field
         # above, not by digest; every other row's digest is unchanged.
+        # MIGRATED at CR-MDB-100 (§S5.1): so is the git-flow row
+        # (test_the_git_flow_row_carries_the_spec_fields).
         digests = {
             r["id"]: hashlib.sha256(json.dumps(r, sort_keys=True).encode("utf-8")).hexdigest()
             for r in _requirements()
             if r.get("id") not in self._PROCESS_AND_WEB_ROWS and r.get("id") not in self._CR095_ROWS
+            and r.get("id") != "git-flow"
         }
         changed = sorted(k for k, v in self._OTHER_ROW_DIGESTS.items() if digests.get(k) != v)
         self.assertEqual(changed, [], "CR-MDB-089 §S1: every other row is unchanged")
         self.assertEqual(sorted(digests), sorted(self._OTHER_ROW_DIGESTS),
                          "CR-MDB-089 §S1: no other row is added or removed")
+
+    def test_the_git_flow_row_carries_the_spec_fields(self):
+        """CR-MDB-100 §S5.1: one tier-2, recommended, always-scoped ``path`` row serving the
+        git-workflow skill and the block-raw-git-flow hook; no ``tools`` (it is not tier 1); an
+        ``absent_effect`` and a remediation installing git-flow with the OS package manager."""
+        row = dict(_row("git-flow"))
+        absent_effect = row.pop("absent_effect", None)
+        remediation = row.pop("remediation", None)
+        self.assertEqual(row, self._GIT_FLOW_ROW)
+        self.assertIsInstance(absent_effect, str, "§S5.1: the row says what stops working")
+        self.assertTrue(absent_effect.strip(), "§S5.1: a non-empty absent_effect")
+        self.assertIsInstance(remediation, str)
+        for phrase in ("git-flow", "OS package manager"):
+            self.assertIn(phrase, remediation,
+                          f"§S5.1: install git-flow with the OS package manager; {remediation!r}")
 
     def test_every_row_carries_every_field(self):
         rows = _requirements()
@@ -460,7 +488,8 @@ class RequirementsDeclarationTest(unittest.TestCase):
         (MIGRATED at CR-MDB-047 C1 RED, §S1). MIGRATED at CR-MDB-064 C2 RED
         (§S2): ``python3`` leaves them for its own probe kind, ``interpreter``."""
         path_rows = sorted(r["id"] for r in _requirements() if r.get("probe") == "path")
-        self.assertEqual(path_rows, ["bash", "direnv", "gh", "jq"])
+        # MIGRATED at CR-MDB-100 (§S5.1): git-flow is a path row.
+        self.assertEqual(path_rows, ["bash", "direnv", "gh", "git-flow", "jq"])
         self.assertEqual(_row("python3").get("probe"), "interpreter")
         for row in _requirements():
             if row.get("probe") == "path":
@@ -487,9 +516,12 @@ class PathToolsRecordAndWarnTest(_SandboxedInstallerCase):
         axi = _decode(result.stdout)
         self.assertEqual(axi.get("outcome"), "installed", result.stderr)
         caps = self.install_toml()["capabilities"]
+        # MIGRATED at CR-MDB-100 (§S5.1): git-flow, absent from the sandbox PATH, is recorded
+        # absent and warns as bash and jq do.
         self.assertEqual(
-            {t: caps.get(t) for t in ("python3", "bash", "gh", "jq")},
-            {"python3": "detected", "bash": "absent", "gh": "detected", "jq": "absent"},
+            {t: caps.get(t) for t in ("python3", "bash", "gh", "git-flow", "jq")},
+            {"python3": "detected", "bash": "absent", "gh": "detected", "git-flow": "absent",
+             "jq": "absent"},
         )
         self.assertEqual(self.install_toml()["install"].get("python"),
                          str(self.bin_dir / "python3"),
@@ -497,13 +529,30 @@ class PathToolsRecordAndWarnTest(_SandboxedInstallerCase):
         warnings = axi.get("warnings", [])
         self.assertFalse(any(w.startswith("python3") for w in warnings),
                          f"an accepted interpreter draws no warning; {warnings!r}")
-        for tool in ("bash", "jq"):
+        for tool in ("bash", "git-flow", "jq"):
             with self.subTest(tool=tool):
                 self.assertTrue(
                     any(w.startswith(f"{tool} not found on PATH") for w in warnings),
                     f"an absent {tool} WARNs naming itself; {warnings!r}",
                 )
         self.assertFalse(any(w.startswith("gh ") for w in warnings), warnings)
+        # CR-MDB-100 §S5.1: git-flow's warning carries its absent effect and its remediation.
+        git_flow = [w for w in warnings if w.startswith("git-flow not found on PATH")]
+        self.assertEqual(len(git_flow), 1, warnings)
+        for field in ("absent_effect", "remediation"):
+            self.assertIn(_row("git-flow")[field], git_flow[0])
+
+    def test_a_git_flow_on_path_is_recorded_detected_and_draws_no_warning(self):
+        """CR-MDB-100 §S5.1: the installer probes and records git-flow like gh — a
+        ``git-flow`` on the sandbox PATH (a stand-in, never the host's) is ``detected``."""
+        make_provisioned_agent_dir(self.agent_dir)
+        _write_exe(self.bin_dir, "git-flow", "#!/bin/sh\nexit 0\n")
+        result = self.run_installer("--stacks", "rust")
+        axi = _decode(result.stdout)
+        self.assertEqual(axi.get("outcome"), "installed", result.stderr)
+        self.assertEqual(self.install_toml()["capabilities"].get("git-flow"), "detected")
+        warnings = axi.get("warnings", [])
+        self.assertFalse(any(w.startswith("git-flow ") for w in warnings), warnings)
 
 
 class PathToolsAreDataDrivenTest(_SandboxedInstallerCase):

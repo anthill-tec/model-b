@@ -55,7 +55,7 @@ from modelb_axi import requirements as requirements_data
 from modelb_axi import scaffold
 from modelb_axi.requirements import REQUIREMENTS
 from tests import test_init_tool_verdicts as _verdicts
-from tests._helpers import md_section
+from tests._helpers import GIT_FLOW_ID, git_flow_calls, md_section, requirement_row
 from tests.test_board_holds_the_queue import norm_units, units, units_with
 from tests.test_bootstrap_shutdown_registry import normalise
 
@@ -591,6 +591,115 @@ class RootSetupPythonInterpreterTaskTest(_Case):
                 # The rest of the section is untouched: the owner check is still the last task.
                 tasks = [ln for ln in body.splitlines() if ln.startswith("- [")]
                 self.assertIn("REPO_OWNER", tasks[-1], f"tasks={tasks!r}")
+
+
+# ------------------------------------------------------------------ the git flow task ----
+
+#: CR-MDB-100 §S5.3: the command the task runs, and the step its --no-commit variant adds.
+GIT_FLOW_INIT = "`git flow init -d`"
+GIT_BRANCH_MASTER = "`git branch master`"
+
+
+class RootSetupGitFlowTaskTest(_Case):
+    """CR-MDB-100 §S5.3 (AC4): when ``init`` has not run ``git flow init -d`` itself, the Setup
+    section carries ONE git flow task, directly after the direnv task and before the Sandesh
+    task (multi mode):
+
+    - git-flow recorded present and ``--no-commit``: run ``git flow init -d`` before the first
+      commit, with ``git branch master`` first when already committed; no install step;
+    - git-flow recorded absent or unrecorded: the row's remediation, then ``git flow init -d``;
+      under ``--no-commit`` with the ``git branch master`` step too.
+
+    With git-flow recorded present and a commit, ``init`` ran it (the sandbox's stand-in
+    ``git-flow``, :class:`tests.test_init_tool_verdicts._InitSandboxCase`) and there is no task.
+    An unrecorded git-flow is also listed in the capability contract as ``unknown`` with its
+    remediation (§S5.1)."""
+
+    def tasks(self) -> list[str]:
+        body = setup_body(self.text("AGENTS.md"))
+        self.assertTrue(body, "the root AGENTS.md carries a ## Setup section")
+        return [ln for ln in body.splitlines() if ln.startswith("- [")]
+
+    def git_flow_task(self, tasks: list[str], *, multi: bool) -> str:
+        """The one git flow task, checked to sit right after the direnv task and, in multi
+        mode, right before the Sandesh task."""
+        found = [i for i, ln in enumerate(tasks) if GIT_FLOW_INIT in ln]
+        self.assertEqual(len(found), 1, f"§S5.3: one git flow task; tasks={tasks!r}")
+        direnv = [i for i, ln in enumerate(tasks) if "direnv allow" in ln]
+        self.assertEqual(len(direnv), 1, f"precondition: one direnv task; tasks={tasks!r}")
+        self.assertEqual(found[0], direnv[0] + 1,
+                         f"§S5.3: directly after the direnv task; tasks={tasks!r}")
+        sandesh = [i for i, ln in enumerate(tasks) if f"Mainline - {PROJECT}" in ln]
+        if multi:
+            self.assertEqual(sandesh, [found[0] + 1],
+                             f"§S5.3: directly before the Sandesh task; tasks={tasks!r}")
+        else:
+            self.assertEqual(sandesh, [], "precondition: no Sandesh task in solo mode")
+        return tasks[found[0]]
+
+    def install_git_flow(self, verdict: str | None) -> None:
+        verdicts = _verdicts._complete_verdicts("detected")
+        if verdict is None:
+            verdicts.pop(GIT_FLOW_ID, None)
+        else:
+            verdicts[GIT_FLOW_ID] = verdict
+        self.write_install(verdicts)
+
+    def test_recorded_present_with_a_commit_runs_it_and_carries_no_task(self):
+        self.install_git_flow("detected")
+        self.init_ok(no_commit=False)
+        self.assertEqual([c["args"] for c in git_flow_calls(self.git_flow_log)], ["init -d"],
+                         "§S5.2: init ran `git flow init -d` itself")
+        tasks = self.tasks()
+        self.assertEqual([ln for ln in tasks if "git flow" in ln], [],
+                         f"§S5.3: no git flow task when init ran it; tasks={tasks!r}")
+
+    def test_recorded_present_with_no_commit_says_to_run_it_before_the_first_commit(self):
+        remediation = requirement_row(GIT_FLOW_ID)["remediation"]
+        for mode in ("solo", MULTI):
+            with self.subTest(mode=mode):
+                self.target = self.root / f"proj-present-{mode.replace(':', '')}"
+                self.install_git_flow("detected")
+                self.init_ok(mode=mode, no_commit=True)
+                task = self.git_flow_task(self.tasks(), multi=mode != "solo")
+                self.assertIn(GIT_BRANCH_MASTER, task,
+                              f"§S5.3: `git branch master` first if already committed; {task!r}")
+                self.assertNotIn(remediation, task, f"§S5.3: git-flow is present; {task!r}")
+                self.assertEqual(git_flow_calls(self.git_flow_log), [])
+
+    def test_recorded_absent_or_unrecorded_says_to_install_it_then_run_it(self):
+        remediation = requirement_row(GIT_FLOW_ID)["remediation"]
+        for verdict in ("absent", None):
+            for mode in ("solo", MULTI):
+                for no_commit in (False, True):
+                    with self.subTest(verdict=verdict or "unrecorded", mode=mode,
+                                      no_commit=no_commit):
+                        self.target = self.root / (
+                            f"proj-{verdict or 'unrecorded'}-{mode.replace(':', '')}-{no_commit}")
+                        self.install_git_flow(verdict)
+                        self.init_ok(mode=mode, no_commit=no_commit)
+                        task = self.git_flow_task(self.tasks(), multi=mode != "solo")
+                        self.assertIn(remediation, task, f"§S5.3: install it; {task!r}")
+                        self.assertLess(task.index(remediation), task.index(GIT_FLOW_INIT),
+                                        f"§S5.3: install, then init; {task!r}")
+                        if no_commit:
+                            self.assertIn(GIT_BRANCH_MASTER, task,
+                                          f"§S5.3: under --no-commit, both steps; {task!r}")
+                        else:
+                            self.assertNotIn(GIT_BRANCH_MASTER, task,
+                                             f"§S5.3: init made its commit on master; {task!r}")
+        self.assertEqual(git_flow_calls(self.git_flow_log), [],
+                         "§S5.2: init runs git flow only when it is recorded present")
+
+    def test_an_unrecorded_git_flow_is_an_unknown_capability_contract_line(self):
+        self.install_git_flow(None)
+        self.init_ok()
+        remediation = requirement_row(GIT_FLOW_ID)["remediation"]
+        contract = md_section(self.text("AGENTS.md"), "## Harness capability contract")
+        self.assertTrue(contract, "precondition: the capability contract is rendered")
+        lines = [ln for ln in contract.splitlines() if ln.startswith(f"- `{GIT_FLOW_ID}`")]
+        self.assertEqual(lines, [f"- `{GIT_FLOW_ID}` (recommended): unknown — {remediation}"],
+                         f"§S5.1: one line, as for gh; contract={contract!r}")
 
 
 # ------------------------------------------------------------------ header lines ----

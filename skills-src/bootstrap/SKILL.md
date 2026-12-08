@@ -71,6 +71,19 @@ team channel between them. Understand your place in that structure so that every
 task you take on afterward — is carried out according to your role in the team. This is
 mandatory reading, not a skim.
 
+**First, the orchestration mode.** Read `ORCHESTRATION_MODE` from the project's `.env`; it
+chooses the rules you load:
+- **`solo`:** the COMMON and MAINLINE rules, and no worktrees — you work in the main tree, on
+  the branch git flow creates. The Track and worktree steps below do not apply.
+- **`multi:<N>`:** your role's set — COMMON with the Mainline or Track rules — with a worktree
+  per CR.
+
+**A project with no key** (scaffolded before it existed): a Track role, or a
+`WORKFLOW_ORCHESTRATOR` starting `track`, is multi; otherwise the mode is read as solo when
+`WORKFLOW_ORCHESTRATOR` carries the solo prefix `modelb-axi init` writes for `--mode solo`, and
+as multi when it starts `Mainline-`. Tell the
+user that `modelb-axi migrate` writes the key.
+
 Read — in this order:
 1. **The `model-b` references:**
    1. `~/.agents/skills/model-b/references/orchestration-common.md` — universal orchestrator rules (EVERY role).
@@ -265,11 +278,13 @@ minimum:
 
 The Crucible board is the resume spine. Reload the in-flight work from the board, in order: `<client> plans` — each plan's active cycle, its id and label (none on a closed or pending plan) — then `<client> next` for what is ready. Never reload it from a todo list, and never invent work the board does not show.
 
-A Track's active CR lives in its worktree, `.worktrees/<cr>`. A Track resuming an in-flight CR
+Under `multi:<N>`, a Track's active CR lives in its worktree, `.worktrees/<cr>`. A Track resuming an in-flight CR
 re-enters that worktree before any write: `modelb_worktree_enter` with `.worktrees/<cr>` (the
 entered worktree is per-session state, so a new session starts outside it). Check it with
 `~/.agents/scripts/worktree-flow.py status` (latest committed phase, ahead/behind). If the
-board shows no active cycle, no mid-cycle work was carried — note it and continue.
+board shows no active cycle, no mid-cycle work was carried — note it and continue. A solo
+orchestrator has no worktree to re-enter: it checks out the CR's feature branch in the main tree
+and reads its state with `git status` and `git log`.
 
 The difference between roles is **who you report this status to** (Step 3), not whether
 you reload it — both roles reload.
@@ -280,8 +295,9 @@ you reload it — both roles reload.
 
 1. **Load the last-held implementation-queue status** from the two boards that own it
    (never raw `sqlite3`, never the README):
-   - `~/.agents/scripts/worktree-flow.py status` — the git-derived board: per-CR
-     worktrees (ahead/behind, latest committed phase) + the merge lock.
+   - under `multi:<N>`, `~/.agents/scripts/worktree-flow.py status` — the git-derived board: per-CR
+     worktrees (ahead/behind, latest committed phase) + the merge lock. A solo orchestrator
+     reads its feature branches with `git branch --list 'feature/*'` instead.
    - the Crucible client, `python3 <client> next [--track "Track <N> - <Project>"]`
      — readiness: `NEXT <cr>` / `HOLD <cr>` (`depends_on` not all COMPLETED) / `DRAINED`.
      Queue membership, release, wave, seq and dependencies live in Crucible (CR-MDB-028).

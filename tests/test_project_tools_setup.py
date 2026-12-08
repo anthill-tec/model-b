@@ -775,9 +775,10 @@ class CapabilityContractStateTest(_ProjectCase):
         # MIGRATED at CR-MDB-047 C1 RED (§S1): watcher -> worktree, + direnv.
         # MIGRATED at CR-MDB-089 (§S1): the processes and web-search rows are unrecorded too.
         # MIGRATED at CR-MDB-095 (§S4.6): the code-intelligence row is unrecorded too.
+        # MIGRATED at CR-MDB-100 (§S5.1): the git-flow row is unrecorded too.
         for rid in ("dispatch", "lean-ctx", "permissions", "worktree", "sandesh-pi",
                     "processes", "web-search", "code-intelligence",
-                    "bash", "gh", "jq", "direnv", "crucible-client"):
+                    "bash", "gh", "git-flow", "jq", "direnv", "crucible-client"):
             with self.subTest(tool=rid):
                 self.assert_listed(section, rid, UNKNOWN, _row(rid)["remediation"])
         # MIGRATED at CR-MDB-063 C1 RED (§S3): the python3 row and python.python3 are
@@ -788,6 +789,20 @@ class CapabilityContractStateTest(_ProjectCase):
         for rid in ("uv", "sandesh", "crucible"):
             with self.subTest(tool=rid):
                 self.assert_listed(section, rid, PRESENT, _row(rid)["remediation"])
+
+    def test_an_installation_that_did_not_record_git_flow_lists_it_unknown(self):
+        """CR-MDB-100 §S5.1: every ``init`` of an installation that did not record git-flow
+        gains a capability-contract line for it, as for ``gh``: `` `git-flow` (recommended):
+        unknown — <remediation> ``; recorded, it reads its state."""
+        remediation = _row("git-flow")["remediation"]
+        for verdict, state in ((None, UNKNOWN), ("absent", ABSENT), ("detected", PRESENT)):
+            with self.subTest(verdict=verdict):
+                section = self._contract_at(self.verdicts(git_flow=verdict),
+                                            f"proj-git-flow-{verdict}")
+                tail = "" if state == PRESENT else f" — {remediation}"
+                self.assertEqual(_subject_lines(section, "git-flow"),
+                                 [f"- `git-flow` (recommended): {state}{tail}"],
+                                 f"section={section!r}")
 
     def test_the_processes_and_web_search_lines_carry_their_policy_state_and_remediation(self):
         """CR-MDB-089 §S1 "init": a contract line per new id, `` `<id>` (recommended):
