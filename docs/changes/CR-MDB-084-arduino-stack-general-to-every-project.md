@@ -132,6 +132,11 @@ workflow's version sources are pypi, npm, crates and maven only.
    `ARDUINO_CRUCIBLE_PROJECT_DIR` under "Crucible client configuration", each described as the arduino client's
    config, Crucible's contract.
 2. `modelb_axi/project_schema.toml` is unchanged.
+3. The arduino stack skill (`generator/skills/arduino-stack`, its `SKILL.md` or `references/orchestration.md`) names
+   the three keys on the `.env` line, as the rust and java stack skills name `RUST_CRUCIBLE_PROJECT_DIR` and
+   `MVN_CRUCIBLE_PROJECT_DIR`: the registry gate (`RegistryKeysDeclaredGateTest`) reads only its gate roots, which
+   include `generator/skills` and not `generator/stacks`, so an allowlisted key must be named there (found at RED,
+   2026-12-08).
 
 ### §S4 — `init` tells an arduino project to set them
 
