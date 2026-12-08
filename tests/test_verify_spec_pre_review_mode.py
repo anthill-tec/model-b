@@ -34,9 +34,10 @@ What is pinned (the patterns are the spec's own words; the rest of each sentence
   cites the skill by its installed path, as the agent cites ``sub-agent-procedure.md``
   (``SKILL_CITATION``). The output-format rule is read in prose: a fenced template may accompany
   it, but fenced lines are not a bullet or paragraph.
-- **The registration command** (``report_command_findings``): exactly one stack register command
-  carrying ``--role report``, inside the pre-review section, binding no ``--cycle``, after the
-  branch-mode register command (``--role VERIFY --cycle``), which stays.
+- **The registration command:** MIGRATED at CR-MDB-113 (§S4.3): ``report_command_findings`` (exactly
+  one ``--role report`` register command, inside the pre-review section) is removed, since the
+  survey mode registers ``report`` too. That no ``--role report`` command binds ``--cycle`` is the
+  data check in ``tests.test_generator_role_contract``.
 - **Branch-mode scoping** (``branch_scope_findings``): every statement of First Actions' cycle
   requirement, the targeted regression and the ingest (in First Actions, What You Do and Final
   Actions), every statement under Gate Criteria, the output format's Regression line, and the
@@ -48,7 +49,8 @@ What is pinned (the patterns are the spec's own words; the rest of each sentence
   or in the pre-review section naming the stack specifics).
 - **The built-in form renders** for every stack — ``builtin_form`` refuses a body still naming
   lean-ctx, so a lean-ctx phrase the new section adds needs its ``builtin-tools.toml`` passage.
-- **Other agents** carry no pre-review mode and no ``report`` registration, in both forms.
+- **Other agents:** MIGRATED at CR-MDB-113 (§S4.1, ruling 4): the pin that no RED, GREEN or FIX
+  agent carries a ``report`` registration is removed; the red agent's chore brief registers one.
 
 A rule is read phrase-level in one unit: a list item with its nested items, or a paragraph
 (``units`` from ``tests.test_gap_analysis_reach_and_pre_review``: ``rule_units`` with each table row
@@ -72,7 +74,6 @@ from tests.test_generator_role_contract import (
     REPO_ROOT,
     STACKS_DIR,
     TEMPLATES_DIR,
-    _role_names,
     _stack_names,
 )
 from tests.test_orchestrator_rule_triage import markdown_headings
@@ -191,8 +192,8 @@ BRANCH_SITES = (
 #: A pre-review-section unit naming the stack's VERIFY specifics.
 STACK_SPECIFICS_NAMED = r"\bverify specifics\b|\bgotchas\b|\bstack(?:'s)? (?:verify )?specifics\b"
 
-#: What a RED, GREEN or FIX agent must never carry.
-PRE_REVIEW_LEAK = re.compile(r"pre-review|--role\s+`?report\b", re.IGNORECASE)
+# MIGRATED at CR-MDB-113 (§S4.1, ruling 4): PRE_REVIEW_LEAK removed with the pin it served (no
+# `report` registration outside VERIFY).
 
 
 # ------------------------------------------------------------------ reading ----
@@ -280,30 +281,8 @@ def pre_review_rule_findings(body: str) -> list[str]:
     return problems
 
 
-def report_command_findings(body: str, register_command: str) -> list[str]:
-    """Exactly one register command with ``--role report``, inside the pre-review section, binding
-    no ``--cycle``, after the branch-mode command ``--role VERIFY --cycle``, which stays."""
-    lines = body.splitlines()
-    branch = [i for i, ln in enumerate(lines)
-              if register_command in ln and re.search(r"--role VERIFY(?![\w-])", ln)
-              and re.search(r"--cycle(?![\w-])", ln)]
-    report = [i for i, ln in enumerate(lines)
-              if register_command in ln and re.search(r"--role report(?![\w-])", ln)]
-    problems = []
-    if not branch:
-        problems.append("no branch-mode register command (--role VERIFY --cycle)")
-    if len(report) != 1:
-        problems.append(f"expected exactly one `--role report` register command, found "
-                        f"{len(report)}")
-        return problems
-    at = report[0]
-    if re.search(r"--cycle(?![\w-])", lines[at]):
-        problems.append("the `--role report` command binds a --cycle")
-    if branch and at < branch[0]:
-        problems.append("the `--role report` command comes before the branch-mode command")
-    if not any(first < at < end for first, end in pre_review_bounds(body)):
-        problems.append("the `--role report` command is not in the 'Spec pre-review mode' section")
-    return problems
+# MIGRATED at CR-MDB-113 (§S4.3): report_command_findings removed — it pinned exactly one
+# `--role report` register command, in the pre-review section; the survey mode adds a second.
 
 
 def branch_scope_findings(body: str) -> list[str]:
@@ -428,11 +407,9 @@ class VerifyPreReviewSectionTest(_RenderedVerify):
                 self.assertIn(pre_review_sections(body), fresh,
                               f"{label}: its pre-review section is not the template's render")
 
-    def test_the_report_registration_binds_no_cycle_and_follows_the_branch_mode_command(self):
-        for stack, form, body, params in self.each_verify():
-            with self.subTest(stack=stack, form=form):
-                self.assertEqual(report_command_findings(body, params["register_command"]), [],
-                                 f"{stack}-verify-agent ({form})")
+    # MIGRATED at CR-MDB-113 (§S4.3): test_the_report_registration_binds_no_cycle_and_follows_the_branch_mode_command
+    # removed (exactly one `--role report` command); its no-`--cycle` half is the data check in
+    # tests.test_generator_role_contract.
 
 
 # ------------------------------------------------- §S3 — branch-mode scoping ----
@@ -474,22 +451,9 @@ class VerifyBuiltinFormRendersTest(unittest.TestCase):
                 self.assertEqual(leftover, [], f"{stack}-verify-agent (built-in)")
 
 
-class OtherRolesCarryNoPreReviewTest(unittest.TestCase):
-    """§S3 / AC "Other agents unchanged": the pre-review mode is VERIFY's alone — no RED, GREEN or
-    FIX agent, in either form, carries it or a ``report`` registration. Regression pin: it fails
-    if the section or its passage leaks into another role's render."""
-
-    def test_red_green_and_fix_renders_carry_no_pre_review_mode_or_report_registration(self):
-        roles = [r for r in _role_names() if r != "verify"]
-        self.assertEqual(roles, ["fix", "green", "red"])
-        for stack in _stack_names():
-            for role in roles:
-                for form, lean in FORMS:
-                    with self.subTest(stack=stack, role=role, form=form):
-                        body = _rendered_body(stack, role, lean)
-                        hits = [ln.strip() for ln in body.splitlines()
-                                if PRE_REVIEW_LEAK.search(ln)]
-                        self.assertEqual(hits, [], f"{stack}-{role}-agent ({form})")
+# MIGRATED at CR-MDB-113 (§S4.1, ruling 4): OtherRolesCarryNoPreReviewTest removed — it pinned that
+# no RED, GREEN or FIX render carries a `report` registration or the word "pre-review"; the red
+# agent's chore brief registers `--role report`.
 
 
 # ------------------------------------------- §S4 — First Actions' reach ----
@@ -719,7 +683,7 @@ class PreReviewModeDetectorTest(unittest.TestCase):
     def test_the_spec_worded_body_satisfies_every_detector(self):
         self.assertEqual(pre_review_placement_findings(GOOD_BODY), [])
         self.assertEqual(pre_review_rule_findings(GOOD_BODY), [])
-        self.assertEqual(report_command_findings(GOOD_BODY, REGISTER), [])
+        # MIGRATED at CR-MDB-113 (§S4.3): the report_command_findings assertion is removed.
         self.assertEqual(branch_scope_findings(GOOD_BODY), [])
         self.assertEqual(gotchas_scope_findings(GOOD_BODY, GOTCHAS), [])
 
@@ -728,8 +692,7 @@ class PreReviewModeDetectorTest(unittest.TestCase):
                          ["expected exactly one 'Spec pre-review mode' section, found 0"])
         self.assertEqual(pre_review_rule_findings(TODAY_BODY),
                          ["expected exactly one 'Spec pre-review mode' section, found 0"])
-        self.assertEqual(report_command_findings(TODAY_BODY, REGISTER),
-                         ["expected exactly one `--role report` register command, found 0"])
+        # MIGRATED at CR-MDB-113 (§S4.3): the report_command_findings assertion is removed.
         scope = branch_scope_findings(TODAY_BODY)
         self.assertEqual(len(scope), len(BRANCH_SITES), scope)
         for site in BRANCH_SITES:
@@ -837,7 +800,7 @@ class PreReviewModeDetectorTest(unittest.TestCase):
     def test_the_cr_mdb_046_section_fails_exactly_the_checklist_rules(self):
         body = FIRST_ACTIONS_GOOD + "\n" + PRE_REVIEW_046 + "\n" + REST_GOOD
         self.assertEqual(pre_review_placement_findings(body), [])
-        self.assertEqual(report_command_findings(body, REGISTER), [])
+        # MIGRATED at CR-MDB-113 (§S4.3): the report_command_findings assertion is removed.
         problems = pre_review_rule_findings(body)
         self.assertEqual(len(problems), len(CHECKLIST_RULES), problems)
         for problem, name in zip(problems, CHECKLIST_RULES, strict=True):
@@ -853,28 +816,8 @@ class PreReviewModeDetectorTest(unittest.TestCase):
         self.assertEqual(len(problems), 1, problems)
         self.assertTrue(problems[0].startswith("runs no test suite"), problems)
 
-    # -- the registration command ---------------------------------------------------
-
-    def test_the_report_command_bites_on_a_cycle_a_double_a_misplacement_or_no_branch_command(self):
-        cycled = self.swap(GOOD_BODY, f"{REGISTER} --role report",
-                           f"{REGISTER} --role report --cycle <cycleId>")
-        self.assertEqual(report_command_findings(cycled, REGISTER),
-                         ["the `--role report` command binds a --cycle"])
-        doubled = GOOD_BODY + f"\n```bash\n{REGISTER} --role report\n```\n"
-        self.assertEqual(report_command_findings(doubled, REGISTER),
-                         ["expected exactly one `--role report` register command, found 2"])
-        outside = self.swap(GOOD_BODY, f"  {REGISTER} --role report\n", "  stack-client noop\n")
-        outside = outside + f"\n```bash\n{REGISTER} --role report\n```\n"
-        self.assertEqual(report_command_findings(outside, REGISTER),
-                         ["the `--role report` command is not in the 'Spec pre-review mode' "
-                          "section"])
-        no_branch = self.swap(GOOD_BODY, f"{REGISTER} --role VERIFY --cycle <cycleId>",
-                              "stack-client noop")
-        self.assertEqual(report_command_findings(no_branch, REGISTER),
-                         ["no branch-mode register command (--role VERIFY --cycle)"])
-        early = PRE_REVIEW_GOOD + "\n" + FIRST_ACTIONS_GOOD + "\n" + REST_GOOD
-        self.assertEqual(report_command_findings(early, REGISTER),
-                         ["the `--role report` command comes before the branch-mode command"])
+    # MIGRATED at CR-MDB-113 (§S4.3): test_the_report_command_bites_on_a_cycle_a_double_a_misplacement_or_no_branch_command
+    # removed with report_command_findings.
 
     # -- branch-mode scoping ---------------------------------------------------------
 
@@ -933,14 +876,8 @@ class PreReviewModeDetectorTest(unittest.TestCase):
         self.assertEqual(gotchas_scope_findings(GOOD_BODY, "- **Missing:** nowhere.\n"),
                          ["the stack's VERIFY gotchas sit under 0 headings, expected one"])
 
-    # -- other roles -----------------------------------------------------------------
-
-    def test_the_leak_detector_bites_on_the_section_and_the_report_flag_only(self):
-        self.assertTrue(PRE_REVIEW_LEAK.search("## Spec pre-review mode"))
-        self.assertTrue(PRE_REVIEW_LEAK.search(f"{REGISTER} --role report"))
-        self.assertTrue(PRE_REVIEW_LEAK.search("register `--role report` with no cycle"))
-        self.assertIsNone(PRE_REVIEW_LEAK.search(f"{REGISTER} --role RED --cycle <cycleId>"))
-        self.assertIsNone(PRE_REVIEW_LEAK.search("Report every run; the review is yours."))
+    # MIGRATED at CR-MDB-113 (§S4.1, ruling 4): test_the_leak_detector_bites_on_the_section_and_the_report_flag_only
+    # removed with PRE_REVIEW_LEAK.
 
 
 class FirstActionsReachDetectorTest(unittest.TestCase):
