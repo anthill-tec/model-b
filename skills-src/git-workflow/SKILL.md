@@ -14,7 +14,7 @@ Single home for git conventions (absorbed the former `memory` twins for git work
 - **Every change to what the project ships goes on the branch git flow creates for it:** a feature branch, or the release or hotfix branch.
 - Feature branches: `git flow feature start <CR-id>-<slug>` creates one from develop before you start; `git flow feature finish` merges it back
 - Dispatched agents: the branch is already created for you — just work on it
-- Hotfixes: `git flow hotfix start X.Y.Z` (from master) → `git flow hotfix finish X.Y.Z` (merges to master AND develop, tags master). A hotfix starts from main's state; if the fix needs develop-only commits, cut a release branch off develop instead — and abandon a mis-cut hotfix branch with `git flow hotfix delete X.Y.Z`, never `git flow hotfix finish`.
+- Hotfixes: `git flow hotfix start X.Y.Z` (from master) → `git flow hotfix finish X.Y.Z` (merges to master AND develop, tags master). A hotfix starts from main's state; if the fix needs develop-only commits, cut a release branch off develop instead — and abandon a mis-cut hotfix branch with `git flow hotfix delete -f X.Y.Z`, never `git flow hotfix finish`.
 
 ### Branch protection
 
@@ -40,9 +40,9 @@ takes git flow's defaults, and only when they match the repository's branches.
 | bring the branch level with develop | merge develop into the feature branch, while on it; never a rebase |
 | bring develop level with its remote | `git pull --ff-only` |
 | finish | `git flow feature finish` |
-| abandon | `git flow feature delete` |
-| release | `git flow release start\|finish`, and `delete` to abandon |
-| hotfix | `git flow hotfix start\|finish`, and `delete` to abandon |
+| abandon | `git flow feature delete -f <name>`, the name without its `feature/` prefix |
+| release | `git flow release start\|finish`, and `git flow release delete -f X.Y.Z` to abandon |
+| hotfix | `git flow hotfix start\|finish`, and `git flow hotfix delete -f X.Y.Z` to abandon |
 
 In a multi-track project (`ORCHESTRATION_MODE` is `multi:<N>`), a Track's CR uses
 `worktree-flow.py`'s verbs instead (`start`, `sync`, `finish`, `abort`); it emits a TOON

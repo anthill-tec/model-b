@@ -854,7 +854,9 @@ def cmd_abort(args):
         branches = _cr_branches(main_wt, args.cr) if args.delete_branch else []
         if len(branches) > 1:
             sys.exit(f"[worktree-flow] ERROR: more than one branch for {args.cr} "
-                     f"({', '.join(branches)}) — delete the one you mean with git flow feature delete <name>.")
+                     f"({', '.join(branches)}) — delete the one you mean with git flow feature "
+                     f"delete -f <name>, where <name> is the branch without its "
+                     f"'{_feature_prefix(main_wt)}' prefix.")
         if args.dry_run:
             print(f"[dry-run] no worktree for {args.cr}")
             for branch in branches:

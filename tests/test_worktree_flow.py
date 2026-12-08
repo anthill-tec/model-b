@@ -1778,10 +1778,12 @@ class AbortPathTest(_WorktreeFlowPathCase):
         result = self._abort("--delete-branch")
 
         # --delete-branch cannot choose between them, so the advice names git flow's own
-        # delete, never `git branch -D` (CR-MDB-100 §S3.6).
+        # delete, never `git branch -D` (CR-MDB-100 §S3.6), forced and with the short name
+        # (CR-MDB-100 VERIFY F2).
         self._assert_refused(result, (
             f"[worktree-flow] ERROR: more than one branch for {CR} ({BRANCH}, {SLUG_BRANCH}) — "
-            f"delete the one you mean with git flow feature delete <name>.\n"))
+            f"delete the one you mean with git flow feature delete -f <name>, where <name> is "
+            f"the branch without its 'feature/' prefix.\n"))
         self.assertTrue(self._branch_exists(BRANCH))
         self.assertTrue(self._branch_exists(SLUG_BRANCH))
 
@@ -1793,7 +1795,8 @@ class AbortPathTest(_WorktreeFlowPathCase):
 
         self._assert_refused(result, (
             f"[worktree-flow] ERROR: more than one branch for {CR} ({BRANCH}, {SLUG_BRANCH}) — "
-            f"delete the one you mean with git flow feature delete <name>.\n"))
+            f"delete the one you mean with git flow feature delete -f <name>, where <name> is "
+            f"the branch without its 'feature/' prefix.\n"))
 
     def test_abort_delete_branch_with_no_worktree_counts_only_the_crs_own_branches(self):
         repo_git(self.repo, "branch", SLUG_BRANCH, DEVELOP)
