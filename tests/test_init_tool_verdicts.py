@@ -51,10 +51,17 @@ from unittest import mock
 from modelb_axi import scaffold
 from modelb_axi.requirements import REQUIREMENTS, STACK_TOOLCHAINS
 from tests._helpers import (
+    GIT_FLOW_ID,
     decode_axi,
     deploy_hook_scripts,
+    git_flow_calls,
+    git_flow_stub,
     parse_env_file,
+    repo_git,
+    requirement_row,
     run_module,
+    tool_bin_dir,
+    tool_env,
     write_executable,
     write_interpreter_fixture,
 )
@@ -91,7 +98,10 @@ TIER1_IDS = ("dispatch", "lean-ctx", "permissions", "worktree", SANDESH_PI_ID,
 #: CR-MDB-095 §S1.6: the global-policy verdict's row — scope ``no-mistakes-pi``, so the
 #: ``tools`` map lists it only when ``install.toml`` records a verdict for it.
 NO_MISTAKES_ROW = "no-mistakes-output"
-ALWAYS_TIER2_IDS = ("uv", "sandesh", "crucible", "python3", "bash", "gh", "jq", "direnv")
+#: MIGRATED at CR-MDB-100 (§S5.1): the tier-2 PATH tool ``git-flow`` joins them, after ``gh``
+#: and before ``jq``; ``EXPECTED_TOOL_IDS``, built from this tuple, gains its key with it.
+ALWAYS_TIER2_IDS = ("uv", "sandesh", "crucible", "python3", "bash", "gh", GIT_FLOW_ID, "jq",
+                    "direnv")
 #: The stack-scoped rows, judged for the project's own stacks.
 STACK_ROW_IDS = ("crucible-client", "toolchain")
 #: Every key the ``tools`` field carries for a one-stack project — exactly these.
@@ -304,14 +314,29 @@ class _InitSandboxCase(unittest.TestCase):
         self.modelb_home.mkdir()
         self.home = make_home(self.root / "home", crucible_manifest=False)
         self.agent_dir = make_agent_dir(self.root / "pi-agent", packages=[], on_disk=())
+        # CR-MDB-100 §S5.4: a stand-in `git-flow` first on every run's PATH, so an `init` that
+        # runs `git flow init -d` (git-flow recorded present, with a commit) never reaches the
+        # host's git-flow, and a clean runner, which has none, runs the same.
+        self.git_flow_log = self.root / "git-flow-calls.log"
+        self.stub_bin = self.root / "stub-bin"
+        self.stub_bin.mkdir()
+        write_executable(self.stub_bin, "git-flow", git_flow_stub(self.git_flow_log))
 
     def write_install(self, capabilities: dict | None, deps: dict | None = None) -> None:
         if deps is None:
             deps = {"uv": "detected", "sandesh": "detected", "crucible": "detected"}
         _write_install_toml(self.modelb_home, capabilities, deps)
 
-    def run_init(self, target: Path, *, schema: Path = SCHEMA_PATH, **fields):
-        """``scaffold.run_init`` in process; returns ``(rc, axi, stderr)``."""
+    def run_init(self, target: Path, *, schema: Path = SCHEMA_PATH, env: dict | None = None,
+                 **fields):
+        """``scaffold.run_init`` in process; returns ``(rc, axi, stderr)``. ``PATH`` holds the
+        sandbox's stand-in ``git-flow`` first; ``env`` (e.g. a :func:`tool_env`) replaces the
+        process environment's entries it names, the sandbox's ``HOME``, agent dir and
+        no-mistakes home always winning."""
+        overrides = {"PATH": f"{self.stub_bin}{os.pathsep}{os.environ.get('PATH', '')}"}
+        overrides.update(env or {})
+        overrides.update({"HOME": str(self.home), AGENT_DIR_ENV: str(self.agent_dir),
+                          NM_HOME_ENV: shared_empty_nm_home()})
         args = argparse.Namespace(
             name=NAME, token=TOKEN, acronym=ACRONYM, mode="solo",
             repo_shape="standalone", stacks=STACK, owner=OWNER,
@@ -322,9 +347,7 @@ class _InitSandboxCase(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         with (
             mock.patch.object(scaffold, "PROJECT_SCHEMA_PATH", schema),
-            mock.patch.dict(os.environ, {"HOME": str(self.home),
-                                         AGENT_DIR_ENV: str(self.agent_dir),
-                                         NM_HOME_ENV: shared_empty_nm_home()}),
+            mock.patch.dict(os.environ, overrides),
             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err),
         ):
             rc = scaffold.run_init(args, self.modelb_home)
@@ -566,7 +589,9 @@ class InitUnknownVerdictsTest(_InitSandboxCase):
     def test_an_install_toml_without_capabilities_gives_unknown_for_the_extensions(self):
         self.write_install(None)
         tools, err = self.tools_of(self.root / "proj")
-        never_recorded = TIER1_IDS + ("python3", "bash", "gh", "jq", "direnv") + STACK_ROW_IDS
+        # MIGRATED at CR-MDB-100 (§S5.1): git-flow is never recorded there either.
+        never_recorded = (TIER1_IDS + ("python3", "bash", "gh", GIT_FLOW_ID, "jq", "direnv")
+                          + STACK_ROW_IDS)
         self.assertEqual({k: tools.get(k) for k in never_recorded},
                          dict.fromkeys(never_recorded, UNKNOWN),
                          f"§S2: no [capabilities] means no verdict; tools={tools!r}")
@@ -812,6 +837,119 @@ class ConditionalSchemaKeyTest(_InitSandboxCase):
                     self.assertIn("TOOL_CHANNEL", found[0])
                     self.assertNotIn("TOOL_CHANNEL",
                                      (target / ".env").read_text(encoding="utf-8"))
+
+
+# ---------------------------------------------------------------------------
+# CR-MDB-100 §S5.2–§S5.4 — init runs `git flow init -d` when git-flow is recorded present
+# ---------------------------------------------------------------------------
+
+#: The command §S5.2 runs, as its failure names it.
+GIT_FLOW_INIT = "git flow init -d"
+
+
+class InitRunsGitFlowInitTest(_InitSandboxCase):
+    """CR-MDB-100 §S5.2 (AC4): after its one commit and ``git checkout -b develop``, ``init``
+    runs ``git flow init -d`` in the new repository when the installation recorded git-flow
+    present — never under ``--no-commit``, ``--dry-run``, or with git-flow recorded absent or
+    unrecorded. A failure names the command and its remedy, and ``init`` exits as for any other
+    git failure, the committed tree kept.
+
+    §S5.4: every run is under :func:`tool_env` — ``PATH`` holds a ``git`` link and a stand-in
+    ``git-flow`` (:func:`git_flow_stub`) logging each call's arguments, working directory,
+    ``HEAD`` and commit count, so no host git-flow is needed or reached, and the host's global
+    and system git configuration is excluded."""
+
+    def setUp(self):
+        super().setUp()
+        self.target = self.root / "proj"
+        self.calls_log = self.root / "tool-git-flow-calls.log"
+
+    def _run(self, verdict: str | None, *, exit_code: int = 0, **fields):
+        """``init`` with git-flow recorded ``verdict`` (``None``: unrecorded), every other row
+        detected, under a :func:`tool_env` whose stand-in ``git-flow`` exits ``exit_code``."""
+        verdicts = _complete_verdicts("detected")
+        if verdict is None:
+            verdicts.pop(GIT_FLOW_ID, None)
+        else:
+            verdicts[GIT_FLOW_ID] = verdict
+        self.write_install(verdicts)
+        bin_dir = tool_bin_dir(tempfile.mkdtemp(prefix="tool-bin-", dir=self.root), {
+            "git-flow": git_flow_stub(self.calls_log, exit_code=exit_code)})
+        return self.run_init(self.target, env=tool_env(bin_dir), **fields)
+
+    def _commit_count(self) -> str:
+        return repo_git(self.target, "rev-list", "--all", "--count")
+
+    def _setup_lines(self) -> list[str]:
+        text = (self.target / "AGENTS.md").read_text(encoding="utf-8")
+        return [ln for ln in text.splitlines() if ln.startswith("- [") and GIT_FLOW_INIT in ln]
+
+    def test_recorded_present_runs_git_flow_init_once_in_the_target_after_the_commit(self):
+        rc, axi, err = self._run("detected", no_commit=False)
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"init must succeed; stderr={err!r}")
+        self.assertEqual(
+            git_flow_calls(self.calls_log),
+            [{"args": "init -d", "cwd": str(self.target.resolve()), "head": "develop",
+              "commits": "1"}],
+            "§S5.2: `git flow init -d` runs once, in the new repository, after its one commit "
+            "and `git checkout -b develop`")
+        self.assertEqual(repo_git(self.target, "branch", "--show-current"), "develop")
+        self.assertEqual(self._commit_count(), "1",
+                         "init makes its one commit and no other (the stand-in makes none)")
+        self.assertEqual(git_flow_calls(self.git_flow_log), [],
+                         "the run's own PATH stand-in is the one called")
+
+    def test_an_installed_verdict_counts_as_present(self):
+        rc, axi, err = self._run("installed", no_commit=False)
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err!r}")
+        self.assertEqual([c["args"] for c in git_flow_calls(self.calls_log)], ["init -d"])
+
+    def test_recorded_present_with_no_commit_does_not_run_it_and_writes_the_setup_task(self):
+        rc, axi, err = self._run("detected", no_commit=True)
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err!r}")
+        self.assertEqual(git_flow_calls(self.calls_log), [],
+                         "§S5.2: not under --no-commit (it would make a commit)")
+        self.assertEqual(self._commit_count(), "0", "--no-commit still makes no commit")
+        tasks = self._setup_lines()
+        self.assertEqual(len(tasks), 1, f"§S5.3: one git flow task; tasks={tasks!r}")
+        self.assertIn("`git branch master`", tasks[0],
+                      f"§S5.3: the --no-commit variant; task={tasks[0]!r}")
+
+    def test_recorded_absent_or_unrecorded_does_not_run_it_and_writes_install_then_init(self):
+        for verdict in ("absent", None):
+            with self.subTest(verdict=verdict or "unrecorded"):
+                self.target = self.root / f"proj-{verdict or 'unrecorded'}"
+                self.calls_log.unlink(missing_ok=True)
+                rc, axi, err = self._run(verdict, no_commit=False)
+                self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err!r}")
+                self.assertEqual(git_flow_calls(self.calls_log), [],
+                                 "§S5.2: only when the installation recorded git-flow present")
+                self.assertEqual(self._commit_count(), "1")
+                tasks = self._setup_lines()
+                self.assertEqual(len(tasks), 1, f"§S5.3: one git flow task; tasks={tasks!r}")
+                remediation = requirement_row(GIT_FLOW_ID)["remediation"]
+                self.assertIn(remediation, tasks[0], "§S5.3: install it first")
+                self.assertLess(tasks[0].index(remediation), tasks[0].index(GIT_FLOW_INIT),
+                                f"§S5.3: install, then init; task={tasks[0]!r}")
+
+    def test_a_failing_git_flow_init_fails_init_naming_the_command_and_the_remedy(self):
+        rc, axi, err = self._run("detected", exit_code=1, no_commit=False)
+        self.assertEqual((rc, axi.get("ok")), (3, False),
+                         f"§S5.2: init exits as for any other git failure; stderr={err!r}")
+        message = " ".join(axi.get("warnings") or [])
+        self.assertIn(GIT_FLOW_INIT, message, f"the error names the command; {message!r}")
+        self.assertIn(str(self.target), message, f"the remedy names the target; {message!r}")
+        self.assertRegex(message, r"(?i)\brun\b.{0,60}" + re.escape(GIT_FLOW_INIT),
+                         "§S5.2: the remedy is to run `git flow init -d` in the target")
+        self.assertIn(message, err, "stderr carries the same error")
+        self.assertEqual(len(git_flow_calls(self.calls_log)), 1)
+        self.assertEqual(self._commit_count(), "1", "§S5.2: the committed tree stays")
+
+    def test_dry_run_runs_nothing(self):
+        rc, axi, err = self._run("detected", no_commit=False, dry_run=True)
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err!r}")
+        self.assertEqual(git_flow_calls(self.calls_log), [], "§S5.2: --dry-run runs nothing")
+        self.assertFalse(self.target.exists(), "--dry-run writes nothing")
 
 
 if __name__ == "__main__":

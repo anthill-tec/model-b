@@ -598,6 +598,50 @@ def init_git_flow(repo, *, master: str | None = "master", develop: str = "develo
     repo_git(repo, "config", "gitflow.prefix.versiontag", "")
     return Path(repo)
 
+
+#: The requirement id of git flow (CR-MDB-100 §S5.1): the ``[capabilities]`` key the installer
+#: records it under and the key of ``init``'s ``tools`` map.
+GIT_FLOW_ID = "git-flow"
+
+
+def git_flow_stub(log, *, exit_code: int = 0) -> str:
+    """The body of a stand-in ``git-flow`` (CR-MDB-100 §S5.4), so no test needs, or reaches, the
+    host's git-flow: each call appends one line to ``log`` -- its arguments, its working directory
+    (symlinks resolved), the branch ``HEAD`` names and the repository's commit count at the time
+    of the call, ``|``-separated -- and exits ``exit_code``. It makes no commit and writes no
+    configuration. Read the calls back with :func:`git_flow_calls`."""
+    return (
+        "#!/bin/sh\n"
+        "printf '%s|%s|%s|%s\\n' \"$*\" \"$(pwd -P)\" "
+        "\"$(git symbolic-ref --short -q HEAD 2>/dev/null)\" "
+        "\"$(git rev-list --all --count 2>/dev/null)\" "
+        f">> {shlex.quote(str(log))}\n"
+        f"exit {int(exit_code)}\n"
+    )
+
+
+def git_flow_calls(log) -> list[dict]:
+    """Every call :func:`git_flow_stub` logged to ``log``, in order, as ``{"args", "cwd",
+    "head", "commits"}``; none when the stub never ran."""
+    path = Path(log)
+    if not path.is_file():
+        return []
+    calls = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        args, cwd, head, commits = line.split("|")
+        calls.append({"args": args, "cwd": cwd, "head": head, "commits": commits})
+    return calls
+
+
+def requirement_row(requirement_id: str) -> dict:
+    """The one ``modelb_axi.requirements.REQUIREMENTS`` row with ``requirement_id``; an absent or
+    repeated id fails the test that names it (an ``AssertionError``, never a ``StopIteration``)."""
+    rows = [r for r in requirements_rows() if r.get("id") == requirement_id]
+    if len(rows) != 1:
+        raise AssertionError(
+            f"exactly one `{requirement_id}` requirement row expected; found {len(rows)}")
+    return rows[0]
+
 # ------------------------------------------------------------------ interpreter fixture ----
 
 #: The published Python floor (CR-MDB-064 §S2): the installer accepts an interpreter at or

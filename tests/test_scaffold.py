@@ -435,6 +435,13 @@ class InitEmissionSoloRunTest(unittest.TestCase):
         )
         self.assertNotIn("ORCHESTRATOR_LABEL", env,
                          f"CR-MDB-118 §S1.2: no .env carries ORCHESTRATOR_LABEL; got env={env!r}")
+        # CR-MDB-100 §S4.1/§S4.4: `.env` records the mode from --mode, in the schema's order,
+        # on the line directly before WORKFLOW_ORCHESTRATOR.
+        self.assertEqual(env.get("ORCHESTRATION_MODE"), "solo", f"got env={env!r}")
+        keys = [ln.split("=", 1)[0] for ln in env_path.read_text(encoding="utf-8").splitlines()
+                if "=" in ln and not ln.startswith("#")]
+        self.assertEqual(keys.index("ORCHESTRATION_MODE") + 1, keys.index("WORKFLOW_ORCHESTRATOR"),
+                         f"CR-MDB-100 §S4.1: placed before WORKFLOW_ORCHESTRATOR; keys={keys!r}")
         env_local_path = self._target / ".env.local"
         self.assertTrue(
             env_local_path.is_file(),
@@ -498,6 +505,14 @@ class InitEmissionSoloRunTest(unittest.TestCase):
         content = agents_path.read_text(encoding="utf-8")
         self.assertIn("xproj", content, f"S3.3: AGENTS.md must carry the token; got content={content!r}")
         self.assertIn("XP", content, f"S3.3: AGENTS.md must carry the acronym; got content={content!r}")
+        # CR-MDB-100 §S4.4: the identity section's orchestrator line, exactly.
+        self.assertEqual(
+            [ln for ln in content.splitlines() if ln.startswith("- Orchestrator")],
+            ["- Orchestrator: `WORKFLOW_ORCHESTRATOR` in `.env` is `vidushi-xproj`; mode: "
+             "`ORCHESTRATION_MODE` in `.env` is `solo` (mode-aware — solo `vidushi-<token>`, "
+             "multi `Mainline-<token>`; a Track sets `track<N>-<token>` at launch)."],
+            f"CR-MDB-100 §S4.4; got content={content!r}",
+        )
         # Migrated (CR-MDB-036 \u00a7S6): the capability contract now names the
         # python toolchain (`python3`), so a whole-file "python" check would
         # pass with the skill freeze gone -- scope it to the freeze section.
@@ -865,6 +880,14 @@ class HooksSeamMultiPythonEmissionTest(unittest.TestCase):
 
     def _instance_path(self, command):
         return self._target / "hooks" / "instances" / f"{command}.toml"
+
+    def test_env_records_the_multi_mode_and_the_mainline_orchestrator(self):
+        """CR-MDB-100 §S4.3/§S4.4: `--mode multi:2` is written as ORCHESTRATION_MODE, and
+        WORKFLOW_ORCHESTRATOR derives from it as before, `Mainline-<token>`."""
+        env = _parse_env_file(self._target / ".env")
+        self.assertEqual((env.get("ORCHESTRATION_MODE"), env.get("WORKFLOW_ORCHESTRATOR")),
+                         ("multi:2", "Mainline-xproj"),
+                         f"init stderr={self._result.stderr[-600:]!r}; env={env!r}")
 
     def test_worktree_and_cr_completed_guard_instances_emitted_for_multi_mode(self):
         for command in (
@@ -1422,6 +1445,9 @@ class MonorepoEmissionTest(unittest.TestCase):
                 sub_env_content.get("PROJECT_TOKEN"), "xproj",
                 f"S3: sub-project .env must carry the project registry too; got {sub_env_content!r}",
             )
+            # CR-MDB-100 §S4.1: ORCHESTRATION_MODE is a root+sub key.
+            self.assertEqual(sub_env_content.get("ORCHESTRATION_MODE"), "solo",
+                             f"got {sub_env_content!r}")
 
 
 class NoCommitPolicyTest(unittest.TestCase):
