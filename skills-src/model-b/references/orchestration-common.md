@@ -19,6 +19,7 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
   - it does not register again before a verb;
   - it never unregisters and registers around a gate or a cycle transition: a gate binds through its `--cycle`, and a finished cycle frees the binding;
   - a board that drops a live orchestrator is a fault, reported to the user, never worked around by registering again quietly. Crucible 0.5.0 never prunes an orchestrator.
+- **After a harness crash,** the development servers, browser bridges, review servers and polls the session started are found by the working directory they run in and torn down. They are then started again under the harness's process supervision, never as detached processes. Production is never touched.
 - Roles differ at shutdown: a **Track** acks **Mainline** that it is safe to stop; **Mainline** (shut down by the USER) dispatches to the tracks and tears down LAST — only after every active track has acked / shows down. Full procedure → the `shutdown` skill.
 
 ## Two-phase workflow
@@ -26,6 +27,24 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 - **Execution phase → feature branch.** RED+GREEN cycles, VERIFY, FIX, regression, merge.
 - `VERIFY` names the EXECUTION phase only — design-phase validation is **gap-analysis**. The VERIFY *agent* may run in the design phase in its spec pre-review mode, and that step is called the pre-review, never "verify".
 - **Design is BATCHED per wave** (PRD → CRs → filed on the board up front); **gap-analysis is NOT batched** — re-run per-CR immediately before THAT CR (the tree evolved; design→implementation is a closed loop).
+
+## The rules bind as written
+- **The workflow's rules, the skills' instructions and the user's rulings are followed as written.** They are never overridden, reinterpreted or worked around because it seems better, faster or more helpful.
+- **Where a rule seems not to fit,** the orchestrator stops and asks, and follows the rule meanwhile.
+- **A broken rule is reported and repaired at once.**
+- **The orchestrator decides what is its to decide.** Its own call, reported after: inside an approved spec, minor corrections, recorded in the spec or the commit:
+  - an agent's extra cleanup;
+  - a nearby line the same change makes false;
+  - an existing guard moved or reversed within the spec's intent;
+  - a tracked rendered copy kept in step with its source.
+- **The user's call:**
+  - points, title or a criterion's intent;
+  - a new or widened CR;
+  - a conflict with a PRD or DN ruling;
+  - a HOLD or refusal;
+  - which VERIFY findings are fixed;
+  - the merge sign-off, a coverage drop included;
+  - destructive operations.
 
 ## Gap-analysis discipline (gap-analysis FIRST, before any branch/RED)
 - **The orchestrator runs gap-analysis itself** (never delegate to a sub-agent), per-CR immediately before THAT CR's branch/RED.
@@ -38,8 +57,11 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 
 ## Cycle discipline
 - **The Crucible board IS the task list — there is no separate todo list.** The plan is filed complete in Crucible at feature start; its cycles are the resume spine, and a session resumes by reading the board (`plans`, `next`, the active cycle).
-- **The orchestrator reads and writes the board only through client verbs, never the HTTP API.** Where no verb fits, it says so and proposes one to Crucible.
-- **A cycle = ONE RED→GREEN unit** (never split RED and GREEN into two cycles).
+- **The orchestrator reads and writes the board only through client verbs, never the HTTP API,** and takes the board's word:
+  - a board HOLD or refusal means stop and tell the user, never reason past it;
+  - never the board's backend: no SQL, not even to read;
+  - when no verb does what is needed, stop and tell the user.
+- **A cycle = ONE RED→GREEN unit** (never split RED and GREEN into two cycles), except a refactor cycle the user granted (below), which has no RED.
 - The plan holds IMPLEMENTATION cycles + VERIFY + FIX cycles — NOT design/admin work.
 - **A VERIFY finding the user approves for fixing is fixed in its own FIX cycle** (`cycle-add --kind fix`), never inside the VERIFY cycle.
   - The VERIFY cycle closes with its findings before the FIX cycle is added and activated.
@@ -48,9 +70,20 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 - Setup ordering: gap-analysis → pre-review (when a trigger applies) → approval → `plan-file` → THEN the branch / worktree.
 - Intra-cycle: once approved, flow RED→GREEN→next without pausing between phases; pause only on drift or escalation.
 - **One active cycle at a time per orchestrator**, even for disjoint code. A phase may be split across agents only under "Parallel agents in one tree"; parallel CRs still belong to separate Track orchestrators.
-- An interjecting CR waits until the running cycle is closed on its merit; never activate a cycle while another is active.
+- **One CR in flight per lane.** A lane is a solo project or one track. The in-flight CR is merged, or closed through the board's verbs, before the next CR's branch or plan. A wave's order never interrupts it.
+- **A ruling or finding that breaks the in-flight CR:** ask the user how to finish or close that CR within the workflow, and never start another CR:
+  - revise its spec on its branch and continue;
+  - ship a reduced scope;
+  - abort its plan through the board's verb, with the record the verb requires.
+- **Only options the workflow defines are put to the user;** the orchestrator never invents a step and recommends it.
+- **A scope change found mid-implementation is filed as a patch CR, never held for.** It is a new CR ordered after its parent, and the parent continues or closes under the lane rules. A defect against the CR's own contracts stays in the CR.
 - **One cycle per coherent behaviour unit.** VERIFY + close-out is its own later cycle, never folded into a RED→GREEN cycle.
 - **A test written after its production code cannot go RED** — label that cycle BACKFILL and prove the test with a mutation kill, never under a `-RED` id.
+- **A refactor cycle without RED needs the user's grant, asked before `plan-file`.**
+  - The orchestrator names the cycle and why it adds no behaviour. Without the grant, RED comes before GREEN.
+  - A standalone refactor of existing tests is a chore, never this cycle.
+  - The red agent runs it in its refactor mode, registered with `--role RED --cycle <id>`.
+  - On the board it is a `red-green` cycle at `plan-file`, its label ending in (refactor). If the board refuses to close it, that is the board's-word stop above: tell the user.
 - **A RED test's semantic intent is fixed** across a CR's cycles; its API binding adapts when a later cycle changes the public API.
 - **A serialized-format version bump reconciles every legacy version-byte assertion in ONE RED pass**, before GREEN — change only the emitted/round-trip version assertions, keep every data-integrity one.
 
@@ -63,7 +96,7 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 - **Every brief opens with an Identity block pinning the agent id** (without it agents self-name and vanish from the board), and its step 1 is the exact register command — confirm the registration early in the agent's transcript. Register only the assigned id: no probe or scratch agents on the live board.
 - **Every dispatch brief carries the AXI envelope rule** (§ "Every AXI envelope is read whole"): every envelope the agent's AXI commands print is read whole, never piped, filtered or redirected away.
 - **Agents commit the code they write.** The orchestrator never resets and recommits an agent's commits — the agent's commit range is the phase's record.
-- **A phase is accepted from the agent's report, its ingested run on the board, and the phase's commit range** (`<base>..<head>`; a RED commit is test-only). No suite is re-run and no work re-checked between phases — only at gates or after a crash.
+- **A phase is accepted from the agent's report, its ingested run on the board, and the phase's commit range** (`<base>..<head>`; a RED commit is test-only). No suite is re-run and no work re-checked between phases — only at gates or after a crash. Between a CR's cycles the orchestrator runs no suite; a gap analysis comes before the plan, so its re-baselines are not between cycles.
 - **The correctness gates are the CR's VERIFY cycle, the FIX cycles it opens, and the pre-merge gate** — not per-phase checking by the orchestrator.
 - **Work the orchestrator sees break the spec is reverted, or sent to a FIX agent** — never edited by the orchestrator.
 - **At post-RED review, reject tests that spawn nested builds/compiles or hog resources** — they pass alone and break full-suite regressions.
@@ -75,7 +108,9 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 - **Stop a stalled sub-agent before taking over** or dispatching the next phase (stop it through the harness's sub-agent control) — otherwise two agents share one tree. An agent reporting changes it did not make signals overlapping execution: check the tree. Brief agents to run tests in the foreground, so none stalls waiting on a background run.
 
 ## Parallel agents in one tree
-- **Only with the user's explicit go**; otherwise one agent per phase.
+- **One sub-agent at a time**, never two at once.
+  - Never idle beside long background work, such as a census or a long build: one agent works beside it.
+  - Parallel agents only on the user's explicit grant, under the rules below.
 - **The work is split by file, never within a file**, and each brief lists that agent's files.
 - **Each agent commits only its own files**, staged by path — it never stages everything, stashes, resets or restores: each of those reaches into another agent's work.
 - **Each agent's test runs use a private reports directory** where its stack's client takes one (`--reports`); a stack whose client does not runs its agents' tests one at a time.
@@ -85,11 +120,11 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 - **A follow-up to an agent whose session expired goes to a fresh agent under the same id.**
 
 ## Integration / wire-the-call-path GATE (EVERY CR)
-- Every feature must be WIRED into the call path and proven by an INTEGRATION test exercising the real caller→new-code→result seam — not unit-only, not E2E-only.
-- Integration tests drive PRODUCTION wiring (real boot/entry point), never hand-wired struct-literal fixtures.
-- Merge sign-off NAMES the integration test that proves the call path; unwired/unit-in-disguise → FIX_REQUIRED.
+- Every feature must be WIRED into the call path and proven by a test that drives the real production wiring — entry point, then the new code, then the result — at whatever tier it earns. An in-process test is `unit`.
+- Wiring tests drive PRODUCTION wiring (real boot/entry point), never hand-wired struct-literal fixtures.
+- Merge sign-off NAMES the test that proves the call path; unwired → FIX_REQUIRED.
 - RED writes the failing wiring test at RED time — the unwired state is a RED failure driven green through the real production path, never a gap found later.
-- **A seam that crosses a process, network or vendor boundary is proven against the real backend** — a mock or in-memory double of the seam can stay green while the production client is broken.
+- **A seam that crosses a process, network or vendor boundary is proven by the feature's one live module** — the one module per feature that uses a live test-only service — since a mock or in-memory double of the seam can stay green while the production client is broken.
 - Fewer wiring-proving tests beat many unit tests: reject a test set that inflates the count without proving the call path. An end-to-end test injects at the real source, never downstream of it.
 
 ## Sessions
@@ -109,7 +144,7 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 - The worktree's files stay readable from your session by path: `.worktrees/` is gitignored, so a gitignore-aware listing does not show it — read `.worktrees/<cr>/…` by explicit path.
 - You own ONLY your CR — never run another CR's finish/merge or edit its tree.
 - Name the CR id in every dispatch description (that routes the agent into the CR's worktree) — except a spec pre-review (`CR-<ACRONYM>-NNN-SPEC-REVIEW`), which runs in the main tree, read-only, even with the worktree entered. The dispatch prompt still makes the agent `cd` + assert `git rev-parse --show-toplevel` == worktree before its first write — the agent's own first check; use absolute worktree paths; re-check the main tree is clean after each agent returns.
-- Throwaway/scratch/probe files → `/tmp` via `mktemp` (absolute), NEVER the repo or any worktree.
+- Throwaway/scratch/probe files → `/tmp` via `mktemp` (absolute), NEVER anywhere in the repository tree, ignored directories included, and never a copy of a test file.
 - No detached poll-loops (`until … sleep … done`) — the test/build wrapper returns synchronously; wait on that. This binds Mainline too: gate-free is a push event (the track's completion message), never a sleep-loop monitor. One background watcher per purpose, never stacked — confirm the previous one has exited before starting another; run a status probe only when a pending decision needs its answer.
 - Keep `Depends on:` metadata CURRENT on every CR (parallel ordering derives from it; a stale dep is a hazard). Allocate the next-free CR id against CURRENT integration HEAD, never a stale tree/worktree.
 - Resync a stale branch by merging `develop` INTO it (not a long re-conflicting rebase): a CR's worktree branch with `worktree-flow.py sync --cr <cr>`, a main-tree feature branch with no worktree by hand.
@@ -135,12 +170,13 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 - **A runner log a client writes with `--log` is not an envelope:** searching it for a failure stays allowed. `--log` keeps that runner log beside the run, and does not take the run's output off the console.
 
 ## Workflow gates
-- Never skip RED — even for chores/lint (RED = a real failing test; a compile failure IS a RED). A refactor or an extraction still has a real RED — the test or harness change, and tests for the extracted code's consumption contract — captured and reported.
+- Never skip RED — even for chores/lint (RED = a real failing test; a compile failure IS a RED). A refactor or an extraction has a real RED — the test or harness change, and tests for the extracted code's consumption contract — captured and reported, unless the user granted a refactor cycle (§ Cycle discipline).
 - Never merge without explicit approval — present VERIFY findings and WAIT.
 - **Never close or merge until the FULL pre-merge gate is green**, workspace-wide obligations included — a red outside your module is still yours.
 - **A test leak** — state one test leaves for another: an environment variable, a stub, a global — is fixed at its source, never in the tests it breaks.
 - **Every regression report lists each ignored/skipped test with its reason**, then categorises them (env-gated / blocked on a future CR / structural); a bare skipped count is insufficient.
-- **A gate whose output you will read runs in the foreground** with a long timeout — never background it and spawn a waiter. When something needs cleanup, confirm the process is gone, not just that the stop reported success.
+- **A gate whose output you will read runs in the foreground** with a long timeout, or as a supervised background process that reports when it ends — never with a polling waiter. When something needs cleanup, confirm the process is gone, not just that the stop reported success.
+- **When tests are placed into tiers by measured cost, each module is also measured alone:** a full-suite run can charge a cached fixture's cost to the wrong module.
 - **Verify a gate from its ingested results on the board**, never from stdout counts.
 - Answer-then-wait on questions — never implement in response to a question.
 - Always use the proper git-flow / worktree commands; never hand-roll the merge dance.
@@ -181,7 +217,8 @@ Every other orchestrator run stays unbound:
 
 - baselines;
 - the post-merge develop gate;
-- the release's own verification gate, which runs under `--release` (`git-workflow` § Releases).
+- the release's own verification gate, which runs under `--release` (`git-workflow` § Releases);
+- the orchestrator's runs during a CR, which carry the release label.
 
 The rest of the close-out:
 
