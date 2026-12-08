@@ -333,7 +333,7 @@ rendered workflow keeps a direct `npm publish`, and its setup text says: a token
 first publish; revoke it and delete the secret afterwards; add the trusted publisher within the two days
 before the next release's publish, with "publish directly with `npm publish`" ticked; then npm's "require
 two-factor authentication and disallow tokens" as the end state. `release-check` names the window and the tick,
-and reports `NPM_TOKEN` as required only while the package is not yet on npm.
+and reports `NPM_TOKEN` as required only while the package is not yet on npm. **Ruled 2026-12-08 (user, at CR-MDB-104's gap analysis):** `release-check` learns whether the package is on npm through `npm view`, run through the `npm` on `PATH` as `gh` is; and the rendered `test-python` job decides at run time how to install the project (`-e ".[dev]"` with a `dev` extra, `-e .` without, nothing without a `pyproject.toml`), through pip, so the render never depends on the project's `pyproject.toml`.
 
 ### D11 — Capability contract and stack-scoped installation (2026-09-22, extends D10(c))
 
