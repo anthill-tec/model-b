@@ -1040,8 +1040,8 @@ class StampVersionTargetSurfacesTest(_TreeCase):
 # ================================================================== CR-MDB-084 ====
 # The ``arduino:<file>:<MACRO>`` version source (CR-MDB-084 §S5): the one line of ``<file>``
 # matching ``#define <MACRO> "X..."`` (optional leading blanks, optional blanks after ``#``, one or
-# more blanks between the parts, an optional trailing ``//`` or ``/* ... */`` comment, LF or CRLF);
-# read, checked, never stamped; each refusal one stderr line naming the file, exit 1, nothing
+# more blanks between the parts, any run of trailing ``/* ... */`` comments optionally ending in one
+# ``//`` comment, LF or CRLF, a leading UTF-8 byte-order mark ignored); read, checked, never stamped; each refusal one stderr line naming the file, exit 1, nothing
 # written; a malformed target refused by the existing ``target ... is not <forms>`` line.
 
 #: §S5 — a firmware header, relative to the repository root, and the target naming its macro.
@@ -1222,6 +1222,67 @@ class ArduinoSourceRefusalsTest(_TreeCase):
                      "#define FW_VERSION '1.2.3'", "#define FW_VERSION 1.2.3"):
             with self.subTest(line=line):
                 self.assert_refused_everywhere(version_header(line))
+
+
+#: §S5.1 (VERIFY F3) — define lines whose trailing comments are a run of ``/* ... */`` comments,
+#: optionally ending in one ``//`` comment, each of version 1.2.3.
+COMMENT_RUN_DEFINES = (
+    '#define FW_VERSION "1.2.3" /* a */ // b',
+    '#define FW_VERSION "1.2.3" /* a */ /* b */',
+    '#define FW_VERSION "1.2.3"/* a *//* b */  /* c */\t// d',
+)
+#: §S5.1 — values that are not a double-quoted string, behind a run of trailing comments or
+#: followed by text that is no comment.
+NOT_A_STRING_DEFINES = (
+    "#define FW_VERSION 123 /* a */ // b",
+    "#define FW_VERSION FW_BASE_VERSION /* a */ /* b */",
+    '#define FW_VERSION "1.2.3" /* a */ junk',
+)
+#: §S5.1 (VERIFY F4) — the UTF-8 byte-order mark a header may lead with.
+BYTE_ORDER_MARK = "\ufeff"
+
+
+class ArduinoCommentRunAndByteOrderMarkTest(_SourceCase):
+    """§S5.1 (VERIFY F3, F4) — a run of trailing ``/* ... */`` comments, optionally ending in one
+    ``//`` comment, is read; a leading byte-order mark is ignored and never written back; a value
+    that is not a double-quoted string is still refused with its one line."""
+
+    def test_a_run_of_trailing_comments_is_read_and_checked(self):
+        for line in COMMENT_RUN_DEFINES:
+            for text in (version_header(line), crlf(version_header(line))):
+                with self.subTest(text=text):
+                    files = {ARDUINO_HEADER: text}
+                    self.assert_reads(files, [ARDUINO_TARGET], ["1.2.3"])
+                    self.assert_checks(files, "1.2.3", [ARDUINO_TARGET])
+
+    def test_a_header_leading_with_a_byte_order_mark_is_read_and_checked(self):
+        for text in (BYTE_ORDER_MARK + FW_DEFINE + "\n",
+                     BYTE_ORDER_MARK + version_header(),
+                     crlf(BYTE_ORDER_MARK + FW_DEFINE + " /* a */ // b\n")):
+            with self.subTest(text=text):
+                files = {ARDUINO_HEADER: text}
+                self.assert_reads(files, [ARDUINO_TARGET], ["1.2.3"])
+                self.assert_checks(files, "1.2.3", [ARDUINO_TARGET])
+
+    def test_stamp_leaves_a_byte_order_mark_header_byte_for_byte(self):
+        files = {ARDUINO_HEADER: BYTE_ORDER_MARK + FW_DEFINE + "\n"}
+        for label, tree, (code, out, err) in self.run_both(
+                files, ["stamp", "release/1.2.3", "7", ARDUINO_TARGET]):
+            with self.subTest(runner=label):
+                self.assertEqual((code, out, err), (0, "1.2.3\n", ""))
+                self.assertEqual((tree / ARDUINO_HEADER).read_bytes(),
+                                 b"\xef\xbb\xbf" + FW_DEFINE.encode() + b"\n")
+
+    def test_a_value_that_is_not_a_double_quoted_string_is_still_refused_exactly(self):
+        expected = f"{ARDUINO_HEADER}: #define FW_VERSION is not a double-quoted string\n"
+        for line in NOT_A_STRING_DEFINES:
+            for text in (version_header(line), BYTE_ORDER_MARK + line + "\n"):
+                files = {ARDUINO_HEADER: text}
+                for label, tree, (code, out, err) in self.run_both(
+                        files, ["check", "1.2.3", ARDUINO_TARGET]):
+                    with self.subTest(text=text, runner=label):
+                        self.assertEqual((code, out, err), (1, "", expected))
+                        self.assertEqual(snapshot(tree), snapshot(self.tree(files)))
 
 
 class ArduinoMalformedTargetTest(_TreeCase):

@@ -34,8 +34,9 @@ A target is ``pypi:<dir>``, ``npm:<dir>``, ``crates:<dir>``, ``maven-central:<di
   never the ``<parent>``'s.
 - ``arduino:<file>:<MACRO>`` -- the one line of ``<file>`` (relative to the repository root)
   matching ``#define <MACRO> "..."``: optional leading blanks, optional blanks after ``#``, one
-  or more blanks between the parts and an optional trailing ``//`` or ``/* ... */`` comment. The
-  macro is what follows the last ``:``, and must be a C identifier.
+  or more blanks between the parts and any run of trailing ``/* ... */`` comments, optionally
+  ending in one ``//`` comment. A leading UTF-8 byte-order mark is ignored (the file is never
+  written). The macro is what follows the last ``:``, and must be a C identifier.
 
 A source's line endings, LF or CRLF, are kept byte for byte.
 
@@ -73,8 +74,11 @@ _NEXT_TABLE = re.compile(r"^\[", re.M)
 _PROJECT_VERSION = re.compile(r'^(version\s*=\s*")([^"]*)(")', re.M)
 _HATCH = "hatchling.build"
 _C_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-# An arduino define's value: one double-quoted string, then an optional // or /* */ comment.
-_DEFINE_VALUE = re.compile(r'"([^"\r\n]*)"[ \t]*(?://[^\r\n]*|/\*.*?\*/[ \t]*)?')
+# An arduino define's value: one double-quoted string, then any run of /* */ comments, optionally
+# ending in one // comment.
+_DEFINE_VALUE = re.compile(r'"([^"\r\n]*)"(?:[ \t]*/\*(?:[^*]|\*(?!/))*\*/)*(?:[ \t]*//.*)?')
+# The UTF-8 byte-order mark a header may lead with.
+_BYTE_ORDER_MARK = "\ufeff"
 #: The targets with a version source, as this script takes them.
 _FORMS = ("pypi:<dir>, npm:<dir>, crates:<dir>, maven-central:<dir> or "
           "arduino:<file>:<MACRO>")
@@ -220,7 +224,7 @@ def _arduino_source(header: Path, macro: str) -> _Source:
     name = header.as_posix()
     line = re.compile(rf"^[ \t]*#[ \t]*define[ \t]+{re.escape(macro)}(?:[ \t]+([^\r\n]*?))?"
                       r"[ \t]*\r?$", re.M)
-    found = line.findall(_read(header))
+    found = line.findall(_read(header).removeprefix(_BYTE_ORDER_MARK))
     if not found:
         raise _Refusal(f"{name}: no #define {macro} line")
     if len(found) > 1:
