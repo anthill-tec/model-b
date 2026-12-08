@@ -289,7 +289,7 @@ Every other orchestrator run stays unbound:
 - baselines;
 - the post-merge develop gate;
 - the release's own verification gate, which runs under `--release` (`git-workflow` § Releases);
-- the orchestrator's runs during a CR, which carry the release label.
+- the orchestrator's runs for a CR, which carry the release label.
 
 The rest of the close-out:
 
