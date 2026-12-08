@@ -1479,9 +1479,14 @@ _RELEASE_TARGET_TASKS: dict[str, str] = {
     "pypi": ("Create the `pypi` and `testpypi` environments in the repository settings, "
              "and add `release.yml` as a trusted publisher on PyPI (environment `pypi`) and "
              "on TestPyPI (environment `testpypi`)"),
+    # CR-MDB-104 §S4.1: the npm order that works.
     "npm": ("Create the `npm` environment in the repository settings and add the "
-            "`NPM_TOKEN` repository secret for the first publish; then add `release.yml` as "
-            "the package's trusted publisher on npm (environment `npm`) and delete the token"),
+            "`NPM_TOKEN` repository secret for the very first publish only; after it, revoke "
+            "the token and delete the secret; then add the package's trusted publisher on npm "
+            "(this repository, `release.yml`, environment `npm`) within the two days before "
+            "the next release's publish, with \"publish directly with `npm publish`\" ticked "
+            "(the job stays `npm publish`); finally set the package to require two-factor "
+            "authentication and disallow tokens"),
     # CR-MDB-071 §S4: the header's crates and maven-central items, as tasks.
     "crates": ("Create the `crates` environment in the repository settings, admitting the "
                "version tags, and add the `CARGO_REGISTRY_TOKEN` repository secret for the "
@@ -2429,7 +2434,8 @@ _REHEARSAL_BRANCHES = ("release/**", "hotfix/**")
 #: The secret every rendered workflow's ``create-release`` job needs.
 _RELEASE_PAT = "RELEASE_PAT"
 #: First-publish tokens: absent, they are unknown (a trusted publisher replaces them).
-_FIRST_PUBLISH_TOKENS = frozenset({"NPM_TOKEN", "CARGO_REGISTRY_TOKEN"})
+_NPM_TOKEN = "NPM_TOKEN"
+_FIRST_PUBLISH_TOKENS = frozenset({_NPM_TOKEN, "CARGO_REGISTRY_TOKEN"})
 _SECRET_REF = re.compile(r"secrets\.([A-Z][A-Z0-9_]*)")
 _SECRETS_SCOPE = "organisation and environment secrets are not read"
 #: The three origin forms, each with an optional user and port, ending in ``.git``, ``/`` or
@@ -2476,6 +2482,62 @@ def _ssh_hostname(host: str) -> tuple[str | None, str]:
         if key.lower() == "hostname" and value.strip():
             return value.strip(), ""
     return None, f"`ssh -G -- {host}` printed no hostname"
+
+
+#: CR-MDB-104 §S4.3 — the npm states of the package an ``npm`` target publishes; a third,
+#: *cannot tell*, is ``None`` with a why.
+_NPM_NOT_YET_PUBLISHED, _NPM_PUBLISHED = "not yet published", "published"
+_NPM_ERROR_CODE = re.compile(r"\bcode (\S+)")
+
+
+def _npm_state(directory: Path) -> tuple[str | None, str]:
+    """``(npm state or None, why not)`` of the package ``<directory>/package.json`` names:
+    ``npm view <name> version`` run once in ``directory`` (so a project ``.npmrc`` applies),
+    through the ``npm`` on ``PATH``, stdin closed (CR-MDB-104 §S4.3). A nonzero exit with
+    ``code E404`` on stderr is *not yet published*, exit 0 with a version *published*; anything
+    else is ``None``, cannot tell, with why."""
+    manifest = directory / "package.json"
+    try:
+        document = json.loads(manifest.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None, "package.json is absent, so the package name is unknown"
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        return None, f"package.json cannot be read ({exc})"
+    name = document.get("name") if isinstance(document, dict) else None
+    if not isinstance(name, str) or not name.strip():
+        return None, "package.json names no package"
+    call = f"`npm view {name} version`"
+    npm = shutil.which("npm")
+    if npm is None:
+        return None, "npm is not on PATH"
+    try:
+        result = subprocess.run(
+            [npm, "view", name, "version"], cwd=str(directory), capture_output=True, text=True,
+            timeout=_SUBPROCESS_TIMEOUT, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return None, f"{call} timed out"
+    except OSError as exc:
+        return None, f"{call} failed ({exc})"
+    code = _NPM_ERROR_CODE.search(result.stderr)
+    if result.returncode != 0:
+        if code is not None and code.group(1) == "E404":
+            return _NPM_NOT_YET_PUBLISHED, ""
+        return None, (f"{call} exited {result.returncode}"
+                      + (f" with code {code.group(1)}" if code is not None else ""))
+    if not result.stdout.strip():
+        return None, f"{call} printed no version"
+    return _NPM_PUBLISHED, ""
+
+
+def _npm_state_phrase(npm: tuple[str | None, str]) -> str:
+    """The npm state as an unreadable secrets list's ``NPM_TOKEN`` detail names it
+    (CR-MDB-104 §S4.3)."""
+    state, why = npm
+    if state == _NPM_NOT_YET_PUBLISHED:
+        return "npm: the package is not yet published, so its first publish needs NPM_TOKEN"
+    if state == _NPM_PUBLISHED:
+        return "npm: the package is published, so its trusted publisher publishes"
+    return f"npm not read: {why}"
 
 
 def _github_repository(url: str) -> tuple[tuple[str, str] | None, str]:
@@ -2604,15 +2666,57 @@ def _environment_item(gh: str | None, base: str, name: str, environment: dict | 
                        f"tag policies (not evaluated): {', '.join(tags)}")
 
 
+def _unreadable_secret_item(secret: str, reason: str,
+                            npm: tuple[str | None, str] | None) -> dict:
+    """A secret's item when the secrets list cannot be read: ``unknown`` with ``reason``; the
+    ``NPM_TOKEN`` detail adds the npm state (CR-MDB-104 §S4.3)."""
+    detail = f"{reason}; {_SECRETS_SCOPE}"
+    if secret == _NPM_TOKEN and npm is not None:
+        detail = f"{detail}; {_npm_state_phrase(npm)}"
+    return _check_item(_AREA_GITHUB, f"secret {secret}", _UNKNOWN, detail)
+
+
+def _npm_token_item(present: bool, npm: tuple[str | None, str]) -> dict:
+    """``secret NPM_TOKEN`` from a readable secrets list, following the npm state
+    (CR-MDB-104 §S4.3): not yet published, the first publish needs it (``missing`` without it);
+    published, the trusted publisher publishes (with it, a note to revoke and delete it); cannot
+    tell, as for any first-publish token, naming why."""
+    item = f"secret {_NPM_TOKEN}"
+    state, why = npm
+    if state == _NPM_NOT_YET_PUBLISHED:
+        return (_check_item(_AREA_GITHUB, item, _READY,
+                            "a repository secret: the package is not yet published, and its "
+                            f"first publish needs it; {_SECRETS_SCOPE}") if present
+                else _check_item(_AREA_GITHUB, item, _MISSING,
+                                 "not a repository secret: the package is not yet published, "
+                                 f"and its first publish needs it; add the repository secret "
+                                 f"{_NPM_TOKEN}; {_SECRETS_SCOPE}"))
+    if state == _NPM_PUBLISHED:
+        return (_check_item(_AREA_GITHUB, item, _READY,
+                            "a repository secret, but the package is published: revoke the "
+                            "token on npm and delete the secret; the trusted publisher "
+                            f"publishes; {_SECRETS_SCOPE}") if present
+                else _check_item(_AREA_GITHUB, item, _READY,
+                                 "not a repository secret: the package is published, so its "
+                                 f"trusted publisher publishes; {_SECRETS_SCOPE}"))
+    return (_check_item(_AREA_GITHUB, item, _READY,
+                        f"a repository secret; npm not read: {why}; {_SECRETS_SCOPE}") if present
+            else _check_item(_AREA_GITHUB, item, _UNKNOWN,
+                             "not a repository secret: needed only for the first publish, not "
+                             f"once the trusted publisher exists; npm not read: {why}; "
+                             f"{_SECRETS_SCOPE}"))
+
+
 def _github_check_items(root: Path, names: list[str], secrets: list[str],
-                        repository: tuple[str, str] | None, why: str) -> list[dict]:
-    """Each target's environment and each repository secret the rendered jobs name."""
+                        repository: tuple[str, str] | None, why: str,
+                        npm: tuple[str | None, str] | None = None) -> list[dict]:
+    """Each target's environment and each repository secret the rendered jobs name;
+    ``secret NPM_TOKEN`` follows ``npm``, the npm state (CR-MDB-104 §S4.3)."""
     environments = [env for name in names for env in _TARGET_ENVIRONMENTS.get(name, ())]
     if repository is None:
         return ([_check_item(_AREA_GITHUB, f"environment {env}", _UNKNOWN, why)
                  for env in environments]
-                + [_check_item(_AREA_GITHUB, f"secret {secret}", _UNKNOWN,
-                               f"{why}; {_SECRETS_SCOPE}") for secret in secrets])
+                + [_unreadable_secret_item(secret, why, npm) for secret in secrets])
     base = f"repos/{repository[0]}/{repository[1]}"
     gh = shutil.which("gh")
     items: list[dict] = []
@@ -2628,7 +2732,9 @@ def _github_check_items(root: Path, names: list[str], secrets: list[str],
     for secret in secrets:
         item = f"secret {secret}"
         if present is None:
-            items.append(_check_item(_AREA_GITHUB, item, _UNKNOWN, f"{error}; {_SECRETS_SCOPE}"))
+            items.append(_unreadable_secret_item(secret, error, npm))
+        elif secret == _NPM_TOKEN and npm is not None:
+            items.append(_npm_token_item(secret in present, npm))
         elif secret in present:
             items.append(_check_item(_AREA_GITHUB, item, _READY,
                                      f"a repository secret; {_SECRETS_SCOPE}"))
@@ -2643,8 +2749,11 @@ def _github_check_items(root: Path, names: list[str], secrets: list[str],
     return items
 
 
-def _registry_check_items(names: list[str], repository: tuple[str, str] | None) -> list[dict]:
-    """Each target's registry publisher: never read, so ``unknown``, naming the fields to check."""
+def _registry_check_items(names: list[str], repository: tuple[str, str] | None,
+                          npm: tuple[str | None, str] | None = None) -> list[dict]:
+    """Each target's registry publisher: never read, so ``unknown``, naming the fields to check.
+    npm's names the two-day window before the release's publish, the direct-publish tick and the
+    two-factor end state, and follows ``npm``, the npm state (CR-MDB-104 §S4.3)."""
     where = (f"owner {repository[0]}, repository {repository[1]}" if repository is not None
              else "this repository's owner and name")
 
@@ -2655,7 +2764,7 @@ def _registry_check_items(names: list[str], repository: tuple[str, str] | None) 
         "pypi": [("PyPI trusted publisher", publisher("PyPI", "pypi")),
                  ("TestPyPI trusted publisher", publisher("TestPyPI", "testpypi"))],
         "npm": [("npm trusted publisher", publisher("npmjs.com (the package's settings)",
-                                                    "npm"))],
+                                                    "npm") + _npm_publisher_note(npm))],
         "crates": [("crates.io trusted publisher",
                     publisher("crates.io (the crate's settings)", "crates"))],
         "maven-central": [("Central Portal namespace", (
@@ -2665,6 +2774,20 @@ def _registry_check_items(names: list[str], repository: tuple[str, str] | None) 
     }
     return [_check_item(_AREA_REGISTRY, item, _UNKNOWN, detail)
             for name in names for item, detail in publishers.get(name, [])]
+
+
+def _npm_publisher_note(npm: tuple[str | None, str] | None) -> str:
+    """What the npm trusted publisher's detail adds to the fields (CR-MDB-104 §S4.3)."""
+    note = ("; add it within the two days before the next release's publish, with \"publish "
+            "directly with `npm publish`\" ticked (the job stays `npm publish`); then set the "
+            "package to require two-factor authentication and disallow tokens")
+    state, why = npm if npm is not None else (None, "")
+    if state == _NPM_NOT_YET_PUBLISHED:
+        note += ("; npm takes a trusted publisher only for a published package, so it comes "
+                 "after the first publish")
+    elif state is None and why:
+        note += f"; npm not read: {why}"
+    return note
 
 
 def _rendered_file_item(root: Path, rel: str, text: str) -> dict:
@@ -2802,7 +2925,8 @@ def run_release_check(args: argparse.Namespace, home: Path,
     of the project in the current directory — its local items, its GitHub environments and
     secrets (``gh api --method GET``) and its registry checklist — as one AXI envelope (verb
     ``release-check``) with ``items`` and the counts ``ready``, ``missing`` and ``unknown``.
-    Read-only: it writes nothing. Exit 0 when nothing is missing, 1 when anything is, 2 on a
+    For an ``npm`` target, ``npm view <name> version`` gives the npm state its token and
+    trusted-publisher items follow (CR-MDB-104 §S4.3). Read-only: it writes nothing. Exit 0 when nothing is missing, 1 when anything is, 2 on a
     refusal."""
     print("modelb-axi: release-check — report the project's release readiness",
           file=sys.stderr)
@@ -2830,9 +2954,12 @@ def run_release_check(args: argparse.Namespace, home: Path,
     secrets = sorted((set(_SECRET_REF.findall(texts[workflows.RELEASE_YML])) - {"GITHUB_TOKEN"})
                      | {_RELEASE_PAT})
     repository, why = _origin_repository(root)
+    # CR-MDB-104 §S4.3: the npm state, read once whatever the origin.
+    npm_dir = next((directory for name, directory in parsed if name == "npm"), None)
+    npm = _npm_state(root / npm_dir) if npm_dir is not None else None
     items = (_local_check_items(root, stacks, parsed, texts)
-             + _github_check_items(root, names, secrets, repository, why)
-             + _registry_check_items(names, repository))
+             + _github_check_items(root, names, secrets, repository, why, npm)
+             + _registry_check_items(names, repository, npm))
     counts = {state: sum(1 for i in items if i["state"] == state)
               for state in (_READY, _MISSING, _UNKNOWN)}
     for i in items:

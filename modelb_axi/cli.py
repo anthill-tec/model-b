@@ -253,8 +253,9 @@ def _add_release_check_parser(subparsers) -> None:
             "Report the release readiness of the project in the current directory "
             "(the directory holding .env): the rendered release files, each target's "
             "version and prerequisites and CHANGELOG.md; the GitHub environments and "
-            "repository secrets, read with `gh api --method GET`; and a checklist of each "
-            "registry's publisher. Writes nothing. Exit 0 when nothing is missing, 1 when "
+            "repository secrets, read with `gh api --method GET`; the host an SSH alias in "
+            "the origin stands for, read with `ssh -G`; whether an npm target's package is "
+            "published, read with `npm view`; and a checklist of each registry's publisher. Writes nothing. Exit 0 when nothing is missing, 1 when "
             "anything is, 2 on a refusal."
         ),
     )

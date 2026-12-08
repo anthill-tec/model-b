@@ -123,7 +123,9 @@ that empties is a signal, not a decision.
 
 **Read release readiness with `modelb-axi release-check`**: run it from the project root before
 `git flow release start`, and fix what it reports missing. It reads the rendered workflow, the
-version sources and, through `gh`, the repository's environments and secrets; it writes nothing.
+version sources and, through `gh`, the repository's environments and secrets; through `ssh`, the
+host an SSH alias in the origin stands for; and, through `npm`, whether an `npm` target's package
+is published yet. It writes nothing.
 An `unknown` item names what to check by hand.
 
 **ALL releases MUST use `git flow release` commands.** Never manually tag, never bump version directly on develop/main. **Ask before releasing** — version bumps and releases require human approval.
@@ -160,7 +162,7 @@ What each release target adds to the rendered workflow:
 | Target | Rehearsal | Publish | Environment / secret |
 |---|---|---|---|
 | `pypi` | the upload of the stamped dev version to the test index | PyPI through Trusted Publishing | the environments `pypi` and `testpypi`; no secret |
-| `npm` | the package manager's dry-run publish with a dist-tag | npm, with provenance | the environment `npm` and the repository secret `NPM_TOKEN` |
+| `npm` | the package manager's dry-run publish with a dist-tag | npm, with provenance | the environment `npm`; the repository secret `NPM_TOKEN` for the very first publish only, then revoked and deleted; then the trusted publisher (this repository, `release.yml`, environment `npm`) added within the two days before the next release's publish, with "publish directly with `npm publish`" ticked; finally two-factor authentication required and tokens disallowed |
 | `crates` | the dry-run publish of the crate | crates.io through Trusted Publishing | the environment `crates` and the repository secret `CARGO_REGISTRY_TOKEN` |
 | `maven-central` | the signed Central bundle, uploading nothing | Maven Central through the Central Portal | the environment `maven-central` and the repository secrets `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY` and `MAVEN_GPG_PASSPHRASE` |
 | `github-assets` | the project's `build-assets` script, its `dist-assets/` output checked non-empty | an upload of `dist-assets/` to the release | no environment, no secret |
@@ -279,9 +281,12 @@ After building: switch back to develop for continued work. Bump develop to the n
 
 1. **Publish** — after the version is set, the release event's publish job publishes the Pi
    package with `npm publish` (a scoped package with `npm publish --access public`) after the tests and
-   the ref guard, through Trusted Publishing. The first publish of a new package uses a one-time granular token kept as a
-   repository secret; then the trusted publisher is added, 2FA is required and the token
-   deleted.
+   the ref guard, through Trusted Publishing. The setup goes in this order: the very first publish of
+   a new package uses a one-time granular token kept as the repository secret `NPM_TOKEN`; after it,
+   revoke the token and delete the secret; then add the trusted publisher (this repository,
+   `release.yml`, environment `npm`) within the two days before the next release's publish, with
+   "publish directly with `npm publish`" ticked, while the job stays `npm publish`; finally set the
+   package to require two-factor authentication and disallow tokens.
 2. **Verify the published version** — install the published version with `pi install` into an
    isolated Pi agent directory (`PI_CODING_AGENT_DIR` pointed at a temp dir) and confirm the
    extension loads there.

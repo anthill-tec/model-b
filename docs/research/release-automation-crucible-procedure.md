@@ -44,11 +44,14 @@ npm has no pending publisher, so the **first** publish of a new package needs a 
 - **Granular** token, scoped to the **`@anthill-tec` scope, Read and write**; **Organizations: No
   access**; **Allowed IP ranges: empty**; **short expiry**; **Bypass two-factor authentication:
   checked** (unchecked, CI fails with `EOTP` even when the account is set to "authorization only").
-- Stored as the repository secret `NPM_TOKEN` for that first publish only.
-- After it succeeds: add the trusted publisher on npmjs.com (repository, `release.yml`, environment
-  `npm`); switch the step to token-free `npm publish --provenance --access public` (npm ≥ 11.5.1); set
-  the package's publishing access to "Require 2FA and disallow bypass-2fa tokens"; **delete
-  `NPM_TOKEN`**.
+- Stored as the repository secret `NPM_TOKEN` for that very first publish only.
+- After it: revoke the token on npmjs.com and **delete the `NPM_TOKEN` secret**.
+- Then add the trusted publisher on npmjs.com (this repository, `release.yml`, environment `npm`)
+  within the two days before the next release's publish, with "publish directly with `npm publish`"
+  ticked. The job stays `npm publish --provenance --access public` (npm ≥ 11.5.1), token-free once
+  the secret is gone.
+- Finally set the package's publishing access to npm's "require two-factor authentication and
+  disallow tokens".
 
 ## Environments
 
@@ -103,8 +106,10 @@ the trusted-publisher configurations exactly.
       repository secret (verified by name, 2026-09-24). Expires 2026-10-24 (user, 2026-10-14):
       renew it, same scope and 2FA bypass, and update the repository secret, if it expires before
       the first npm publish
-- [ ] After the first publish: the npm trusted publisher (`model-b`, `release.yml`, environment
-      `npm`), "require 2FA and disallow tokens", then delete `NPM_TOKEN` from npm and the repository
+- [ ] After the first publish, in this order: revoke `NPM_TOKEN` on npm and delete the repository
+      secret; then the npm trusted publisher (`model-b`, `release.yml`, environment `npm`), added
+      within the two days before the next release's publish, with "publish directly with
+      `npm publish`" ticked; finally "require two-factor authentication and disallow tokens"
 
 ## What Model B adopted (2026-10-14, user rulings at CR-MDB-058's gap analysis)
 
