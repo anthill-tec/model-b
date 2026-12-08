@@ -1,6 +1,9 @@
 # CR-MDB-113 — What a chore is: a fix to what is not the system under test, on develop, with no branch
 
-**Status:** PENDING. Filed 2026-11-27 as a seed by the user's rulings, on Crucible's #1697, split out of
+**Status:** COMPLETED (plan 274, cycles 359–362; VERIFY 361 found F1–F4, all fixed by the user's ruling in FIX
+cycle 362; pre-merge gate 4922 tests, 12,266 results, 0 failed, 1 pending; empty `HOME` 4922 tests, 12 skips, the
+home left empty; clean runner 4861 tests, 0 failed, 26 skips; coverage 6463/6995, 92.4%, unchanged; merge approved
+by the user 2026-12-08). Filed 2026-11-27 as a seed by the user's rulings, on Crucible's #1697, split out of
 CR-MDB-054's item 12. The user widened it the same day (#1699 and its correction #1700) and again on 2026-12-06
 (#1839 §7 and its pruning note). It was narrowed 2026-12-08, when item 11 moved to CR-MDB-109 §S1.4. The spec
 was written 2026-12-08 from the gap analysis and the user's two rulings there (below).
