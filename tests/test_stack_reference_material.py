@@ -101,8 +101,9 @@ checked as data (:data:`EXPECTED_DECLARATION`, :data:`STACK_SKILL_SOURCES`,
   :func:`stack_tree_generality_findings` with :data:`STACK_GENERALITY_EXCEPTIONS` proved both ways
   on synthetic text (each term alone, the near misses, the workflow's own vocabulary — Sandesh,
   Crucible, lean-ctx, Pi and its extension API, the pi-* extensions — which no term matches), then
-  run over every ``generator/stacks/*.toml`` and the four bun renders; the exceptions bite on their
-  real files, data-driven, and each one's CR has a spec.
+  run over every ``generator/stacks/*.toml``, every ``generator/agents/*.md`` (CR-MDB-087 §S5.2: its
+  own stack's terms too) and every file in ``generator/templates/`` (the ``"*"`` terms); the
+  exceptions bite on their real files, data-driven, and each one's CR has a spec.
 - ``BunTomlDetectorTest`` — CR-MDB-079 §S7.2/AC2: :func:`bun_toml_findings` proved both ways on
   Appendix A's text (:data:`APPENDIX_A_BUN_TOML`).
 
@@ -2215,7 +2216,9 @@ STACK_GENERALITY_TERMS = {
 #: CR-MDB-079 §S5.3 — each stack that may still carry a flagged term, with the CR that makes it
 #: general and removes its entry.
 # MIGRATED at CR-MDB-084 (§S2.1): the arduino entry is removed; the guard runs over arduino.toml.
-STACK_GENERALITY_EXCEPTIONS = {"quarkus": "CR-MDB-087"}
+# MIGRATED at CR-MDB-087 (§S5.1): the quarkus entry is removed; the map is empty and the guard runs
+# over quarkus.toml. The mechanism stays proved by StackTreeGeneralityDetectorTest's synthetic maps.
+STACK_GENERALITY_EXCEPTIONS = {}
 
 BUN_TOML = STACKS_DIR / "bun.toml"
 #: CR-MDB-079 §S2.2 — what the header comment and ``[description].red`` name.
@@ -2604,12 +2607,14 @@ class StackTreeGeneralityDetectorTest(unittest.TestCase):
 
 
 class StackGeneralityTreeTest(unittest.TestCase):
-    """CR-MDB-079 §S5.3–§S5.5/AC4 — the guard over every ``generator/stacks/*.toml`` and the four
-    bun renders. ``test_no_stack_file_names_one_project`` fails on today's ``bun.toml`` (its
-    findings are the cycle's RED evidence); ``test_each_bun_render_names_no_project`` fails until
-    GREEN regenerates the renders. The rest pass on arrival: every stack file is read, the
+    """CR-MDB-079 §S5.3–§S5.5/AC4 — the guard over every ``generator/stacks/*.toml`` and (CR-MDB-087
+    §S5.2) every ``generator/agents/*.md`` and every file in ``generator/templates/``.
+    ``test_no_stack_file_names_one_project`` and ``test_no_render_names_one_project`` fail while a
+    stack file or a render names one project. The rest pass on arrival: every stack file is read, the
     exceptions bite on their real files (data-driven — no term is pinned to either file, so
     CR-MDB-084 and CR-MDB-087 remove only their own entry), and each exception's CR has a spec."""
+
+    maxDiff = None
 
     def setUp(self):
         self.stacks = _real_stacks()
@@ -2651,39 +2656,47 @@ class StackGeneralityTreeTest(unittest.TestCase):
                     f"AC4: {cr} has one spec under docs/changes/",
                 )
 
-    def test_each_bun_render_names_no_project(self):
-        renders = sorted(AGENTS_DIR.glob("bun-*-agent.md"))
-        self.assertEqual(
-            [path.name for path in renders],
-            [f"bun-{role}-agent.md" for role in sorted(ROLES)],
-            "precondition: the four bun renders",
-        )
+    # MIGRATED at CR-MDB-087 (§S5.2): test_each_bun_render_names_no_project and
+    # test_each_arduino_render_names_no_project are subsumed by test_no_render_names_one_project,
+    # which reads every render; their "four renders" precondition is
+    # test_every_role_of_every_stack_file_is_rendered's, for every stack file.
+
+    def test_every_role_of_every_stack_file_is_rendered(self):
         self.assertEqual(
             [
-                f"{path.name}: {hit}"
-                for path in renders
-                for hit in stack_generality_findings("bun", read_text(path))
+                f"{stack}-{role}-agent.md"
+                for stack in self.stacks
+                for role in ROLES
+                if not (AGENTS_DIR / f"{stack}-{role}-agent.md").is_file()
             ],
             [],
-            "§S5.5/AC4: the bun renders name no project (after GREEN regenerates them)",
+            "precondition: generator/agents/ holds each role's render of every stack file",
         )
 
-    def test_each_arduino_render_names_no_project(self):
-        # CR-MDB-084 §S2.1/AC1: with its exception gone, the four arduino renders are guarded too.
-        renders = arduino_renders()
-        self.assertEqual(
-            [path.name for path in renders],
-            [f"arduino-{role}-agent.md" for role in sorted(ROLES)],
-            "precondition: the four arduino renders",
-        )
+    def test_no_render_names_one_project(self):
+        # CR-MDB-087 §S5.2/AC1: each render against the "*" terms plus its own stack's, the stack
+        # being the file name's first part (general-purpose.md is "general", which has no terms).
         self.assertEqual(
             [
-                f"{path.name}: {hit}"
-                for path in renders
-                for hit in stack_generality_findings("arduino", read_text(path))
+                f"generator/agents/{path.name}: {hit}"
+                for path in sorted(AGENTS_DIR.glob("*.md"))
+                for hit in stack_generality_findings(path.name.split("-", 1)[0], read_text(path))
             ],
             [],
-            "CR-MDB-084 AC1: the arduino renders name no project (after GREEN regenerates them)",
+            "CR-MDB-087 §S5.2/AC1: no rendered definition names one project",
+        )
+
+    def test_no_template_names_one_project(self):
+        templates = sorted(path for path in TEMPLATES_DIR.iterdir() if path.is_file())
+        self.assertNotEqual(templates, [], "precondition: generator/templates/ holds files")
+        self.assertEqual(
+            [
+                f"generator/templates/{path.name}: {hit}"
+                for path in templates
+                for hit in stack_generality_findings("*", read_text(path))
+            ],
+            [],
+            "CR-MDB-087 §S5.2/AC1: no template names one project",
         )
 
 
