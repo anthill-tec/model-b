@@ -31,7 +31,8 @@ checked as data (:data:`EXPECTED_DECLARATION`, :data:`STACK_SKILL_SOURCES`,
   ``e2e --native``.
 - ``IntegrationVerbDetectorTest`` / ``JavaIntegrationVerbTest`` — CR-MDB-086 §S4.2/AC6:
   :func:`integration_verb_findings` proved both ways, then no reference sends a failsafe ``*IT``
-  run to ``e2e`` or calls a ``verify`` run "failsafe only".
+  run to ``e2e`` or calls a ``verify`` run "failsafe only" (CR-MDB-087 §S5.4/AC3: or runs an
+  ``*IT`` class through ``unit --test``).
 - ``JavaStackInitTest`` — CR-MDB-086 §S2.2/AC4: ``init --stacks quarkus`` and ``--stacks java``
   (sandboxed, Pi harness, the repository's own assets) render ``java-stack`` with its references;
   MIGRATED (CR-MDB-060 §S3.1/AC4): they write no ``docs/memory/`` at all, and the Java orchestrator
@@ -102,8 +103,9 @@ checked as data (:data:`EXPECTED_DECLARATION`, :data:`STACK_SKILL_SOURCES`,
   on synthetic text (each term alone, the near misses, the workflow's own vocabulary — Sandesh,
   Crucible, lean-ctx, Pi and its extension API, the pi-* extensions — which no term matches), then
   run over every ``generator/stacks/*.toml``, every ``generator/agents/*.md`` (CR-MDB-087 §S5.2: its
-  own stack's terms too) and every file in ``generator/templates/`` (the ``"*"`` terms); the
-  exceptions bite on their real files, data-driven, and each one's CR has a spec.
+  own stack's terms too), every file in ``generator/templates/`` and every
+  ``generator/skills/**/*.md`` (the ``"*"`` terms); the exceptions bite on their real files,
+  data-driven, and each one's CR has a spec.
 - ``BunTomlDetectorTest`` — CR-MDB-079 §S7.2/AC2: :func:`bun_toml_findings` proved both ways on
   Appendix A's text (:data:`APPENDIX_A_BUN_TOML`).
 
@@ -234,7 +236,8 @@ JAVA_REFERENCES = (
     (
         "references/maven.md",
         "java-maven-best-practices.md",
-        "# Maven Best Practices for Java Library Projects",
+        # MIGRATED at CR-MDB-087 (§S2.5): was "# Maven Best Practices for Java Library Projects".
+        "# Maven Best Practices",
     ),
     (
         "references/quarkus-patterns.md",
@@ -513,6 +516,12 @@ _FAILSAFE_ONLY_LABEL = re.compile(
     r"(?i)\b(?:failsafe|integration\s+tests?)[\s-]+only\b|\bonly\s*\(failsafe\)"
 )
 _FLAG = re.compile(r"--[\w-]+")
+#: CR-MDB-087 §S5.4 — an ``*IT`` class (``#method`` optional) run through the client's ``unit --test``.
+_UNIT_IT_RUN = re.compile(r"(?<![\w-])unit\s+--test[\s=]+[\w.$]*IT(?:#\w+)?(?![\w.$])")
+#: CR-MDB-087 §S5.4 — the finding for an ``*IT`` class run through ``unit --test``, the spec's text.
+UNIT_IT_FINDING = (
+    "an `*IT` class runs through `integration`, selected with `--system-prop it.test=<pattern>`"
+)
 
 #: CR-MDB-086 §S5.2 — the five places quarkus.toml cites a Java reference: (place, the
 #: ``[gotchas]`` role holding it, the anchor it is found by, the reference it names by its path).
@@ -741,8 +750,9 @@ def native_build_findings(text: str) -> list[str]:
 
 def integration_verb_findings(text: str) -> list[str]:
     """CR-MDB-086 §S4.2/AC6: each line of ``text`` sending a failsafe ``*IT`` run to ``e2e``, and
-    each calling a ``verify``-phase run "failsafe only". A line's label is the line, its flags
-    dropped, with the ``#`` comment directly above it when it is fenced."""
+    each calling a ``verify``-phase run "failsafe only"; CR-MDB-087 §S5.4: each running an ``*IT``
+    class through ``unit --test``. A line's label is the line, its flags dropped, with the ``#``
+    comment directly above it when it is fenced."""
     lines, fenced, found = text.splitlines(), False, []
     for n, line in enumerate(lines, start=1):
         if _FENCE.match(line):
@@ -763,6 +773,8 @@ def integration_verb_findings(text: str) -> list[str]:
         )
         if verify_run and _FAILSAFE_ONLY_LABEL.search(label):
             found.append(f"line {n}: calls a verify run failsafe only: {line.strip()!r}")
+        if _UNIT_IT_RUN.search(line):
+            found.append(f"line {n}: {UNIT_IT_FINDING}: {line.strip()!r}")
     return found
 
 
@@ -1530,6 +1542,47 @@ class IntegrationVerbDetectorTest(unittest.TestCase):
         )
         self.assertEqual(integration_verb_findings(text), [])
 
+    def test_an_it_class_run_through_unit_test_is_found(self):
+        # CR-MDB-087 §S5.4/AC3: a class or a method of it; the finding is the spec's text.
+        text = (
+            "```bash\n"
+            "python3 ~/.crucible/clients/mvn-crucible.py unit --test FooIT --agent <agent-id>\n"
+            "python3 ~/.crucible/clients/mvn-crucible.py unit --test FooIT#method --agent <agent-id>\n"
+            "```\n"
+            "Run one with `unit --test com.example.BarIT`.\n"
+        )
+        self.assertEqual(
+            integration_verb_findings(text),
+            [
+                "line 2: an `*IT` class runs through `integration`, selected with "
+                "`--system-prop it.test=<pattern>`: "
+                "'python3 ~/.crucible/clients/mvn-crucible.py unit --test FooIT --agent <agent-id>'",
+                "line 3: an `*IT` class runs through `integration`, selected with "
+                "`--system-prop it.test=<pattern>`: "
+                "'python3 ~/.crucible/clients/mvn-crucible.py unit --test FooIT#method --agent "
+                "<agent-id>'",
+                "line 5: an `*IT` class runs through `integration`, selected with "
+                "`--system-prop it.test=<pattern>`: "
+                "'Run one with `unit --test com.example.BarIT`.'",
+            ],
+        )
+
+    def test_a_unit_test_run_of_a_unit_class_and_an_integration_it_run_are_not(self):
+        # CR-MDB-087 §S5.4: the run table's placeholder, a surefire class and its method, a class
+        # merely holding "IT", and an *IT class selected through the integration verb.
+        text = (
+            "| **unit** (RED/GREEN cycle) | `unit --test <Class[#method]>` | `clean test -Dtest=…` |\n"
+            "```bash\n"
+            "python3 ~/.crucible/clients/mvn-crucible.py unit --test FooTest --agent <agent-id>\n"
+            "python3 ~/.crucible/clients/mvn-crucible.py unit --test FooTest#method --agent <agent-id>\n"
+            "python3 ~/.crucible/clients/mvn-crucible.py unit --test FooITest --agent <agent-id>\n"
+            "python3 ~/.crucible/clients/mvn-crucible.py integration --system-prop it.test=FooIT "
+            "--agent <agent-id>\n"
+            "python3 ~/.crucible/clients/mvn-crucible.py integration --agent <agent-id>\n"
+            "```\n"
+        )
+        self.assertEqual(integration_verb_findings(text), [])
+
 
 class JavaIntegrationVerbTest(unittest.TestCase):
     """CR-MDB-086 §S4.2/AC6 — no reference sends a failsafe ``*IT`` run to ``e2e`` (it names
@@ -2169,6 +2222,13 @@ _PROJECT_NAME_TERMS = tuple(
 #: CR-MDB-079 §S5.1 — a named default package dir; a default stated for anything else, such as
 #: "(default `crucible.toml`)", is no match.
 DEFAULT_PACKAGE_DIR = r"package dir\W*\(default\s+`[^`]+`\)"
+#: CR-MDB-087 §S5.3 — the Java project's pattern terms.
+JAVA_ENTITY_STORE = r"(?i)entitystore"
+JAVA_HISTORICAL_FETCH = r"(?i)historical_?fetch"
+JAVA_CDC_SERVICES = r"cdcStreamService|cdcEventPublisher"
+JAVA_SCHEMA_JSON_GETTERS = r"get(?:Property|Contact|Tenancy)SchemaJson"
+JAVA_LINKED_TO_TOPOLOGY = r"(?i)linked\s*to\s*topology"
+JAVA_PASCALCASE_FIELDS = r"(?i)MongoDB field names\W*\(PascalCase"
 #: CR-MDB-079 §S5.1 (DN-multi-harness-deploy-model §D25, amended 2026-10-30) — each stack's terms,
 #: ``"*"`` holding those every stack is checked against. The workflow's own vocabulary (Sandesh,
 #: Crucible, lean-ctx, Pi and its extension API, the pi-* extensions, ``process``, ``subagent``) is
@@ -2188,6 +2248,42 @@ STACK_GENERALITY_TERMS = {
         (WORD, "renesas_uno"),
         (WORD, "PRD-arduino-test-stack"),
         (WORD, "PRD-wokwi-simulation"),
+        # CR-MDB-087 §S5.3: the Java project's names that are never general text.
+        (WORD, "EntityStateStore"),
+        (WORD, "InvalidDataFetchException"),
+        (WORD, "GlobalStreamExceptionMapper"),
+        (WORD, "SseErrorCarrier"),
+        (WORD, "SseErrorExtractor"),
+        (WORD, "TestSchemaRegistration"),
+        (WORD, "EntityTypeMetadata"),
+        (WORD, "avroSchemaService"),
+        (WORD, "schemaRegistryId"),
+        (WORD, "PropertyStatus"),
+        (WORD, "EntityCacheService"),
+        (WORD, "CacheIntegrationTestUtils"),
+        (WORD, "connectorInfoService"),
+        (WORD, "FeedResource"),
+        (WORD, "authorizedFeeds"),
+        (WORD, "getNextIdFor"),
+        (WORD, "ModelIdCache"),
+        (WORD, "TempProjectResource"),
+        (WORD, "Implementation.md"),
+        (CASE_WORD, "GlobalExceptionMappers"),
+        (SUBSTRING, "EntityStateSnapshot"),
+        (SUBSTRING, "BusinessEntity"),
+        (SUBSTRING, "CDCEventDto"),
+        (SUBSTRING, "CDCStream"),
+        (SUBSTRING, "EntityTypeRegistration"),
+        (SUBSTRING, "/api/cdc/"),
+        (SUBSTRING, "/store/entity-types"),
+        (SUBSTRING, "/store/streams"),
+        (SUBSTRING, "com.example.utils.sse"),
+        (PATTERN, JAVA_ENTITY_STORE),
+        (PATTERN, JAVA_HISTORICAL_FETCH),
+        (PATTERN, JAVA_CDC_SERVICES),
+        (PATTERN, JAVA_SCHEMA_JSON_GETTERS),
+        (PATTERN, JAVA_LINKED_TO_TOPOLOGY),
+        (PATTERN, JAVA_PASCALCASE_FIELDS),
     )
     + _PROJECT_NAME_TERMS,
     "bun": (
@@ -2446,7 +2542,16 @@ def _neutral(sample: str) -> str:
 
 
 #: CR-MDB-079 AC3 — the sample a pattern term is proved on; every other term is its own sample.
-PATTERN_SAMPLES = {DEFAULT_PACKAGE_DIR: "the package dir (default `pkg/`)"}
+PATTERN_SAMPLES = {
+    DEFAULT_PACKAGE_DIR: "the package dir (default `pkg/`)",
+    # CR-MDB-087 §S5.3: the spec's samples.
+    JAVA_ENTITY_STORE: "EntityStore",
+    JAVA_HISTORICAL_FETCH: "HISTORICAL_FETCH",
+    JAVA_CDC_SERVICES: "cdcEventPublisher",
+    JAVA_SCHEMA_JSON_GETTERS: "getContactSchemaJson",
+    JAVA_LINKED_TO_TOPOLOGY: "LinkedToTopology",
+    JAVA_PASCALCASE_FIELDS: "MongoDB field names (PascalCase",
+}
 #: CR-MDB-079 AC3 — the near misses: no term matches any of them.
 NEAR_MISSES = (
     "reactive",
@@ -2460,6 +2565,22 @@ NEAR_MISSES = (
     "Bun's own test runner",
     "the package dir (`--package-dir <dir>`)",
     "`ctx_shell`",
+    # CR-MDB-087 §S5.3: the audit's false-positive words, general Java text.
+    "StreamSubscription",
+    "TestDataFactory",
+    "SseTestClient",
+    "CDC",
+    "Connector",
+    "GlobalExceptionMapper",
+    "common-utils",
+    "Architecture.md",
+    "RediSearch",
+    "FT.SEARCH",
+    "Apicurio",
+    "ccompat",
+    "UUIDv7",
+    "ReactivePanacheMongoEntity",
+    "@BsonProperty",
 )
 #: CR-MDB-079 AC3 (§S5.1's closing paragraph) — the workflow's own vocabulary: no term matches it.
 WORKFLOW_VOCABULARY = (
@@ -2520,7 +2641,9 @@ class StackGeneralityTermsTest(unittest.TestCase):
         )
         self.assertEqual(sorted(STACK_GENERALITY_TERMS), ["*", "bun"])
         # MIGRATED at CR-MDB-084 (§S2.2): "*" gains five WORD terms, 10 -> 15.
-        self.assertEqual((len(STACK_GENERALITY_TERMS["*"]), len(STACK_GENERALITY_TERMS["bun"])), (15, 20))
+        # MIGRATED at CR-MDB-087 (§S5.3): "*" gains the Java project's 35 terms (19 WORD, 1
+        # CASE_WORD, 9 SUBSTRING, 6 PATTERN), 15 -> 50.
+        self.assertEqual((len(STACK_GENERALITY_TERMS["*"]), len(STACK_GENERALITY_TERMS["bun"])), (50, 20))
 
     def test_every_term_alone_read_as_bun_yields_exactly_its_own_finding(self):
         for kind, term in STACK_GENERALITY_TERMS["*"] + STACK_GENERALITY_TERMS["bun"]:
@@ -2541,10 +2664,12 @@ class StackGeneralityTermsTest(unittest.TestCase):
                 )
 
     def test_every_stack_term_read_as_python_yields_its_finding_and_a_bun_term_none(self):
+        # MIGRATED at CR-MDB-087 (§S5.6): each term is read through _sample(term) — "*" holds
+        # pattern terms now, whose own text is no sample.
         for kind, term in STACK_GENERALITY_TERMS["*"]:
             with self.subTest(term=term):
                 self.assertEqual(
-                    stack_generality_findings("python", _neutral(term)),
+                    stack_generality_findings("python", _neutral(_sample(term))),
                     [_finding("python", kind, term)],
                 )
         for _kind, term in STACK_GENERALITY_TERMS["bun"]:
@@ -2608,9 +2733,10 @@ class StackTreeGeneralityDetectorTest(unittest.TestCase):
 
 class StackGeneralityTreeTest(unittest.TestCase):
     """CR-MDB-079 §S5.3–§S5.5/AC4 — the guard over every ``generator/stacks/*.toml`` and (CR-MDB-087
-    §S5.2) every ``generator/agents/*.md`` and every file in ``generator/templates/``.
-    ``test_no_stack_file_names_one_project`` and ``test_no_render_names_one_project`` fail while a
-    stack file or a render names one project. The rest pass on arrival: every stack file is read, the
+    §S5.2) every ``generator/agents/*.md``, every file in ``generator/templates/`` and every
+    ``generator/skills/**/*.md``. ``test_no_stack_file_names_one_project``,
+    ``test_no_render_names_one_project`` and ``test_no_stack_skill_names_one_project`` fail while a
+    stack file, a render or a stack skill names one project. The rest pass on arrival: every stack file is read, the
     exceptions bite on their real files (data-driven — no term is pinned to either file, so
     CR-MDB-084 and CR-MDB-087 remove only their own entry), and each exception's CR has a spec."""
 
@@ -2697,6 +2823,29 @@ class StackGeneralityTreeTest(unittest.TestCase):
             ],
             [],
             "CR-MDB-087 §S5.2/AC1: no template names one project",
+        )
+
+    def test_no_stack_skill_names_one_project(self):
+        # CR-MDB-087 §S5.2/AC1: every generator/skills/**/*.md against the "*" terms, each finding
+        # naming its file.
+        skill_files = sorted(SKILLS_DIR.rglob("*.md"))
+        self.assertEqual(
+            [
+                name
+                for name in stack_skills.load_declaration(GENERATOR_DIR)
+                if SKILLS_DIR / name / SKILL_REL not in skill_files
+            ],
+            [],
+            "precondition: each skill generator/stack-skills.toml declares has its SKILL.md read",
+        )
+        self.assertEqual(
+            [
+                f"{path.relative_to(REPO_ROOT).as_posix()}: {hit}"
+                for path in skill_files
+                for hit in stack_generality_findings("*", read_text(path))
+            ],
+            [],
+            "CR-MDB-087 §S5.2/AC1: no stack skill names one project",
         )
 
 
