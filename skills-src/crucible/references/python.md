@@ -13,7 +13,7 @@ Model B deltas only:
   client, listed in `~/.crucible/crucible-clients.json`; a project runs the
   installed client (see the `crucible` skill).
 - Agent naming: `CR-<ACRONYM>-NNN-<cycle id>-<ROLE>` for TDD-role agents;
-  `<agent-type>-<project>` for orchestrators. Pass `--agent` and
+  the project's `$WORKFLOW_ORCHESTRATOR` for orchestrators. Pass `--agent` and
   `--project-dir` explicitly.
 - Runner: a unittest run streams its results through the client's own runner,
   which sends them to the board as it works: it writes no `TEST-*.xml` report

@@ -77,8 +77,9 @@ class ModelBSkillS2Test(unittest.TestCase):
         _frontmatter, body = _split_frontmatter(_read(SKILL_MD))
 
         required_terms = [
-            "vidushi-",
-            "Mainline-<",
+            # MIGRATED at CR-MDB-118 (§S1.3, PRD D6): the orchestrator name patterns
+            # "vidushi-" and "Mainline-<" are no longer required -- prose pins, removed;
+            # the orchestrator's id is the project's $WORKFLOW_ORCHESTRATOR.
             "track<N>-<",
             "track-<n>",
             "red-green",

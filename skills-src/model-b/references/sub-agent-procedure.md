@@ -16,8 +16,9 @@
 - Run `opensrc fetch` from a neutral cwd outside the repo, then verify the fetched source (no stray `.git` of our own origin).
 
 ## Crucible lifecycle — register FIRST, unregister LAST
-- Register immediately on startup (before reading/running anything) with the `agentId` + `projectKey` from your prompt.
-- Heartbeat ~every 2 min. Unregister as your LAST action. Skipping any leaves a ghost agent. A run-less `report` registration (the spec pre-review) needs no heartbeat, and has no run to report; it still unregisters last.
+- Register immediately on startup (before reading/running anything) with the `agentId` + `projectKey` from your prompt, bound to your cycle (`--cycle <cycleId>`) when your role is a TDD role. You register before you run anything, and unregister when done.
+- A client's implicit registration on a first heartbeat is a client fallback, not a workflow path: never rely on it in place of your own registration.
+- Liveness comes through your run ingests: every run you ingest keeps you live, and there is no ping loop. Unregister as your LAST action. Skipping either leaves a ghost agent. A run-less `report` registration (the spec pre-review) needs no heartbeat, and has no run to report; it still unregisters last.
 - Run tests + ingest through your stack's crucible script / `crucible-*` skill — never hand-roll raw `cargo`/`mvn`/`curl`.
 
 ## Test runs go through the client (NON-NEGOTIABLE)

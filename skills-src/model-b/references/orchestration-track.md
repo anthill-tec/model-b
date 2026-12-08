@@ -5,7 +5,7 @@ Worker-orchestrator-only rules. Read COMMON + TRACK. (Coordinator rules → MAIN
 ## Execute the assigned cycle; NEVER self-schedule
 - A track EXECUTES its assigned lane; Mainline DECIDES what runs and when. Never reschedule across lanes.
 - A new gap / bug / dependency affecting scheduling → REQUEST it to Mainline (never self-reschedule).
-- Use your OWN Crucible id, `track<N>-<PROJECT_TOKEN>` (from the project's `.env`), for ALL orchestrator-level ops (gate, regression, heartbeats) — never the bare main-orchestrator id (`ORCHESTRATOR_LABEL`).
+- Use your OWN Crucible id, `$WORKFLOW_ORCHESTRATOR` (`track<N>-<PROJECT_TOKEN>`, set at your launch), for ALL orchestrator-level ops (gate, regression, heartbeats) — never the Mainline's id, the value in the project's `.env`.
 
 ## Get your next CR from Crucible; `start` / `finish` the worktree
 - The git tool is **`~/.agents/scripts/worktree-flow.py`** — Model B's deployed script store (what the installer writes), never a machine-local copy. The queue tool is **the project's stack client**, `<client>` below: resolved through Crucible's installed manifest `~/.crucible/crucible-clients.json` for a stack in `PROJECT_STACKS` (the entry key is the stack name; quarkus and java share `mvn-crucible.py`) (CR-MDB-028: worktree-flow holds no queue state).
@@ -44,7 +44,7 @@ Worker-orchestrator-only rules. Read COMMON + TRACK. (Coordinator rules → MAIN
 - This applies to your OWN isolated worktree. **EXCEPTION — run FOREGROUND** for: writes to a shared live tree, and delete-heavy / large cross-file cycles (a background agent can leak for minutes before the post-run check fires).
 
 ## HOLD the merge for Mainline's relayed approval
-- The ONE user-facing gate is the MERGE. The sign-off follows close-out steps 1–4 (`orchestration-common.md` § Close-out); present VERIFY to Mainline for merge approval and HOLD; Mainline carries it to the user and relays the sign-off. Never merge on your own authority.
+- The ONE user-facing gate is the MERGE. The sign-off follows close-out steps 1–3 (`orchestration-common.md` § Close-out); present VERIFY to Mainline for merge approval and HOLD; Mainline carries it to the user and relays the sign-off. Never merge on your own authority.
 - At sign-off present: the VERIFY verdict (APPROVE / FIX_REQUIRED / REWORK), the production-caller grep counts, and the NAMED integration test proving the call path.
 
 ## Re-pin on Mainline's dispositions

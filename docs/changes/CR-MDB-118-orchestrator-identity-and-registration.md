@@ -1,6 +1,9 @@
 # CR-MDB-118 — The orchestrator's identity and registration: one environment variable, registered from bootstrap to shutdown
 
-**Status:** PENDING — spec written 2026-12-07 from the gap analysis with the user's four rulings. The spec
+**Status:** COMPLETED (plan 272, cycles 351–354; VERIFY 353 found F1–F3, all fixed by the user's ruling in FIX
+cycle 354; pre-merge gate 4967 tests, 12,370 results, 0 failed, 1 pending; empty `HOME` 4967 tests, 12 skips, the
+home left empty; clean runner 4906 tests, 0 failed, 26 skips; coverage 6463/6995, 92.4%; merge approved by the
+user 2026-12-08). Spec written 2026-12-07 from the gap analysis with the user's four rulings; the spec
 pre-review's findings P1–P10 were folded the same day, with two further rulings (5 and 6 below).
 
 - **Filed** 2026-12-06 by the user's rulings on Crucible's #1839 §1, §2, §4, §5 and §8, the workflow

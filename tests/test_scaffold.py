@@ -426,10 +426,15 @@ class InitEmissionSoloRunTest(unittest.TestCase):
         self.assertEqual(env.get("PROJECT_TOKEN"), "xproj", f"S3.1: got env={env!r}")
         self.assertEqual(env.get("PROJECT_ACRONYM"), "XP", f"S3.1: got env={env!r}")
         self.assertEqual(env.get("REPO_OWNER"), "tester", f"S3.1: got env={env!r}")
+        # MIGRATED at CR-MDB-118 (§S1.2): the orchestrator key is WORKFLOW_ORCHESTRATOR (present,
+        # vidushi-<token> solo); the retired ORCHESTRATOR_LABEL is absent.
         self.assertEqual(
-            env.get("ORCHESTRATOR_LABEL"), "vidushi-xproj",
-            f"S3.1: ORCHESTRATOR_LABEL must be vidushi-<token> in solo mode; got env={env!r}",
+            env.get("WORKFLOW_ORCHESTRATOR"), "vidushi-xproj",
+            f"CR-MDB-118 §S1.2: WORKFLOW_ORCHESTRATOR must be vidushi-<token> in solo mode; "
+            f"got env={env!r}",
         )
+        self.assertNotIn("ORCHESTRATOR_LABEL", env,
+                         f"CR-MDB-118 §S1.2: no .env carries ORCHESTRATOR_LABEL; got env={env!r}")
         env_local_path = self._target / ".env.local"
         self.assertTrue(
             env_local_path.is_file(),

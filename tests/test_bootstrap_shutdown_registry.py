@@ -22,8 +22,8 @@ Class map — one class per acceptance criterion:
   ``init --harnesses pi`` produces (NO installer run); a ``.agents/skills/<name>/`` placeholder
   resolves to each skill ``init`` rendered (MIGRATED, CR-MDB-060 §S4.1: was the
   ``<stack>-stack`` path form, resolved by stack).
-- ``IdentityFromRegistryTest`` — ``SANDESH_PROJECT`` / ``ORCHESTRATOR_LABEL`` /
-  ``track<N>-<PROJECT_TOKEN>`` / ``PROJECT_STACKS``; every ``sandesh`` example passes
+- ``IdentityFromRegistryTest`` — ``SANDESH_PROJECT`` / ``PROJECT_STACKS`` (the
+  ``WORKFLOW_ORCHESTRATOR`` own-run-id prose guard removed at CR-MDB-118 §S4); every ``sandesh`` example passes
   ``--project`` built from ``SANDESH_PROJECT``; no ``python-crucible.py`` for every project;
   no literal ``vidushi`` id; every key named is declared in the schema (its loader).
 - ``RegistryFallbackTest`` — no registry / missing key → ``AGENTS.md`` → ask once; the Fallback
@@ -41,7 +41,7 @@ Class map — one class per acceptance criterion:
 - ``NameGateCoversBootstrapShutdownTest`` — ``EXEMPT_BUNDLES`` no longer lists the two, and
   the CR-MDB-042 name/retired-tool gate passes over both.
 - ``SchemaReadersTest`` — the ``readers`` of ``SANDESH_PROJECT``, ``PROJECT_STACKS``,
-  ``ORCHESTRATOR_LABEL`` and ``PROJECT_TOKEN`` name the two skills, nothing "pending".
+  ``WORKFLOW_ORCHESTRATOR`` and ``PROJECT_TOKEN`` name the two skills, nothing "pending".
 - ``ClientResolutionTest`` — the client is resolved through Crucible's manifest
   (quarkus/java → ``mvn-crucible.py``); over EVERY supported stack, no surface builds a client
   path that does not exist for it (expected names from ``STACK_CLIENT_KEYS``, hermetic).
@@ -111,7 +111,8 @@ ROOT_STACK_SKILLS = r"(?<![~\w/])\.agents/skills/"
 DOCS_MEMORY = "docs/memory"
 AGENTS_VERB = "modelb-axi agents"
 #: The registry keys §S2 has the skills read by schema name.
-IDENTITY_KEYS = ("SANDESH_PROJECT", "ORCHESTRATOR_LABEL", "PROJECT_TOKEN", "PROJECT_STACKS")
+# MIGRATED at CR-MDB-118 (§S1.1): WORKFLOW_ORCHESTRATOR takes ORCHESTRATOR_LABEL's place.
+IDENTITY_KEYS = ("SANDESH_PROJECT", "WORKFLOW_ORCHESTRATOR", "PROJECT_TOKEN", "PROJECT_STACKS")
 #: The stacks the sandboxed ``init`` is run with: rust declares a stack skill with an orchestration
 #: reference, so a ``.agents/skills/<name>/`` placeholder in a named path resolves to a file
 #: ``init`` really writes (MIGRATED, CR-MDB-060 §S4.1: was a ``<stack>`` placeholder only).
@@ -683,13 +684,6 @@ class IdentityFromRegistryTest(unittest.TestCase):
         self.assertEqual(address_findings(bad, "Mainline"), ["Mainline - <Project>"])
         self.assertEqual(address_findings("no address", "Track"), ["none"])
 
-    def test_own_run_id_is_orchestrator_label_and_a_tracks_is_track_n_project_token(self):
-        for name in SKILLS:
-            with self.subTest(skill=name):
-                text = _skill_text(name)
-                self.assertIn("ORCHESTRATOR_LABEL", text)
-                self.assertIn("track<n>-<project_token>", normalise(text))
-
     def test_crucible_client_is_the_stack_client_from_project_stacks(self):
         # Migrated at CR-MDB-041 C3 (F1/F7): the client is resolved through Crucible's manifest,
         # never built as ``~/.crucible/clients/<stack>-crucible.py`` (absent for quarkus/java),
@@ -919,12 +913,14 @@ class SchemaReadersTest(unittest.TestCase):
         self.assertEqual([r for r in readers if re.search(r"(?i)pending|CR-MDB-041", r)], [])
 
     def test_identity_key_readers_name_bootstrap_and_shutdown_skills(self):
-        # F8 / \u00a7S4: the skills read PROJECT_STACKS, ORCHESTRATOR_LABEL and PROJECT_TOKEN too.
+        # F8 / \u00a7S4: the skills read PROJECT_STACKS, WORKFLOW_ORCHESTRATOR and PROJECT_TOKEN too.
+        # MIGRATED at CR-MDB-118 (§S1.1): the schema's orchestrator key is WORKFLOW_ORCHESTRATOR.
         entries = {e["name"]: e for e in scaffold.load_schema(scaffold.PROJECT_SCHEMA_PATH)}
-        for key in ("PROJECT_STACKS", "ORCHESTRATOR_LABEL", "PROJECT_TOKEN"):
+        for key in ("PROJECT_STACKS", "WORKFLOW_ORCHESTRATOR", "PROJECT_TOKEN"):
             with self.subTest(key=key):
-                readers = list(entries[key]["readers"])
-                self.assertTrue(any("bootstrap" in r and "shutdown" in r for r in readers), readers)
+                readers = list(entries.get(key, {}).get("readers", []))
+                self.assertTrue(any("bootstrap" in r and "shutdown" in r for r in readers),
+                                f"{key}: readers={readers!r}")
 
 
 # ------------------------------------------------------------ C3 FIX (F1\u2013F10) ----

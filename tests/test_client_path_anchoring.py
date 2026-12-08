@@ -734,7 +734,7 @@ _PRE_CHANGE_CR_COMPLETION_REASON = (
 _SECTION_S5_CR_COMPLETION_REASON = (
     "⛔ BLOCKED: the commit message says COMPLETED for CR(s) [CR-X-1] but the staged diff does not "
     "include the CR spec file(s) under docs/changes/. The close-out's `**Status:**` flip (the "
-    "model-b skill's orchestration-common.md § Close-out, step 6) is a docs-only commit on the "
+    "model-b skill's orchestration-common.md § Close-out, step 5) is a docs-only commit on the "
     "feature branch before the merge: flip the spec's `**Status:**` field to COMPLETED, `git add` "
     "the spec, then retry. To bypass (rare — a docs-only commit that does not close the CR): "
     "remove the COMPLETED keyword from the commit message."

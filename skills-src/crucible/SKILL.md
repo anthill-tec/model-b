@@ -70,7 +70,7 @@ says so and proposes one to Crucible.
 
 ## Identity — ONE agent id for the whole session
 
-- Orchestrators: `<agent-type>-<project>` (e.g. `vidushi-<acronym>`, `mainline-<ACRONYM>`).
+- Orchestrators: the project's `$WORKFLOW_ORCHESTRATOR`.
 - TDD-role agents: `CR-<ACRONYM>-NNN-<cycle id>-<ROLE>` (e.g.
   `CR-MDB-059-237-RED`), the cycle's server id — the CR id + cycle id + role IS
   the identity. The role is declared with `--role`; the suffix is a readability
@@ -156,11 +156,11 @@ Still true either way: no env var carries a cycle id.
   run NOT stored` — and nothing backfills it. A run ingested by an agent bound to
   no cycle stores project-scoped with a `no-cycle` warning and can never be traced
   to the cycle it belongs to. Order is: run → ingest → `cycle-done`.
-- **A stale cycle binding survives re-registration.** Re-running `register` for an
-  id already bound to a finished cycle does NOT rebind it; every workflow verb then
-  fails 409. Clear it with `unregister` THEN `register` — two calls, not one. The
-  pre-merge gate is the orchestrator's one bound run, cleared after `cycle-done` by
-  `unregister` THEN `register`; its dispatched agents carry every other cycle binding.
+- **A finished cycle frees its bindings.** From Crucible 0.5.0, `cycle-done` releases
+  every binding to the cycle it closes, so no stale binding outlives it and nothing is
+  cleared by hand. The pre-merge gate is the orchestrator's one bound run: it binds
+  through the gate's `--cycle`, and its binding needs no clearing after `cycle-done`.
+  The orchestrator's dispatched agents carry every other cycle binding.
 
 Display/classification context survives as env vars:
 
