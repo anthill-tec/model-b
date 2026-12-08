@@ -2,7 +2,7 @@
 # Distilled from the pre-CR-MDB-008 agent originals (archive/wave3/agents/python-*).
 
 display_name = "Python"
-test_command = "python3 ~/.crucible/clients/python-crucible.py test --tests tests.test_<feature>[.<Class>[.<method>]] --agent YOUR_AGENT_ID"
+test_command = "python3 ~/.crucible/clients/python-crucible.py test --tests tests.<pkg>.<tier>.test_<feature>[.<Class>[.<method>]] --agent YOUR_AGENT_ID"
 register_command = "python3 ~/.crucible/clients/python-crucible.py register --agent YOUR_AGENT_ID"
 unregister_command = "python3 ~/.crucible/clients/python-crucible.py unregister --agent YOUR_AGENT_ID"
 crucible_reference = "~/.agents/skills/crucible/references/python.md"
@@ -22,15 +22,15 @@ mechanics = '''
 # tier is whatever the discovery DECLARATION selects; an ad-hoc module list is
 # not a tier, however many modules it names.
 tier_guidance = '''
-- **Python has no native tier split either — the DISCOVERY DECLARATION is the tier.** `unittest` runs whatever `--start-dir` and `--pattern` select, so that pair IS the tier definition. `python-crucible.py test --tests tests.test_<feature>` is a targeted `unit` run; anything above `unit` needs a start-dir/pattern the project has agreed to and written down (`--start-dir tests/integration --pattern "test_*.py"`), not a selection you made this session.
+- **Python has no native tier split either — the DIRECTORY is the tier.** A test's tier is the directory it sits in, never a classification of its source text, and the start directory's last part is the tier's name. The project's tier start directories are `tests/<pkg>/unit` and `tests/<pkg>/integration`, where `<pkg>` is the project's import package; a test module sits under the directory of the tier it earns. A targeted run, the client's test run naming modules, takes the tier of the directory its modules sit in: modules under `tests/<pkg>/unit` make a `unit` run, modules under `tests/<pkg>/integration` an `integration` run.
 - **The declared suites live in `crucible.toml`'s `[targets]` table** — one `[targets."<tier>"]` or `[targets."<tier>/<label>"]` entry each, naming `framework` (unittest or pytest), `start_dir` and optionally `pattern`. `pre-merge-gate` composes them, each run alone under its key's tier with `e2e` excluded, and refuses a malformed entry before anything runs; a project declaring none keeps its one whole-suite gate.
-- **Never list modules by hand and relabel the result.** Ingesting three `tests.test_*` modules as `integration` records a tier nobody can reproduce — the declaration has to live in the project (a directory, a pattern, a documented target) so the same tier name selects the same set on the next run, in someone else's hands.
-- **A tier this project has not declared cannot be honoured.** With no `tests/integration` start-dir there is no `integration` tier here; `e2e` and `bdd` are equally unavailable until the project ships a driver and a pattern for them, and `module` means a declared sub-package sweep, not "the tests near my change". Report what you actually ran and flag the missing declaration as a finding — do not borrow a tier name to make a report look stronger.
+- **Never list modules by hand and relabel the result.** Ingesting three modules from `tests/<pkg>/unit` as `integration` records a tier nobody can reproduce — the declaration has to live in the project (a directory, a pattern, a documented target) so the same tier name selects the same set on the next run, in someone else's hands.
+- **A tier this project has not declared cannot be honoured.** With no `tests/<pkg>/integration` start directory declared there is no `integration` tier here; `e2e` and `bdd` are equally unavailable until the project ships a driver and a pattern for them, and `module` means a declared sub-package sweep, not "the tests near my change". Report what you actually ran and flag the missing declaration as a finding — do not borrow a tier name to make a report look stronger.
 - **`regression` is FULL discovery** — `--start-dir tests` across the whole pattern, measured with `--coverage`. A partial rerun after a fix is not a `regression` run, and the full sweep belongs to the orchestrator's merge gate, not to a phase agent.
 '''
 
 [description]
-red = "RED phase agent — test specialist for Python projects (unittest or pytest). Two modes. (1) Write NEW failing tests for a CR spec. (2) Fix BROKEN test collection/imports so existing tests can run. Does NOT write production code."
+red = "RED phase agent — test specialist for Python projects (unittest or pytest). Three modes. (1) Write NEW failing tests for a CR spec. (2) Fix BROKEN test collection/imports so existing tests can run. (3) Refactor existing tests (moves, demotions, consolidation) inside a refactor cycle the user granted, or in a chore, with every passing test still passing and no assertion weakened. Does NOT write production code."
 green = "GREEN phase agent — implements production Python code to make failing tests pass. Works step-by-step, one module at a time. Does NOT modify tests unless explicitly approved by the orchestrator. Used after RED tests are committed."
 verify = "VERIFY agent — reviews a Python feature branch after implementation is complete. Read-only analysis of CR compliance, wiring completeness, test-coverage adequacy, layer-boundary adherence, and code quality. Does NOT modify code."
 fix = "FIX agent — addresses specific findings from a VERIFY agent report in Python projects. Fixes only what is listed and approved. Does NOT decide what to fix — the orchestrator tells it which findings to address."
@@ -63,7 +63,7 @@ red = '''
 - **Mock verification:** assert what the `unittest.mock` RECEIVED — `mock.send.assert_called_once_with(...)` / inspect `mock.method.call_args`.
 - **Async tests:** if the SUT is async, use `unittest.IsolatedAsyncioTestCase` with `async def test_...`, or wrap with `asyncio.run(...)` in a sync `TestCase`. Do NOT call a coroutine without awaiting — an un-awaited coroutine "passes" vacuously (and warns). For SDK calls returning a converted/wrapped result (e.g. MCP `call_tool` → content blocks / structuredContent), assert the **unwrapped** value, per the CR spec.
 - **Timing-dependent tests:** never assert `count >= N` without an upper bound — use `N <= count <= M`. Prefer polling with a timeout over a fixed `time.sleep`. For liveness/heartbeat logic, drive the clock via the seam the code exposes (injected time, monkeypatched `time.time`), not real sleeps.
-- **Conventions:** unit/behaviour tests in `tests/test_<feature>.py`; class `<Feature>Test(unittest.TestCase)`; method `test_<behaviour>_<scenario>`; fixtures via `setUp`/`tearDown` with `tempfile.mkdtemp` + `XDG_DATA_HOME` override (match existing tests); match the existing import bootstrap (e.g. `sys.path.insert(0, .../app)`).
+- **Conventions:** a test module sits in its tier's directory, `tests/<pkg>/unit/test_<feature>.py` or `tests/<pkg>/integration/test_<feature>.py` (`<pkg>` is the project's import package); class `<Feature>Test(unittest.TestCase)`; method `test_<behaviour>_<scenario>`; fixtures via `setUp`/`tearDown` with `tempfile.mkdtemp` + `XDG_DATA_HOME` override (match existing tests); match the existing import bootstrap (e.g. `sys.path.insert(0, .../app)`).
 - **Prohibited:** `@unittest.skip` / `@unittest.expectedFailure` on new tests; bare `except:` or `time.sleep`-based synchronization in tests (targeted excepts + polling/timeouts instead); calling a coroutine without `await`; introducing a third-party runtime import into a stdlib-only package.
 '''
 green = '''
@@ -88,7 +88,7 @@ verify = '''
 - **Stdlib-only test path:** if it needs checking, run the suite through the client under a stdlib-only interpreter — `python-crucible.py test --python <interpreter> --agent YOUR_AGENT_ID` — and confirm it still works.
 - **Layer / dependency boundaries:** pure library stays pure (no I/O loop, no third-party imports it shouldn't have); runtime stays stdlib-only where the project requires it (`grep`/import-scan the runtime path — third-party confined to its own module/venv); presentation (CLI), blocking loop, and protocol/adapter live in their own modules.
 - **Quality checklist:** no bare `except:`/over-broad `except Exception: pass`; specific exception types, no swallowed errors, messages match contracts; resources closed via context managers; PEP8 naming (`snake_case` funcs/vars, `PascalCase` classes, `UPPER_SNAKE` constants); no unused imports / wildcard `from x import *` in production; no dead code / leftover `print`; no mutable defaults (`def f(x=[])`); type hints/docstrings consistent with the module convention; coroutines awaited, no sync blocking I/O in async hot paths.
-- **Test quality:** one behaviour per test; descriptive `test_<behaviour>` names; positive + bound + exception + mock-received assertions; tests in `tests/test_<feature>.py`, never CR/cycle-named.
+- **Test quality:** one behaviour per test; descriptive `test_<behaviour>` names; positive + bound + exception + mock-received assertions; tests in `tests/<pkg>/<tier>/test_<feature>.py` (`<pkg>` is the project's import package), under the directory of the tier each test earns, never CR/cycle-named.
 - **Config wiring example:** new config/env (e.g. a `SANDESH_PROJECT`-style variable) traced file/env → parse → constructor → behaviour.
 '''
 fix = '''
