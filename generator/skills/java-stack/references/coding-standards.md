@@ -57,20 +57,17 @@ versionService.delete(id)
 versionService.delete(id)
     .map(_ -> Response.noContent().build());
 
+// The failure still propagates in each case below: a REST resource never recovers it into a
+// response; the global @ServerExceptionMapper maps it (see quarkus-patterns.md).
+
 // ❌ BAD - Unused 'throwable' parameter
-.onFailure().recoverWithItem(throwable ->
-    Response.status(500).entity("Error").build()
-);
+.onFailure().invoke(throwable -> failureCounter.increment())
 
 // ✅ GOOD - Only if throwable is truly unused
-.onFailure().recoverWithItem(_ ->
-    Response.status(500).entity("Generic error").build()
-);
+.onFailure().invoke(_ -> failureCounter.increment())
 
 // ✅ BEST - Use the parameter if it provides value
-.onFailure().recoverWithItem(throwable ->
-    Response.status(500).entity(throwable.getMessage()).build()
-);
+.onFailure().invoke(throwable -> LOG.warnf(throwable, "Lookup failed for %s", id))
 ```
 
 **When to Apply:**

@@ -315,7 +315,7 @@ git commit -m "Your message"
 # Run only unit tests
 python3 ~/.crucible/clients/mvn-crucible.py module --agent <agent-id>
 
-# Run integration tests: failsafe *IT, at the integration-test phase (surefire runs first)
+# Run integration tests: failsafe *IT, at the integration-test phase (surefire's tests are deselected)
 python3 ~/.crucible/clients/mvn-crucible.py integration --agent <agent-id>
 ```
 

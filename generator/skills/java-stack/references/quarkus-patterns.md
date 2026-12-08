@@ -557,6 +557,13 @@ public class ExceptionMappers {
             .entity(Map.of("error", ex.getMessage()))
             .build();
     }
+
+    @ServerExceptionMapper
+    public Response handleIllegalState(IllegalStateException ex) {  // a state conflict
+        return Response.status(Response.Status.CONFLICT)
+            .entity(Map.of("error", ex.getMessage()))
+            .build();
+    }
 }
 ```
 
@@ -570,6 +577,7 @@ public class ExceptionMappers {
 - `MongoWriteException` (duplicate key code 11000, when the project uses MongoDB) → 409 CONFLICT
 - `WebApplicationException` → Use status from exception response
 - `IllegalArgumentException` → 400 BAD REQUEST
+- `IllegalStateException` → 409 CONFLICT
 - Generic `Exception` → 500 INTERNAL SERVER ERROR
 
 ### Validation Pattern

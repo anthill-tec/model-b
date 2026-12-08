@@ -538,7 +538,7 @@ Quarkus produces TWO JaCoCo outputs; only one is correct for Quarkus-managed cla
 # Unit tests only (a module's surefire suite)
 python3 ~/.crucible/clients/mvn-crucible.py module --agent <agent-id>
 
-# Integration tests: failsafe *IT, at Maven's integration-test phase (surefire runs first)
+# Integration tests: failsafe *IT, at Maven's integration-test phase (surefire's tests are deselected)
 python3 ~/.crucible/clients/mvn-crucible.py integration --agent <agent-id>
 
 # Clean build + all tests (the orchestrator's gate)
@@ -865,9 +865,9 @@ kill -9 $(lsof -t -i :<port>)
 ## Testing Guidelines Summary
 
 1. **ALWAYS follow TDD:** Write test first (RED) → Commit the failing tests (RED's test-only commit) → Implement (GREEN) → Commit
-2. **Unit tests:** Use PanacheMock for static query methods only
+2. **Unit tests:** where the project uses Panache, use PanacheMock for static query methods only
 3. **Integration tests:** Use TestContainers with `restrictToAnnotatedClass = true`
-4. **Reactive tests:** Use `@RunOnVertxContext` with `UniAsserter`
+4. **Reactive tests:** in a reactive project, use `@RunOnVertxContext` with `UniAsserter`
 5. **State machines:** Test intermediate transitions, not just final states
 6. **Test utilities:** Use config injection, never hardcode values
 7. **Problem isolation:** Run existing tests FIRST to narrow debugging scope
