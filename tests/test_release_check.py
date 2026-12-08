@@ -29,7 +29,11 @@ Class map:
   ``java`` or ``quarkus`` missing; with the stack, ready.
 - ``ReleaseCheckChangelogTest`` — ``CHANGELOG.md`` absent missing; no ``[Unreleased]`` a note.
 - ``ReleaseCheckOriginTest`` — the three URL forms with and without ``.git``; another host and no
-  remote make every GitHub item ``unknown`` and run no ``gh``.
+  remote make every GitHub item ``unknown`` and run no ``gh``. An SSH host alias (CR-MDB-104 §S3)
+  is resolved by ``ssh -G -- <host>``: GitHub is read when it resolves to ``github.com`` (any
+  case), and otherwise every GitHub item is ``unknown`` naming the host — resolved elsewhere, a
+  failing ``ssh``, no ``hostname`` line, no ``ssh``; a host starting with ``-`` never reaches
+  ``ssh``, nor does ``github.com`` itself.
 - ``ReleaseCheckGhTest`` — the argv (``api --method GET --paginate <path>``) and the three paths;
   no ``gh``, ``gh`` exit 1, a 403 on the secrets list and unparseable output each ``unknown``.
 - ``ReleaseCheckEnvironmentPolicyTest`` — each environment present or absent; the policy semantics
@@ -48,7 +52,9 @@ directory, with ``os.environ`` replaced by a sandbox environment whose ``PATH`` 
 ``bin`` directory holding a ``git`` and a ``python3`` that exec the real ones, and the ``gh`` stub
 (or no ``gh``) — so the stub always wins and a real ``gh`` is never reachable, on any machine.
 ``subprocess.Popen`` is wrapped to record every argv the verb starts. The stub ``gh`` logs its
-argv and answers from a fixture file keyed by the API path. Area names are the spec's three
+argv and answers from a fixture file keyed by the API path. A stub ``ssh`` (CR-MDB-104 §S5.1) is
+absent unless a test installs it with :meth:`_CheckCase.install_ssh`; it logs its argv and
+answers as ``ssh -G`` does. Area names are the spec's three
 headings: ``local``, ``github``, ``registry``.
 
 Stdlib only.
@@ -103,6 +109,25 @@ OTHER_HOST_ORIGINS = (
     "git@gitlab.com:acme/widget.git",
     "ssh://git@bitbucket.org/acme/widget.git",
 )
+#: CR-MDB-104 §S3 — an SSH host alias, and the SSH forms naming it: the scp-like form with and
+#: without a user, and ``ssh://`` with a user and port, and without either (a trailing ``/``).
+ALIAS = "github.com-work"
+ALIAS_ORIGINS = (
+    f"git@{ALIAS}:acme/widget.git",
+    f"{ALIAS}:acme/widget",
+    f"ssh://git@{ALIAS}:2222/acme/widget.git",
+    f"ssh://{ALIAS}/acme/widget/",
+)
+#: CR-MDB-104 §S3.1 — a host starting with ``-`` is not parsed, so it never reaches ``ssh``.
+DASH_HOST_ORIGINS = (
+    "-oProxyCommand=x:acme/widget",
+    "git@-oProxyCommand:acme/widget.git",
+    "ssh://-oProxyCommand/acme/widget.git",
+)
+#: What ``ssh`` prints on stderr with its stdin closed (CR-MDB-104, measured at gap analysis).
+PSEUDO_TERMINAL = "Pseudo-terminal will not be allocated because stdin is not a terminal.\r\n"
+#: ``ssh_stub_source``'s two failure shapes.
+SSH_FAILS, SSH_NO_HOSTNAME = "fails", "no-hostname"
 
 VERSION = "1.2.3"
 #: A version-tag pattern a tag policy carries (§S5: shown in the detail, not evaluated).
@@ -226,6 +251,39 @@ def gh_stub_source(log: Path, fixture: Path) -> str:
         "",
     ))
 
+def ssh_stub_source(log: Path, answer_with: str) -> str:
+    """An ``ssh`` that appends its argv (JSON) to ``log`` and answers as ``ssh -G <host>`` does,
+    on stdout: a ``host`` line naming its last argument, ``user git``, ``hostname <answer_with>``
+    and ``port 22``, with the pseudo-terminal note on stderr, exit 0. :data:`SSH_NO_HOSTNAME`
+    leaves the ``hostname`` line off stdout and puts ``hostname github.com`` on stderr instead,
+    so only a stdout reader is right. :data:`SSH_FAILS` exits 255 with a configuration error on
+    stderr, after a ``hostname github.com`` line on stdout, so only a reader of the exit status is
+    right."""
+    if answer_with == SSH_FAILS:
+        stdout, stderr, status = (
+            "hostname github.com\n",
+            "/home/u/.ssh/config: line 3: Bad configuration option: matchy\n"
+            "/home/u/.ssh/config: terminating, 1 bad configuration options\n", 255)
+    elif answer_with == SSH_NO_HOSTNAME:
+        stdout, stderr, status = ("user git\nport 22\n",
+                                  PSEUDO_TERMINAL + "hostname github.com\n", 0)
+    else:
+        stdout, stderr, status = (f"user git\nhostname {answer_with}\nport 22\n",
+                                  PSEUDO_TERMINAL, 0)
+    return "\n".join((
+        f"#!{sys.executable}",
+        "import json",
+        "import sys",
+        f"with open({str(log)!r}, 'a', encoding='utf-8') as handle:",
+        "    handle.write(json.dumps(sys.argv[1:]) + '\\n')",
+        f"if {status} == 0:",
+        "    sys.stdout.write('host ' + sys.argv[-1] + '\\n')",
+        f"sys.stdout.write({stdout!r})",
+        f"sys.stderr.write({stderr!r})",
+        f"sys.exit({status})",
+        "",
+    ))
+
 def exec_wrapper(real: str) -> str:
     return f"#!/bin/sh\nexec {shlex.quote(real)} \"$@\"\n"
 
@@ -245,6 +303,8 @@ class Run(NamedTuple):
     calls: list
     #: Every argv the ``gh`` stub received (without ``gh``).
     gh: list
+    #: Every argv the ``ssh`` stub received (without ``ssh``); empty when it is absent.
+    ssh: list
 
 # ------------------------------------------------------------------ the sandbox ----
 
@@ -273,6 +333,7 @@ class _CheckCase(unittest.TestCase):
         write_executable(self.bin, "python3", exec_wrapper(sys.executable))
         self.gh_log = self.stub / "gh.log"
         self.gh_fixture = self.stub / "gh.json"
+        self.ssh_log = self.stub / "ssh.log"
         self.set_github(github_answers())
         self.project = self.root / "proj"
         self.serial = 0
@@ -290,6 +351,18 @@ class _CheckCase(unittest.TestCase):
 
     def set_github(self, answers: dict) -> None:
         self.gh_fixture.write_text(json.dumps(answers), encoding="utf-8")
+
+    def install_ssh(self, answer_with: str) -> None:
+        """Put the stub ``ssh`` in the sandbox ``bin``, answering ``hostname <answer_with>``, or
+        :data:`SSH_FAILS` / :data:`SSH_NO_HOSTNAME` (CR-MDB-104 §S5.1). Absent by default."""
+        write_executable(self.bin, "ssh", ssh_stub_source(self.ssh_log, answer_with))
+
+    def set_origin_raw(self, url: str) -> None:
+        """Record ``url`` as the project's origin by writing ``.git/config`` directly, for a URL
+        ``git remote add`` would read as an option."""
+        config = self.project / ".git" / "config"
+        with config.open("a", encoding="utf-8") as handle:
+            handle.write(f'[remote "origin"]\n\turl = {url}\n')
 
     def git(self, *args: str, cwd: Path) -> None:
         subprocess.run([str(self.bin / "git"), *args], cwd=str(cwd), env=self.env(),
@@ -371,6 +444,7 @@ class _CheckCase(unittest.TestCase):
         else:
             stub.unlink(missing_ok=True)
         self.gh_log.unlink(missing_ok=True)
+        self.ssh_log.unlink(missing_ok=True)
         calls: list = []
         real_popen = subprocess.Popen
 
@@ -394,7 +468,10 @@ class _CheckCase(unittest.TestCase):
         gh_calls = ([json.loads(line) for line in
                      self.gh_log.read_text(encoding="utf-8").splitlines()]
                     if self.gh_log.is_file() else [])
-        return Run(rc, decode_axi(out.getvalue()), err.getvalue(), calls, gh_calls)
+        ssh_calls = ([json.loads(line) for line in
+                      self.ssh_log.read_text(encoding="utf-8").splitlines()]
+                     if self.ssh_log.is_file() else [])
+        return Run(rc, decode_axi(out.getvalue()), err.getvalue(), calls, gh_calls, ssh_calls)
 
     # -------------------------------------------------------------- readers ----
 
@@ -846,6 +923,95 @@ class ReleaseCheckOriginTest(_CheckCase):
         self.make_project(origin=None)
         self.assert_every_github_item_unknown(self.check())
 
+    # ---------------------------------------------- CR-MDB-104 §S3: an SSH host alias ----
+
+    def assert_github_read(self, run: Run) -> None:
+        """GitHub read for ``acme/widget``, exactly as for a plain GitHub origin (§S3.4)."""
+        self.assert_ready(run)
+        paths = [argv[-1] for argv in run.gh]
+        self.assertIn(f"{REPOS}/environments", paths, f"§S3: got {run.gh!r}")
+        self.assertIn(f"{REPOS}/actions/secrets", paths, f"§S3: got {run.gh!r}")
+        self.assertEqual([p for p in paths if not p.startswith(REPOS + "/")], [],
+                         "§S3: every path names (acme, widget), without `.git` or the port")
+        self.assertEqual([i for i in self.area(run, "github") if i["state"] != "ready"], [],
+                         "§S3: a resolved alias with gh answering leaves every GitHub item ready")
+
+    def assert_unknown_naming(self, run: Run, *needles: str) -> None:
+        """Every GitHub item ``unknown``, gh never run, each detail naming every needle (§S3.3)."""
+        self.assert_every_github_item_unknown(run)
+        for item in self.area(run, "github"):
+            for needle in needles:
+                self.assertIn(needle, item["detail"],
+                              f"§S3.3: the reason names {needle!r}; got {item!r}")
+
+    def test_an_alias_resolving_to_github_com_reads_github_for_the_repository(self):
+        cases = ([(origin, "github.com") for origin in ALIAS_ORIGINS]
+                 + [(ALIAS_ORIGINS[0], "GitHub.com"), (ALIAS_ORIGINS[1], "GITHUB.COM")])
+        for origin, hostname in cases:
+            with self.subTest(origin=origin, hostname=hostname):
+                self.install_ssh(hostname)
+                self.make_project(origin=origin)
+                run = self.check()
+                self.assertEqual(run.ssh, [["-G", "--", ALIAS]],
+                                 "§S3.2: `ssh -G -- <host>`, once")
+                self.assert_github_read(run)
+
+    def test_an_alias_resolving_elsewhere_names_the_host_and_what_it_resolved_to(self):
+        self.install_ssh("gitlab.com")
+        self.make_project(origin=ALIAS_ORIGINS[0])
+        run = self.check()
+        self.assertEqual(run.ssh, [["-G", "--", ALIAS]], "§S3.2: `ssh -G -- <host>`, once")
+        self.assert_unknown_naming(run, ALIAS, "gitlab.com")
+
+    def test_a_well_known_ssh_host_still_goes_through_ssh_g(self):
+        self.install_ssh("gitlab.com")
+        self.make_project(origin="git@gitlab.com:acme/widget.git")
+        run = self.check()
+        self.assertEqual(run.ssh, [["-G", "--", "gitlab.com"]],
+                         "§S3.2: no host list; every SSH host but github.com goes through ssh -G")
+        self.assert_unknown_naming(run, "gitlab.com")
+
+    def test_an_ssh_that_fails_or_prints_no_hostname_names_the_host(self):
+        for answer_with in (SSH_FAILS, SSH_NO_HOSTNAME):
+            with self.subTest(ssh=answer_with):
+                self.install_ssh(answer_with)
+                self.make_project(origin=ALIAS_ORIGINS[0])
+                run = self.check()
+                self.assertEqual(run.ssh, [["-G", "--", ALIAS]],
+                                 "§S3.2: `ssh -G -- <host>`, once")
+                self.assert_unknown_naming(run, ALIAS)
+
+    def test_no_ssh_on_path_names_the_host_and_that_ssh_is_absent(self):
+        self.make_project(origin=ALIAS_ORIGINS[0])
+        self.assertFalse((self.bin / "ssh").exists(), "sandbox: ssh is absent by default")
+        self.assert_unknown_naming(self.check(), ALIAS, "ssh is not on PATH")
+
+    def test_a_host_starting_with_a_dash_never_reaches_ssh(self):
+        for origin in DASH_HOST_ORIGINS:
+            with self.subTest(origin=origin):
+                # Were it run, this ssh would resolve the host to github.com and GitHub be read.
+                self.install_ssh("github.com")
+                self.make_project(origin=None)
+                self.set_origin_raw(origin)
+                run = self.check()
+                self.assertEqual(run.ssh, [], "§S3.1: a host starting with `-` is not parsed")
+                self.assertEqual([c for c in run.calls if Path(c[0]).name == "ssh"], [],
+                                 "§S3.1: ssh is never started")
+                self.assert_every_github_item_unknown(run)
+
+    def test_github_com_itself_and_an_https_origin_never_run_ssh(self):
+        for origin in (*GITHUB_ORIGINS, "https://gitlab.com/acme/widget.git"):
+            with self.subTest(origin=origin):
+                # Were it run and honoured, this ssh would take GitHub away.
+                self.install_ssh("gitlab.com")
+                self.make_project(origin=origin)
+                run = self.check()
+                self.assertEqual(run.ssh, [], "§S3.1-2: github.com and https never reach ssh")
+                if "github.com" in origin:
+                    self.assert_github_read(run)
+                else:
+                    self.assert_every_github_item_unknown(run)
+
 class ReleaseCheckGhTest(_CheckCase):
     """§S5 — ``gh api --method GET --paginate <path>``; each failure ``unknown`` with its error."""
 
@@ -1155,34 +1321,47 @@ class ReleaseCheckReadOnlyTest(_CheckCase):
                 self.assertEqual(self.tree_state(), before, "§S5: it never writes")
 
     def test_only_git_remote_gh_api_get_and_the_stamp_script_read_are_run(self):
-        self.make_project(FULL_STACKS, FULL_TARGETS)
-        run = self.check()
-        self.assert_ready(run)
-        script = (self.project / workflows.STAMP_SCRIPT).resolve()
-        git, gh, python, other = [], [], [], []
-        for argv in run.calls:
-            program = Path(argv[0]).name
-            if program == "git":
-                git.append(argv)
-            elif program == "gh":
-                gh.append(argv)
-            elif (program.startswith("python") and len(argv) > 2
-                  and (self.project / argv[1]).resolve() == script and argv[2] == "read"):
-                python.append(argv)
-            else:
-                other.append(argv)
-        self.assertEqual(other, [], "§S5: no other subprocess")
-        self.assertEqual([a[1:] for a in git], [["remote", "get-url", "origin"]],
-                         "§S5: `git remote get-url origin`, once")
-        self.assertTrue(gh, "§S5: gh is run")
-        for argv in gh:
-            self.assertEqual(argv[1:4], ["api", "--method", "GET"], f"§S5: GET only; {argv!r}")
-        self.assertEqual(len(gh), len(run.gh), "every gh run reached the stub")
-        self.assertTrue(python, "§S5: the stamp script reads the versions")
-        read = {workflows.parse_target(t) for argv in python for t in argv[3:]}
-        self.assertEqual(read, {("pypi", "."), ("npm", "pkg"), ("crates", "."),
-                                ("maven-central", ".")},
-                         "§S5: every versioned target, from its dir")
+        # CR-MDB-104 §S5.1: an origin on an SSH host alias admits `ssh -G -- <host>`, once; a
+        # plain GitHub origin runs no ssh.
+        for origin, ssh_expected in ((GITHUB_ORIGINS[1], []),
+                                     (ALIAS_ORIGINS[0], [["-G", "--", ALIAS]])):
+            with self.subTest(origin=origin):
+                self.install_ssh("github.com")
+                self.make_project(FULL_STACKS, FULL_TARGETS, origin=origin)
+                run = self.check()
+                self.assert_ready(run)
+                script = (self.project / workflows.STAMP_SCRIPT).resolve()
+                git, gh, ssh, python, other = [], [], [], [], []
+                for argv in run.calls:
+                    program = Path(argv[0]).name
+                    if program == "git":
+                        git.append(argv)
+                    elif program == "gh":
+                        gh.append(argv)
+                    elif program == "ssh":
+                        ssh.append(argv)
+                    elif (program.startswith("python") and len(argv) > 2
+                          and (self.project / argv[1]).resolve() == script
+                          and argv[2] == "read"):
+                        python.append(argv)
+                    else:
+                        other.append(argv)
+                self.assertEqual(other, [], "§S5: no other subprocess")
+                self.assertEqual([a[1:] for a in git], [["remote", "get-url", "origin"]],
+                                 "§S5: `git remote get-url origin`, once")
+                self.assertEqual([a[1:] for a in ssh], ssh_expected,
+                                 "CR-MDB-104 §S3.2: `ssh -G -- <host>` once for an alias only")
+                self.assertEqual(len(ssh), len(run.ssh), "every ssh run reached the stub")
+                self.assertTrue(gh, "§S5: gh is run")
+                for argv in gh:
+                    self.assertEqual(argv[1:4], ["api", "--method", "GET"],
+                                     f"§S5: GET only; {argv!r}")
+                self.assertEqual(len(gh), len(run.gh), "every gh run reached the stub")
+                self.assertTrue(python, "§S5: the stamp script reads the versions")
+                read = {workflows.parse_target(t) for argv in python for t in argv[3:]}
+                self.assertEqual(read, {("pypi", "."), ("npm", "pkg"), ("crates", "."),
+                                        ("maven-central", ".")},
+                                 "§S5: every versioned target, from its dir")
 
 # ------------------------------------------------------------------ the real entry ----
 
