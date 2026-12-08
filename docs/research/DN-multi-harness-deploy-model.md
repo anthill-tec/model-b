@@ -1226,6 +1226,20 @@ Implemented by CR-MDB-079.
   `#define <MACRO> "X.Y.Z"` line of `<file>`: versioned and checked against the tag like every versioned
   target, publishing nothing and never stamped.
 
+**AMENDED 2026-12-09 (user rulings, CR-MDB-087's gap analysis and spec pre-review):**
+- **A stack skill's references may teach the technologies commonly used on its stack**, each stated as what
+  to do when the project uses it (reactive Mutiny, MongoDB or Hibernate with Panache, Redis and RediSearch, a
+  schema registry, Kafka, SSE on the Java stacks). The references are read on demand; what they teach is never a
+  requirement on a project that does not use the technology.
+- **A stack file carries build, test and packaging, and the stack's own framework, but no third-party
+  technology.** It is rendered into every agent of every project on the stack, so it holds only what binds them
+  all: for `quarkus.toml`, Quarkus itself (CDI, configuration, REST, Panache, Mutiny, never blocking an event-loop
+  thread); MongoDB, `@BsonProperty`, Redis and Kafka leave it for the references. This is the bun rule: React and
+  a DOM environment stay out of `bun.toml`, and a bun stack skill could teach them conditionally.
+- **One project's architecture leaves both**, as amended 2026-11-18: its classes, services, data model,
+  endpoints, conventions and helpers go nowhere, and the generality guard reads every stack file, stack skill,
+  template and rendered definition.
+
 ### D26 — Each role runs the tests its phase needs; only the gate measures coverage
 
 **User rulings 2026-10-28**, on wide test runs by phase agents in every project that adopts the
