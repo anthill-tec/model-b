@@ -1,0 +1,700 @@
+#!/usr/bin/env python3
+"""pre-tool-use protocol script — HARD-BLOCKS the raw git forms git flow owns, and names
+the git flow command to use instead (CR-MDB-100 §S1).
+
+Contract: the neutral payload (CR-MDB-030 §S3: `tool_name` `bash` /
+`tool_input.command` / `cwd`); exit 0 allows, exit 2 blocks with
+`{"decision":"block","reason":...}` on stdout. Self-contained and stdlib only
+(CR-MDB-015): the command-position reader is inlined from the runner hooks, no sibling
+module is imported.
+
+The forbidden forms (§S1.6), each blocked with the git flow command to use:
+
+1. Making a flow branch: `git checkout -b|-B|--orphan <flow>`, `git switch
+   -c|-C|--create|--force-create|--orphan <flow>`, `git branch`'s creating form on a flow
+   name, `git branch -m|-M|-c|-C|--move|--copy [<old>] <flow>`, and `git worktree add …
+   -b|-B <flow>`. Use `git flow <kind> start`. Checking out an existing or remote-tracking
+   flow branch is allowed.
+2. Merging on develop or a production branch: `git merge …` where the merge runs on one.
+   `--abort`, `--continue` and `--quit` are allowed. Use `git flow <kind> finish`, merge
+   develop into a feature branch while on it, or `git pull --ff-only`.
+3. Rewriting develop or a production branch (ruling R5): `git checkout -B`, `git switch
+   -C|--force-create`, `git branch -f|--force`, and `git branch -m|-M|-c|-C|--move|--copy`
+   onto that name. It moves only through `git flow … finish` and `git pull --ff-only`.
+4. Tagging by hand: `git tag`'s creating form, or `-d|--delete`. Tags are made by `git flow
+   release finish` or `git flow hotfix finish`.
+5. Deleting a flow branch: `git branch -d|-D|--delete <flow>…`. Use `git flow <kind> delete`.
+
+An option's value is the next word, attached to a short option (`-bfeature/x`) or after
+`=` on a long one (`--create=feature/x`). `git branch` and `git tag` in list mode (`-l`,
+`--list`, `-a`, `-r`, `-n[<num>]`, `--contains`, `--no-contains`, `--merged`,
+`--no-merged`, `--points-at`), their verify and upstream forms, and an option's value are
+never a name made (§S1.5). Every other git command, and a branch with no flow prefix that is
+not develop or a production branch, is allowed (§S1.7).
+
+Command positions (§S1.2) are read exactly as the runner hooks read them: the separators,
+heredoc bodies, quotes, backquotes and `$(…)`, `$((…))`, the wrappers (`VAR=value`, `env`,
+`timeout`, `nice`, `time`, `command`) and the reserved words. A `git` invocation is the word
+`git`, or a path ending `/git`, at a position; before its subcommand it may carry `-C <dir>`
+(cumulative), `-c <name>=<value>`, `--git-dir`, `--work-tree`, `--no-pager`, `-p` and
+`--paginate`. The subcommand is matched exactly: `merge-base` is not `merge`.
+
+Where each command runs (§S1.3): a directory, starting at the payload's `cwd` and moved left
+to right by a literal `cd` (a `cd` with no literal argument resets it), with `git -C` and
+`env -C|--chdir` setting one invocation's directory; and, per work tree (keyed by
+`git rev-parse --show-toplevel`), a branch, starting at `git symbolic-ref --short HEAD`,
+moved by a creating checkout or switch and by a checkout or switch of a literal local or
+remote-tracking branch. `-`, `@{-N}`, `--detach` and any other argument leave it unknown,
+read as the work tree's current branch; a path checkout moves nothing.
+
+git flow's names (§S1.4) are read from `git config`: the production branch
+(`gitflow.branch.master`, else `master` and `main`), develop (`gitflow.branch.develop`) and
+each flow prefix set and non-empty. Not initialised (no `gitflow.branch.develop`, ruling R2),
+the defaults are judged and the reason says to run `git flow init` first; with no `git-flow`
+on `PATH` it says to install it (§S1.8).
+
+Queries are lazy (§S1.1): no git query runs unless the command holds a forbidden-shaped
+invocation, and each is cached per work tree for the run, with a 5-second timeout. A
+non-`bash` tool, an empty or missing `cwd`, an unreadable payload, a command that does not
+tokenise, no `git` on `PATH`, a directory outside any work tree and a git query failing or
+timing out all allow: this is a deterrent, and an exception from a `closed` hook would block
+every shell call.
+
+The escape hatch (§S1.9) is `ALLOW_RAW_GIT_FLOW=1` (or `=true`) in the command text, used
+only with the user's approval; the hook's own environment is never read for it.
+
+Known limits (§S1.10), allowed: shell indirection (`sh -c`, `bash -c`, `eval`, a heredoc fed
+to a shell, `xargs git …`, `exec`, `nohup`, `sudo git …`, a script file); git aliases; a
+`GIT_DIR` set in the environment; plumbing (`git update-ref`, `git fetch . <a>:<b>`,
+`git push . <a>:<b>`, `git stash branch`); a merge through `git pull <remote> <flow branch>`
+on develop; a `cd` inside a subshell, applied as if outside; SoL-Pi's `then_run`, until
+CR-MDB-098.
+"""
+
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+
+#: Each git query's timeout, in seconds (§S1.1).
+QUERY_TIMEOUT = 5
+#: git flow's kinds, in order, and their default prefixes (§S1.4).
+FLOW_KINDS = ("feature", "bugfix", "release", "hotfix", "support")
+DEFAULT_DEVELOP = "develop"
+DEFAULT_PRODUCTION = ("master", "main")
+
+#: A command separator outside quotes; a `&` in a redirection (`2>&1`, `&>file`) and the `|`
+#: of `>|` separate nothing.
+_SEPARATOR = re.compile(r"&&|\|\||\|&|;|(?<![<>])\|(?!\|)|(?<![<>])&(?![&>])|\(")
+#: A heredoc operator; its body, from the next line to the line `WORD`, is never a position.
+_HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]*)'|\"([^\"\n]*)\"|\\?([A-Za-z0-9_][\w.-]*))")
+#: `env`'s options: `-u NAME` / `-C DIR` and their long forms take an argument.
+_ENV_OPTION = (r"(?:-[uC]\s*\S+|--(?:unset|chdir)(?:=\S+|\s+\S+)"
+               r"|-{1,2}[A-Za-z0-9][\w-]*(?:=\S+)?|--?(?=\s|$))")
+#: `timeout`'s options: `-k` / `-s` and their long forms take an argument.
+_TIMEOUT_OPTION = (r"(?:-[ks]\s*\S+|--(?:kill-after|signal)(?:=\S+|\s+\S+)"
+                   r"|-{1,2}[A-Za-z][\w-]*(?:=\S+)?)")
+#: A wrapper before a command: `VAR=value`, `env [options]`, `timeout [options] <n>`,
+#: `nice [-n N]`, `time [-p]`, `command [-p]` and the reserved words `!`, `{`, `if`,
+#: `then`, `else`, `elif`, `while`, `until`, `do` (CR-MDB-066 §S1).
+_WRAPPER = re.compile(
+    r"(?:[A-Za-z_][A-Za-z0-9_]*=(?:\"[^\"]*\"|'[^']*'|\S*)|env(?:\s+" + _ENV_OPTION + r")*"
+    r"|timeout(?:\s+" + _TIMEOUT_OPTION + r")*\s+\S+"
+    r"|nice(?:\s+(?:-n\s*\S+|--adjustment(?:=\S+|\s+\S+)|-\d+))?|time(?:\s+-p)?"
+    r"|command(?:\s+-p)?|[!{]|if|then|else|elif|while|until|do)(?:\s+|$)")
+#: The escape hatch, read from the command text only (§S1.9).
+_ESCAPE_HATCH = re.compile(r"ALLOW_RAW_GIT_FLOW=(1|true)")
+#: A `cd` argument that is not literal: a parameter, a substitution or a glob (§S1.3).
+_NOT_LITERAL = re.compile(r"[$`*?\[]")
+
+#: The §S1.8 texts.
+NOT_INITIALISED = (
+    "git flow is not initialised here: run `git flow init` first (`git flow init -d` takes its "
+    "defaults when they match the repository's branches)"
+)
+NOT_INSTALLED = "git-flow is not installed: install it, then run the git flow command"
+ESCAPE_HATCH_TEXT = (
+    "Escape hatch, used only with the user's approval (repairing a broken state, such as a "
+    "branch left behind by a failed finish, may need it): prefix the command with "
+    "ALLOW_RAW_GIT_FLOW=1, e.g. ALLOW_RAW_GIT_FLOW=1 git branch -D feature/x"
+)
+
+#: `checkout` and `switch`'s options that make a branch, each with whether it may rewrite an
+#: existing one (§S1.6.1, §S1.6.3).
+_CHECKOUT_MAKING = {"-b": False, "-B": True, "--orphan": False}
+_SWITCH_MAKING = {"-c": False, "-C": True, "--create": False, "--force-create": True,
+                  "--orphan": False}
+_CHECKOUT_LONG_VALUES = frozenset({"--orphan", "--conflict", "--pathspec-from-file"})
+_SWITCH_LONG_VALUES = _CHECKOUT_LONG_VALUES | {"--create", "--force-create"}
+#: `git branch` and `git tag`'s options that take a value (§S1.5).
+_REF_FILTERS = frozenset({"--contains", "--no-contains", "--merged", "--no-merged",
+                          "--points-at"})
+_BRANCH_LONG_VALUES = _REF_FILTERS | {"--set-upstream-to"}
+_BRANCH_LIST = _REF_FILTERS | {"-l", "--list", "-a", "--all", "-r", "--remotes"}
+_BRANCH_NOTHING = frozenset({"--show-current", "--unset-upstream", "--edit-description", "-u",
+                             "--set-upstream-to"})
+_BRANCH_DELETE = frozenset({"-d", "-D", "--delete"})
+_BRANCH_RENAME = frozenset({"-m", "-M", "-c", "-C", "--move", "--copy"})
+_TAG_LONG_VALUES = _REF_FILTERS | {"--message", "--file", "--local-user"}
+_TAG_LIST = _REF_FILTERS | {"-l", "--list", "-n"}
+_MERGE_LONG_VALUES = frozenset({"--message", "--file", "--strategy", "--strategy-option",
+                                "--into-name"})
+_MERGE_RESUME = frozenset({"--abort", "--continue", "--quit"})
+
+
+class _QueryFailed(Exception):
+    """A git query failed or timed out: the hook allows (§S1.1)."""
+
+
+def _skip_heredoc_bodies(text: str, index: int, pending: list) -> int:
+    """The offset just past the heredoc bodies `pending` opens, read in order from the line
+    at `index`; each ends at the line holding its word (leading tabs stripped for `<<-`)."""
+    for word, strip_tabs in pending:
+        while index < len(text):
+            newline = text.find("\n", index)
+            end = len(text) if newline < 0 else newline
+            line = text[index:end]
+            index = end + 1
+            if (line.lstrip("\t") if strip_tabs else line) == word:
+                break
+    return min(index, len(text))
+
+
+def _segments(text: str):
+    """Each command segment of `text` as `(start, end)`, or `None` when a quote is never
+    closed (the command does not tokenise). A segment starts at a command position — the
+    text's start, a line start, or after a separator — and runs to the next one. Quotes, a
+    `#` comment and a backslash escape hide what they hold; a heredoc body is skipped whole,
+    and a here-string (`<<<`) opens none."""
+    segments, start, quote, pending = [], 0, None, []
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if quote:
+            if char == "\\" and quote == '"':
+                index += 2
+                continue
+            quote = None if char == quote else quote
+            index += 1
+            continue
+        if char == "\\":
+            index += 2
+            continue
+        if char in "'\"":
+            quote = char
+            index += 1
+            continue
+        if char == "`":
+            close = index + 1
+            while close < len(text) and text[close] != "`":
+                close += 2 if text[close] == "\\" else 1
+            if close >= len(text):
+                quote = char  # an unclosed backquote reads as an unclosed quote
+                break
+            inner = _segments(text[index + 1:close])
+            if inner is None:
+                return None
+            segments.extend((index + 1 + begin, index + 1 + end) for begin, end in inner)
+            index = close + 1
+            continue
+        if char == "#" and (index == 0 or text[index - 1] in " \t\n;&|("):
+            newline = text.find("\n", index)
+            index = len(text) if newline < 0 else newline
+            continue
+        if char == "\n":
+            segments.append((start, index))
+            index = _skip_heredoc_bodies(text, index + 1, pending)
+            start, pending = index, []
+            continue
+        if text.startswith("$((", index) or text.startswith("((", index):
+            index, depth = text.index("((", index) + 2, 2
+            while index < len(text) and depth:
+                depth += {"(": 1, ")": -1}.get(text[index], 0)
+                index += 1
+            continue
+        if text.startswith("<<<", index):
+            index += 3  # a here-string, not a heredoc: it opens no body
+            continue
+        heredoc = _HEREDOC.match(text, index)
+        if heredoc:
+            word = next(g for g in heredoc.groups()[1:] if g is not None)
+            pending.append((word, bool(heredoc.group(1))))
+            index = heredoc.end()
+            continue
+        separator = _SEPARATOR.match(text, index)
+        if separator:
+            segments.append((start, index))
+            index = start = separator.end()
+            continue
+        index += 1
+    if quote:
+        return None
+    segments.append((start, len(text)))
+    return sorted(segments)
+
+
+def _shell_words(segment: str) -> list:
+    """`segment`'s words as the shell passes them to the command: quotes removed, a `#`
+    comment dropped, a redirection (`>file`, `2>&1`, `>|`, `&>`) and its target no part of
+    them, and a `)` closing a subshell ending them. An unclosed quote reads plain words."""
+    lex = shlex.shlex(segment, posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
+    words, skip_target = [], False
+    try:
+        for word in lex:
+            if word.startswith(")"):
+                break
+            if skip_target:
+                skip_target = False
+                continue
+            if word and set(word) <= set("<>&|"):
+                skip_target = True
+                if words and words[-1].isdigit():
+                    words.pop()  # the file descriptor of `2>` is the redirection's
+                continue
+            words.append(word)
+    except ValueError:
+        return segment.split()
+    return words
+
+
+def _env_chdir(wrapper: str):
+    """The directory an `env -C|--chdir <dir>` wrapper sets, or `None`."""
+    words = _shell_words(wrapper)
+    if not words or words[0] != "env":
+        return None
+    chdir, index = None, 1
+    while index < len(words):
+        word = words[index]
+        if word in ("-C", "--chdir", "-u", "--unset"):
+            if word in ("-C", "--chdir") and index + 1 < len(words):
+                chdir = words[index + 1]
+            index += 2
+            continue
+        if word.startswith("--chdir="):
+            chdir = word[len("--chdir="):]
+        elif word.startswith("-C"):
+            chdir = word[2:]
+        index += 1
+    return chdir
+
+
+def _commands(text: str):
+    """Each command at a command position in `text` as `(chdirs, words)`: the `env -C`
+    directories its wrappers set, and the words after the wrappers. `None` when the command
+    does not tokenise."""
+    segments = _segments(text)
+    if segments is None:
+        return None
+    commands = []
+    for begin, end in segments:
+        segment, chdirs = text[begin:end].lstrip(), []
+        while True:
+            wrapper = _WRAPPER.match(segment)
+            if not wrapper or not wrapper.group(0):
+                break
+            chdir = _env_chdir(wrapper.group(0))
+            if chdir:
+                chdirs.append(chdir)
+            segment = segment[wrapper.end():]
+        commands.append((chdirs, _shell_words(segment)))
+    return commands
+
+
+def _options(args: list, short_values: str = "", long_values=frozenset(),
+             short_optional: str = ""):
+    """`args` read as `(options, positionals, dashdash)`: each option a `(name, value)`; a
+    short option in `short_values` takes the rest of its word or the next word, one in
+    `short_optional` the rest of its word only; a long option takes `=value`, or the next word
+    when in `long_values`. Everything after `--` is a positional."""
+    options, positionals, index = [], [], 0
+    while index < len(args):
+        word = args[index]
+        index += 1
+        if word == "--":
+            return options, positionals + args[index:], True
+        if word.startswith("--"):
+            name, eq, value = word.partition("=")
+            if eq:
+                options.append((name, value))
+            elif name in long_values and index < len(args):
+                options.append((name, args[index]))
+                index += 1
+            else:
+                options.append((name, None))
+            continue
+        if word.startswith("-") and len(word) > 1:
+            for at, char in enumerate(word[1:], start=2):
+                if char in short_values:
+                    value = word[at:]
+                    if not value and index < len(args):
+                        value = args[index]
+                        index += 1
+                    options.append(("-" + char, value or None))
+                    break
+                if char in short_optional:
+                    options.append(("-" + char, word[at:] or None))
+                    break
+                options.append(("-" + char, None))
+            continue
+        positionals.append(word)
+    return options, positionals, False
+
+
+def _checkout_action(args: list, making: dict, long_values) -> tuple | None:
+    """A `checkout` or `switch`: a making form, a branch moved to, unknown, or nothing."""
+    options, positionals, dashdash = _options(args, "bBcCU", long_values)
+    for name, value in options:
+        if name in making and value:
+            return ("make", value, making[name], True)
+    if dashdash or len(positionals) > 1:
+        return None  # a path checkout moves nothing
+    names = {name for name, _ in options}
+    if names & {"--detach", "-d", "--track", "-t"}:
+        return ("checkout", None)
+    if not positionals:
+        return None
+    target = positionals[0]
+    if target == "-" or target.startswith("@{-"):
+        return ("checkout", None)
+    return ("checkout", target)
+
+
+def _branch_action(args: list) -> tuple | None:
+    """A `git branch` (§S1.5): list, nothing, delete, rename or the creating form."""
+    options, positionals, _ = _options(args, "u", _BRANCH_LONG_VALUES)
+    names = {name for name, _ in options}
+    if names & _BRANCH_LIST or names & _BRANCH_NOTHING:
+        return None
+    if names & _BRANCH_DELETE:
+        return ("delete", positionals) if positionals else None
+    if names & _BRANCH_RENAME:
+        return ("make", positionals[-1], True, False) if positionals else None
+    if positionals:
+        return ("make", positionals[0], bool(names & {"-f", "--force"}), False)
+    return None
+
+
+def _tag_action(args: list) -> tuple | None:
+    """A `git tag` (§S1.5): list or verify, or the creating or deleting form."""
+    options, positionals, _ = _options(args, "mFu", _TAG_LONG_VALUES, short_optional="n")
+    names = {name for name, _ in options}
+    if names & _TAG_LIST or names & {"-v", "--verify"}:
+        return None
+    if names & {"-d", "--delete"} or positionals:
+        return ("tag",)
+    return None
+
+
+def _merge_action(args: list) -> tuple | None:
+    """A `git merge`, unless it resumes or abandons one (§S1.6.2)."""
+    options, positionals, _ = _options(args, "mFsX", _MERGE_LONG_VALUES, short_optional="S")
+    if {name for name, _ in options} & _MERGE_RESUME:
+        return None
+    return ("merge", positionals)
+
+
+def _git_action(sub: str, args: list) -> tuple | None:
+    """What a git subcommand does, judged before any name is known."""
+    if sub == "merge":
+        return _merge_action(args)
+    if sub == "checkout":
+        return _checkout_action(args, _CHECKOUT_MAKING, _CHECKOUT_LONG_VALUES)
+    if sub == "switch":
+        return _checkout_action(args, _SWITCH_MAKING, _SWITCH_LONG_VALUES)
+    if sub == "branch":
+        return _branch_action(args)
+    if sub == "tag":
+        return _tag_action(args)
+    if sub == "worktree" and args and args[0] == "add":
+        options, _, _ = _options(args[1:], "bB", frozenset({"--reason"}))
+        for name, value in options:
+            if name in ("-b", "-B") and value:
+                return ("make", value, False, False)
+    return None
+
+
+def _git_invocation(words: list) -> dict | None:
+    """A `git` invocation's global options, subcommand and action, or `None`."""
+    if not words or not (words[0] == "git" or words[0].endswith("/git")):
+        return None
+    chdirs, git_dir, work_tree, index = [], None, None, 1
+    while index < len(words):
+        word = words[index]
+        if word in ("-C", "-c", "--git-dir", "--work-tree"):
+            value = words[index + 1] if index + 1 < len(words) else ""
+            if word == "-C":
+                chdirs.append(value)
+            elif word == "--git-dir":
+                git_dir = value
+            elif word == "--work-tree":
+                work_tree = value
+            index += 2
+            continue
+        if word.startswith("--git-dir="):
+            git_dir = word[len("--git-dir="):]
+        elif word.startswith("--work-tree="):
+            work_tree = word[len("--work-tree="):]
+        elif not word.startswith("-"):
+            break
+        index += 1
+    if index >= len(words):
+        return None
+    return {"chdirs": chdirs, "git_dir": git_dir, "work_tree": work_tree,
+            "action": _git_action(words[index], words[index + 1:]),
+            "text": " ".join(words)}
+
+
+def _steps(command: str):
+    """The command's steps, in order: `("cd", <dir or None>)` or `("git", <invocation>)`.
+    `None` when the command does not tokenise."""
+    commands = _commands(command)
+    if commands is None:
+        return None
+    steps = []
+    for env_chdirs, words in commands:
+        if words and words[0] == "cd":
+            args = [w for w in words[1:] if w not in ("-L", "-P")]
+            if args and args[0] == "--":
+                args = args[1:]
+            literal = args and args[0] != "-" and not _NOT_LITERAL.search(args[0])
+            steps.append(("cd", args[0] if literal else None))
+            continue
+        invocation = _git_invocation(words)
+        if invocation is not None:
+            invocation["chdirs"] = env_chdirs + invocation["chdirs"]
+            steps.append(("git", invocation))
+    return steps
+
+
+def _forbidden_shaped(steps: list) -> bool:
+    """A §S1.6 form judged before the branch and the names are known (§S1.1)."""
+    return any(kind == "git" and step["action"] is not None
+               and step["action"][0] in ("make", "merge", "delete", "tag")
+               for kind, step in steps)
+
+
+class _Repositories:
+    """The lazy, cached git queries of one run, each with a 5-second timeout (§S1.1)."""
+
+    def __init__(self, git: str):
+        self.git = git
+        self.toplevels: dict = {}
+        self.trees: dict = {}
+
+    def _run(self, prefix: list, *args: str) -> subprocess.CompletedProcess:
+        try:
+            return subprocess.run([self.git, *prefix, *args], capture_output=True, text=True,
+                                  timeout=QUERY_TIMEOUT, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError) as error:
+            raise _QueryFailed(str(error)) from error
+
+    def tree(self, directory: str, git_dir, work_tree) -> dict:
+        """The work tree holding `directory`: its query prefix, current branch and names."""
+        prefix = ["-C", directory]
+        if git_dir:
+            prefix += ["--git-dir", git_dir]
+        if work_tree:
+            prefix += ["--work-tree", work_tree]
+        key = (directory, git_dir, work_tree)
+        if key not in self.toplevels:
+            result = self._run(prefix, "rev-parse", "--show-toplevel")
+            if result.returncode != 0 or not result.stdout.strip():
+                raise _QueryFailed(result.stderr)
+            self.toplevels[key] = result.stdout.strip()
+        toplevel = self.toplevels[key]
+        if toplevel not in self.trees:
+            self.trees[toplevel] = {"prefix": prefix, "current": self._current(prefix),
+                                    "names": self._names(prefix), "refs": None}
+        return self.trees[toplevel] | {"toplevel": toplevel}
+
+    def _current(self, prefix: list):
+        """The checked-out branch; `None` on a detached HEAD."""
+        result = self._run(prefix, "symbolic-ref", "-q", "--short", "HEAD")
+        if result.returncode == 1:
+            return None
+        if result.returncode != 0:
+            raise _QueryFailed(result.stderr)
+        return result.stdout.strip()
+
+    def _names(self, prefix: list) -> dict:
+        """git flow's names, from the configuration or the defaults (§S1.4)."""
+        result = self._run(prefix, "config", "--get-regexp", r"^gitflow\.")
+        if result.returncode not in (0, 1):
+            raise _QueryFailed(result.stderr)
+        config = {}
+        for line in result.stdout.splitlines():
+            key, _, value = line.partition(" ")
+            config[key] = value.strip()
+        develop = config.get("gitflow.branch.develop", "")
+        if not develop:
+            return {"initialised": False, "develop": DEFAULT_DEVELOP,
+                    "production": set(DEFAULT_PRODUCTION),
+                    "prefixes": [(kind, kind + "/") for kind in FLOW_KINDS]}
+        master = config.get("gitflow.branch.master", "")
+        return {"initialised": True, "develop": develop,
+                "production": {master} if master else set(DEFAULT_PRODUCTION),
+                "prefixes": [(kind, config[f"gitflow.prefix.{kind}"]) for kind in FLOW_KINDS
+                             if config.get(f"gitflow.prefix.{kind}")]}
+
+    def resolves(self, tree: dict, name: str) -> bool:
+        """`name` is a local branch, or a remote-tracking one git would check out by name."""
+        local = self._run(tree["prefix"], "show-ref", "--verify", "--quiet",
+                          f"refs/heads/{name}")
+        if local.returncode == 0:
+            return True
+        stored = self.trees[tree["toplevel"]]
+        if stored["refs"] is None:
+            result = self._run(tree["prefix"], "for-each-ref", "--format=%(refname)",
+                               "refs/remotes")
+            if result.returncode != 0:
+                raise _QueryFailed(result.stderr)
+            stored["refs"] = result.stdout.split()
+        remote = [ref for ref in stored["refs"]
+                  if ref.startswith("refs/remotes/") and ref.split("/", 3)[-1] == name]
+        return len(remote) == 1
+
+
+def _flow_kind(names: dict, branch) -> str | None:
+    """The flow kind whose prefix `branch` starts with, or `None`."""
+    if not branch:
+        return None
+    if branch.startswith("refs/heads/"):
+        branch = branch[len("refs/heads/"):]
+    for kind, prefix in names["prefixes"]:
+        if branch.startswith(prefix):
+            return kind
+    return None
+
+
+def _main_line(names: dict, branch) -> bool:
+    """`branch` is develop or a production branch."""
+    return bool(branch) and (branch == names["develop"] or branch in names["production"])
+
+
+def _reason(what: str, problem: str, use: str, names: dict) -> str:
+    """§S1.11: `⛔ BLOCKED: <what was run> …`, the git flow command, §S1.8, the escape hatch."""
+    parts = [f"⛔ BLOCKED: `{what}` {problem}", use]
+    if not names["initialised"]:
+        parts.append(NOT_INITIALISED + ".")
+    if shutil.which("git-flow") is None:
+        parts.append(NOT_INSTALLED + ".")
+    parts.append(ESCAPE_HATCH_TEXT)
+    return "\n\n".join(parts)
+
+
+def _judge(action: tuple, branch, names: dict, what: str) -> str | None:
+    """The block reason for one forbidden form, or `None` (§S1.6)."""
+    kind = action[0]
+    if kind == "make":
+        name, rewrites = action[1], action[2]
+        flow = _flow_kind(names, name)
+        if flow:
+            return _reason(what, f"makes the git flow branch `{name}` by hand.",
+                           f"Use `git flow {flow} start <name>` instead.", names)
+        if rewrites and _main_line(names, name):
+            return _reason(what, f"rewrites `{name}`, a git flow develop or production "
+                                 "branch, by hand.",
+                           "It moves only through `git flow <kind> finish` (and "
+                           "`git pull --ff-only` from its remote).", names)
+        return None
+    if kind == "merge":
+        if not _main_line(names, branch):
+            return None
+        flow = next((k for k in (_flow_kind(names, arg) for arg in action[1]) if k), "<kind>")
+        return _reason(what, f"merges on `{branch}`, a git flow develop or production "
+                             "branch, by hand.",
+                       f"Finish the branch with `git flow {flow} finish` instead. To bring a "
+                       "feature branch level with develop, merge develop into it while on the "
+                       f"feature branch. To bring `{branch}` level with its remote, use "
+                       "`git pull --ff-only`.", names)
+    if kind == "tag":
+        return _reason(what, "makes or deletes a tag by hand.",
+                       "Tags are made by `git flow release finish` or "
+                       "`git flow hotfix finish`.", names)
+    if kind == "delete":
+        for name in action[1]:
+            flow = _flow_kind(names, name)
+            if flow:
+                return _reason(what, f"deletes the git flow branch `{name}` by hand.",
+                               f"Use `git flow {flow} delete <name>` instead.", names)
+    return None
+
+
+def _verdict(steps: list, cwd: str, repositories: _Repositories) -> str | None:
+    """Walk the steps left to right, following the directory and each work tree's branch;
+    the first block reason, or `None`."""
+    directory, branches = cwd, {}
+    for kind, step in steps:
+        if kind == "cd":
+            directory = (os.path.normpath(os.path.join(directory, os.path.expanduser(step)))
+                         if step else cwd)
+            continue
+        if step["action"] is None:
+            continue
+        where = directory
+        for chdir in step["chdirs"]:
+            where = os.path.normpath(os.path.join(where, os.path.expanduser(chdir)))
+        tree = repositories.tree(where, step["git_dir"], step["work_tree"])
+        toplevel = tree["toplevel"]
+        branch = branches.get(toplevel, tree["current"])
+        action = step["action"]
+        if action[0] == "checkout":
+            target = action[1]
+            if target is None:
+                branches[toplevel] = tree["current"]
+            elif repositories.resolves(tree, target):
+                branches[toplevel] = target
+            elif not os.path.exists(os.path.join(where, target)):
+                branches[toplevel] = tree["current"]
+            continue
+        reason = _judge(action, branch, tree["names"], step["text"])
+        if reason:
+            return reason
+        if action[0] == "make" and action[3]:
+            branches[toplevel] = action[1]
+    return None
+
+
+def _block(reason: str) -> int:
+    print(json.dumps({"decision": "block", "reason": reason}))
+    return 2
+
+
+def main() -> int:
+    try:
+        payload = json.load(sys.stdin)
+    except (ValueError, OSError, RecursionError):
+        return 0  # unreadable payload -> fail open (deterrent, not security boundary)
+    if not isinstance(payload, dict) or payload.get("tool_name") != "bash":  # neutral shell class (schema.md)
+        return 0
+    tool_input = payload.get("tool_input") or {}
+    if not isinstance(tool_input, dict):
+        return 0
+    command = tool_input.get("command") or ""
+    cwd = payload.get("cwd") or ""
+    if not isinstance(command, str) or not isinstance(cwd, str) or not command or not cwd:
+        return 0
+
+    # Escape hatch — explicit opt-out wins before any matching (§S1.9).
+    if _ESCAPE_HATCH.search(command):
+        return 0
+
+    steps = _steps(command)
+    if not steps or not _forbidden_shaped(steps):
+        return 0  # lazy: no forbidden-shaped invocation -> no git query (§S1.1)
+    git = shutil.which("git")
+    if git is None:
+        return 0
+    try:
+        reason = _verdict(steps, cwd, _Repositories(git))
+    except (_QueryFailed, OSError, ValueError):
+        return 0  # a failing query or path -> fail open (§S1.1)
+    return _block(reason) if reason else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

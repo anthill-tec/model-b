@@ -1196,8 +1196,10 @@ def _render_sub_agents_md(
 # guard iff a java/quarkus stack; the python runner guard
 # (`block-direct-python-test`) iff a python stack and the bun runner guard
 # (`block-direct-bun-test`) iff a bun stack, each `pre-tool-use` / `bash` /
-# `core` / `closed` (CR-MDB-062 §S7); the worktree + CR-completion guards iff
-# multi mode; ambient-board-status always. Unpinned row — this slice's
+# `core` / `closed` (CR-MDB-062 §S7); the git flow guard (`block-raw-git-flow`,
+# `pre-tool-use` / `bash` / `core` / `closed`) for every stack and both modes,
+# after the stack guards and before the multi-mode guards (CR-MDB-100 §S2);
+# the worktree + CR-completion guards iff multi mode; ambient-board-status always. Unpinned row — this slice's
 # documented choice: `post-regression-disk-reminder` is a stack-neutral AND
 # mode-neutral workflow-hygiene hook (the post-regression disk reminder
 # applies to solo and multi projects alike), so it is emitted ALWAYS.
@@ -1257,6 +1259,15 @@ def _hook_instances(stacks: list[str], mode: str) -> list[dict]:
                 "tier": "core",
                 "fail_direction": "closed",
             })
+    # CR-MDB-100 §S2: the git flow guard for every stack and both modes, after
+    # the stack guards and before the multi-mode guards.
+    instances.append({
+        "event": "pre-tool-use",
+        "matcher": "bash",
+        "command": "block-raw-git-flow",
+        "tier": "core",
+        "fail_direction": "closed",
+    })
     if mode != "solo":
         instances.append({
             "event": "pre-tool-use",
