@@ -8,5 +8,18 @@
         with:
           python-version: "3.14"
       - uses: @@USES:astral-sh/setup-uv@@
+      - name: Install the project
+        run: |
+          target=$(python -c '
+          import pathlib, tomllib
+          path = pathlib.Path("pyproject.toml")
+          data = tomllib.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+          if "project" in data:
+              extras = data["project"].get("optional-dependencies", {})
+              print(".[dev]" if "dev" in extras else ".")
+          ')
+          if [ -n "$target" ]; then
+            python -m pip install -e "$target"
+          fi
       - name: Run the tests
         run: python -m unittest discover -s tests -t .
