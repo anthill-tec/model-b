@@ -10,9 +10,8 @@ dashboard — the board. The LIFECYCLE is universal — register first, ingest
 every run, unregister last — but the VERB SURFACE differs per stack: read your
 stack's reference file before running anything. The client runs the tests AND
 ingests in one call under your agent id. Never hand-roll `curl`; the client is
-the interface, and every stack has one. The orchestrator reads and writes the
-board only through client verbs, never the HTTP API. Where no verb fits, it
-says so and proposes one to Crucible.
+the interface, and every stack has one: the board is read and written through
+the client's verbs.
 
 ## Connection — the board is project configuration
 
@@ -158,9 +157,7 @@ Still true either way: no env var carries a cycle id.
   to the cycle it belongs to. Order is: run → ingest → `cycle-done`.
 - **A finished cycle frees its bindings.** From Crucible 0.5.0, `cycle-done` releases
   every binding to the cycle it closes, so no stale binding outlives it and nothing is
-  cleared by hand. The pre-merge gate is the orchestrator's one bound run: it binds
-  through the gate's `--cycle`, and its binding needs no clearing after `cycle-done`.
-  The orchestrator's dispatched agents carry every other cycle binding.
+  cleared by hand. The pre-merge gate binds through its `--cycle`.
 
 Display/classification context survives as env vars:
 

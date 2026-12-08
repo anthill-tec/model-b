@@ -310,8 +310,8 @@ VERIFY_DENIED_TOOLS = ("write", "edit")
 # hand-made role files (out-of-repo rule) or only the RED one (the other
 # two), and absent everywhere under generator/templates/ today.
 OUT_OF_REPO_READ_RULE_ANCHOR = "Reading outside the repository (NON-NEGOTIABLE)"
-PROVE_BOTH_WAYS_RULE_ANCHOR = "Prove every test BOTH ways before you report (NON-NEGOTIABLE)"
-TEST_MIGRATION_RULE_ANCHOR = "Migrating existing tests when the contract changes (NON-NEGOTIABLE)"
+# MIGRATED at CR-MDB-109 (§S4.2): PROVE_BOTH_WAYS_RULE_ANCHOR and TEST_MIGRATION_RULE_ANCHOR
+# removed with the three TemplateRulesS5Test checks that pinned them.
 
 # \u00a7S5 AC3 (bcd5cf6 amendment) -- the "## First Actions" heading anchor and
 # the phrase that must open item 1: registration with Crucible, ahead of
@@ -1161,10 +1161,11 @@ class PermissionPolicyS4Test(unittest.TestCase):
 
 class TemplateRulesS5Test(unittest.TestCase):
     """\u00a7S5 AC1 -- every rendered definition carries the
-    out-of-repository read rule; every rendered RED definition additionally
-    carries the prove-both-ways rule and the test-migration rule (gates
-    over the fleet). Anchor phrases are measured verbatim from this repo's
-    own hand-made .pi/agents/python-*-agent.md (see module docstring)."""
+    out-of-repository read rule (a gate over the fleet). The anchor phrase is
+    measured verbatim from this repo's own hand-made
+    .pi/agents/python-*-agent.md (see module docstring). MIGRATED at
+    CR-MDB-109 (\u00a7S4.2): the RED-only prove-both-ways and test-migration
+    anchor checks are removed (see below)."""
 
     def test_s5_every_definition_carries_the_out_of_repository_read_rule(self):
         failures = []
@@ -1184,48 +1185,13 @@ class TemplateRulesS5Test(unittest.TestCase):
         # POSITIVE -- all four roles, every stack, carry the rule.
         self.assertEqual(failures, [], "\n".join(failures))
 
-    def test_s5_every_red_definition_carries_the_prove_both_ways_rule(self):
-        failures = []
-        red_files = [p for p in _all_agent_files() if _role_of(p.name) == "red"]
-        self.assertEqual(len(red_files), 5, f"expected exactly 5 RED definitions, found {len(red_files)}")
-        for path in red_files:
-            _, body = _split_frontmatter(_read(path))
-            if PROVE_BOTH_WAYS_RULE_ANCHOR not in body:
-                failures.append(
-                    f"{path.name}: RED body must carry the prove-both-ways "
-                    f"rule (\u00a7S5 AC1): {PROVE_BOTH_WAYS_RULE_ANCHOR!r}"
-                )
-        # POSITIVE -- every one of the 5 RED definitions carries the rule.
-        self.assertEqual(failures, [], "\n".join(failures))
-
-    def test_s5_every_red_definition_carries_the_test_migration_rule(self):
-        failures = []
-        red_files = [p for p in _all_agent_files() if _role_of(p.name) == "red"]
-        self.assertEqual(len(red_files), 5, f"expected exactly 5 RED definitions, found {len(red_files)}")
-        for path in red_files:
-            _, body = _split_frontmatter(_read(path))
-            if TEST_MIGRATION_RULE_ANCHOR not in body:
-                failures.append(
-                    f"{path.name}: RED body must carry the test-migration "
-                    f"rule (\u00a7S5 AC1): {TEST_MIGRATION_RULE_ANCHOR!r}"
-                )
-        # POSITIVE -- every one of the 5 RED definitions carries the rule.
-        self.assertEqual(failures, [], "\n".join(failures))
-
-    def test_s5_non_red_definitions_carry_no_prove_both_ways_or_migration_rule(self):
-        # NEGATIVE/bound -- AC1 scopes these two rules to RED only; a
-        # GREEN/VERIFY/FIX body carrying either would be scope creep the
-        # spec's own template-per-role rendering must not introduce.
-        failures = []
-        for path in _all_agent_files():
-            if _role_of(path.name) == "red":
-                continue
-            _, body = _split_frontmatter(_read(path))
-            if PROVE_BOTH_WAYS_RULE_ANCHOR in body:
-                failures.append(f"{path.name}: non-RED body must not carry the RED-only prove-both-ways rule")
-            if TEST_MIGRATION_RULE_ANCHOR in body:
-                failures.append(f"{path.name}: non-RED body must not carry the RED-only test-migration rule")
-        self.assertEqual(failures, [], "\n".join(failures))
+    # MIGRATED at CR-MDB-109 (§S4.2, PRD D6 2026-12-06): removed, not rewritten —
+    # test_s5_every_red_definition_carries_the_prove_both_ways_rule and
+    # test_s5_every_red_definition_carries_the_test_migration_rule (each RED render carries the
+    # headings "Prove every test BOTH ways before you report (NON-NEGOTIABLE)" and "Migrating
+    # existing tests when the contract changes (NON-NEGOTIABLE)" verbatim) and
+    # test_s5_non_red_definitions_carry_no_prove_both_ways_or_migration_rule (no other role's
+    # render carries either heading). RED's Test Quality Rules are reviewed under CR-MDB-109 AC1.
 
 
 class ToolNamesRuleS5Test(unittest.TestCase):

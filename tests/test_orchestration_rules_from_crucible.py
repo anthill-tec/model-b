@@ -27,7 +27,15 @@ Detector kinds, each proved both ways on synthetic text in ``DetectorsOnSyntheti
   § Close-out and ``AGENTS.md`` § Workflow Rules) and its synthetic proofs were removed, not
   rewritten.
 - ``unbound_list_findings`` — §S5: the unbound list ends after its three items, and a non-list
-  line comes before the rest of § Close-out's bullets.
+  line comes before the rest of § Close-out's bullets. # MIGRATED at CR-MDB-109 (§S4.2, PRD D6
+  2026-12-06): its real-file gate is removed, not rewritten, and it is proved on synthetic text
+  only.
+
+# MIGRATED at CR-MDB-109 (§S4.2, PRD D6 2026-12-06): the real-file gates of five surfaces are
+removed, not rewritten, because CR-MDB-109 §S2 rewrites or moves the text they pinned, which AC2
+reviews: "S1 crucible intro", "S1 orchestration-common", "S5 orchestration-common close-out"
+(with the unbound-list gate), "S5 crucible who runs what" and "S4 orchestration-common parallel
+agents". Their ``SURFACES`` entries stay as fixtures of the synthetic proofs.
 - ``plan_file_points_spans`` — §S2: no ``plan-file`` code span of ``cr-authoring`` carries
   ``--points``.
 - ``absence_findings`` — §S5: the ``crucible`` skill no longer says "verify cycle activated" or
@@ -812,8 +820,11 @@ class BoardThroughClientVerbsTest(unittest.TestCase):
 
     maxDiff = None
 
-    def test_the_crucible_skill_opening_widens_to_client_verbs_and_proposing_a_verb(self):
-        self.assertEqual(surface_findings("S1 crucible intro"), [])
+    # MIGRATED at CR-MDB-109 (§S2.6, §S2 Placement, §S4.2, PRD D6 2026-12-06): removed, not
+    # rewritten — test_the_crucible_skill_opening_widens_to_client_verbs_and_proposing_a_verb
+    # pinned the crucible skill's restatement of the board's-word rule ("proposes one to
+    # Crucible"), which §S2.6 rewrites and §S2's placement keeps in orchestration-common only;
+    # reviewed under AC2. S1_CRUCIBLE_INTRO stays as a synthetic detector fixture only.
 
     def test_the_crucible_envelope_section_describes_what_the_clients_receive(self):
         self.assertEqual(surface_findings("S1 crucible envelope"), [])
@@ -821,8 +832,10 @@ class BoardThroughClientVerbsTest(unittest.TestCase):
     def test_the_crucible_skill_never_invites_reading_the_board_over_http(self):
         self.assertEqual(http_read_invitations(read_text(REPO_ROOT / CRUCIBLE)), [])
 
-    def test_orchestration_common_states_the_client_verbs_rule(self):
-        self.assertEqual(surface_findings("S1 orchestration-common"), [])
+    # MIGRATED at CR-MDB-109 (§S2.6, §S4.2, PRD D6 2026-12-06): removed, not rewritten —
+    # test_orchestration_common_states_the_client_verbs_rule pinned S1_COMMON's wording of
+    # orchestration-common's client-verbs rule (L41), which §S2.6's board's-word rule rewrites;
+    # reviewed under AC2. S1_COMMON stays as a synthetic detector fixture only.
 
 
 class StoryPointsTest(unittest.TestCase):
@@ -865,15 +878,16 @@ class PreMergeGateInsideTheLastCycleTest(unittest.TestCase):
     # MIGRATED at CR-MDB-118 (§S2.4, §S4, PRD D6): the close-out's eight-step order and the
     # Track sign-off's "close-out steps 1–4" gates removed, not rewritten; reviewed under AC2.
 
-    def test_orchestration_common_close_out_ends_the_unbound_list_before_the_rest(self):
-        region = common_close_out(read_text(REPO_ROOT / COMMON))
-        self.assertEqual(unbound_list_findings(region), [])
-
-    def test_orchestration_common_close_out_states_binding_loops_and_the_unbound_list(self):
-        self.assertEqual(surface_findings("S5 orchestration-common close-out"), [])
-
-    def test_the_crucible_orchestrator_bullet_runs_the_gate_in_the_last_cycle(self):
-        self.assertEqual(surface_findings("S5 crucible who runs what"), [])
+    # MIGRATED at CR-MDB-109 (§S2.10, §S4.2, PRD D6 2026-12-06): removed, not rewritten —
+    # test_orchestration_common_close_out_ends_the_unbound_list_before_the_rest (UNBOUND_ITEMS,
+    # the unbound list's three items) and
+    # test_orchestration_common_close_out_states_binding_loops_and_the_unbound_list
+    # (S5_COMMON_CLOSE_OUT) pinned § Close-out's wording, whose unbound-runs line §S2.10 widens;
+    # test_the_crucible_orchestrator_bullet_runs_the_gate_in_the_last_cycle (S5_CRUCIBLE_WHO)
+    # pinned the crucible skill's "Who runs what" restatement of the orchestrator's bound run,
+    # which §S2's placement keeps in orchestration-common only. All reviewed under AC2;
+    # unbound_list_findings, S5_COMMON_CLOSE_OUT and S5_CRUCIBLE_WHO stay as synthetic detector
+    # fixtures only.
 
     def test_the_crucible_skill_no_longer_says_verify_cycle_activated_or_last_linked_run(self):
         self.assertEqual(absence_findings(read_text(REPO_ROOT / CRUCIBLE), S5_CRUCIBLE_RETIRED), [])
@@ -991,8 +1005,10 @@ class CycleLabelsAndAgentIdsTest(unittest.TestCase):
                  for stack in REFERENCE_STACKS}
         self.assertEqual(reference_id_form_findings(texts), [])
 
-    def test_orchestration_common_parallel_agents_example_keeps_the_suffix(self):
-        self.assertEqual(surface_findings("S4 orchestration-common parallel agents"), [])
+    # MIGRATED at CR-MDB-109 (§S2.1, §S4.2, PRD D6 2026-12-06): removed, not rewritten —
+    # test_orchestration_common_parallel_agents_example_keeps_the_suffix pinned
+    # S4_COMMON_PARALLEL's wording in § Parallel agents in one tree, which C11 rewrites; reviewed
+    # under AC2. S4_COMMON_PARALLEL stays as a synthetic detector fixture only.
 
     def test_the_envelope_contract_example_id_carries_a_cycle_id(self):
         self.assertEqual(surface_findings("S4 contracts agent-naming"), [])

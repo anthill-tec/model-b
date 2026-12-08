@@ -26,7 +26,7 @@ Worker-orchestrator-only rules. Read COMMON + TRACK. (Coordinator rules → MAIN
 ## Your CR's spec in the worktree — status and own-contract defects only
 - The CR's spec is written and committed on develop before the lane starts; your worktree carries it from the branch point.
 - In your worktree you edit your own CR's spec ONLY for its status and for defects against that CR's own contracts (an AC that contradicts its own §S, a wrong name).
-- **A scope change found mid-implementation goes into a patch CR** — raise it to Mainline as a request; never an inline spec edit. Holding your CR while the patch CR lands needs the user's approval, relayed by Mainline.
+- **A scope change found mid-implementation goes into a patch CR** — raise it to Mainline as a request, to be filed ordered after your CR; never an inline spec edit. Your CR is never held for it.
 - Do NOT auto-start the worktree and dispatch off your own bat.
 - **Raise your trigger decision and pre-review findings to Mainline** — a Track raises its trigger decision and its spec pre-review findings to Mainline, which records the decision on the spec and folds the findings into it on develop; you never edit develop yourself.
 - Setup ordering: spec → gap-analysis → pre-review (when a trigger applies) → present + get approval → `plan-file` → THEN `worktree-flow start` + dispatch. The plan must be on the board before claiming the lane — its cycles are the resume spine; there is no separate todo list.
@@ -45,7 +45,7 @@ Worker-orchestrator-only rules. Read COMMON + TRACK. (Coordinator rules → MAIN
 
 ## HOLD the merge for Mainline's relayed approval
 - The ONE user-facing gate is the MERGE. The sign-off follows close-out steps 1–3 (`orchestration-common.md` § Close-out); present VERIFY to Mainline for merge approval and HOLD; Mainline carries it to the user and relays the sign-off. Never merge on your own authority.
-- At sign-off present: the VERIFY verdict (APPROVE / FIX_REQUIRED / REWORK), the production-caller grep counts, and the NAMED integration test proving the call path.
+- At sign-off present: the VERIFY verdict (APPROVE / FIX_REQUIRED / REWORK), the production-caller grep counts, and the NAMED test that drives the real production wiring (entry point, then the new code, then the result), at whatever tier it earns.
 
 ## Re-pin on Mainline's dispositions
 - When Mainline relays a disposition (fix landed, a patch CR filed, scope call, re-scheduled lane), re-read the stable directive, gap-analyse your CR against it, regenerate the cycle plan if the plan changed, present the update. Never carry a stale plan into the next cycle.

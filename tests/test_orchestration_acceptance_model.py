@@ -32,8 +32,12 @@ patterns are the spec's own words; how GREEN phrases the rest of the sentence is
 Class map:
 
 - ``AcceptanceModelSectionTest`` — §S1 heading, body rules, the staying rules, the removed phrases.
-- ``ParallelAgentsSectionTest`` — §S2's section and its eight rules.
-- ``CycleDisciplineTest`` — § "Cycle discipline": the §S2 reference and the #1407 rules.
+- ``ParallelAgentsSectionTest`` — §S2's section heading.
+- ``CycleDisciplineTest`` — § "Cycle discipline": the #1407 rules.
+
+MIGRATED at CR-MDB-109 (§S4.2, PRD D6 2026-12-06): the real-file checks of ``PARALLEL_RULES`` and
+``CYCLE_DISCIPLINE_RULES`` are removed, not rewritten — CR-MDB-109 §S2 and §S3 rewrite the text they
+pinned, which AC2 reviews. Both rule sets stay only as fixtures of the synthetic detector proofs.
 - ``TrackChecklistAgreesTest`` — ``orchestration-track.md`` carries none of
   ``TRACK_CONTRADICTING_RULES``.
 - ``RuleCheckersOnSyntheticTextTest`` — the same pure functions on in-memory text: a well-formed
@@ -238,17 +242,21 @@ class ParallelAgentsSectionTest(_CommonFileMixin):
         headings = [h for _, _, h in markdown_headings(self.common())]
         self.assertEqual(headings.count(PARALLEL_HEADING), 1)
 
-    def test_section_carries_each_of_the_eight_rules(self):
-        self.assertEqual(len(PARALLEL_RULES), 8)
-        self.assertEqual(section_rule_findings(self.common(), PARALLEL_HEADING, PARALLEL_RULES), [])
+    # MIGRATED at CR-MDB-109 (§S2.1, §S4.2, PRD D6 2026-12-06): removed, not rewritten —
+    # test_section_carries_each_of_the_eight_rules pinned PARALLEL_RULES' wording on the real
+    # section ("explicit go", "one agent per phase"), which C11's one-sub-agent-at-a-time rule
+    # rewrites; the section's text is reviewed under AC2. PARALLEL_RULES stays as a synthetic
+    # detector fixture only.
 
 
 class CycleDisciplineTest(_CommonFileMixin):
     """§S2 and §S1 (#1407) — § "Cycle discipline"."""
 
-    def test_cycle_discipline_refers_to_parallel_agents_and_keeps_one_active_cycle(self):
-        self.assertEqual(
-            section_rule_findings(self.common(), CYCLE_HEADING, CYCLE_DISCIPLINE_RULES), [])
+    # MIGRATED at CR-MDB-109 (§S2.6, §S3, §S4.2, PRD D6 2026-12-06): removed, not rewritten —
+    # test_cycle_discipline_refers_to_parallel_agents_and_keeps_one_active_cycle pinned
+    # CYCLE_DISCIPLINE_RULES' wording on the real section (one active cycle, the phase split,
+    # parallel CRs in Track orchestrators), which the lane rules and the refactor cycle rewrite;
+    # reviewed under AC2. CYCLE_DISCIPLINE_RULES stays as a synthetic detector fixture only.
 
     def test_cycle_discipline_closes_verify_before_fix_and_runs_red_in_the_fix_cycle(self):
         self.assertEqual(section_rule_findings(self.common(), CYCLE_HEADING, VERIFY_FIX_RULES), [])

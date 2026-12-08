@@ -542,15 +542,15 @@ class CrAuthoringBoardFilingTest(unittest.TestCase):
         for gone in ("two-file", "both files", "queue row"):
             self.assertNotIn(gone, norm, f"'Closing a CR' still names {gone!r}")
 
-    def test_cr_vs_task_and_patch_crs_name_filing_on_the_board(self):
+    def test_cr_vs_task_names_filing_on_the_board(self):
         crt = section_matching(self.text, r"^cr vs task")
         self.assertTrue(units_with(crt, r"\bspec\b", r"\bboard\b"),
                         "'CR vs task' does not name filing on the board")
         self.assertNotIn("queue row", normalise(crt))
-        patch = units_with(self.text, r"\bpatch cr\b", r"\bboard\b")
-        self.assertTrue(patch, "the patch-CR rule does not name filing on the board")
-        self.assertEqual([u for u in units_with(self.text, r"\bpatch cr\b")
-                          if "queue row" in u], [], "a patch CR still carries a queue row")
+        # MIGRATED at CR-MDB-109 (§S2.7, §S4.2, PRD D6 2026-12-06, ruling 6): the patch-CR half
+        # (a "patch cr" unit naming the board, and none carrying a queue row) is removed, not
+        # rewritten — §S2.7 rewords cr-authoring's patch-CR line; reviewed under AC2. The method
+        # was test_cr_vs_task_and_patch_crs_name_filing_on_the_board.
 
     def test_docs_layout_lists_docs_changes_as_specs_only(self):
         sec = section_matching(self.text, r"^docs/ layout$")

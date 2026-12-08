@@ -1,7 +1,11 @@
 # CR-MDB-109 — Agent and orchestrator rules for Crucible 0.4.0: test tiers, the pyramid, and orchestration
 
-**Status:** PENDING. The spec was written 2026-12-08 from the gap analysis and the user's four rulings. The
-spec pre-review's findings P1–P24 were folded the same day, with four further rulings (5–8 below).
+**Status:** COMPLETED (plan 273, cycles 355–358; VERIFY 357 found F1–F4, F1, F2 and F4 fixed by the user's
+ruling in FIX cycle 358 and F3 recorded in CR-MDB-113; pre-merge gate 4940 tests, 12,326 results, 0 failed, 1
+pending; empty `HOME` 4940 tests, 12 skips, the home left empty; clean runner 4879 tests, 0 failed, 26 skips;
+coverage 6463/6995, 92.4%, unchanged; merge approved by the user 2026-12-08). The spec was written 2026-12-08 from
+the gap analysis and the user's four rulings. The spec pre-review's findings P1–P24 were folded the same day,
+with four further rulings (5–8 below).
 
 - **Filed** 2026-11-21 by the user's rulings of 2026-11-20 and 2026-11-21 on Crucible #1619 and #1622.
 - **Widened:**

@@ -1348,13 +1348,12 @@ class ShippedRulingsTest(unittest.TestCase):
         self.assertTrue(path.is_file(), rel)
         return read_text(path)
 
-    def test_mainline_track_and_cr_authoring_each_state_the_patch_cr_rule(self):
-        missing = [rel for rel in PATCH_CR_FILES if "patch CR" not in self._text(rel)]
-        self.assertEqual(missing, [])
-
-    def test_each_limits_in_worktree_spec_edits_to_status_and_own_contract_defects(self):
-        missing = [rel for rel in PATCH_CR_FILES if "own contracts" not in self._text(rel)]
-        self.assertEqual(missing, [])
+    # MIGRATED at CR-MDB-109 (§S2.7, §S4.2, PRD D6 2026-12-06, ruling 6): removed, not
+    # rewritten — test_mainline_track_and_cr_authoring_each_state_the_patch_cr_rule ("patch CR")
+    # and test_each_limits_in_worktree_spec_edits_to_status_and_own_contract_defects
+    # ("own contracts") pinned the patch-CR lines' wording over PATCH_CR_FILES, which §S2.7
+    # rewords (a patch CR is filed, never held for); reviewed under AC2. PATCH_CR_FILES stays for
+    # the superseded-respec absence check below.
 
     def test_none_says_a_track_re_specs_its_cr_in_the_worktree(self):
         found = [f"{rel}: {phrase!r}" for rel in PATCH_CR_FILES for phrase in SUPERSEDED_RESPEC_PHRASES

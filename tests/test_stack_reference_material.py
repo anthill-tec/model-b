@@ -103,12 +103,18 @@ checked as data (:data:`EXPECTED_DECLARATION`, :data:`STACK_SKILL_SOURCES`,
   Crucible, lean-ctx, Pi and its extension API, the pi-* extensions — which no term matches), then
   run over every ``generator/stacks/*.toml`` and the four bun renders; the exceptions bite on their
   real files, data-driven, and each one's CR has a spec.
-- ``BunTomlRulesDetectorTest`` / ``BunTomlDetectorTest`` / ``BunTomlGeneralTest`` /
-  ``BunTomlInvocationCountTest`` — CR-MDB-079 §S1–§S3/§S7.2/AC1/AC2/AC7:
-  :func:`bun_toml_rule_findings` over :data:`BUN_TOML_RULES` and :func:`bun_toml_findings` proved
-  both ways on Appendix A's text (:data:`APPENDIX_A_BUN_TOML`), then run over the real
-  ``bun.toml``; ``bun.toml`` carries at least :data:`BUN_TOML_MIN_INVOCATIONS` parsed client
-  invocations (``test_client_path_anchoring``'s ``_parse_invocations``).
+- ``BunTomlDetectorTest`` — CR-MDB-079 §S7.2/AC2: :func:`bun_toml_findings` proved both ways on
+  Appendix A's text (:data:`APPENDIX_A_BUN_TOML`).
+
+  MIGRATED at CR-MDB-109 (§S4.2, PRD D6 2026-12-06): removed, not rewritten —
+  ``BunTomlGeneralTest`` (its three real-file checks: ``bun.toml`` carries each row of
+  ``BUN_TOML_RULES``, the ``tier_guidance`` rows among them, passes :func:`bun_toml_findings`, and
+  names neither ``from "bun:test"`` nor "Bun's test runner"), ``BunTomlInvocationCountTest``
+  (``BUN_TOML_MIN_INVOCATIONS`` parsed client invocations in ``bun.toml``, and Appendix A's
+  ``APPENDIX_A_INVOCATIONS``), and ``BunTomlRulesDetectorTest`` with ``BUN_TOML_RULES`` and
+  ``bun_toml_rule_findings``, which existed only for the removed real-file check. ``bun.toml``'s
+  wording is reviewed under CR-MDB-109 AC1. :func:`bun_toml_findings` keeps its synthetic proof:
+  it binds ``provenance_header``, which ``HeaderHelperHomeTest`` requires of this module.
 - ``HeaderHelperHomeDetectorTest`` / ``HeaderHelperHomeTest`` — CR-MDB-079 §S8.2/AC8:
   :func:`helper_home_findings` proved both ways on synthetic sources, then ``provenance_header`` is
   defined once, in ``tests/_helpers.py``, and ``tests/test_orchestrator_references.py`` and this
@@ -141,7 +147,6 @@ from modelb_axi import agents, stack_skills
 from tests import test_axi_envelope_read_whole as axi_gate
 from tests import test_board_holds_the_queue as board_gate
 from tests import test_cite_by_symbol as cite_gate
-from tests import test_client_path_anchoring as anchoring_gate
 from tests import test_deployed_script_invocation as deployed_gate
 from tests import test_gap_analysis_reach_and_pre_review as ordering_gate
 from tests import test_project_registry_schema as registry_gate
@@ -2192,41 +2197,17 @@ STACK_GENERALITY_TERMS = {
 STACK_GENERALITY_EXCEPTIONS = {"arduino": "CR-MDB-084", "quarkus": "CR-MDB-087"}
 
 BUN_TOML = STACKS_DIR / "bun.toml"
-BUN_TOML_REL = "generator/stacks/bun.toml"
 #: CR-MDB-079 §S2.2 — what the header comment and ``[description].red`` name.
 BUN_RUNNER_PHRASE = "the project's declared runner on the Bun runtime"
-#: CR-MDB-079 AC1 — (rule, key, anchor): each anchor appears in that key of ``bun.toml``; a dotted
-#: key is ``table.key``. MIGRATED (CR-MDB-108 §S3, Crucible 0.5.0): the declared test script is the
-#: ``crucible.targets`` entry (was ``crucible.testScript``) and a target's report its ``junit`` (was
-#: ``crucible.reportPath.<target>``); the "§S1.1 the gap" row is reversed into
-#: :func:`bun_toml_findings` (0.5.0's ``test --name`` filters by name, so no gap is known).
-BUN_TOML_RULES = (
-    ("§S1.1 declared test script", "mechanics", "`crucible.targets`"),
-    ("§S1.2 the package dir", "mechanics", "`--package-dir <dir>`"),
-    ("§S1.2 the project's file", "mechanics", "the project's `crucible.toml`"),
-    ("§S1.3 typecheck", "mechanics", "`bun-crucible.py check`"),
-    ("§S1.4 declared tiers", "tier_guidance", "`test:<tier>`"),
-    ("§S1.4 passthrough", "tier_guidance", "-- <file>`"),
-    ("§S1.5 module", "tier_guidance", "workspace package"),
-    ("§S1.6 report path", "mechanics", "`junit`"),
-    ("§S1.7 sources", "mechanics", "`node_modules/<pkg>/`"),
-    ("§S1.8 generated files", "mechanics", "never hand-edited"),
-    ("§S1.9 strict", "gotchas.green", "`strict` TypeScript"),
-    ("§S1.9 count", "gotchas.red", "test COUNT increased"),
-    ("§S1.9 `.only`", "gotchas.red", "`.only`"),
-    ("§S2.1 runner-neutral", "mechanics", "the runner the project declares"),
-    ("§S3.1 bunfig", "mechanics", "reads `bunfig.toml` from the current directory only"),
-    ("§S3.1 runtime check", "gotchas.verify", "system Node"),
-    ("§S3.2 linking (VERIFY)", "gotchas.verify", "link time"),
-    ("§S3.2 linking (FIX)", "gotchas.fix", "link time"),
-)
-#: CR-MDB-079 AC7 — the parsed ``bun-crucible.py`` invocations ``bun.toml`` carries at least.
-BUN_TOML_MIN_INVOCATIONS = 8
+# MIGRATED at CR-MDB-109 (§S4.2, PRD D6 2026-12-06): removed, not rewritten — BUN_TOML_RULES
+# (CR-MDB-079 AC1's per-key wording anchors over the real bun.toml, its tier_guidance rows among
+# them), BUN_TOML_MIN_INVOCATIONS and BUN_TOML_REL (CR-MDB-079 AC7's invocation count). bun.toml's
+# wording is reviewed under CR-MDB-109 AC1.
 
 #: CR-MDB-079 Appendix A — the proposed ``bun.toml`` text, copied verbatim, with the keys it shows as
 #: unchanged (``display_name``, the three commands, ``crucible_reference``, ``[description].verify``
 #: and ``.fix``) carrying today's values; ``[roles.*]`` (unchanged, and read by no check here) is
-#: left out. The synthetic proofs of AC1–AC3 read it; it carries 9 parsed client invocations.
+#: left out. The synthetic proofs of AC2 and the tier comment read it.
 APPENDIX_A_BUN_TOML = """\
 # Stack parameters — Bun/TypeScript (the project's declared runner on the Bun runtime, via bun-crucible.py)
 # Distilled from the pre-CR-MDB-008 agent originals (archive/wave3/agents/bun-*); generalised to every
@@ -2309,8 +2290,7 @@ fix = '''
 Fix only the listed findings; keep to the package boundaries the project declares.
 '''
 """
-#: CR-MDB-079 Appendix A — its parsed client invocations, by source.
-APPENDIX_A_INVOCATIONS = {"toml": 3, "span": 6}
+# MIGRATED at CR-MDB-109 (§S4.2): APPENDIX_A_INVOCATIONS removed with BunTomlInvocationCountTest.
 
 _TOML_TABLE = re.compile(r"^\[[\w.]+\]\s*$", re.MULTILINE)
 
@@ -2397,19 +2377,8 @@ def _edit_value(text: str, key: str, edit) -> str:
     return text[:start] + edit(text[start:end]) + text[end:]
 
 
-def _rule_finding(rule: str, key: str, anchor: str) -> str:
-    return f"{rule}: {key} does not carry {anchor!r}"
-
-
-def bun_toml_rule_findings(text: str) -> list[str]:
-    """CR-MDB-079 AC1: one finding per row of :data:`BUN_TOML_RULES` whose anchor is not in that
-    key of the TOML ``text``."""
-    data = tomllib.loads(text)
-    return [
-        _rule_finding(rule, key, anchor)
-        for rule, key, anchor in BUN_TOML_RULES
-        if anchor not in _toml_value(data, key)
-    ]
+# MIGRATED at CR-MDB-109 (§S4.2): _rule_finding and bun_toml_rule_findings removed with
+# BUN_TOML_RULES, whose real-file check they served.
 
 
 #: CR-MDB-079 AC2 — :func:`bun_toml_findings`'s findings, one per check.
@@ -2678,34 +2647,8 @@ class StackGeneralityTreeTest(unittest.TestCase):
         )
 
 
-class BunTomlRulesDetectorTest(unittest.TestCase):
-    """CR-MDB-079 AC1 — :func:`bun_toml_rule_findings` proved both ways on Appendix A's text: it
-    yields none; with every occurrence of one row's anchor removed from that row's key it yields
-    exactly that row's finding. Passes on arrival."""
-
-    def test_appendix_a_yields_no_finding(self):
-        self.assertEqual(bun_toml_rule_findings(APPENDIX_A_BUN_TOML), [])
-        # CR-MDB-108 §S10: 18 — the "§S1.1 the gap" row is reversed into bun_toml_findings.
-        self.assertEqual(len(BUN_TOML_RULES), 18, "AC1: one row per rule of the table")
-
-    def test_each_rows_anchor_removed_from_its_key_yields_exactly_its_finding(self):
-        data = tomllib.loads(APPENDIX_A_BUN_TOML)
-        for rule, key, anchor in BUN_TOML_RULES:
-            with self.subTest(rule=rule):
-                self.assertIn(anchor, _toml_value(data, key), "precondition: Appendix A carries it")
-                cut = _edit_value(APPENDIX_A_BUN_TOML, key, lambda v, a=anchor: v.replace(a, ""))
-                self.assertNotIn(anchor, _toml_value(tomllib.loads(cut), key))
-                self.assertEqual(bun_toml_rule_findings(cut), [_rule_finding(rule, key, anchor)])
-
-    def test_an_anchor_in_another_key_does_not_satisfy_its_row(self):
-        moved = _edit_value(
-            APPENDIX_A_BUN_TOML, "gotchas.fix", lambda v: v.replace("link time", "")
-        )
-        moved = _edit_value(moved, "mechanics", lambda v: v + "- Bun fails at link time.\n")
-        self.assertEqual(
-            bun_toml_rule_findings(moved),
-            [_rule_finding("§S3.2 linking (FIX)", "gotchas.fix", "link time")],
-        )
+# MIGRATED at CR-MDB-109 (§S4.2): BunTomlRulesDetectorTest removed — it proved
+# bun_toml_rule_findings, which only the removed real-file check ran.
 
 
 class BunTomlDetectorTest(unittest.TestCase):
@@ -2769,54 +2712,10 @@ class BunTomlDetectorTest(unittest.TestCase):
                 self.assertEqual(bun_toml_findings(text), [finding])
 
 
-class BunTomlGeneralTest(unittest.TestCase):
-    """CR-MDB-079 §S1–§S3/AC1/AC2 — the real ``bun.toml`` carries each rule of
-    :data:`BUN_TOML_RULES`, passes :func:`bun_toml_findings` and presumes no runner. All three fail
-    on today's ``bun.toml`` until GREEN rewrites it to Appendix A."""
-
-    def setUp(self):
-        self.text = read_text(BUN_TOML)
-
-    def test_the_real_bun_toml_carries_each_rule(self):
-        self.assertEqual(bun_toml_rule_findings(self.text), [], "AC1: §S1/§S2/§S3 content")
-
-    def test_the_real_bun_toml_passes_its_three_checks(self):
-        self.assertEqual(
-            bun_toml_findings(self.text),
-            [],
-            "AC2: no BUN_CRUCIBLE_PACKAGE_DIR, no test:regression tier, the header comment and "
-            "[description].red name the project's declared runner on the Bun runtime",
-        )
-
-    def test_the_real_bun_toml_presumes_no_runner(self):
-        runner_terms = ('from "bun:test"', "Bun's test runner")
-        self.assertEqual(
-            [
-                hit
-                for hit in stack_generality_findings("bun", self.text)
-                if any(repr(term) in hit for term in runner_terms)
-            ],
-            [],
-            "AC2: bun.toml carries neither from \"bun:test\" nor Bun's test runner",
-        )
-
-
-class BunTomlInvocationCountTest(unittest.TestCase):
-    """CR-MDB-079 AC7 — ``bun.toml`` carries at least :data:`BUN_TOML_MIN_INVOCATIONS` parsed
-    ``bun-crucible.py`` invocations, read through ``test_client_path_anchoring``'s
-    ``_parse_invocations``; Appendix A's text carries its stated 9. Passes on arrival."""
-
-    def test_bun_toml_carries_at_least_eight_parsed_invocations(self):
-        invocations = anchoring_gate._parse_invocations(BUN_TOML_REL, read_text(BUN_TOML))
-        self.assertEqual({inv["client"] for inv in invocations}, {"bun"})
-        self.assertGreaterEqual(len(invocations), BUN_TOML_MIN_INVOCATIONS, "AC7")
-
-    def test_appendix_a_carries_its_nine_parsed_invocations(self):
-        invocations = anchoring_gate._parse_invocations(BUN_TOML_REL, APPENDIX_A_BUN_TOML)
-        sources = {}
-        for inv in invocations:
-            sources[inv["source"]] = sources.get(inv["source"], 0) + 1
-        self.assertEqual(sources, APPENDIX_A_INVOCATIONS, "Appendix A: 3 toml, 6 span")
+# MIGRATED at CR-MDB-109 (§S4.2, PRD D6 2026-12-06): removed, not rewritten — BunTomlGeneralTest
+# (bun.toml carries each BUN_TOML_RULES row, passes bun_toml_findings, names no runner) and
+# BunTomlInvocationCountTest (bun.toml's BUN_TOML_MIN_INVOCATIONS parsed client invocations;
+# Appendix A's APPENDIX_A_INVOCATIONS). bun.toml's wording is reviewed under CR-MDB-109 AC1.
 
 
 # ----------------------------------------------------------- CR-MDB-079 §S8 ----
