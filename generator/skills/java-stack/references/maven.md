@@ -1,6 +1,8 @@
-<!-- A `java-stack` skill reference (cross-project Java language reference). Imported 2026-09-21 from the user's former global memory; moved into the `java-stack` skill by CR-MDB-086, and read by the quarkus agents when their task needs it. -->
+<!-- A `java-stack` skill reference (cross-project Java language reference). Imported 2026-09-21 from the user's former global memory; moved into the `java-stack` skill, and read by the quarkus agents when their task needs it. -->
 
-# Maven Best Practices for Java Library Projects
+# Maven Best Practices
+
+For every Maven project; the sections headed for libraries apply when the project publishes a library.
 
 ## Build Lifecycle Management
 
@@ -313,7 +315,7 @@ git commit -m "Your message"
 # Run only unit tests
 python3 ~/.crucible/clients/mvn-crucible.py module --agent <agent-id>
 
-# Run integration tests: failsafe *IT, at the integration-test phase (surefire runs first)
+# Run integration tests: failsafe *IT, at the integration-test phase (surefire's tests are deselected)
 python3 ~/.crucible/clients/mvn-crucible.py integration --agent <agent-id>
 ```
 
@@ -780,7 +782,7 @@ java -version
 **Solution:**
 ```bash
 # Set Maven opts
-export MAVEN_OPTS="-Xmx2048m -XX:MaxPermSize=512m"
+export MAVEN_OPTS="-Xmx2048m -XX:MaxMetaspaceSize=512m"
 
 # Or in .mvn/jvm.config
 echo "-Xmx2048m" > .mvn/jvm.config
@@ -920,4 +922,4 @@ jobs:
 1. "Am I on master branch?" → REQUIRED for releases
 2. "Is version correct?" → Update and remove -SNAPSHOT
 3. "Are all tests passing?" → Run clean verify
-4. "Documentation updated?" → CHANGELOG, README, Implementation.md
+4. "Documentation updated?" → CHANGELOG, README

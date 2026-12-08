@@ -1,4 +1,4 @@
-<!-- A `java-stack` skill reference (cross-project Java language reference). Imported 2026-09-21 from the user's former global memory; moved into the `java-stack` skill by CR-MDB-086, and read by the quarkus agents when their task needs it. -->
+<!-- A `java-stack` skill reference (cross-project Java language reference). Imported 2026-09-21 from the user's former global memory; moved into the `java-stack` skill, and read by the quarkus agents when their task needs it. -->
 
 # Java Coding Standards
 
@@ -9,12 +9,12 @@
 
 ```java
 // ❌ WRONG - Full namespace
-com.example.entitystore.dto.BusinessEntityDto dto;
+com.example.orders.dto.OrderDto dto;
 
 // ✅ CORRECT - Import and use short name
-import com.example.entitystore.dto.BusinessEntityDto;
+import com.example.orders.dto.OrderDto;
 ...
-BusinessEntityDto dto;
+OrderDto dto;
 ```
 
 **Applies to:**
@@ -44,33 +44,30 @@ BusinessEntityDto dto;
 **Rationale:**
 - Java compiler warns about unused variables, accepts `_` as intentional placeholder
 - Signals "parameter exists for signature matching but is intentionally unused"
-- Java 21+ JEP 443 (Unnamed Patterns and Variables) officially supports `_`
+- Java 22+ (JEP 456, Unnamed Variables & Patterns; a preview in 21) supports `_` — apply this rule only where the project's Java version has it
 
 **Examples:**
 
 ```java
 // ❌ BAD - Unused parameter triggers compiler warning
-connectorInfoService.deleteVersion(id)
+versionService.delete(id)
     .map(deleted -> Response.noContent().build());
 
 // ✅ GOOD - Underscore signals intentional non-use
-connectorInfoService.deleteVersion(id)
+versionService.delete(id)
     .map(_ -> Response.noContent().build());
 
+// The failure still propagates in each case below: a REST resource never recovers it into a
+// response; the global @ServerExceptionMapper maps it (see quarkus-patterns.md).
+
 // ❌ BAD - Unused 'throwable' parameter
-.onFailure().recoverWithItem(throwable ->
-    Response.status(500).entity("Error").build()
-);
+.onFailure().invoke(throwable -> failureCounter.increment())
 
 // ✅ GOOD - Only if throwable is truly unused
-.onFailure().recoverWithItem(_ ->
-    Response.status(500).entity("Generic error").build()
-);
+.onFailure().invoke(_ -> failureCounter.increment())
 
 // ✅ BEST - Use the parameter if it provides value
-.onFailure().recoverWithItem(throwable ->
-    Response.status(500).entity(throwable.getMessage()).build()
-);
+.onFailure().invoke(throwable -> LOG.warnf(throwable, "Lookup failed for %s", id))
 ```
 
 **When to Apply:**
@@ -85,9 +82,9 @@ connectorInfoService.deleteVersion(id)
 ## Java Version and Features
 
 ### Required Version
-- Use **Java 21+** features in all codebases
-- Use **Java 23** syntax and features for better readability
-- Ensure Maven compiler and JDK set to correct Java version in every project
+- Target the Java version the project's build declares (`pom.xml`: `maven.compiler.release`, `java.version` or the compiler plugin's `<release>`) — see `modern-syntax.md`, "Version Targeting Rules"
+- Use the newer language forms below where that version has them; never a feature newer than the target
+- Keep the Maven compiler setting and the JDK in step with that version
 
 ### Modern Java Features to Use
 - Records for simple DTO objects
@@ -95,6 +92,8 @@ connectorInfoService.deleteVersion(id)
 - Switch expressions
 - Text blocks
 - Sealed classes where appropriate
+
+Each has a minimum version (`modern-syntax.md`, "Quick Reference: Feature Availability by LTS").
 
 ## Data Transfer Objects (DTOs)
 
@@ -149,8 +148,6 @@ Use specific logging methods instead of generic `log()`:
 - `info()` - General informational messages
 - `warn()` - Warning messages for potentially harmful situations
 - `error()` - Error events that might still allow app to continue
-
-Easier to filter on browser side in JavaScript/TypeScript Bun/Node.js apps.
 
 ## Error Handling & Warnings (NON-NEGOTIABLE)
 

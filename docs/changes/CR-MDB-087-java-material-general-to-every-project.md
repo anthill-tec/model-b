@@ -1,6 +1,9 @@
 # CR-MDB-087 — The Java material is general to every Java project
 
-**Status:** PENDING. Filed 2026-10-28 as a seed; specified 2026-12-09 from the gap analysis, with the user's rulings
+**Status:** COMPLETED (plan 279, cycles 381–385; VERIFY 384 found F1–F9, all fixed by the user's ruling in FIX
+cycle 385; editable-install run 5102 tests, 0 failed, 1 skip; pre-merge gate 5102 tests, 13,866 results, 0 failed,
+1 pending; empty `HOME` 5102 tests, 13 skips, the home left empty; clean runner 5039 tests, 0 failed, 28 skips;
+coverage 7115/7697, 92.4%, unchanged; merge approved by the user 2026-12-09). Filed 2026-10-28 as a seed; specified 2026-12-09 from the gap analysis, with the user's rulings
 R1–R5. Pre-review: ran — 8 points, and the gap analysis needed the user's rulings. Its P1–P9 are folded
 (2026-12-09); P4, a conflict with DN §D25, is ruling R5.
 **Type:** refactor (stack skill content, stack file, generated definitions, the generality guard)
@@ -169,12 +172,12 @@ model are still there, and every Java project renders them into its four agent d
 3. `STACK_GENERALITY_TERMS["*"]` gains the Java project's terms that are never general text:
    - `WORD`: `EntityStateStore`, `InvalidDataFetchException`, `GlobalStreamExceptionMapper`, `SseErrorCarrier`,
      `SseErrorExtractor`, `TestSchemaRegistration`, `EntityTypeMetadata`, `avroSchemaService`, `schemaRegistryId`,
-     `PropertyStatus`, `EntityCacheService`, `CacheIntegrationTestUtils`, `connectorInfoService`, `FeedResource`,
+     `EntityCacheService`, `CacheIntegrationTestUtils`, `connectorInfoService`,
      `authorizedFeeds`, `getNextIdFor`, `ModelIdCache`, `TempProjectResource`, `Implementation.md`;
    - `CASE_WORD`: `GlobalExceptionMappers` (the plural only);
    - `SUBSTRING`: `EntityStateSnapshot`, `BusinessEntity`, `CDCEventDto`, `CDCStream`, `EntityTypeRegistration`,
      `/api/cdc/`, `/store/entity-types`, `/store/streams`, `com.example.utils.sse`;
-   - `PATTERN`, each with its `PATTERN_SAMPLES` entry: `(?i)entitystore` (sample `EntityStore`),
+   - `PATTERN`, each with its `PATTERN_SAMPLES` entry: `(?i)entitystore\.|EntityStoreTest` (sample `entitystore.cache`),
      `(?i)historical_?fetch` (`HISTORICAL_FETCH`), `cdcStreamService|cdcEventPublisher` (`cdcEventPublisher`),
      `get(?:Property|Contact|Tenancy)SchemaJson` (`getContactSchemaJson`), `(?i)linked\s*to\s*topology`
      (`LinkedToTopology`), and `(?i)MongoDB field names\W*\(PascalCase` (`MongoDB field names (PascalCase`).
@@ -182,12 +185,14 @@ model are still there, and every Java project renders them into its four agent d
    The audit's false-positive words join `NEAR_MISSES` so "general words stay unflagged" is tested:
    `StreamSubscription`, `TestDataFactory`, `SseTestClient`, `CDC`, `Connector`, `GlobalExceptionMapper` (singular),
    `common-utils`, `Architecture.md`, `RediSearch`, `FT.SEARCH`, `Apicurio`, `ccompat`, `UUIDv7`,
-   `ReactivePanacheMongoEntity`, `@BsonProperty`. Each new term passes the guard's sample, `NEAR_MISSES` and
+   `ReactivePanacheMongoEntity`, `@BsonProperty`, and (VERIFY F7, 2026-12-09) Berkeley DB's and Xodus's `EntityStore`,
+   `FeedResource` and `PropertyStatus`, which are general names. Each new term passes the guard's sample, `NEAR_MISSES` and
    `WORKFLOW_VOCABULARY` tests; `test_the_terms_are_the_specs`' `"*"` count moves to the new total (its keys stay
    `["*", "bun"]`). As at CR-MDB-079 and CR-MDB-084, the list names the terms to forbid them.
 4. `integration_verb_findings` gains a finding for an `*IT` class run through `unit --test` ("an `*IT` class runs
    through `integration`, selected with `--system-prop it.test=<pattern>`"); `IntegrationVerbDetectorTest` proves it
-   bites on `unit --test FooIT` and misses `unit --test <Class[#method]>`.
+   bites on `unit --test FooIT`, and on `unit --module m --test FooIT`, a quoted `'FooIT'`, a `Foo*IT` pattern and an
+   `*IT` class in a comma list (`FooTest,BarIT`) (VERIFY F8), and misses `unit --test <Class[#method]>`.
 5. The CR-id guard of §S4.4 runs over `generator/skills/`.
 6. Each migrated pin carries a `# MIGRATED at CR-MDB-087` note: the exceptions entry, the two subsumed render tests,
    the term count, `test_every_stack_term_read_as_python_yields_its_finding_and_a_bun_term_none` (it reads each term
