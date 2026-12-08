@@ -450,8 +450,14 @@ class ReadingOrderTest(unittest.TestCase):
                 self.assertEqual(refs, sorted(refs),
                                  f"{name}: model-b references out of order: {pos}")
                 project = (pos["AGENTS.md"], pos[".env"])
-                self.assertGreater(min(project), refs[-1],
-                                   f"{name}: AGENTS.md/.env named before the model-b references: {pos}")
+                # MIGRATED at CR-MDB-100 (§S3.5, §S7.4, PRD D6): for bootstrap, the pin "AGENTS.md
+                # and .env are named only after the model-b references" is removed -- Step 0.5
+                # now reads ORCHESTRATION_MODE from the .env to choose the rules it loads. It
+                # stays for shutdown, whose reading step §S3 leaves unchanged.
+                if name != "bootstrap":
+                    self.assertGreater(min(project), refs[-1],
+                                       f"{name}: AGENTS.md/.env named before the model-b "
+                                       f"references: {pos}")
                 self.assertGreater(pos["the stack skills' orchestration reference"], max(project),
                                    f"{name}: the stack skills' reference before AGENTS.md/.env: "
                                    f"{pos}")
@@ -1025,10 +1031,11 @@ class TrackWorktreeTest(unittest.TestCase):
 
     def test_shutdowns_develop_merge_is_worktree_flow_sync_for_the_crs_worktree(self):
         # CR-MDB-081 §S4 / AC5: the develop merge is the tool's, for the CR's worktree branch --
-        # `worktree-flow.py sync --cr <cr>` -- never a git merge run by hand on any tree.
+        # `worktree-flow.py sync --cr <cr>`.
+        # MIGRATED at CR-MDB-100 (§S3.3, §S3.4, §S7.4, PRD D6): the pin "never a git merge run by
+        # hand on any tree" removed -- a solo orchestrator merges develop into its feature branch
+        # while on it, in the main tree, which the shutdown skill's solo steps (§S3.4) now say.
         norm = normalise(_skill_text("shutdown"))
-        hand = re.findall(r"\bgit (?:-c \S+ )?merge\b[^;()]{0,20}\bdevelop\b", norm)
-        self.assertEqual(hand, [], "a develop merge run by hand, not worktree-flow.py sync")
         syncs = len(re.findall(r"worktree-flow\.py sync\b", norm))
         for_cr = len(re.findall(r"worktree-flow\.py sync --cr <cr>", norm))
         self.assertGreaterEqual(for_cr, 1)
