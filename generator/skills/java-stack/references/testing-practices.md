@@ -768,7 +768,7 @@ Unique DevServices / container-runtime operational detail not covered by the sec
 
 ### DevServices Port Allocation
 
-**Problem:** "Port already allocated" errors when restarting `quarkus dev` — DevServices containers persist across restarts and new sessions try to bind already-allocated ports (common with fixed port assignments, e.g. 8082 for Apicurio Registry).
+**Problem:** "Port already allocated" errors when restarting `quarkus dev` — DevServices containers persist across restarts and new sessions try to bind already-allocated ports (common with fixed port assignments, e.g. a schema registry pinned to `<registry-port>`).
 
 **Solution 1 — container reuse (recommended):**
 ```properties
@@ -834,11 +834,11 @@ Docker remains the recommended container runtime (see "Container Runtime Compati
 sudo apt install podman podman-docker
 loginctl enable-linger $USER
 systemctl --user enable --now podman.socket
-export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock
+export DOCKER_HOST=unix:///run/user/$(id -u)/podman/podman.sock
 export TESTCONTAINERS_RYUK_DISABLED=true
 ```
 
-`~/.testcontainers.properties` (the file expands no variables: write your `$XDG_RUNTIME_DIR`, usually `/run/user/<uid>`):
+`~/.testcontainers.properties` (the file expands no variables: write your own uid, the number `id -u` prints, for `<uid>`):
 ```properties
 docker.host=unix:///run/user/<uid>/podman/podman.sock
 ryuk.disabled=true
@@ -862,8 +862,8 @@ docker stop $(docker ps -q --filter "label=org.testcontainers")
 docker rm $(docker ps -aq --filter "label=org.testcontainers")
 
 # Find what's using a port / kill it
-lsof -i :8082
-kill -9 $(lsof -t -i :8082)
+lsof -i :<port>
+kill -9 $(lsof -t -i :<port>)
 ```
 
 ### Troubleshooting Quick Table
