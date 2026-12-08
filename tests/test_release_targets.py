@@ -107,7 +107,7 @@ ARDUINO_REFUSED = (
     ("arduino: :FW_VERSION", "arduino"),
     ("arduino:.:FW_VERSION", "arduino"),
     ("arduino:fw/:FW_VERSION", "fw/"),
-    ("arduino:fw/v.h:1FW", "1FW"),
+    ("arduino:fw/version:1FW", "1FW"),
     ("arduino:fw/v.h:FW-VERSION", "FW-VERSION"),
     ("pypi,arduino:fw/a.h:A,arduino:fw/b.h:B", "arduino"),
 )
