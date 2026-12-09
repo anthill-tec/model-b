@@ -979,13 +979,21 @@ def _plan_firmware_file(root: Path, directory: str, schema: dict, state: dict, *
         return
     written = write_crucible_toml(text, {"targets": targets}, schema,
                                   target_stacks=dict.fromkeys(targets, _ARDUINO_STACK))
-    state["warnings"].extend(written["warnings"])
-    state["followups"].extend(written["followups"])
+    # The writer names the file plain crucible.toml; this one is named by its path (AC8).
+    state["warnings"].extend(_named(message, rel) for message in written["warnings"])
+    state["followups"].extend(_named(message, rel) for message in written["followups"])
     if written["text"] is not None and written["text"] != text:
         state["written"].append(rel)
         state["texts"][rel] = written["text"]
     else:
         state["unchanged"].append(rel)
+
+
+def _named(message: str, rel: str) -> str:
+    """``message`` with a leading ``crucible.toml`` replaced by the file's path ``rel``."""
+    if message.startswith(_CRUCIBLE_TOML):
+        return rel + message[len(_CRUCIBLE_TOML):]
+    return message
 
 
 def _arduino_keys(makefiles: dict[str, tuple[str, str | None]]) -> list[str]:

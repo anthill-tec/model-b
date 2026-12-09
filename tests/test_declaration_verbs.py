@@ -1506,6 +1506,19 @@ class ArduinoSubProjectFileTest(_ArduinoCase):
         found = self.declaration(axi)
         self.assertEqual((found["written"], found["unchanged"]), ([], [FIRMWARE_FILE]), found)
 
+    def test_the_writers_followup_names_the_firmware_file_by_its_path(self):
+        self.sub_project_firmware()
+        before = (FIRMWARE_TOML + f'\n{NATIVE_HEADER}\nframework = "arduino-native"\n'
+                  + f'\n[targets."{NATIVE_KEY}".stream]\ncodec = "junit-xml"\n'
+                  + 'path = "env:CRUCIBLE_STREAM"\n')
+        self.write(FIRMWARE_FILE, before)
+        axi = self.agents_ok()
+        self.assertEqual(self.text(FIRMWARE_FILE), before)
+        followups = self.assert_declaration(axi, unchanged=[FIRMWARE_FILE], followups=1)
+        self.assertTrue(followups[0].startswith(
+            f"{FIRMWARE_FILE}: an edit to {NATIVE_HEADER} would not read back as intended, so "
+            f"the file was not written; add to {NATIVE_HEADER} by hand: "), followups)
+
     def test_a_firmware_file_that_cannot_be_read_is_warned_and_left(self):
         self.sub_project_firmware()
         unreadable = b"# \xff\xfe not UTF-8\n"
