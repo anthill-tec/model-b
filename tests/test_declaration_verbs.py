@@ -1530,7 +1530,7 @@ class AgentsHelpNamesTheOwnershipExceptionTest(unittest.TestCase):
         "permission policy, and the project's lean-ctx project config\n"
         "(.lean-ctx.toml). Files are owned by marker: hand-modified files\n"
         "are skipped unless --force-managed; files without a marker are\n"
-        "never written. For a bun or rust project it also brings the test\n"
+        "never written. For a bun, rust or arduino project it also brings the test\n"
         "declaration up to the current shape. The one exception to the\n"
         "marker rule is that declaration: its edits to the project's own\n"
         "package.json, crucible.toml and vitest.config.* touch only the\n"
