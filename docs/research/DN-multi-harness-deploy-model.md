@@ -1588,7 +1588,20 @@ declaration follows the tool it runs for each modality.
   otherwise it reports the line to add.
 - **Python's `[targets]` table moves to CR-MDB-112,** the python declaration CR. CR-MDB-099 covers bun and rust.
 
-Pending: CR-MDB-099 (release 1.0.0).
+**User rulings 2026-12-09 (CR-MDB-110's gap analysis, the arduino declaration).**
+
+- **An arduino target is declared only when its Makefile writes the stream.** A declared target whose
+  harness writes no `CRUCIBLE_STREAM` still runs, but warns on every run and loses its live per-test
+  progress; so the step declares a target only when its Makefile mentions `CRUCIBLE_STREAM`, and otherwise
+  gives a follow-up naming the entry and what the Makefile must do first.
+- **Model B ships no arduino harness.** Each project's Makefile and Unity runner are its own; the arduino
+  agent definitions and stack skill state the stream rule, and no harness file is rendered.
+- **The firmware's own `crucible.toml`.** When the firmware lives in a sub-project, the step writes that
+  sub-project's `crucible.toml`, its keys relative to the sub-project, which is the file the client reads;
+  a missing file gets a follow-up giving the entry.
+
+Shipped: CR-MDB-099 (2026-12-09). Pending: CR-MDB-110 (arduino), CR-MDB-111 (maven) and CR-MDB-112
+(python), release 1.0.0.
 
 ### D30 — Context optimisation: lean-ctx and SoL-Pi are used together, and every rule set and brief says how
 
