@@ -1599,6 +1599,9 @@ declaration follows the tool it runs for each modality.
 - **The firmware's own `crucible.toml`.** When the firmware lives in a sub-project, the step writes that
   sub-project's `crucible.toml`, its keys relative to the sub-project, which is the file the client reads;
   a missing file gets a follow-up giving the entry.
+- **An existing arduino entry is upgraded whatever its Makefile** (the user's ruling on the pre-review's P4). An
+  entry in an old shape, which the client refuses today, is brought to the stream shape even when its Makefile
+  does not write the stream, with the same follow-up; the Makefile condition governs only the entries the step adds.
 
 Shipped: CR-MDB-099 (2026-12-09). Pending: CR-MDB-110 (arduino), CR-MDB-111 (maven) and CR-MDB-112
 (python), release 1.0.0.
