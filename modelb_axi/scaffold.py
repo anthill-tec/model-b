@@ -28,6 +28,7 @@ Each file is itself written atomically (§S2). Stdlib only.
 
 import argparse
 import datetime
+import difflib
 import functools
 import json
 import os
@@ -2613,14 +2614,53 @@ def _agents_declaration(root: Path, stacks: list[str]) -> dict:
     ``fields``."""
     if not any(stack in DECLARED_STACKS for stack in stacks):
         return {"warnings": [], "texts": {}, "fields": {}}
+    return _project_declaration(root, stacks, "agents")
+
+
+def _project_declaration(root: Path, stacks: list[str], verb: str) -> dict:
+    """The test declaration step of ``agents`` or ``migrate`` over an existing project, every
+    sub-project's files included (CR-MDB-099 §S3.5): ``warnings``, ``texts`` (``crucible.toml``
+    among them when it changes) and the envelope ``fields``. Writes nothing."""
     path = root / CRUCIBLE_TOML_NAME
     text = _read_project_text(path) if path.is_file() else None
-    step = test_declaration.plan(root, stacks, verb="agents", crucible_toml=text)
+    sub_projects = [Path(rel).parent.as_posix() for rel in _sub_project_envs(root)]
+    step = test_declaration.plan(root, stacks, verb=verb, crucible_toml=text,
+                                 sub_projects=sub_projects)
     texts = dict(step["texts"])
     if step["crucible_toml"] is not None:
         texts[CRUCIBLE_TOML_NAME] = step["crucible_toml"]
     return {"warnings": step["warnings"], "texts": texts,
             "fields": {"declaration": step["declaration"]}}
+
+
+def _migrate_declaration(root: Path, stacks: list[str], prompts: dict) -> dict:
+    """``migrate``'s test declaration, rendered and asked about before the first write
+    (CR-MDB-099 §S6.1–§S6.4). An interactive run shows each changed file's declaration on
+    stderr and asks once per file; a "no" drops that file from ``texts``, lists it
+    ``unchanged`` and records a follow-up. Returns what :func:`_project_declaration` does."""
+    if not any(stack in DECLARED_STACKS for stack in stacks):
+        return {"warnings": [], "texts": {}, "fields": {}}
+    declared = _project_declaration(root, stacks, "migrate")
+    if not prompts["interactive"]:
+        return declared
+    found = declared["fields"]["declaration"]
+    for rel in list(declared["texts"]):
+        after = declared["texts"][rel]
+        before = _read_project_text(root / rel) or ""
+        print(f"modelb-axi: the test declaration migrate would write to {rel}:",
+              file=sys.stderr)
+        for line in difflib.unified_diff(before.splitlines(), after.splitlines(),
+                                         fromfile=rel, tofile=rel, lineterm=""):
+            print(f"  {line}", file=sys.stderr)
+        if prompts["confirm"](f"Write the test declaration to {rel}?", True):
+            continue
+        del declared["texts"][rel]
+        found["written"].remove(rel)
+        found["unchanged"].append(rel)
+        found["followups"].append(
+            f"{rel} was left as it is, as answered; run `modelb-axi migrate` again to write "
+            "its test declaration")
+    return declared
 
 
 def _read_env_value(env_path: Path, key: str) -> str | None:
@@ -3429,7 +3469,8 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
     validation and render happens in memory before the first write; then the ``.env``
     repairs (§S6), the renders ``agents`` makes (§S4.1), the hook wiring (§S3), the
     release workflow when ``RELEASE_TARGETS`` is recorded (§S4.3), the ``.gitignore``
-    block, the trust step and ``MODELB_VERSION`` (§S5) are written, in that order.
+    block, the test declaration (CR-MDB-099 §S6), the trust step and ``MODELB_VERSION``
+    (§S5) are written, in that order.
     ``confirm`` and ``ask`` are ``cli``'s prompt seams, called only when the run is
     interactive (§S1.1). Offline: no Crucible client, and git only to read. Emits one
     AXI envelope (verb ``migrate``); exit 2 on a refusal, 3 on an I/O error during the
@@ -3461,6 +3502,9 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
                     registry["hook_instances"], harnesses, registry["hook_scripts_root"])
             except ValueError as exc:  # refusal 10: a schema-invalid instance
                 raise ScaffoldError(str(exc)) from exc
+            # CR-MDB-099 §S6.1: the test declaration is read, detected, validated, rendered
+            # and asked about before the first write.
+            declared = _migrate_declaration(root, stacks, prompts)
         except OSError as exc:
             raise ScaffoldError(_cannot_read(exc)) from exc
     except (ScaffoldError, UnknownHarnessError) as exc:
@@ -3477,6 +3521,8 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
     report: dict = {"adopted": [], "removed": []}
     # §S1.4: the .env files written so far, so a failed write reports their repairs.
     repaired: set[str] = set(repairs["texts"]) if dry_run else set()
+    # CR-MDB-099 §S6.5: the declaration's files written so far, for a failed write's envelope.
+    declared_written: list[str] = []
     try:
         # CR-MDB-082 §S1.6: the .env repairs (§S6) come first; §S2: a dry run plans them.
         if not dry_run:
@@ -3492,10 +3538,18 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
         gitignore = apply_gitignore_block(root, tracked_renders, dry_run=dry_run)
         tracked_ignored = _tracked_ignored(
             root, tracked_renders, planned=dry_run and gitignore["action"] != "unchanged")
+        # CR-MDB-099 §S6.1/§S4.3: the declaration-scoped edits, after the .gitignore block
+        # and before the trust step; a dry run plans them.
+        if not dry_run:
+            for rel, text in declared["texts"].items():
+                atomic_write(root / rel, text.encode("utf-8"))
+                declared_written.append(rel)
     except (OSError, ScaffoldError) as exc:
         print(f"modelb-axi: error: {exc}", file=sys.stderr)
+        failed_fields = {key: {**value, "written": declared_written}
+                         for key, value in declared["fields"].items()}
         print(envelope("migrate", False, warnings=[str(exc)], project=str(root),
-                       **_sorted_report(report),
+                       **_sorted_report(report), **failed_fields,
                        registry=[e for e in repairs["entries"] if e["file"] in repaired],
                        board_followups=(repairs["board_followups"]
                                         if ".env" in repaired else [])))
@@ -3516,9 +3570,10 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
         print(f"modelb-axi: error: {exc}", file=sys.stderr)
         print(envelope("migrate", False, warnings=[str(exc)], project=str(root),
                        **_sorted_report(report), registry=entries,
-                       board_followups=repairs["board_followups"]))
+                       board_followups=repairs["board_followups"], **declared["fields"]))
         return 3
     warnings += _no_definitions_warnings(report)
+    warnings += declared["warnings"]
     if release_texts is None:
         warnings.append(_NO_RELEASE_TARGETS_WARNING)
     for message in warnings:
@@ -3548,6 +3603,7 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
         gitignore=gitignore,
         tracked_ignored=tracked_ignored,
         board_followups=repairs["board_followups"],
+        **declared["fields"],
     ))
     return 0
 

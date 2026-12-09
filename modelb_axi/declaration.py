@@ -377,7 +377,8 @@ def wire_vitest(text: str) -> str | None:
 def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
          sub_projects: list[str] | tuple = (), token: str | None = None,
          home: Path | None = None) -> dict:
-    """The declaration step for ``verb`` (``init`` or ``agents``) over the project at ``root``
+    """The declaration step for ``verb`` (``init``, ``agents`` or ``migrate``) over the project at
+    ``root``
     (§S3/§S4/§S5/§S7). It reads the schema, detects, validates and renders; it writes nothing.
 
     ``crucible_toml`` is the text of the project's ``crucible.toml`` the step starts from (for
@@ -388,7 +389,9 @@ def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
 
     ``init`` declares every recognised script and profile, and creates a standalone bun
     project's minimal ``package.json``; ``agents`` brings existing entries to the current shape
-    and adds none but the one an older ``crucible.testScript`` names (§S4.2)."""
+    and adds none but the one an older ``crucible.testScript`` names (§S4.2); ``migrate``
+    detects as ``init`` does but creates no file, giving a follow-up for each missing one
+    (§S6.4). ``sub_projects`` are the monorepo's sub-project directories (§S3.5, §S3.7)."""
     read = read_schema(home)
     state = {"written": [], "unchanged": [], "followups": [], "warnings": list(read["warnings"]),
              "texts": {}}
@@ -407,8 +410,8 @@ def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
         if bun_table:
             toml_decl["bun"] = bun_table
     if "rust" in stacks:
-        dirs = [""] + list(sub_projects) if verb == "init" else [""]
-        targets = _plan_rust(root, schema, state, verb=verb, toml_data=toml_data, dirs=dirs)
+        targets = _plan_rust(root, schema, state, verb=verb, toml_data=toml_data,
+                             dirs=[""] + list(sub_projects))
         if targets:
             toml_decl["targets"] = targets
     if crucible_toml is None:
@@ -443,6 +446,8 @@ def minimal_package_json(token: str) -> str:
 _CRUCIBLE_TOML = "crucible.toml"
 _PACKAGE_JSON = "package.json"
 _OLD_TEST_SCRIPT = "testScript"
+#: The verbs that add an entry for each recognised script and profile (§S4.1, §S6).
+_DETECTING_VERBS = ("init", "migrate")
 
 
 def _recognise(command: list[str]) -> tuple[str, bool] | None:
@@ -507,8 +512,8 @@ def _plan_bun(root: Path, schema: dict, state: dict, *, verb: str, toml_data: di
               sub_projects: list[str], token: str | None) -> dict:
     """Plan every ``package.json`` the step acts on (§S3.1–§S3.5); returns the ``[bun]`` table
     to declare, or ``{}``."""
+    dirs = [d for d in [""] + sub_projects if (root / d / _PACKAGE_JSON).is_file()]
     if verb == "init":
-        dirs = [d for d in [""] + sub_projects if (root / d / _PACKAGE_JSON).is_file()]
         if not dirs and not sub_projects:
             _plan_package(root, "", schema, state, verb=verb,
                           created=minimal_package_json(token or root.name))
@@ -519,12 +524,17 @@ def _plan_bun(root: Path, schema: dict, state: dict, *, verb: str, toml_data: di
                 f"sub-project is bun's; add one there, then run `modelb-axi agents`")
             return {}
     else:
-        dirs = [""] if (root / _PACKAGE_JSON).is_file() else []
         table = toml_data.get("bun")
         package_dir = table.get("package_dir") if isinstance(table, dict) else None
         if (isinstance(package_dir, str) and package_dir and package_dir not in dirs
                 and (root / package_dir / _PACKAGE_JSON).is_file()):
             dirs.append(package_dir)
+        if not dirs and verb == "migrate":
+            where = " at the root or in a sub-project" if sub_projects else ""
+            state["followups"].append(
+                f"no {_PACKAGE_JSON}{where}, and migrate creates none; add one, then run "
+                f"`modelb-axi migrate` again to declare its test scripts")
+            return {}
     for directory in dirs:
         _plan_package(root, directory, schema, state, verb=verb)
     if len(dirs) > 1:
@@ -532,7 +542,7 @@ def _plan_bun(root: Path, schema: dict, state: dict, *, verb: str, toml_data: di
         state["warnings"].append(f"several package.json files were declared ({names}); "
                                  f"Crucible's bun client reads one")
         return {}
-    if verb == "init" and dirs and dirs[0]:
+    if verb in _DETECTING_VERBS and dirs and dirs[0]:
         checked = check_stack_table(schema, _PACKAGE_STACK, {"package_dir": dirs[0]}, root)
         state["warnings"].extend(checked["warnings"])
         return checked["table"] or {}
@@ -575,7 +585,7 @@ def _plan_package(root: Path, directory: str, schema: dict, state: dict, *, verb
         entries[key] = upgraded
         if upgraded != entry:
             desired[key] = upgraded
-    if verb == "init":
+    if verb in _DETECTING_VERBS:
         for name in scripts:
             if (name == "test" or name.startswith("test:")) and name not in existing \
                     and isinstance(scripts[name], str):
@@ -746,7 +756,7 @@ def _plan_vitest(root: Path, directory: str, script: str | None, state: dict,
 def _plan_rust(root: Path, schema: dict, state: dict, *, verb: str, toml_data: dict,
                dirs: list[str]) -> dict:
     """The ``[targets.*]`` declaration for rust (§S3.7): every existing rust entry upgraded and,
-    for ``init``, one entry per nextest profile."""
+    for ``init`` and ``migrate``, one entry per nextest profile."""
     part = _stack_part(schema, _TOML_TARGETS_STACK)
     if part is None:
         state["warnings"].append("the declaration schema has no rust stack, so no rust entry "
@@ -802,7 +812,7 @@ def _plan_rust(root: Path, schema: dict, state: dict, *, verb: str, toml_data: d
             state["warnings"].append(f"{_CRUCIBLE_TOML}: {header} {fault}; it was kept")
         if changes:
             targets[key] = changes
-    if verb == "init":
+    if verb in _DETECTING_VERBS:
         for key in sources:
             if key not in existing:
                 targets[key] = dict(plain)
