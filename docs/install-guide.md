@@ -474,7 +474,9 @@ A project created with `modelb-axi init` depends on two things under `.pi/extens
   ask; reads of `~/.agents`, `~/.crucible`, `~/.pi/agent`, `~/.pi-lens`,
   `~/.local/share/lean-ctx/archives` and `/tmp` are allowed, each folder itself and everything
   in it, and so are reads of `~/.bun/install` when the `pi` on your `PATH` was installed with
-  bun (Pi's own code); writes outside the project are allowed only under `/tmp/*`.
+  bun (Pi's own code); reads of the project's own `.pi` folder, its `.lean-ctx.toml` and every
+  `.env` under it are allowed, so a worktree reads them through its links; writes outside the
+  project are allowed only under `/tmp/*`.
 
 Until the project is trusted, Pi does not load either of them: the hooks do not run and the
 policy does not apply. If a saved decision says the project is untrusted, Pi skips them without
@@ -512,6 +514,18 @@ no-mistakes runs with agent `pi`, and never writes it.
 **Updating an existing project's policy.** Run `modelb-axi agents` from the project's root to
 re-render its agent definitions and its policy, for example after upgrading Model B. A policy
 you have edited is left alone unless you pass `--force-managed`.
+
+**Not committed.** The hooks, the policy and the rest of `.pi`, `.lean-ctx.toml` and every
+`.env` are machine-specific: the project's `.gitignore` ignores them, and they are never
+committed. A CR's worktree does not get them from its checkout. `worktree-flow.py start` links
+each one the main tree has into the new worktree (`.pi` to `../../.pi`), so the worktree
+reaches the main tree's hooks and policy through the link. A worktree started from a base whose
+`.gitignore` does not ignore them gets no links; run `modelb-axi agents` and commit
+`.gitignore`.
+
+**A fresh clone.** A clone has none of these files. `modelb-axi agents` renders `.pi` and
+`.lean-ctx.toml` again; recreate each `.env` by hand, with the same keys as the original,
+until a migrate step can do it.
 
 **lean-ctx's project config.** `init` also writes `.lean-ctx.toml`, lean-ctx's project config:
 the knowledge store's fact cap and automatic consolidation off. It needs no `lean-ctx trust`,

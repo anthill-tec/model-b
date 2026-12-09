@@ -41,6 +41,37 @@ directory outside it would inherit none of it:
   it, with the project's permissions, not a foreign directory's — all but a spec pre-review,
   which runs in the main tree.
 
+## Links to the main tree's ignored files
+
+A project's `.pi`, `.lean-ctx.toml` and `.env` files are machine-specific and gitignored, so
+a fresh worktree's checkout does not have them. Without them a worktree would have no hooks,
+no permission policy and no Crucible project key: Pi and pi-permission-system read `.pi` from
+the session's own directory, never from a parent.
+
+- **The links.** `start` links each of these files the main tree has into the new worktree,
+  with a relative link: the worktree's `.pi` points to `../../.pi`, `.lean-ctx.toml` to
+  `../../.lean-ctx.toml` and `.env` to `../../.env`. A sub-project's ignored `.env` is linked
+  one level deeper, `<sub>/.env` to `../../../<sub>/.env`. The `../../` depth is the worktree's
+  two levels below the main checkout's root, so it changes with the string. `.lean-ctx/` is a
+  cache and is never linked.
+- **The guards.** A link is made only where the worktree does not have the path, and only
+  where the worktree's own checkout ignores it (the committed `.gitignore`). A base whose
+  `.gitignore` lacks the managed block gets no links, and `start` names the fix: run
+  `modelb-axi agents` and commit `.gitignore`. A link that cannot be made is reported, and
+  `start` goes on. `finish` and `abort` remove the worktree with its links; the main tree's
+  files are untouched.
+- **A write through a link.** The write-boundary hook resolves real paths. A write through a
+  link lands in the main tree, outside the worktree, so the hook refuses it and names the main
+  tree's file. The hook is emitted only in multi mode, where worktrees apply, and it allows
+  `/tmp` and `$TMPDIR` whatever the worktree.
+- **Reads through a link.** pi-permission-system judges a path on its resolved form, so a
+  native read through a link counts as a read outside the project. The rendered policy
+  therefore allows reading the main tree's `.pi` folder and everything in it, its
+  `.lean-ctx.toml` and every `.env` under it; nothing else of the main tree is allowed.
+- **lean-ctx trust is per worktree.** `lean-ctx trust` pins a path, so a worktree reads the
+  linked `.lean-ctx.toml` untrusted. The file carries no key that needs trust, so nothing it
+  sets is lost. Pi's project trust still resolves through the worktree's ancestors.
+
 ## Consumers
 
 Seven files carry the string; a change to it changes all seven in ONE commit (a worktree
@@ -49,7 +80,7 @@ mid-flight under the old string is stranded otherwise):
 | Consumer | How it carries the string |
 |---|---|
 | `hooks-src/scripts/block-write-outside-worktree` | `_WORKTREES_SEGMENT = "/.worktrees/"` — derives the worktree root from the cwd and confirms it against `git worktree list` |
-| `scripts/worktree-flow.py` | `WORKTREE_SUBDIR = ".worktrees"` — the directory `start` creates under the main checkout; its docstring's `start` usage line |
+| `scripts/worktree-flow.py` | `WORKTREE_SUBDIR = ".worktrees"` — the directory `start` creates under the main checkout; its docstring's `start` usage line; and, a consumer of the depth, `_link_target` — the relative target of each link `start` makes, whose `../../` follows from the worktree's two levels below the main checkout's root |
 | `skills-src/bootstrap/SKILL.md` | a cwd under `/.worktrees/` means a Track inside a worktree |
 | `skills-src/shutdown/SKILL.md` | the same role-detection rule at teardown |
 | `skills-src/model-b/references/orchestration-track.md` | a Track asserts its toplevel ends in the declared worktree directory |

@@ -225,6 +225,15 @@ class _InitSandbox(unittest.TestCase):
             f"stderr={result.stderr!r}",
         )
 
+    def policy_for(self, target: Path) -> str:
+        """``render_policy(target, ...)`` under the init subprocess's ``HOME``, for the recorded
+        lean-ctx verdict. MIGRATED at CR-MDB-094 (§S5): the policy names the root it is written
+        under, so each target is compared with its own render."""
+        from modelb_axi import permission_policy
+        with mock.patch.dict(os.environ, {"HOME": str(self.home)}):
+            return permission_policy.render_policy(
+                target, lean_ctx=self.lean_ctx in ("detected", "installed"))
+
     def render(self, name="render") -> tuple[str, dict]:
         """A fresh init into an empty target: (policy text, envelope)."""
         target = self.new_target(name)
@@ -1190,8 +1199,14 @@ class ProjectRootReadsPolicyTest(unittest.TestCase):
     (:func:`tests._helpers.permission_pattern_action`, last match wins)."""
 
     def setUp(self):
-        self.root = Path(tempfile.mkdtemp(prefix="modelb-cr094-reads-")).resolve()
+        # MIGRATED at CR-MDB-094 (§S5): the root lives outside `/tmp` and `$TMPDIR`; the policy
+        # allows `/tmp/*`, which would allow every path under a root there.
+        self.root = Path(tempfile.mkdtemp(prefix="modelb-cr094-reads-",
+                                          dir="/var/tmp")).resolve()  # noqa: S108 -- not /tmp
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        for scratch in ("/tmp", tempfile.gettempdir()):  # noqa: S108 -- the allowed roots
+            self.assertFalse(f"{self.root}/".startswith(f"{os.path.realpath(scratch)}/"),
+                             f"fixture precondition: the root is outside {scratch}")
         self.home = self.root / "home"
         self.home.mkdir()
         self.bin = self.root / "empty-bin"
@@ -1326,8 +1341,9 @@ class PermissionPolicyOwnershipTest(_InitSandbox):
             target = self.new_target("missing")
             result = self.run_init(target)
             self.assert_ok(result)
+            # MIGRATED at CR-MDB-094 (§S5): compared with the render for this target.
             self.assertEqual(
-                (target / POLICY_REL).read_text(encoding="utf-8"), self.fresh,
+                (target / POLICY_REL).read_text(encoding="utf-8"), self.policy_for(target),
                 "§S3 ownership: a missing policy is written",
             )
 
@@ -1337,8 +1353,9 @@ class PermissionPolicyOwnershipTest(_InitSandbox):
             target = self._seed("intact", intact)
             result = self.run_init(target)
             self.assert_ok(result)
+            # MIGRATED at CR-MDB-094 (§S5): compared with the render for this target.
             self.assertEqual(
-                (target / POLICY_REL).read_text(encoding="utf-8"), self.fresh,
+                (target / POLICY_REL).read_text(encoding="utf-8"), self.policy_for(target),
                 "§S3 ownership: a policy whose marker is intact is rewritten",
             )
 
@@ -1362,8 +1379,9 @@ class PermissionPolicyOwnershipTest(_InitSandbox):
             )
             forced = self.run_init(target, force_managed=True)
             self.assert_ok(forced)
+            # MIGRATED at CR-MDB-094 (§S5): compared with the render for this target.
             self.assertEqual(
-                (target / POLICY_REL).read_text(encoding="utf-8"), self.fresh,
+                (target / POLICY_REL).read_text(encoding="utf-8"), self.policy_for(target),
                 "§S3 ownership: --force-managed rewrites a hand-edited policy",
             )
 
@@ -1415,8 +1433,9 @@ class InitPolicyOwnershipSurfaceTest(_InitSandbox):
             stdin=subprocess.DEVNULL, env=self.env(),
         )
         self.assert_ok(result)
+        # MIGRATED at CR-MDB-094 (§S5): compared with the render for this target.
         self.assertEqual(
-            (target / POLICY_REL).read_text(encoding="utf-8"), self.fresh,
+            (target / POLICY_REL).read_text(encoding="utf-8"), self.policy_for(target),
             "`init ... --force-managed` (flag after the subcommand) rewrites a "
             "hand-edited policy, as the flag before it does",
         )

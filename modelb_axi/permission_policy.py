@@ -17,8 +17,13 @@
   ``sandesh_unarchive`` and pi-lens's three write-capable tools), which
   stays at the ``ask`` fallback whichever row supplies it (CR-MDB-077 §S2,
   CR-MDB-095 §S1.3).
+  The render takes the project root: ``external_directory_read`` also allows
+  the root's ``.pi`` folder, its ``.lean-ctx.toml`` and every ``.env`` under
+  it (:func:`_project_root_reads`), so a native read through a worktree's
+  link to them asks nothing (CR-MDB-094 §S5).
 - :func:`place_project_policy` writes it under the §S6 ownership rules
-  (:func:`modelb_axi.agents.place_owned`).
+  (:func:`modelb_axi.agents.place_owned`), rendered for the root it writes
+  under.
 
 The installer reads the user's GLOBAL config only for the
 ``no_mistakes_output`` verdict, where no-mistakes runs with agent ``pi``
@@ -119,16 +124,27 @@ def _harness_code_reads() -> list[str]:
     return []
 
 
-def render_policy(*, lean_ctx: bool = True) -> str:
-    """The project policy text: marker line, then the JSON body. Maps put
-    ``"*"`` first — the package's last matching pattern wins. ``lean_ctx``
-    selects the allow-set (:func:`workflow_tools`)."""
+def _project_root_reads(root: Path) -> list[str]:
+    """The read patterns for the main tree's files a worktree links
+    (CR-MDB-094 §S5): ``<root>/.pi`` in the folder form, ``<root>/.lean-ctx.toml``,
+    and ``<root>/.env`` with ``<root>/*/.env`` — the matcher's ``*`` crosses
+    ``/``, so the second allows every sub-project ``.env`` and nothing else."""
+    return [*_folder_reads([f"{root}/.pi"]), f"{root}/.lean-ctx.toml",
+            f"{root}/.env", f"{root}/*/.env"]
+
+
+def render_policy(root: Path, *, lean_ctx: bool = True) -> str:
+    """The project policy text for the project at ``root``: marker line, then
+    the JSON body. Maps put ``"*"`` first — the package's last matching pattern
+    wins. ``lean_ctx`` selects the allow-set (:func:`workflow_tools`); ``root``
+    adds the reads of its linked files (:func:`_project_root_reads`)."""
     permission: dict = {"*": "ask"}
     permission.update(dict.fromkeys(workflow_tools(lean_ctx=lean_ctx), "allow"))
     permission["skill"] = "allow"
     reads = {"*": "ask"}
     reads.update(dict.fromkeys(
-        (*_folder_reads(_EXTERNAL_READ_FOLDERS), *_harness_code_reads()), "allow"))
+        (*_folder_reads(_EXTERNAL_READ_FOLDERS), *_harness_code_reads(),
+         *_project_root_reads(root)), "allow"))
     permission["external_directory_read"] = reads
     permission["external_directory_write"] = {"*": "ask", _TMP: "allow"}
     body = json.dumps({"permission": permission}, indent=2) + "\n"
@@ -159,7 +175,8 @@ def place_project_policy(
         report.setdefault(key, [])
     rel = str(PROJECT_POLICY_RELPATH)
     agents.place_owned(
-        project_root / rel, rel, render_policy(lean_ctx=lean_ctx), force_managed, report,
+        project_root / rel, rel, render_policy(project_root, lean_ctx=lean_ctx),
+        force_managed, report,
         classify=ownership_state,
     )
     return report
