@@ -103,7 +103,9 @@ skill's queue-verbs section) — never in a table in a file.
   hand-maintained in a spec or any other file.
 - **Release membership is the user's call.** Never decide which release a CR belongs to (a
   priority may be proposed). In a project with no release yet, the first filing asks the user
-  for a label and a target date and records it with `release-propose`, then files the CR into it.
+  for a target date for the label `0.1.0`, records it with `release-propose`, then files the CRs
+  into it from wave 1 (a release may hold more waves). That first filing comes when
+  the project's PRDs and design notes are decomposed into CRs, not at `init`.
 - **Header slots:** Design contract, Evidence base and Ontology are lines of the project's
   `AGENTS.md`; the target release lives on the board, as the release's proposal.
 - **Wave** = a **grouping of CRs** marking an execution boundary (solo: a redesign point between groups); its order is its `wave-sequence` on the board. Setup tasks and the release are NOT waves.
