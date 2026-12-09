@@ -712,6 +712,19 @@ class MigrateRefusalsTest(_RefusalCase):
         self.assert_refused(rc, axi, err, f"cannot read {self.target / '.env'}: Permission denied")
         self.assertEqual(self.state(), before, "§S1.3: nothing is written")
 
+    def test_an_env_that_is_not_utf8_is_refused_before_any_write(self):
+        """§S1.3 — the root ``.env``, or one the sub-project walk reads, that does not decode:
+        the ``cannot read`` refusal, while a deleted agent definition waits to be written."""
+        self.delete(AGENT_FILE)
+        for rel in (".env", "app/.env"):
+            with self.subTest(env=rel):
+                path = self.target / rel
+                path.parent.mkdir(exist_ok=True)
+                original = path.read_bytes() if path.is_file() else b""
+                path.write_bytes(original + b"NOTE=caf\xe9\n")
+                self.assert_refused_writing_nothing(f"cannot read {path}: not UTF-8")
+                path.write_bytes(original)
+
     def test_an_unreadable_gitignore_is_refused_before_any_write(self):
         before = self.state()
         self.make_unreadable(".gitignore")

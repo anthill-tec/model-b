@@ -3004,8 +3004,13 @@ def _env_value(lines: list[str], key: str) -> str | None:
 
 
 def _read_env_lines(path: Path) -> list[str]:
-    """``path``'s lines with their endings, every byte kept."""
-    return path.read_bytes().decode("utf-8").splitlines(keepends=True)
+    """``path``'s lines with their endings, every byte kept. A file that is not UTF-8
+    is a :class:`ScaffoldError` in the pre-write refusal's form (CR-MDB-082 §S1.3):
+    ``cannot read <path>: not UTF-8``."""
+    try:
+        return path.read_bytes().decode("utf-8").splitlines(keepends=True)
+    except UnicodeDecodeError as exc:
+        raise ScaffoldError(f"cannot read {path}: not UTF-8") from exc
 
 
 def _sub_project_envs(root: Path) -> list[str]:
@@ -3249,6 +3254,7 @@ def _migrate_registry(root: Path, home: Path, mode_flag: str | None, prompts: di
             "scaffolded by `modelb-axi init`; a fresh clone has no .env: recreate it by "
             "hand, with the original's keys, then run migrate"
         )
+    _read_env_lines(env_path)  # §S1.3: a root .env that is not UTF-8 is refused first
     schema = load_schema(PROJECT_SCHEMA_PATH)
     recorded = read_registry_value(root, schema, PROJECT_STACKS_KEY)
     if not recorded:
