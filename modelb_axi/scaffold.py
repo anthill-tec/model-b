@@ -763,16 +763,18 @@ def _render_registry(schema: list[dict], registry: dict, file: str, *, sub: bool
     containing whitespace is double-quoted, whatever its source (asked,
     derived or captured), so direnv's dotenv parser accepts the line
     (CR-MDB-047 §S2); :func:`_read_env_value` reads it back unquoted."""
-    def value(entry: dict) -> str:
-        text = registry.get(entry["name"], "")
-        if any(ch.isspace() for ch in text):
-            return f'"{text}"'
-        return text
-
     return "".join(
-        f"{e['name']}={value(e)}\n" for e in schema
+        f"{e['name']}={_quoted_env_value(registry.get(e['name'], ''))}\n" for e in schema
         if e["file"] == file and (not sub or e["scope"] == "root+sub")
     )
+
+
+def _quoted_env_value(text: str) -> str:
+    """``text`` as a ``.env`` value: double-quoted when it contains whitespace (CR-MDB-047
+    §S2)."""
+    if any(ch.isspace() for ch in text):
+        return f'"{text}"'
+    return text
 
 
 def read_registry_value(project_root: Path, schema: list[dict], key: str) -> str | None:
@@ -802,13 +804,20 @@ def _setup_required(schema: list[dict], registry: dict) -> list[dict]:
     ]
 
 
-def _render_env(schema: list[dict], registry: dict, *, sub: bool = False) -> str:
+def _render_env(schema: list[dict], registry: dict, *, sub: bool = False,
+                firmware_dir: str | None = None) -> str:
     """The GITIGNORED, machine-local ``.env`` registry (§S3.1; CR-MDB-094
     §S1.1): the schema's ``.env`` keys in schema order, root or sub-project
-    scope (CR-MDB-043 §S2)."""
+    scope (CR-MDB-043 §S2). A non-empty ``firmware_dir`` — the
+    ``ARDUINO_CRUCIBLE_PROJECT_DIR`` value the existing root ``.env`` holds —
+    is carried over after them: it is no registry key, and nothing adds it
+    where it was not (CR-MDB-110 §S1.1)."""
+    carried = (f"{test_declaration.ARDUINO_DIR_VARIABLE}={_quoted_env_value(firmware_dir)}\n"
+               if firmware_dir else "")
     return (
         "# Project naming registry (gitignored; machine-local).\n"
         + _render_registry(schema, registry, ".env", sub=sub)
+        + carried
     )
 
 
@@ -2172,7 +2181,7 @@ def _emit_plan(
     target.mkdir(parents=True, exist_ok=True)
 
     # §S3.1 registry + §S3.5 .gitignore.
-    write(".env", _render_env(schema, registry))
+    write(".env", _render_env(schema, registry, firmware_dir=_firmware_dir_value(target)))
     write_envrc(".envrc")
     write(".env.local", _render_env_local(schema, registry))
     # CR-MDB-094 §S1.4: an existing .gitignore is kept, init's own lines it

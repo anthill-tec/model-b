@@ -1193,6 +1193,29 @@ class ArduinoFirmwareDirectoryVerbsTest(_ArduinoCase):
                          "§S1.1: the root is not the firmware directory, so no entry there")
         self.assert_declaration(axi, written=[FIRMWARE_FILE])
 
+    def test_init_keeps_the_firmware_directory_in_the_env_it_rewrites_for_a_later_migrate(self):
+        self.write(".env", f"PROJECT_ACRONYM=OLD\n{FIRMWARE_DIR_KEY}=fw\n")
+        self.write("fw/.env", "PROJECT_ACRONYM=FW\n")
+        self.write("fw/tests/native/Makefile", STREAM_MAKEFILE)
+        self.with_schema()
+        self.init_ok("arduino", repo_shape="monorepo:fw")
+        lines = self.text(".env").splitlines()
+        self.assertEqual([line for line in lines if FIRMWARE_DIR_KEY in line],
+                         [f"{FIRMWARE_DIR_KEY}=fw"], lines)
+        self.assertIn("PROJECT_ACRONYM=DCL", lines, "the registry is rewritten as before")
+        self.write(FIRMWARE_FILE, FIRMWARE_TOML)
+        axi = self.migrate_ok("--yes")
+        self.assertEqual(self.text(FIRMWARE_FILE), FIRMWARE_TOML + NATIVE_TABLE)
+        self.assert_declaration(axi, written=[FIRMWARE_FILE])
+
+    def test_init_adds_no_firmware_directory_to_an_env_that_held_none_or_an_empty_one(self):
+        for before in ("PROJECT_ACRONYM=OLD\n", f"{FIRMWARE_DIR_KEY}=\n"):
+            with self.subTest(before=before):
+                shutil.rmtree(self.target, ignore_errors=True)
+                self.write(".env", before)
+                self.init_ok("arduino")
+                self.assertNotIn(FIRMWARE_DIR_KEY, self.text(".env"))
+
     def test_init_on_a_target_with_no_env_declares_into_the_roots_file(self):
         self.write("tests/native/Makefile", STREAM_MAKEFILE)
         self.with_schema()
