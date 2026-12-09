@@ -1,10 +1,11 @@
-"""What ``init`` and ``agents`` declare to Crucible (CR-MDB-099 §S3–§S5, §S7).
+"""What ``init``, ``agents`` and ``migrate`` declare to Crucible (CR-MDB-099 §S3–§S7).
 
 Every test runs the verb in process against its own sandbox: a temporary ``$HOME`` whose
 Crucible manifest names a schema built by :func:`tests._helpers.declaration_schema_fixture`
 (or holds none), a Pi agent dir, a Model B home, and a target project (§S9 hermetic). Every run
-happens with a standard input that fails the test when read, so neither verb ever reads stdin or
-prompts (R1, AC7).
+happens with a standard input that fails the test when read, so neither ``init`` nor ``agents``
+ever reads stdin or prompts (R1, AC7); ``migrate`` asks only through its ``confirm`` and ``ask``
+seams, scripted by :class:`_Prompts` (§S6).
 
 Asserted exactly: the bytes of ``package.json``, ``crucible.toml`` and ``vitest.config.*`` the
 verbs write or leave, and the envelope's ``declaration`` key — ``schema_version``, ``written``
@@ -48,6 +49,7 @@ TOKEN = "declproj"
 STREAM = {"codec": "crucible-events", "path": "env:CRUCIBLE_STREAM"}
 BUN_TEST = {"framework": "bun-test", "junit": "flag"}
 BUN_TEST_MARKED = {"framework": "bun-test", "junit": "flag", "coverage": "lcov", "test": True}
+BUN_STREAM_CODEC = STREAM["codec"]
 VITEST = {"framework": "vitest", "stream": STREAM}
 PLAYWRIGHT = {"framework": "playwright", "stream": STREAM}
 PLAYWRIGHT_BDD = {"framework": "playwright-bdd", "stream": STREAM}
@@ -122,6 +124,51 @@ def _no_input(*_args, **_kwargs):
     raise _StdinRead("the verb prompted with input()")
 
 
+class _Prompts:
+    """``migrate``'s two prompt seams, scripted (§S6.2). A seam called with
+    ``interactive=False`` answers as ``cli``'s seams do (``confirm`` yes, ``ask`` empty) and
+    asks nothing. An interactive call is one question: it is recorded with the file its prompt
+    names (the one of ``files`` it contains, ``None`` when it names none or several), the text
+    shown since the previous question (stderr so far, plus the prompt) and the project's tree
+    at that moment; it is answered from ``answers`` (file → bool, default yes), as ``yes`` /
+    ``no`` through ``ask``. ``interrupt`` raises ``KeyboardInterrupt`` at the first question."""
+
+    def __init__(self, case: "_DeclarationSandbox", files=(), answers=None, *,
+                 interrupt: bool = False):
+        self.case = case
+        self.files = tuple(files)
+        self.answers = dict(answers or {})
+        self.interrupt = interrupt
+        self.calls: list[tuple[str, str, bool]] = []  # (seam, prompt, interactive)
+        self.questions: list[dict] = []
+        self._shown = 0
+
+    def _question(self, prompt: str) -> bool:
+        shown = self.case.err_stream.getvalue()
+        named = [rel for rel in self.files if rel in prompt]
+        self.questions.append({"file": named[0] if len(named) == 1 else None,
+                               "prompt": prompt,
+                               "window": shown[self._shown:] + prompt,
+                               "tree": self.case.tree()})
+        self._shown = len(shown)
+        if self.interrupt:
+            raise KeyboardInterrupt
+        return self.answers.get(self.questions[-1]["file"], True)
+
+    def confirm(self, prompt: str, interactive: bool) -> bool:
+        self.calls.append(("confirm", prompt, interactive))
+        return self._question(prompt) if interactive else True
+
+    def ask(self, prompt: str, interactive: bool) -> str:
+        self.calls.append(("ask", prompt, interactive))
+        if not interactive:
+            return ""
+        return "yes" if self._question(prompt) else "no"
+
+    def interactive_calls(self) -> list[tuple[str, str, bool]]:
+        return [call for call in self.calls if call[2]]
+
+
 class _DeclarationSandbox(unittest.TestCase):
     """A temporary ``$HOME`` (its Crucible manifest written by :meth:`with_schema`), a Pi
     agent dir, a Model B home with an install, and a target project under one root."""
@@ -164,6 +211,7 @@ class _DeclarationSandbox(unittest.TestCase):
 
     def _run(self, call):
         out, err = io.StringIO(), io.StringIO()
+        self.err_stream = err  # what the run has shown so far, read by :class:`_Prompts`
         with (
             self._environ(),
             mock.patch("sys.stdin", _NoStdin()),
@@ -202,6 +250,28 @@ class _DeclarationSandbox(unittest.TestCase):
         """A project ``init`` scaffolded with no schema installed, so it declared nothing; a
         test then writes its fixture files and its schema before running ``agents``."""
         self.init_ok(stacks, **fields)
+
+    def migrate(self, *flags: str, prompts: "_Prompts | None" = None):
+        """``scaffold.run_migrate`` in process on the project, ``flags`` among ``--yes`` and
+        ``--dry-run``, its prompt seams ``prompts``' (a fresh :class:`_Prompts` when ``None``,
+        kept as ``self.prompts``); ``(rc, axi, stderr)``. Standard input is a TTY that fails
+        the test when read, so a run with neither flag is interactive (§S6.2)."""
+        args = argparse.Namespace(target=str(self.target), force_managed=False,
+                                  dry_run="--dry-run" in flags, yes="--yes" in flags, mode=None)
+        self.prompts = prompts if prompts is not None else _Prompts(self)
+        return self._run(lambda: scaffold.run_migrate(
+            args, self.modelb_home, confirm=self.prompts.confirm, ask=self.prompts.ask))
+
+    def migrate_ok(self, *flags: str, prompts: "_Prompts | None" = None) -> dict:
+        rc, axi, err = self.migrate(*flags, prompts=prompts)
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"migrate succeeds; axi={axi!r} {err}")
+        return axi
+
+    def tree(self) -> dict:
+        """Every file under the project (its bytes), ``.git`` left out."""
+        return {path.relative_to(self.target).as_posix(): path.read_bytes()
+                for path in sorted(self.target.rglob("*"))
+                if path.is_file() and ".git" not in path.relative_to(self.target).parts}
 
     # -------------------------------------------------------------------- asserts ----
 
@@ -707,6 +777,293 @@ class AgentsRustTest(_DeclarationSandbox):
         axi = self.agents_ok()
         self.assertEqual(self.text("crucible.toml"), before)
         self.assert_declaration(axi, unchanged=["crucible.toml"])
+
+
+# ===================================================================== §S6 migrate ====
+
+#: A bun project's older declaration: its ``test`` script, a vitest run, named by
+#: ``crucible.testScript``. Every reading of §S3.4 declares it and marks it the same way.
+OLDER_VITEST_PACKAGE = pkg({"scripts": {"test": "vitest run"}, "crucible": {"testScript": "test"}})
+#: §S3.1/§S3.2/§S3.4: the same package.json, its declaration brought up to shape.
+DECLARED_VITEST_PACKAGE = pkg({"scripts": {"test": "vitest run"},
+                               "crucible": {"targets": {"test": {**VITEST, "test": True}}}})
+OLDER_BUN_PACKAGE = pkg({"scripts": {"test": "bun test"}, "crucible": {"testScript": "test"}})
+DECLARED_BUN_PACKAGE = pkg({"scripts": {"test": "bun test"},
+                            "crucible": {"targets": {"test": BUN_TEST_MARKED}}})
+BUN_FILES = ("package.json", "vitest.config.ts")
+#: §S3.7: a rust entry carrying the refused ``junit``, and the entry brought up to shape.
+OLDER_RUST_ENTRY = '\n[targets.default]\njunit = "flag"\n'
+
+
+class _MigrateBunCase(_DeclarationSandbox):
+    """A bun project ``init`` scaffolded with no schema, then given an older declaration and a
+    recognised ``vitest.config.ts``, and a schema: ``migrate`` would change both files."""
+
+    def setUp(self):
+        super().setUp()
+        self.scaffold_project("bun")
+        self.write("package.json", OLDER_VITEST_PACKAGE)
+        self.write("vitest.config.ts", VITEST_CONFIG)
+        self.with_schema()
+
+    def bun_prompts(self, answers=None, **kwargs) -> _Prompts:
+        return _Prompts(self, BUN_FILES, answers, **kwargs)
+
+    def drop_agent_renders(self) -> list[str]:
+        """Delete the rendered agent definitions, so ``migrate`` has files of its own to write
+        before the step's (§S6.1); returns them."""
+        renders = sorted(rel for rel in self.tree() if rel.startswith(".pi/agents/"))
+        self.assertNotEqual(renders, [], "fixture: init rendered agent definitions")
+        for rel in renders:
+            (self.target / rel).unlink()
+        return renders
+
+
+class MigrateAsksBeforeTheFirstWriteTest(_MigrateBunCase):
+    """§S6.1 (P10): the schema read, detection, validation, rendering and every question come
+    before ``migrate``'s first write; the step's writes run after the ``.gitignore`` block and
+    before the trust step."""
+
+    def test_every_question_is_asked_while_the_project_is_still_unwritten(self):
+        self.drop_agent_renders()
+        before = self.tree()
+        prompts = self.bun_prompts()
+        self.migrate_ok(prompts=prompts)
+        self.assertEqual(len(prompts.questions), 2, f"§S6.2: {prompts.calls!r}")
+        for question in prompts.questions:
+            self.assertEqual(question["tree"], before,
+                             f"§S6.1: nothing is written before {question['prompt']!r}")
+        self.assertEqual(self.text("package.json"), DECLARED_VITEST_PACKAGE)
+
+    def test_an_interrupt_at_the_first_question_leaves_every_file_unwritten(self):
+        self.drop_agent_renders()
+        before = self.tree()
+        prompts = self.bun_prompts(interrupt=True)
+        with contextlib.suppress(KeyboardInterrupt):
+            self.migrate(prompts=prompts)
+        self.assertEqual(len(prompts.questions), 1, f"§S6.2: asked; {prompts.calls!r}")
+        self.assertEqual(self.tree(), before, "§S6.1: an interrupt leaves the files unwritten")
+
+    def test_the_steps_writes_follow_the_gitignore_block_and_precede_the_trust_step(self):
+        real_gitignore, real_trust = scaffold.apply_gitignore_block, scaffold._pi_trust_fields
+        seen: dict = {}
+
+        def gitignore(*args, **kwargs):
+            result = real_gitignore(*args, **kwargs)
+            seen["after the .gitignore block"] = self.text("package.json")
+            return result
+
+        def trust(*args, **kwargs):
+            seen["at the trust step"] = self.text("package.json")
+            return real_trust(*args, **kwargs)
+
+        with (mock.patch.object(scaffold, "apply_gitignore_block", side_effect=gitignore),
+              mock.patch.object(scaffold, "_pi_trust_fields", side_effect=trust)):
+            self.migrate_ok("--yes")
+        self.assertEqual(seen, {"after the .gitignore block": OLDER_VITEST_PACKAGE,
+                                "at the trust step": DECLARED_VITEST_PACKAGE},
+                         "§S6.1: the step writes after the .gitignore block, before the trust step")
+
+
+class MigrateInteractiveTest(_MigrateBunCase):
+    """§S6.2 / AC7: interactive, ``migrate`` asks once per file the step would change, showing
+    the declaration it adds, changes or removes; a "no" leaves that file and records a
+    follow-up naming it."""
+
+    def test_one_question_per_file_showing_its_declaration_then_both_are_written(self):
+        prompts = self.bun_prompts()
+        axi = self.migrate_ok(prompts=prompts)
+        self.assertEqual(sorted(q["file"] for q in prompts.questions), sorted(BUN_FILES),
+                         f"§S6.2: one question per file, each naming it; {prompts.calls!r}")
+        shown = {q["file"]: q["window"] for q in prompts.questions}
+        for part in ("testScript", BUN_STREAM_CODEC):
+            self.assertIn(part, shown["package.json"],
+                          "§S6.2: package.json's question shows what it removes and adds")
+        self.assertIn("vitest-crucible.ts", shown["vitest.config.ts"],
+                      "§S6.2: vitest.config.ts's question shows the reporter it adds")
+        self.assertEqual((self.text("package.json"), self.text("vitest.config.ts")),
+                         (DECLARED_VITEST_PACKAGE, VITEST_CONFIG_WIRED))
+        self.assert_declaration(axi, written=BUN_FILES)
+
+    def test_a_no_leaves_that_file_and_records_a_followup_naming_it(self):
+        prompts = self.bun_prompts({"vitest.config.ts": False})
+        axi = self.migrate_ok(prompts=prompts)
+        self.assertEqual(len(prompts.questions), 2, f"§S6.2: {prompts.calls!r}")
+        self.assertEqual((self.text("package.json"), self.text("vitest.config.ts")),
+                         (DECLARED_VITEST_PACKAGE, VITEST_CONFIG))
+        followups = self.assert_declaration(axi, written=["package.json"],
+                                            unchanged=["vitest.config.ts"], followups=1)
+        self.assert_one_naming(followups, "vitest.config.ts")
+
+    def test_a_package_json_already_in_shape_draws_no_question(self):
+        (self.target / "vitest.config.ts").unlink()
+        self.write("package.json", DECLARED_BUN_PACKAGE)
+        prompts = self.bun_prompts()
+        axi = self.migrate_ok(prompts=prompts)
+        self.assertEqual(prompts.interactive_calls(), [], "§S6.2: nothing to change, no question")
+        self.assertEqual(self.text("package.json"), DECLARED_BUN_PACKAGE)
+        self.assert_declaration(axi, unchanged=["package.json"])
+
+
+class MigrateRustInteractiveTest(_DeclarationSandbox):
+    """§S6.2 for rust's ``crucible.toml``: one question; yes brings the entry up to shape
+    (§S3.7), no leaves the file and records a follow-up naming it."""
+
+    def setUp(self):
+        super().setUp()
+        self.scaffold_project("rust")
+        self.before = self.text("crucible.toml") + OLDER_RUST_ENTRY
+        self.write("crucible.toml", self.before)
+        self.with_schema()
+
+    def test_yes_brings_the_entry_up_to_shape(self):
+        prompts = _Prompts(self, ("crucible.toml",))
+        axi = self.migrate_ok(prompts=prompts)
+        self.assertEqual([q["file"] for q in prompts.questions], ["crucible.toml"])
+        self.assertEqual(self.text("crucible.toml"),
+                         self.before.replace(OLDER_RUST_ENTRY, TARGETS_DEFAULT))
+        self.assert_declaration(axi, written=["crucible.toml"])
+
+    def test_no_leaves_the_file_and_records_a_followup_naming_it(self):
+        prompts = _Prompts(self, ("crucible.toml",), {"crucible.toml": False})
+        axi = self.migrate_ok(prompts=prompts)
+        self.assertEqual([q["file"] for q in prompts.questions], ["crucible.toml"])
+        self.assertEqual(self.text("crucible.toml"), self.before)
+        followups = self.assert_declaration(axi, unchanged=["crucible.toml"], followups=1)
+        self.assert_one_naming(followups, "crucible.toml")
+
+
+class MigrateYesAndDryRunTest(_MigrateBunCase):
+    """§S6.3 / AC7: ``--yes`` writes without asking; ``--dry-run`` writes nothing and lists the
+    files it would write."""
+
+    def test_yes_writes_both_files_without_a_question(self):
+        axi = self.migrate_ok("--yes")
+        self.assertEqual(self.prompts.interactive_calls(), [], "§S6.3: --yes never asks")
+        self.assertEqual((self.text("package.json"), self.text("vitest.config.ts")),
+                         (DECLARED_VITEST_PACKAGE, VITEST_CONFIG_WIRED))
+        self.assert_declaration(axi, written=BUN_FILES)
+
+    def test_dry_run_writes_nothing_and_lists_the_planned_files(self):
+        before = self.tree()
+        axi = self.migrate_ok("--dry-run")
+        self.assertEqual(self.prompts.interactive_calls(), [], "§S6.3: --dry-run never asks")
+        self.assertEqual(self.tree(), before, "§S6.3: --dry-run writes nothing")
+        self.assert_declaration(axi, written=BUN_FILES)
+
+
+class MigrateCreatesNoFilesTest(_DeclarationSandbox):
+    """§S6.4 (P15) / AC7: ``migrate`` creates no ``package.json`` and no ``crucible.toml``;
+    each missing one gets a follow-up naming it."""
+
+    def test_a_bun_project_without_package_json_gets_none_and_a_followup(self):
+        self.scaffold_project("bun")
+        self.assertFalse((self.target / "package.json").exists(), "fixture: no package.json")
+        self.with_schema()
+        axi = self.migrate_ok("--yes")
+        self.assertFalse((self.target / "package.json").exists(), "§S6.4: none created")
+        followups = self.assert_declaration(axi, followups=1)
+        self.assert_one_naming(followups, "package.json")
+
+    def test_a_rust_project_without_crucible_toml_gets_none_and_a_followup(self):
+        self.scaffold_project("rust")
+        (self.target / "crucible.toml").unlink()
+        self.with_schema()
+        axi = self.migrate_ok("--yes")
+        self.assertFalse((self.target / "crucible.toml").exists(), "§S6.4: none created")
+        followups = self.assert_declaration(axi, followups=1)
+        self.assert_one_naming(followups, "crucible.toml")
+
+
+class MigrateWriteErrorTest(_MigrateBunCase):
+    """§S6.5: an I/O error in the step's writes exits 3, as ``migrate``'s other write errors
+    do, and the envelope's ``declaration`` lists exactly the files already written."""
+
+    def test_a_failed_write_exits_3_listing_the_files_already_written(self):
+        real_replace = os.replace
+
+        def replace(src, dst, *args, **kwargs):
+            if str(dst).endswith("vitest.config.ts"):
+                raise PermissionError(13, "Permission denied", str(dst))
+            return real_replace(src, dst, *args, **kwargs)
+
+        with mock.patch("os.replace", side_effect=replace):
+            rc, axi, err = self.migrate("--yes")
+        self.assertEqual((rc, axi.get("ok")), (3, False), f"§S6.5: exit 3; {axi!r} {err}")
+        self.assertEqual(self.text("vitest.config.ts"), VITEST_CONFIG)
+        package = self.text("package.json")
+        self.assertIn(package, (OLDER_VITEST_PACKAGE, DECLARED_VITEST_PACKAGE))
+        already = ["package.json"] if package == DECLARED_VITEST_PACKAGE else []
+        self.assertEqual(sorted(self.declaration(axi).get("written") or []), already,
+                         "§S6.5: declaration lists the files already written")
+
+
+class MigrateEnvelopeTest(_DeclarationSandbox):
+    """§S7 / §S1.8 / AC1, AC8 for ``migrate``: no ``declaration`` key without bun or rust;
+    with no schema, no declaration written, ``ok`` kept and the remediation warned."""
+
+    def test_a_python_project_has_no_declaration_key_even_with_a_schema(self):
+        self.scaffold_project("python")
+        self.with_schema()
+        axi = self.migrate_ok("--yes")
+        self.assertNotIn("declaration", axi, "§S1.8: no bun or rust, no declaration key")
+
+    def test_no_schema_leaves_the_file_keeps_ok_and_warns_with_the_remediation(self):
+        self.scaffold_project("bun")
+        self.write("package.json", OLDER_BUN_PACKAGE)
+        axi = self.migrate_ok("--yes")
+        self.assertEqual(self.text("package.json"), OLDER_BUN_PACKAGE)
+        self.assert_no_schema_declaration(axi)
+        self.assert_one_naming(axi.get("warnings") or [], NO_SCHEMA_REMEDIATION)
+
+
+# ============================================================ §S3.5 sub-projects ====
+
+class SubProjectPackagesTest(_DeclarationSandbox):
+    """§S3.5 for ``agents`` and ``migrate`` in a monorepo: each acts on every sub-project's
+    ``package.json`` (a sub-project being a directory holding a sub-project ``.env``, as
+    ``migrate`` finds them); an existing declaration there is brought up to shape, and with
+    more than one ``package.json`` one warning names them and no ``[bun] package_dir`` is
+    written."""
+
+    def setUp(self):
+        super().setUp()
+        self.scaffold_project("bun", repo_shape="monorepo:web,api")
+        self.assertEqual(scaffold._sub_project_envs(self.target), ["api/.env", "web/.env"],
+                         "fixture: two sub-projects")
+        self.toml_before = self.text("crucible.toml")
+
+    def assert_both_sub_projects_brought_up_to_shape(self, axi: dict) -> None:
+        self.assertEqual((self.text("web/package.json"), self.text("api/package.json")),
+                         (DECLARED_BUN_PACKAGE, DECLARED_BUN_PACKAGE))
+        self.assert_one_naming(axi.get("warnings") or [], "web/package.json", "api/package.json")
+        self.assertEqual(self.text("crucible.toml"), self.toml_before,
+                         "§S3.5: several package.json files, no [bun] package_dir")
+        self.assert_declaration(axi, written=["api/package.json", "web/package.json"])
+
+    def plant_older_declarations(self) -> None:
+        self.write("web/package.json", OLDER_BUN_PACKAGE)
+        self.write("api/package.json", OLDER_BUN_PACKAGE)
+        self.with_schema()
+
+    def test_agents_brings_each_sub_projects_declaration_up_to_shape(self):
+        self.plant_older_declarations()
+        self.assert_both_sub_projects_brought_up_to_shape(self.agents_ok())
+
+    def test_migrate_brings_each_sub_projects_declaration_up_to_shape(self):
+        self.plant_older_declarations()
+        self.assert_both_sub_projects_brought_up_to_shape(self.migrate_ok("--yes"))
+
+    def test_agents_reads_a_sub_projects_package_json_and_adds_no_entry(self):
+        before = pkg({"scripts": {"test": "bun test"}})
+        self.write("web/package.json", before)
+        self.with_schema()
+        axi = self.agents_ok()
+        self.assertEqual(self.text("web/package.json"), before)
+        found = self.declaration(axi)
+        self.assertIn("web/package.json", found.get("unchanged") or [],
+                      f"§S3.5/§S7: the sub-project's package.json was read; {found!r}")
+        self.assertNotIn("web/package.json", found.get("written") or [])
 
 
 class AgentsHelpNamesTheOwnershipExceptionTest(unittest.TestCase):
