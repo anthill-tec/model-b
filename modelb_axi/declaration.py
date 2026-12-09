@@ -259,7 +259,7 @@ def write_crucible_toml(text: str, declaration: dict, schema: dict) -> dict:
 _RUNNER_PREFIXES = (("bun", "x"), ("bun", "run"), ("pnpm", "exec"), ("bunx",), ("npx",),
                     ("yarn",))
 _ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
-_SEPARATORS = frozenset({"&&", "||", ";", "|", "&"})
+_SEPARATORS = frozenset({"&&", "||", ";", "|"})
 
 #: The line the step adds to a recognised ``vitest.config.*`` (§S5.4).
 VITEST_LINE = ('reporters: process.env.CRUCIBLE_REPORTERS ? ["default", '

@@ -122,6 +122,10 @@ class ScriptTableRowsTest(_DetectCase):
             with self.subTest(body=body):
                 self.assertEqual(self.detect(body)["entry"], entry)
 
+    def test_a_redirect_is_part_of_its_command(self):
+        # §S3.1 "Parsing": ``&`` is not a separator, so ``2>&1`` leaves bun test the last command.
+        self.assertEqual(self.detect("bun test 2>&1"), {"entry": BUN_TEST, "followups": []})
+
     def test_bun_test_and_vitest_rows_draw_no_followup(self):
         for body in ("bun test", "vitest run"):
             with self.subTest(body=body):
