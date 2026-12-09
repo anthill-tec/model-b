@@ -1846,6 +1846,27 @@ class MigrateSubProjectWalkTest(_RegistryCase):
         self.assertNotIn("modelb-axi: note: the board still mirrors", err)
         self.assertEqual(self.env_of("a/.env"), original)
 
+    def test_a_failed_write_reports_the_registry_repairs_already_made(self):
+        """§S1.4 — the report so far: the root's rename and its follow-ups were written before
+        the write of ``b/.env`` failed, so the exit-3 envelope carries them, and ``b``'s rename
+        does not appear."""
+        self.swap_line(".env", ORCHESTRATOR_KEY, f"{RETIRED_KEY}={SOLO_LABEL}\n")
+        before_b = self.swap_line("b/.env", ORCHESTRATOR_KEY, f"{RETIRED_KEY}={SOLO_LABEL}\n")
+        failing = self.target / "b" / ".env"
+        real_write = scaffold.atomic_write
+
+        def write_failing_at_b(path, data, mode=None):
+            if Path(path) == failing:
+                raise PermissionError(13, "Permission denied", str(path))
+            return real_write(path, data, mode)
+
+        with mock.patch.object(scaffold, "atomic_write", side_effect=write_failing_at_b):
+            rc, axi, err = self.migrate_in_process()
+        self.assertEqual((rc, axi.get("verb"), axi.get("ok")), (3, VERB, False), f"stderr={err!r}")
+        self.assertEqual((axi.get("registry"), axi.get("board_followups")),
+                         ([renamed(".env")], board_followups(SOLO_LABEL)))
+        self.assertEqual(self.env_of("b/.env"), before_b, "fixture: b's write failed")
+
     def test_envs_the_walk_does_not_count_are_untouched_and_unreported(self):
         nested_repo = self.target / "vendor" / "lib"
         repo_git(self.root, "init", "-q", "--separate-git-dir", str(self.root / "lib.git"),

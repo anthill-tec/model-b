@@ -3351,11 +3351,14 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
     repairs = registry["repairs"]
     from_version = registry["from_version"]
     report: dict = {"adopted": [], "removed": []}
+    # §S1.4: the .env files written so far, so a failed write reports their repairs.
+    repaired: set[str] = set(repairs["texts"]) if dry_run else set()
     try:
         # CR-MDB-082 §S1.6: the .env repairs (§S6) come first; §S2: a dry run plans them.
         if not dry_run:
             for rel, text in repairs["texts"].items():
                 atomic_write(root / rel, text.encode("utf-8"))
+                repaired.add(rel)
         _place_agents_renders(root, stacks, harnesses, renders, force_managed, report,
                               dry_run=dry_run)
         # CR-MDB-082 §S1.6: the hook wiring (§S3).
@@ -3368,7 +3371,10 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
     except (OSError, ScaffoldError) as exc:
         print(f"modelb-axi: error: {exc}", file=sys.stderr)
         print(envelope("migrate", False, warnings=[str(exc)], project=str(root),
-                       **_sorted_report(report)))
+                       **_sorted_report(report),
+                       registry=[e for e in repairs["entries"] if e["file"] in repaired],
+                       board_followups=(repairs["board_followups"]
+                                        if ".env" in repaired else [])))
         return 3
 
     warnings = list(repairs["warnings"])
@@ -3383,7 +3389,8 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
     except OSError as exc:
         print(f"modelb-axi: error: {exc}", file=sys.stderr)
         print(envelope("migrate", False, warnings=[str(exc)], project=str(root),
-                       **_sorted_report(report), registry=entries))
+                       **_sorted_report(report), registry=entries,
+                       board_followups=repairs["board_followups"]))
         return 3
     warnings += _no_definitions_warnings(report)
     if release_texts is None:
