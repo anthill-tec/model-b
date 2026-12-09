@@ -55,7 +55,7 @@ from tests._helpers import (
     run_module,
     write_install_toml,
 )
-from tests.pi_capability_sandbox import with_agent_dir
+from tests.pi_capability_sandbox import shared_home_without_crucible, with_agent_dir
 from tests.test_installer_assets import HOOK_SCRIPT_NAMES
 
 #: What a solo ``--stacks python`` init emits (CR-MDB-062 §S7): the two always-on hooks, the
@@ -106,6 +106,9 @@ class _InitCase(unittest.TestCase):
             "--modelb-home", str(self.home),
             "--no-commit", *extra,
             timeout=60,
+            # CR-MDB-099 §S9: a bun init reads the declaration schema from $HOME's Crucible
+            # manifest -- pinned to an empty home, never the installed schema.
+            env_overrides={"HOME": shared_home_without_crucible()},
         )
         return result, decode_axi(result.stdout)
 

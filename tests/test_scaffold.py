@@ -57,7 +57,15 @@ from tests._helpers import md_section as _md_section
 from tests._helpers import parse_env_file as _parse_env_file
 from tests._helpers import run_module as _run_module
 from tests._helpers import write_install_toml as _write_install_toml
-from tests.pi_capability_sandbox import AGENT_DIR_ENV, shared_provisioned_agent_dir
+from tests.pi_capability_sandbox import (
+    AGENT_DIR_ENV,
+    shared_home_without_crucible,
+    shared_provisioned_agent_dir,
+)
+
+#: CR-MDB-099 §S9: a bun or rust ``init`` reads the declaration schema from ``$HOME``'s Crucible
+#: manifest, so every such run here pins ``HOME`` to an empty home, never the installed schema.
+_NO_SCHEMA_HOME = {"HOME": shared_home_without_crucible()}
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MODULE_DIR = REPO_ROOT / "modelb_axi"
@@ -750,6 +758,7 @@ class HooksSeamSoloRustEmissionTest(unittest.TestCase):
             "--stacks", "rust", "--owner", "tester",
             "--target", cls._tmp_target,
             "--modelb-home", cls._tmp_home,
+            env_overrides=_NO_SCHEMA_HOME,
         )
         cls._target = Path(cls._tmp_target)
 
@@ -1100,6 +1109,7 @@ class PiWorktreeCarryAndClosedGuardsTest(unittest.TestCase):
             "--target", cls._tmp_target,
             "--modelb-home", cls._tmp_home,
             timeout=60,
+            env_overrides=_NO_SCHEMA_HOME,
         )
         cls._target = Path(cls._tmp_target)
 
@@ -2017,6 +2027,7 @@ def _run_init_subprocess(stacks: str, harnesses=("pi",)):
         "--target", tmp_target,
         "--modelb-home", tmp_home,
         timeout=60,
+        env_overrides=_NO_SCHEMA_HOME,
     )
     agents_path = Path(tmp_target) / "AGENTS.md"
     text = agents_path.read_text(encoding="utf-8") if agents_path.is_file() else ""
