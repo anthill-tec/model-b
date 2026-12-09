@@ -208,7 +208,8 @@ class ScaffoldError(ValueError):
     """A validation failure that aborts ``init`` before any write."""
 
 
-# CR-MDB-025 §S6 — the committed `.env` key recording the project's stacks.
+# CR-MDB-025 §S6 — the `.env` key recording the project's stacks (the `.env` is
+# gitignored and machine-local, CR-MDB-094 §S1.1).
 PROJECT_STACKS_KEY = "PROJECT_STACKS"
 
 #: CR-MDB-047 §S2: the ``.envrc`` ``init`` writes beside every ``.env`` —
@@ -363,8 +364,9 @@ def _sub_projects(repo_shape: str) -> list[str]:
 
 
 def plan_files(sub_projects: list[str]) -> list[str]:
-    """Relative paths ``init`` will create under ``--target`` (§S3
-    committed set + ``.env.local``); the C2 emission walks this plan."""
+    """Relative paths ``init`` will create under ``--target`` (§S3 set +
+    ``.env.local``; the gitignored renders, CR-MDB-094 §S1.1, are not
+    committed); the C2 emission walks this plan."""
     base = [
         ".env",
         ".envrc",
@@ -769,10 +771,11 @@ def _setup_required(schema: list[dict], registry: dict) -> list[dict]:
 
 
 def _render_env(schema: list[dict], registry: dict, *, sub: bool = False) -> str:
-    """The COMMITTED ``.env`` registry (§S3.1): the schema's ``.env`` keys
-    in schema order, root or sub-project scope (CR-MDB-043 §S2)."""
+    """The GITIGNORED, machine-local ``.env`` registry (§S3.1; CR-MDB-094
+    §S1.1): the schema's ``.env`` keys in schema order, root or sub-project
+    scope (CR-MDB-043 §S2)."""
     return (
-        "# Project naming registry (CR-MDB-013 scaffold; committed).\n"
+        "# Project naming registry (gitignored; machine-local).\n"
         + _render_registry(schema, registry, ".env", sub=sub)
     )
 
@@ -787,23 +790,172 @@ def _render_env_local(schema: list[dict], registry: dict) -> str:
     )
 
 
-def _render_gitignore() -> str:
-    """``.gitignore`` incl. ``.env.local`` and the in-repo worktree
-    segment ``.worktrees/`` (§S3.5; CR-MDB-031 §S0.1/§S3)."""
+#: ``init``'s own ``.gitignore`` lines, outside the managed block (CR-MDB-094 §S1.4).
+GITIGNORE_OWN_LINES = (".env.local", ".worktrees/", "__pycache__/", "test-reports/")
+
+#: CR-MDB-094 §S1.2: the managed ``.gitignore`` block's start and end markers.
+GITIGNORE_BLOCK_START = "# >>> modelb-axi: generated files, kept out of git"
+GITIGNORE_BLOCK_END = "# <<< modelb-axi"
+
+#: CR-MDB-094 §S3.1: the opt-out marker line's prefix, the line after the start marker.
+GITIGNORE_TRACKED_PREFIX = "# tracked:"
+
+#: CR-MDB-094 §S1.1: each block line and the path it covers, in the block's order.
+GITIGNORE_BLOCK_LINES: tuple[tuple[str, str], ...] = (
+    ("/.pi", ".pi"),
+    ("/.lean-ctx.toml", ".lean-ctx.toml"),
+    ("/.lean-ctx/", ".lean-ctx"),
+    (".env", ".env"),
+)
+
+#: CR-MDB-094 §S3.1: the paths the ``# tracked:`` marker may name, in the block's order.
+GITIGNORE_BLOCK_PATHS: tuple[str, ...] = tuple(path for _line, path in GITIGNORE_BLOCK_LINES)
+
+
+def parse_tracked_renders(raw: str) -> list[str]:
+    """The opt-out paths a ``--tracked-renders`` value or a ``# tracked:`` marker names
+    (CR-MDB-094 §S3.1): comma-separated, a trailing slash dropped, returned in the block's
+    order. Any other name raises :class:`ScaffoldError` naming the four."""
+    names = [part.strip().rstrip("/") for part in raw.split(",")]
+    names = [name for name in names if name]
+    unknown = [name for name in names if name not in GITIGNORE_BLOCK_PATHS]
+    if unknown:
+        raise ScaffoldError(
+            f"unknown tracked render(s) {', '.join(repr(n) for n in unknown)}; "
+            f"the names are {', '.join(GITIGNORE_BLOCK_PATHS[:-1])} and "
+            f"{GITIGNORE_BLOCK_PATHS[-1]}"
+        )
+    return [path for path in GITIGNORE_BLOCK_PATHS if path in names]
+
+
+def _render_gitignore_block(tracked) -> list[str]:
+    """The managed block's lines, each ending in a newline, for the opted-out paths
+    ``tracked`` (CR-MDB-094 §S1.1/§S1.2/§S3.1)."""
+    lines = [GITIGNORE_BLOCK_START + "\n"]
+    named = [path for path in GITIGNORE_BLOCK_PATHS if path in tracked]
+    if named:
+        lines.append(f"{GITIGNORE_TRACKED_PREFIX} {', '.join(named)}\n")
+    lines += [line + "\n" for line, path in GITIGNORE_BLOCK_LINES if path not in tracked]
+    lines.append(GITIGNORE_BLOCK_END + "\n")
+    return lines
+
+
+def _find_gitignore_block(lines: list[str], where: str) -> tuple[int, int] | None:
+    """The ``(start, end)`` indexes of the managed block's marker lines in ``lines``, or
+    ``None`` when there is no block. A start marker with no end marker, or a second
+    block, raises :class:`ScaffoldError` (CR-MDB-094 §S1.3)."""
+    starts = [i for i, ln in enumerate(lines) if ln.rstrip("\r\n") == GITIGNORE_BLOCK_START]
+    ends = [i for i, ln in enumerate(lines) if ln.rstrip("\r\n") == GITIGNORE_BLOCK_END]
+    if not starts and not ends:
+        return None
+    if len(starts) > 1 or len(ends) > 1:
+        raise ScaffoldError(
+            f"{where} holds more than one modelb-axi block; keep one "
+            f"`{GITIGNORE_BLOCK_START}` … `{GITIGNORE_BLOCK_END}` block and re-run"
+        )
+    if not starts or not ends or ends[0] < starts[0]:
+        raise ScaffoldError(
+            f"{where} has an unclosed modelb-axi block: `{GITIGNORE_BLOCK_START}` needs a "
+            f"matching `{GITIGNORE_BLOCK_END}` after it; fix the file and re-run"
+        )
+    return starts[0], ends[0]
+
+
+def read_gitignore_tracked(root: Path) -> list[str]:
+    """The opt-out the ``.gitignore`` under ``root`` records on its block's ``# tracked:``
+    marker (CR-MDB-094 §S1.5/§S3.2): empty with no file, no block or no marker. A malformed
+    block or an unknown name raises :class:`ScaffoldError`."""
+    path = root / ".gitignore"
+    if not path.is_file():
+        return []
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    found = _find_gitignore_block(lines, str(path))
+    if found is None:
+        return []
+    start, end = found
+    if start + 1 < end and lines[start + 1].startswith(GITIGNORE_TRACKED_PREFIX):
+        return parse_tracked_renders(lines[start + 1][len(GITIGNORE_TRACKED_PREFIX):])
+    return []
+
+
+def _with_gitignore_block(text: str, tracked, where: str) -> tuple[str, str]:
+    """``text`` brought to the managed block, and the action (CR-MDB-094 §S1.3): the
+    lines between the markers replaced (``updated``), or the block appended (``added``)
+    after one blank line, a missing final newline added first; an empty ``text`` is
+    treated as absent and yields the block alone (``created``)."""
+    block = _render_gitignore_block(tracked)
+    if not text:
+        return "".join(block), "created"
+    lines = text.splitlines(keepends=True)
+    found = _find_gitignore_block(lines, where)
+    if found is not None:
+        start, end = found
+        return "".join(lines[:start] + block + lines[end + 1:]), "updated"
+    if not text.endswith("\n"):
+        text += "\n"
+    if lines[-1].strip():
+        text += "\n"
+    return text + "".join(block), "added"
+
+
+def apply_gitignore_block(root: Path, tracked) -> dict:
+    """Bring ``root``'s ``.gitignore`` to the managed block for the opted-out paths
+    ``tracked`` (CR-MDB-094 §S1.3): create the file, append the block, or replace the
+    lines between its markers; the project's own lines are never altered. A second run with
+    the same input writes nothing. A malformed block raises :class:`ScaffoldError` before any
+    write. Returns ``{"path": ".gitignore", "action": created|added|updated|unchanged}``."""
+    path = root / ".gitignore"
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    new_text, action = _with_gitignore_block(text, tracked, str(path))
+    if new_text == text:
+        return {"path": ".gitignore", "action": "unchanged"}
+    atomic_write(path, new_text.encode("utf-8"))
+    return {"path": ".gitignore", "action": action}
+
+
+def _gitignore_with_own_lines(text: str) -> str:
+    """An existing ``.gitignore``'s ``text`` with each of ``init``'s own lines it lacks
+    appended once, after one blank line (CR-MDB-094 §S1.4); an empty ``text`` gets
+    :func:`_render_gitignore`'s own part."""
+    if not text:
+        return _render_gitignore_own()
+    present = {ln.rstrip("\r") for ln in text.splitlines()}
+    missing = [ln for ln in GITIGNORE_OWN_LINES if ln not in present]
+    if not missing:
+        return text
+    if not text.endswith("\n"):
+        text += "\n"
+    if text.splitlines()[-1].strip():
+        text += "\n"
+    return text + "".join(ln + "\n" for ln in missing)
+
+
+def _render_gitignore_own() -> str:
+    """``init``'s own ``.gitignore`` lines and their comments (§S3.5; CR-MDB-031
+    §S0.1/§S3; CR-MDB-094 §S1.4)."""
     return (
         "# Machine-local overlay (values that stay on this machine) — never committed.\n"
         ".env.local\n"
         "\n"
         "# CR worktrees live inside the repo (inheriting Pi's project trust).\n"
         ".worktrees/\n"
-        # `.pi/` is NOT ignored: `.pi/extensions/` (compiled hook shims) and
-        # `.pi/agents/` are tracked so every worktree carries them
-        # (CR-MDB-030 §S6).
         "\n"
         "# Tooling debris.\n"
         "__pycache__/\n"
         "test-reports/\n"
     )
+
+
+def _render_gitignore(tracked=(), existing: str | None = None) -> str:
+    """``.gitignore`` incl. ``.env.local`` and the in-repo worktree
+    segment ``.worktrees/`` (§S3.5; CR-MDB-031 §S0.1/§S3), ending with the
+    managed block for the opted-out paths ``tracked``. ``existing``, a
+    ``.gitignore`` already in the target, is kept byte for byte, each own
+    line it lacks appended once before the block (CR-MDB-094 §S1.4)."""
+    # The managed block keeps the machine-specific renders (`.pi`, the lean-ctx
+    # config, every `.env`) out of git (CR-MDB-094 §S1.1, replacing CR-MDB-030 §S6).
+    own = _render_gitignore_own() if existing is None else _gitignore_with_own_lines(existing)
+    return _with_gitignore_block(own, tracked, ".gitignore")[0]
 
 
 def _remediation_first(tools: dict, rid: str, label: str) -> str:
@@ -1767,9 +1919,13 @@ def _emit_plan(
     skill_texts: dict[str, str] | None = None,
     skill_names: dict[str, list[str]] | None = None,
     bundle_names: dict[str, list[str]] | None = None,
+    tracked_renders: tuple[str, ...] | list[str] = (),
 ) -> list[str]:
     """Perform the real §S3/§S4 emission under ``target``; returns the
-    emitted file paths (relative to ``target``).
+    emitted file paths (relative to ``target``). Of them, the initial
+    commit carries all but those the ``.gitignore`` ignores; its managed
+    block leaves out the opted-out paths ``tracked_renders`` (CR-MDB-094
+    §S1.4/§S3).
 
     ``hook_scripts_root`` is resolved by :func:`run_init` during
     validation (CR-MDB-033 §S1) — ``None`` only when no roster harness
@@ -1856,7 +2012,12 @@ def _emit_plan(
     write(".env", _render_env(schema, registry))
     write_envrc(".envrc")
     write(".env.local", _render_env_local(schema, registry))
-    write(".gitignore", _render_gitignore())
+    # CR-MDB-094 §S1.4: an existing .gitignore is kept, init's own lines it
+    # lacks appended, then the managed block (validated in run_init).
+    gitignore_path = target / ".gitignore"
+    existing_gitignore = (gitignore_path.read_text(encoding="utf-8")
+                          if gitignore_path.is_file() else None)
+    write(".gitignore", _render_gitignore(tracked_renders, existing_gitignore))
     # CR-MDB-057 §S2: one crucible.toml, at the root only — a monorepo
     # sub-project gets none (the client resolves to the repository root).
     write(CRUCIBLE_TOML_NAME, CRUCIBLE_TOML_TEXT)
@@ -1976,8 +2137,9 @@ def _emit_plan(
         # develop so a later hand-commit still lands per git-flow.
         _git(target, "symbolic-ref", "HEAD", "refs/heads/develop")
     else:
-        # §S4: exactly the committed set — the emitted .gitignore's
-        # `.env.local` pattern keeps the overlay out of the commit.
+        # §S4: everything init wrote but the ignored files — the emitted
+        # .gitignore's `.env.local` pattern and managed block keep the overlay
+        # and the machine-specific renders out of the commit (CR-MDB-094 §S1.4).
         _git(target, "add", "-A")
         _git(target, "commit", "-m", f"chore: scaffold {name} via modelb-axi init")
         _git(target, "checkout", "-b", "develop")
@@ -2018,6 +2180,14 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
             )
         stacks = parse_stacks(args.stacks)
         sub_projects = _sub_projects(args.repo_shape)
+        # CR-MDB-094 §S3.1/§S1.3: the opt-out and any .gitignore already in
+        # the target are validated before the first write.
+        tracked_renders = parse_tracked_renders(getattr(args, "tracked_renders", None) or "")
+        if getattr(args, "target", None):
+            existing = Path(args.target).expanduser() / ".gitignore"
+            if existing.is_file():
+                _with_gitignore_block(existing.read_text(encoding="utf-8"),
+                                      tracked_renders, str(existing))
         # CR-MDB-045 §S2: the installation's recorded verdicts, read from
         # install.toml before any project value is rendered — never probed.
         install = load_install_toml(home)
@@ -2147,6 +2317,7 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
                 skill_texts=skill_texts,
                 skill_names=skill_names,
                 bundle_names=bundle_names,
+                tracked_renders=tracked_renders,
             )
         except (ScaffoldError, OSError) as exc:
             # CR-MDB-033 §S4: a mid-emission failure may leave a partial
@@ -2274,11 +2445,16 @@ def run_agents(args: argparse.Namespace, home: Path, project_root: Path | None =
     requested = getattr(args, "stacks", None)
     force_managed = bool(getattr(args, "force_managed", False))
     try:
+        # CR-MDB-094 §S1.6: never inside a linked worktree.
+        _refuse_linked_worktree(root)
         if not env_path.is_file():
             raise ScaffoldError(
                 f"no .env in {root}; run `modelb-axi agents` from the root "
                 "of a project scaffolded by `modelb-axi init`"
             )
+        # CR-MDB-094 §S1.5/§S3.2: the opt-out the committed block records,
+        # and the block's form, validated before the first write.
+        tracked_renders = read_gitignore_tracked(root)
         if requested:
             stacks = parse_stacks(requested)
         else:
@@ -2337,7 +2513,11 @@ def run_agents(args: argparse.Namespace, home: Path, project_root: Path | None =
         )
         if requested:
             _set_env_value(env_path, PROJECT_STACKS_KEY, ",".join(stacks))
-    except OSError as exc:
+        # CR-MDB-094 §S1.5/§S2: the managed block, after the renders, then
+        # the tracked copies it covers — reported, never untracked.
+        gitignore = apply_gitignore_block(root, tracked_renders)
+        tracked_ignored = _tracked_ignored(root, tracked_renders)
+    except (OSError, ScaffoldError) as exc:
         print(f"modelb-axi: error: {exc}", file=sys.stderr)
         print(envelope(
             "agents", False, warnings=[str(exc)], project=str(root), **report,
@@ -2369,6 +2549,8 @@ def run_agents(args: argparse.Namespace, home: Path, project_root: Path | None =
         )
     for message in warnings:
         print(f"modelb-axi: warning: {message}", file=sys.stderr)
+    for line in _gitignore_advice(gitignore, tracked_ignored):
+        print(f"modelb-axi: note: {line}", file=sys.stderr)
     print(envelope(
         "agents", True,
         warnings=warnings,
@@ -2379,8 +2561,94 @@ def run_agents(args: argparse.Namespace, home: Path, project_root: Path | None =
         force_managed=force_managed,
         **report,
         **trust_fields,
+        gitignore=gitignore,
+        tracked_ignored=tracked_ignored,
     ))
     return 0
+
+
+def _git_output(root: Path, *args: str) -> str | None:
+    """``git -C root <args>``'s stdout, or ``None`` when git is absent or the command fails
+    (``root`` not in a git repository)."""
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), *args], capture_output=True, text=True,
+            timeout=_SUBPROCESS_TIMEOUT, stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def _refuse_linked_worktree(root: Path) -> None:
+    """Raise :class:`ScaffoldError` naming the main tree when ``root`` is in a linked
+    worktree, where ``git rev-parse --git-dir`` differs from ``--git-common-dir``
+    (CR-MDB-094 §S1.6): there the writes would replace the links with regular files or
+    write into the main tree through them."""
+    out = _git_output(root, "rev-parse", "--path-format=absolute",
+                      "--git-dir", "--git-common-dir")
+    if out is None:
+        return
+    dirs = out.splitlines()
+    if len(dirs) != 2 or Path(dirs[0]).resolve() == Path(dirs[1]).resolve():
+        return
+    main_tree = Path(dirs[1]).resolve().parent
+    raise ScaffoldError(
+        f"{root} is a linked git worktree; run `modelb-axi agents` from the main tree, "
+        f"{main_tree}, whose renders the worktree reaches through its links"
+    )
+
+
+def _covered_by_block(rel: str, tracked) -> bool:
+    """Whether the block line of a path not in ``tracked`` covers the repository-relative
+    file ``rel`` (CR-MDB-094 §S1.1/§S2.1)."""
+    covered = {
+        ".pi": rel == ".pi" or rel.startswith(".pi/"),
+        ".lean-ctx.toml": rel == ".lean-ctx.toml",
+        ".lean-ctx": rel.startswith(".lean-ctx/"),
+        ".env": rel.rsplit("/", 1)[-1] == ".env",
+    }
+    return any(hit and path not in tracked for path, hit in covered.items())
+
+
+def _tracked_ignored(root: Path, tracked) -> list[str]:
+    """Every tracked file under ``root`` that a block line covers, as git lists it
+    (CR-MDB-094 §S2.1); empty when ``root`` is not in a git repository."""
+    out = _git_output(root, "ls-files", "-ci", "--exclude-standard")
+    if out is None:
+        return []
+    return [rel for rel in out.splitlines() if _covered_by_block(rel, tracked)]
+
+
+def _gitignore_advice(gitignore: dict, tracked_ignored: list[str]) -> list[str]:
+    """The stderr lines for the block's outcome and the tracked report (CR-MDB-094
+    §S1.5/§S2.2): commit a changed ``.gitignore``; untrack the tracked copies, with the
+    R6 warnings."""
+    lines: list[str] = []
+    if gitignore["action"] in ("created", "added", "updated"):
+        lines.append(
+            f"{gitignore['path']} was {gitignore['action']}; commit it, so a worktree made "
+            "from the base gets its links and `finish` finds the main tree clean"
+        )
+    if not tracked_ignored:
+        return lines
+    paths: list[str] = []
+    for rel in tracked_ignored:
+        path = ".pi" if rel.startswith(".pi/") else rel
+        if path not in paths:
+            paths.append(path)
+    lines.append(
+        "tracked copies of ignored generated files: " + ", ".join(tracked_ignored)
+        + f"; untrack them, keeping them on disk, with `git rm -r --cached {' '.join(paths)}`"
+    )
+    lines.append(
+        "untrack them on master and develop together: checking out a branch that still "
+        "tracks a file overwrites the local copy, and switching back deletes it"
+    )
+    lines.append("after such a loss, `modelb-axi agents` re-renders .pi and .lean-ctx.toml")
+    if any(rel.rsplit("/", 1)[-1] == ".env" for rel in tracked_ignored):
+        lines.append("back up every .env named first: no verb recreates it")
+    return lines
 
 
 def _trust_step(root: Path, *, force_managed: bool, dry_run: bool,

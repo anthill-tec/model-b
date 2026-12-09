@@ -7,7 +7,8 @@
 # Fields (§S1):
 #   name, description   the key and what it holds
 #   required            `init` refuses to run without it (ask keys)
-#   file                `.env` (committed) or `.env.local` (gitignored)
+#   file                `.env` or `.env.local`, both gitignored and machine-local
+#                       (`.env` by the managed block, CR-MDB-094 §S1.1)
 #   scope               `root`, or `root+sub` when a monorepo sub-project's
 #                       `.env` carries it too
 #   source              `ask` (with its `flag`), `derive` (a named `rule` over

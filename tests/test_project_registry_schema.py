@@ -118,6 +118,8 @@ NON_REGISTRY_INIT_FLAGS = frozenset({
     "-h", "--help", "--repo-shape", "--harnesses", "--target",
     "--dry-run", "--no-commit", "--register", "--yes", "--force-managed",
     "--modelb-home",
+    # MIGRATED at CR-MDB-094 (§S3.2): the opt-out lives in the committed block, not the registry
+    "--tracked-renders",
 })
 
 # The scaffold inputs every byte-identity golden below is derived from.
