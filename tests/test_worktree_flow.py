@@ -74,7 +74,6 @@ import json
 import os
 import re
 import shutil
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -87,6 +86,7 @@ from tests._helpers import (
     git_commit_all,
     git_repo,
     gitignore_block,
+    logging_git,
     md_section,
     read_text,
     repo_git,
@@ -111,17 +111,8 @@ LOCK_NAME = "worktree-flow-merge.lock"
 SHARED = "shared.txt"
 
 
-def _logging_git(real_git: str, log: Path) -> str:
-    """A ``git`` stand-in appending ``{argv, cwd}`` to ``log`` as one JSON line, then replacing
-    itself with the host's ``real_git`` -- the run behaves as with real git, and the test reads
-    every git call the tool made."""
-    return (
-        f"#!{sys.executable}\n"
-        "import json, os, sys\n"
-        f"with open({str(log)!r}, 'a', encoding='utf-8') as fh:\n"
-        "    fh.write(json.dumps({'argv': sys.argv[1:], 'cwd': os.getcwd()}) + '\\n')\n"
-        f"os.execv({real_git!r}, [{real_git!r}, *sys.argv[1:]])\n"
-    )
+# MIGRATED at CR-MDB-082: the logging ``git`` stand-in moved to tests._helpers (logging_git),
+# shared with tests.test_migrate.
 
 
 class _WorktreeFlowCase(unittest.TestCase):
@@ -139,7 +130,7 @@ class _WorktreeFlowCase(unittest.TestCase):
             raise RuntimeError("fixture: git is not on the host PATH")
         real_git = str(Path(host_git).resolve())
         self.bin_dir = tool_bin_dir(self.work / "bin",
-                                    {"git": _logging_git(real_git, self.git_log)})
+                                    {"git": logging_git(real_git, self.git_log)})
         self.cwd = self.work / "cwd"
         self.cwd.mkdir()
         self.repo = git_repo(self.work / "proj", {

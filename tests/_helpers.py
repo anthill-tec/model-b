@@ -574,6 +574,19 @@ def tool_env(bin_dir, env=None) -> dict:
     return run_env
 
 
+def logging_git(real_git: str, log: Path) -> str:
+    """A ``git`` stand-in appending ``{argv, cwd}`` to ``log`` as one JSON line, then replacing
+    itself with the host's ``real_git`` -- the run behaves as with real git, and the test reads
+    every git call the tool made."""
+    return (
+        f"#!{sys.executable}\n"
+        "import json, os, sys\n"
+        f"with open({str(log)!r}, 'a', encoding='utf-8') as fh:\n"
+        "    fh.write(json.dumps({'argv': sys.argv[1:], 'cwd': os.getcwd()}) + '\\n')\n"
+        f"os.execv({real_git!r}, [{real_git!r}, *sys.argv[1:]])\n"
+    )
+
+
 def run_tool(script: str, *args, bin_dir, cwd, timeout: int = 60,
              env=None) -> subprocess.CompletedProcess:
     """Run ``scripts/<script>`` with ``args`` on the test's own interpreter, in ``cwd`` (a temp

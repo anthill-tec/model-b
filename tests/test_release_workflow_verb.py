@@ -201,15 +201,18 @@ class RenderCallersTest(unittest.TestCase):
     (``release-workflow``, and ``release-check`` since CR-MDB-071 §S5)."""
 
     # MIGRATED at CR-MDB-071 (§S5): a third caller, `scaffold.run_release_check` (was two).
-    def test_render_has_exactly_three_callers_run_init_and_the_two_verbs(self):
+    # MIGRATED at CR-MDB-082 (§S4.3): a fourth caller, `scaffold.run_migrate` (was three).
+    def test_render_has_exactly_four_callers_run_init_and_the_three_verbs(self):
         sources = {path.stem: path.read_text(encoding="utf-8")
                    for path in sorted((REPO_ROOT / "modelb_axi").glob("*.py"))}
         callers = render_callers(sources)
-        self.assertEqual(len(callers), 3,
-                         f"CR-MDB-071 §S5: exactly three callers; got {callers!r}")
+        self.assertEqual(len(callers), 4,
+                         f"CR-MDB-082 §S4.3: exactly four callers; got {callers!r}")
         self.assertIn(("scaffold", "run_init"), callers, "§S5/§S6: run_init renders the files")
         self.assertIn(("scaffold", "run_release_check"), callers,
                       "CR-MDB-071 §S5: release-check compares the files with the render")
+        self.assertIn(("scaffold", "run_migrate"), callers,
+                      "CR-MDB-082 §S4.3: migrate renders the release workflow")
         dispatched = called_names(sources["cli"], "main")
         for _module, verb_function in (c for c in callers if c != ("scaffold", "run_init")):
             self.assertIn(verb_function, dispatched,
