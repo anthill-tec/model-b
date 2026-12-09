@@ -1,66 +1,494 @@
 # CR-MDB-082 — `migrate` brings a governed project up to the installed Model B
 
-**Status:** PENDING — **SEED, not the finished spec** (filed 2026-10-19 into release 1.0.0, wave 2).
-Gap analysis, the spec and its pre-review happen in order when this CR starts.
-**Type:** feature (CLI, scaffold, project registry, bootstrap)
-**Priority:** P1 — release 1.0.0, wave 2.
-**Depends on:** none known; the board is authoritative: read `queue`, not this line.
-**Labels:** cli, migrate, scaffold, registry
-**Design reference:** DN-scaffold-packaging §10, rulings 5 and 6 (2026-10-19); PRD D10.
+**Status:** PENDING. This CR was filed as a seed on 2026-10-19, into release 1.0.0, wave 2. It was specified on
+2026-12-09 from the gap analysis and the user's rulings R1–R6 below.
+Pre-review: due. Three triggers apply:
+- the CR is 13 points;
+- it touches the compiled hook wiring;
+- its gap analysis needed rulings from the user.
+**Type:** feature (CLI, scaffold, hook wiring, project registry, bootstrap)
+**Priority:** P1 — release 1.0.0, wave 2 (the board is authoritative: read `queue`).
+**Points:** 13. The gap analysis re-scored the seed at about 21. Ruling R1 split it: seed item 6 moves to CR-MDB-055.
+**Depends on:** CR-MDB-100 (merged), whose `ORCHESTRATION_MODE` key and `block-raw-git-flow` hook this CR
+re-renders. The board is authoritative: read `queue`, not this line.
+**Labels:** cli, migrate, scaffold, hooks, registry
+**Design reference:**
+- DN-scaffold-packaging §10: rulings 5 and 6 (2026-10-19), and rulings 7–12 (2026-12-09, this CR's R1–R6);
+- PRD D6: the 2026-11-08 amendment and its 2026-12-08 rulings, and the 2026-12-07 per-release amendment, with
+  this CR's deferral note;
+- PRD D10;
+- CR-MDB-100 R1 (the hook wiring belongs to `migrate`);
+- CR-MDB-094 (the gitignored renders and the linked-worktree refusal);
+- CR-MDB-118 (`WORKFLOW_ORCHESTRATOR`).
 
 ## Context
 
-A project Model B governs has no single way to catch up with a newer Model B. `modelb-axi agents`
-re-renders the agent definitions and the permission policy, `modelb-axi release-workflow` the release
-workflow, and nothing re-renders the hook wiring after `init`. A project does not record which Model B
-version last rendered it, so nobody can tell it is behind.
+A project Model B governs has no single way to catch up with a newer Model B.
+- `modelb-axi agents` re-renders the agent definitions, the stack skills and bundles, the permission policy,
+  `.lean-ctx.toml`, the `.gitignore` block and the trust record.
+- `modelb-axi release-workflow` re-renders the release workflow.
+- Nothing re-renders the hook wiring after `init`. So CR-MDB-100's `block-raw-git-flow` reaches no existing
+  project.
+- A project does not record which Model B version last rendered it, so nobody can tell it is behind.
+- A project scaffolded before CR-MDB-100 has no `ORCHESTRATION_MODE`.
+- A project scaffolded before CR-MDB-118 still carries `ORCHESTRATOR_LABEL`, and bootstrap stops on it.
 
-## Scope (seed)
+### Measured at gap analysis (develop `0c58f40`, 2026-12-09)
 
-1. **`modelb-axi migrate` on a governed project** (its `.env` holds the registry): re-render every
-   artifact Model B owns at the installed version — the agent definitions and permission policy, the
-   hook wiring, the release workflow — under the ownership rules (a marked file is Model B's, a
-   hand-modified one is skipped unless `--force-managed`, an unmarked one is never written), with
-   `--dry-run`, `--force-managed` and `--modelb-home`; the project is the current directory, `--target`
-   overrides it. It reports each file changed, skipped or left. The hook wiring is recomputed from
-   `PROJECT_STACKS` and `ORCHESTRATION_MODE`, every hook stack and mode alike, including CR-MDB-100's
-   `block-raw-git-flow` (user 2026-12-08, at CR-MDB-100's gap analysis: moved here from `agents`). A project Model B does not govern is
-   refused, naming what `migrate` will do for it in a later release (CR-MDB-055).
-2. **The rendered-by version.** A registry key recording the Model B version that last rendered the
-   project: `init` and `migrate` write it; `migrate` reports the move from the recorded version to the
-   installed one.
-3. **`bootstrap` says when the installed Model B is newer** than the project's recorded version, and
-   names `migrate`.
-4. **The skills' older-project steps** that tell the orchestrator to run `agents` or edit by hand after
-   an upgrade name `migrate`.
-5. **The orchestration mode** (user 2026-11-08, PRD D6 amendment; the key is CR-MDB-100's): a project with
-   no `ORCHESTRATION_MODE` gets one, inferred from its orchestrator key's prefix (`WORKFLOW_ORCHESTRATOR`, or
-   `ORCHESTRATOR_LABEL` before item 7's rename; `vidushi-` solo,
-   `Mainline-` multi) and its compiled hooks, confirmed with the user on an interactive run; under `--yes`
-   the inference is written and reported.
-6. **The scaffolded sections and `crucible.toml`'s generated comment** (user 2026-12-07, at CR-MDB-117's
-   spec pre-review, P3). `migrate` also refreshes the AGENTS.md sections `init` renders: the Setup section and
-   the capability contract. It refreshes the generated comment of the project's `crucible.toml` too, keeping
-   the project's own tables. So a project scaffolded before CR-MDB-117 loses its xmlrunner route and toolchain
-   line, and its default-board comment. Per PRD D6 (2026-12-07), a project migrates per release, in one go.
-   **Widened** (user 2026-12-07, at CR-MDB-120's spec pre-review, P8):
-   - `migrate` renders the per-project skill bundles CR-MDB-120 declares (`crucible-report-<stack>`, and
-     `code-health` for rust) into `.agents/skills/`;
-   - it refreshes the `AGENTS.md` skill freeze so the freeze names them.
+- **The compiled hook wiring carries no ownership marker.**
+  - The `.pi/extensions/<command>.ts` files open with the header
+    `// Generated by modelb_axi hooks compiler (CR-MDB-030 §S1–§S5) — do not edit.`
+  - Each `hooks/instances/<command>.toml` opens with ``# Generated by `modelb-axi init` (CR-MDB-015 §S5) — neutral hook``.
+  - `hooks/README.md` opens with `# hooks — compiler report`.
+  - None of them carries a sha256, so a hand edit cannot be told from Model B's text.
+  - `hooks.compile_wiring` writes with `atomic_write` and no ownership check.
+- **The hooks depend on the mode.** `scaffold._hook_instances(stacks, mode)` adds `block-write-outside-worktree`
+  and `block-cr-completed-without-spec-update` only when the mode is not `solo`. A mode switch, or a stack
+  removed, leaves stale wiring that nothing removes.
+- **No placer has a plan-only path,** apart from `project_trust.trust_root`'s `dry_run`. This covers
+  `agents.place_owned`, `stack_skills.place_skills`, `permission_policy.place_project_policy`,
+  `lean_ctx_config.place_project_config`, `_place_release_files`, `apply_gitignore_block` and
+  `hooks.compile_wiring`.
+- **The report vocabulary** of `agents` and `release-workflow` is `written`, `unchanged`, `skipped` and
+  `unmanaged`, plus `no_definitions`, `gitignore`, `tracked_ignored` and the trust fields. Their refusal exits 2
+  and their I/O error exits 3.
+- **The `.env` registry is gitignored** (CR-MDB-094 §S1.1), so anything recorded in it is per clone. A clone
+  has no `.env`.
+- **The orchestration mode.**
+  - `ORCHESTRATION_MODE` is `solo` or `multi:<N>`, with scope `root+sub`.
+  - `WORKFLOW_ORCHESTRATOR` derives from it: `vidushi-<token>` for solo, `Mainline-<token>` for multi.
+  - Nothing outside the mode records `<N>`.
+- **The installed version.**
+  - `modelb-axi --version` prints `modelb-axi <__version__>`.
+  - The standard library has no PEP 440 ordering, so versions can be compared only for equality.
+- **Board metadata.** `project-meta --set KEY=VALUE` and `--unset KEY` are writes and need `--agent`, a live
+  registered ORCHESTRATOR. A read needs no agent.
+- **`workflows.render` has a gated caller list** (`test_release_workflow_verb`).
+- **Linked worktrees.** `_refuse_linked_worktree` refuses a linked worktree, but its message names `agents`.
+- **`RELEASE_TARGETS`.** A project scaffolded before CR-MDB-068 has none.
 
-   This is the path by which a project scaffolded before CR-MDB-120 regains the report bundles the 1.0.0
-   installer removes from the user scope.
-7. **The orchestrator key** (user 2026-12-07, at CR-MDB-118's gap analysis). `migrate` renames
-   `ORCHESTRATOR_LABEL` to `WORKFLOW_ORCHESTRATOR` in the project's `.env` (root and sub-projects), keeping the
-   value, and re-mirrors the board's project metadata (`project-meta --set` of the new key, `--unset` of the
-   old). Until it has run, `bootstrap` stops, naming the fix.
+### The user's rulings (2026-12-09, at gap analysis)
 
-## To measure at gap analysis
+- **R1: the size.**
+  - This CR is 13 points.
+  - Seed item 6 moves in full to CR-MDB-055 (release 1.1.0). It covers:
+    - the `AGENTS.md` Setup section;
+    - the capability contract, with the skill-freeze refresh;
+    - `crucible.toml`'s generated comment.
+  - Projects keep that prose until CR-MDB-055 ships. This amends PRD D6's 2026-12-07 "migrates target projects in
+    one go" for that prose only.
+  - The per-project skill bundles are already rendered by `agents`' renders, which `migrate` runs, so they stay
+    in this CR.
+- **R2: the hook files.**
+  - `migrate` takes over the hook wiring.
+  - A hook file with Model B's generated header is Model B's: `migrate` rewrites it and reports it as `adopted`
+    the first time.
+  - From now on, hook files carry the ownership marker, including the ones `init` writes.
+  - Hooks that no longer apply to the project's stacks or mode are removed, but only Model B's.
+  - A hand-modified marked file is skipped unless `--force-managed` is given.
+  - This closes CR-MDB-100 R1: `block-raw-git-flow` reaches existing projects through `migrate`.
+- **R3: the version.**
+  - The key is `MODELB_VERSION` in the root `.env`, a derived registry row written by `init` and `migrate`.
+  - It is per clone, because `.env` is gitignored. A missing key reads as behind.
+  - `bootstrap` names `migrate` when the installed version differs from the recorded one, or none is recorded.
+    It says "differs", never "newer".
+- **R4: the scope cuts.**
+  - Only `migrate` takes `--target`. `agents`, `release-workflow` and `init` do not.
+  - `migrate` does not derive or append any other missing registry key.
+  - `migrate` does not recreate `.env` from the board. CR-MDB-094's "until a migrate step can do it" text stays
+    true.
+  - `migrate` refuses a directory with no `.env`, naming `init` and recreation by hand.
+  - There is no "step list for other CRs" requirement.
+  - `migrate` makes no SoL-Pi call; that belongs to CR-MDB-098.
+- **R5: the board.**
+  - `migrate` stays offline and never contacts the board.
+  - After it renames `ORCHESTRATOR_LABEL` to `WORKFLOW_ORCHESTRATOR`, it prints two `project-meta` commands:
+    `--set` of the new key and `--unset` of the old.
+  - `bootstrap` runs them after it registers, when the board still holds the old key.
+- **R6: the mode, and commits.**
+  - `ORCHESTRATION_MODE` is inferred: a `vidushi-` prefix means solo and `Mainline-` means multi. The compiled
+    hooks are a secondary signal.
+  - An interactive run confirms the inference with the user.
+  - Under `--yes`, a clear inference is written and reported. An unclear one is refused unless `--mode` is given.
+  - `migrate` never commits.
 
-- Every artifact `init` renders that carries an ownership marker, and which already has a re-render
-  path (`agents.render_project`, `hooks.compile_wiring`, the release-workflow renderer).
-- The registry key's name and schema row (`project_schema.toml`, the `NOT_REGISTRY_KEYS` and
-  stale-name gates), and how a project with no recorded version is treated.
-- The flags `migrate` shares with `init` and `agents`, and the `--target` alignment of DN-scaffold-packaging
-  §10 ruling 4 that this CR can already deliver for the verbs it touches.
-- The re-score.
+## Specification
+
+`migrate` ships no file and message naming a project or a CR id. This covers its stderr lines, its envelope, the
+rendered hook files, `hooks/README.md` and the skill and doc texts of §S7.
+
+### §S1 — The `migrate` verb
+
+1. **The usage.** `modelb-axi migrate [--target DIR] [--dry-run] [--mode M]`, together with the global
+   `--yes`, `--force-managed` and `--modelb-home`.
+   - The project is the current directory, and `--target DIR` overrides it.
+   - `--modelb-home` resolves as it does for `agents`: flag, then `MODELB_HOME`, then the default.
+2. **A governed project.**
+   - The project root holds a `.env` recording `PROJECT_STACKS`. Anything else is not governed.
+   - `migrate` reads every registry value from the files, never from the shell's environment.
+3. **The refusals.** `migrate` refuses before any write, exits 2, prints `modelb-axi: error: <message>` on stderr,
+   and prints one envelope with `ok: false`, `warnings: [<message>]` and `project`. The cases, in this order:
+   1. **A linked worktree.** The message is
+      ``<root> is a linked git worktree; run `modelb-axi migrate` from the main tree, <main tree>, whose renders
+      the worktree reaches through its links``.
+      `_refuse_linked_worktree` takes the verb's name, so `agents`' message is unchanged.
+   2. **No `.env`.** The message is
+      ``no .env in <root>; run `modelb-axi migrate` from the root of a project scaffolded by `modelb-axi init`;
+      a fresh clone has no .env: recreate it by hand, with the original's keys, then run migrate``.
+   3. **No `PROJECT_STACKS`.** The message is
+      ``<root>/.env records no PROJECT_STACKS, so Model B does not govern this project; migrate cannot bring an
+      ungoverned project in until a later Model B release``.
+   4. **No `install.toml`, no `[install].harnesses`, or a harness outside the roster.** These are
+      `resolve_harnesses`' messages, unchanged.
+   5. **The hook-script store.** `_hook_scripts_root` and `_check_hook_scripts` raise their messages, with
+      "migrate" in place of "init".
+   6. **The mode.** These are §S6.3's refusals.
+   7. **A malformed `.gitignore` block, or an unknown `# tracked:` name.** These are CR-MDB-094's messages.
+   8. **A render that fails:** the agents, the stack skills and bundles, the release workflow (§S4), or a hook
+      instance that fails `validate_schema`.
+4. **One envelope,** verb `migrate`, on stdout. Human lines go to stderr. A run that succeeds exits 0, a refusal
+   exits 2, and an `OSError` during the writes exits 3 with `ok: false` and the report so far. On success the
+   envelope carries these fields:
+   - `project`, `stacks`, `harnesses`, `harness_source`, `force_managed` and `dry_run`;
+   - `from_version`: the recorded `MODELB_VERSION`, or `"unknown"` when none is recorded;
+   - `to_version`: `modelb_axi.__version__`;
+   - `mode`: `{"value": <mode>, "source": "recorded" | "inferred" | "flag"}`;
+   - the file report `written`, `unchanged`, `skipped`, `unmanaged`, `adopted` and `removed`, each a sorted list of
+     project-relative paths, plus `no_definitions`;
+   - `registry`: §S6's `.env` changes, in the order they are made;
+   - `release_workflow`: `"rendered"`, or `"no RELEASE_TARGETS"` (§S4.3);
+   - the trust fields, `gitignore` and `tracked_ignored`, as `agents` reports them;
+   - `board_followups`: §S6.2's commands, or `[]`.
+5. **Offline, and no commit.** `migrate` runs no Crucible client and opens no network connection. It runs no
+   `git` command that writes: `git rev-parse` and `git ls-files` only, as `agents` does.
+6. **The order.**
+   1. Every read, validation and render happens in memory before the first write (§S1.3).
+   2. The writes are:
+      1. the `.env` repairs (§S6);
+      2. the renders `agents` makes (§S4.1);
+      3. the hook wiring (§S3);
+      4. the release workflow (§S4.3);
+      5. the `.gitignore` block;
+      6. the trust step;
+      7. `MODELB_VERSION` (§S5), last.
+
+   So a run that fails part-way leaves the recorded version unchanged.
+
+### §S2 — `--dry-run` writes nothing
+
+1. **Nothing is written.** `--dry-run` runs every §S1.3 check and every render, and writes nothing:
+   - no file under the project;
+   - no `.env` line;
+   - no `.gitignore` change;
+   - no Pi `trust.json` change.
+2. **Every placer gains a plan-only path.** The placers are `agents.place_owned`, `stack_skills.place_skills`,
+   `permission_policy.place_project_policy`, `lean_ctx_config.place_project_config`, `_place_release_files`,
+   `apply_gitignore_block`, the hook placer of §S3, and the `.env` repairs of §S6. On the plan-only path each
+   one classifies the file exactly as a real run would and appends it to the same report key, without writing.
+   The trust step uses `trust_root`'s existing `dry_run`.
+3. **The envelope** of a dry run is the envelope the real run would print, with `dry_run: true`. That includes
+   `board_followups`, `registry`, `from_version` and `to_version`.
+4. **Never interactive.** A dry run never prompts. It applies `--yes`'s mode rule (§S6.3).
+
+### §S3 — The hook wiring is Model B's, marked, and re-rendered by `migrate`
+
+1. **The marker.** Every hook file Model B renders carries a first-line ownership marker, with
+   `<sha256>` the digest of the rest of the text:
+
+   | File | First line |
+   |---|---|
+   | `.pi/extensions/<command>.ts` | `// generated by modelb-axi (Model B hooks); sha256 <sha256>` |
+   | `hooks/instances/<command>.toml` | `# generated by modelb-axi (Model B hooks); sha256 <sha256>` |
+   | `hooks/README.md` | `<!-- generated by modelb-axi (Model B hooks); sha256 <sha256> -->` |
+
+   - `agents.first_line_ownership` classifies each of them.
+   - The bodies name no CR id. The `.ts` body's former first line and the instance's former two header lines
+     are dropped, and the instance keeps `# neutral hook schema v1 (see the installation's hooks-src/schema.md).`
+     as its second line.
+   - The compiler-report note about trust in `hooks/README.md` ends without its parenthesised CR id.
+2. **One renderer.** `hooks` gains a render-only function that returns `{project-relative path: text}` for the
+   instances and harnesses.
+   - `compile_wiring` writes exactly those texts, so `init` writes the marked files.
+   - `migrate` places the same texts through the ownership placer.
+   - The instance TOML and `hooks/README.md` texts are rendered by the same scaffold functions `init` uses.
+3. **The ownership states.** `migrate` places each rendered file as follows:
+   - **missing**, or **intact** under its marker: written, reported `written`, or `unchanged` when the bytes are
+     equal;
+   - **hand-modified** (marker present, digest wrong): left and reported `skipped`, unless `--force-managed`, which
+     writes it and reports it `written`;
+   - **legacy:** no marker, and a first line that is the pre-marker header of its kind. The kinds are:
+     - a `.ts` whose first line begins `// Generated by modelb_axi hooks compiler`;
+     - a `.toml` whose first line begins ``# Generated by `modelb-axi init` ``;
+     - `hooks/README.md` whose first line is `# hooks — compiler report`.
+
+     The file is Model B's: it is written and reported `adopted`, never also `written`. Adoption needs no
+     `--force-managed`.
+   - **unmanaged:** any other existing file. It is never written, and is reported `unmanaged` with
+     `_ownership_warnings`' warning.
+4. **Removal.** The rendered set is `_hook_instances(PROJECT_STACKS, ORCHESTRATION_MODE)`. A file in
+   `.pi/extensions/` or `hooks/instances/` outside that set is handled by its state:
+   - **intact or legacy:** deleted and reported `removed`;
+   - **hand-modified:** reported `skipped` with the `--force-managed` warning, and deleted and reported `removed`
+     under `--force-managed`;
+   - **unmanaged:** never touched and never reported. That covers a project's own Pi extensions.
+
+   After a mode switch from `multi:<N>` to `solo`, `block-write-outside-worktree` and
+   `block-cr-completed-without-spec-update` are removed. After a stack is dropped, its runner guard is removed.
+5. **The scripts root** is `install.toml`'s `[install].hooks_scripts_dir`, read through `_hook_scripts_root`. Every
+   rendered command is checked with `_check_hook_scripts` before the first write.
+6. **`agents` still compiles no hooks.** Only `init` and `migrate` write the hook wiring.
+
+### §S4 — The other renders `migrate` makes
+
+1. **`agents`' renders,** with `agents`' sources, rules and report keys:
+   - the agent definitions;
+   - the stack skills and the per-project bundles;
+   - the permission policy, for Pi;
+   - `.lean-ctx.toml`;
+   - the `.gitignore` block, with `tracked_ignored`;
+   - the trust step, for Pi.
+
+   `migrate` calls the same functions as `agents`, never a copy, and adds nothing to them. It reads the stacks from
+   `PROJECT_STACKS` and never changes them, so it takes no `--stacks`.
+2. **Reporting.** The `.gitignore` advice and the trust warning are printed on stderr as `agents` prints them.
+3. **The release workflow.**
+   - **`RELEASE_TARGETS` recorded,** even empty: the three files are rendered with
+     `workflows.render(stacks, targets, _workflow_sources(home))` and placed through `_place_release_files`.
+     `release_workflow` is `"rendered"`.
+   - **`RELEASE_TARGETS` absent:**
+     - nothing is rendered and no key is written;
+     - `release_workflow` is `"no RELEASE_TARGETS"`;
+     - the run carries the warning ``.env records no RELEASE_TARGETS; the release workflow is not rendered: run
+       `modelb-axi release-workflow --release-targets <csv>` (or "" for no target) to render and record it``.
+
+   `migrate`'s caller joins `workflows.render`'s gated caller list.
+
+### §S5 — The rendered-by version: `MODELB_VERSION`
+
+1. **The schema row.** `project_schema.toml` gains a last `[[key]]` row with these fields:
+   - `name = "MODELB_VERSION"`;
+   - a description: the Model B version that last rendered the project, recorded per clone;
+   - `required = true`, `file = ".env"`, `scope = "root"`;
+   - `source = "derive"`, with a named rule over the init input `modelb_version`, which joins `DERIVE_INIT_INPUTS`
+     and is supplied as `modelb_axi.__version__`, never by a flag;
+   - `validate = "non_empty"`;
+   - readers: the bootstrap skill (the version check) and `modelb-axi migrate`.
+2. **`init` writes it.** The root `.env` it renders ends with `MODELB_VERSION=<__version__>`. A sub-project's
+   `.env` never carries it.
+3. **`migrate` writes it last** (§S1.6), replacing the line in place, or appending it when the key is absent.
+   - The `registry` entry is `{"file": ".env", "key": "MODELB_VERSION", "action": "set", "from": <old or
+     "unknown">, "to": <new>}`.
+   - When the value is already `to_version`, there is no entry and the file is untouched.
+   - Under `--dry-run` the entry is reported and nothing is written.
+4. **The comparison is equality.** `from_version` and `to_version` are reported as recorded. Nothing orders them.
+
+### §S6 — The registry repairs
+
+1. **The orchestrator key's rename.**
+   - **Where.** The root `.env` and every sub-project `.env`. A sub-project `.env` is any `.env` below the root,
+     found without entering `.git`, `.worktrees` or a directory whose name starts with `.`, that records
+     `PROJECT_TOKEN`.
+   - **An `ORCHESTRATOR_LABEL` line with no `WORKFLOW_ORCHESTRATOR`:** the line is rewritten in place as
+     `WORKFLOW_ORCHESTRATOR=<the same value text>`. Every other byte of the file is kept. The entry is
+     `{"file": <rel>, "key": "WORKFLOW_ORCHESTRATOR", "action": "renamed", "from": "ORCHESTRATOR_LABEL"}`.
+   - **Both keys present:** the `ORCHESTRATOR_LABEL` line is deleted and the entry's action is `"dropped"`. When
+     the two values differ, the run warns
+     `<rel> carried ORCHESTRATOR_LABEL=<old> beside WORKFLOW_ORCHESTRATOR=<new>; kept WORKFLOW_ORCHESTRATOR`.
+   - **Neither key:** the run warns
+     ``<rel> records no WORKFLOW_ORCHESTRATOR; add it by hand (vidushi-<token> solo, Mainline-<token> multi):
+     bootstrap stops without it``.
+     Nothing is derived (R4).
+2. **The board follow-ups (R5).** When the root `.env`'s key was renamed or dropped, `board_followups` holds, in
+   this order:
+   - ``project-meta --set WORKFLOW_ORCHESTRATOR=<value> --agent "$WORKFLOW_ORCHESTRATOR"``
+   - ``project-meta --unset ORCHESTRATOR_LABEL --agent "$WORKFLOW_ORCHESTRATOR"``
+
+   `<value>` is the root `.env`'s value. Stderr carries
+   ``modelb-axi: note: the board still mirrors the old orchestrator key; after bootstrap registers, run with the
+   project's Crucible client: <command>``, once per command. A sub-project's rename adds none.
+3. **The orchestration mode.**
+   - **Recorded.** When the root `.env` records `ORCHESTRATION_MODE`, it is validated by the `orchestration_mode`
+     rule and used. The mode's `source` is `"recorded"`, and no entry is made.
+     - An invalid value is refused with the rule's message.
+     - A `--mode` that differs from the recorded value is refused:
+       ``.env records ORCHESTRATION_MODE=<value>; migrate does not change a recorded mode``.
+   - **Not recorded.** The mode is inferred in this order:
+     1. the orchestrator key's prefix, after the rename: `vidushi-` gives `solo`, `Mainline-` gives multi;
+     2. otherwise, the compiled hooks: a Model B-owned `.pi/extensions/block-write-outside-worktree.ts` (marked or
+        legacy) gives multi, and Model B-owned extensions without it give `solo`;
+     3. otherwise there is no inference.
+
+     When both signals exist and disagree, the inference is **unclear**.
+   - **A clear inference** is `solo`. A multi inference is never clear, because nothing records `<N>`.
+   - **Writing the mode.** A mode is written only as a full value: the clear `solo` inference, `--mode M` (checked
+     by the `orchestration_mode` rule), or the interactive answer.
+     - The `--mode` value wins over any inference, and the mode's `source` is `"flag"`.
+     - The `.env` line goes directly before the `WORKFLOW_ORCHESTRATOR` line, or is appended when there is none.
+     - The value is written to the root `.env` and to every sub-project `.env` (scope `root+sub`) that lacks it.
+     - Each file gets the entry `{"file": <rel>, "key": "ORCHESTRATION_MODE", "action": "added", "value": <mode>}`.
+   - **Interactive** (no `--yes`, stdin a TTY, no `--dry-run`, no `--mode`):
+     - A `solo` inference is confirmed through `_confirm` with
+       `ORCHESTRATION_MODE inferred as solo from <signal>; write it?`.
+     - A multi inference asks `ORCHESTRATION_MODE inferred as multi from <signal>; how many Tracks (N)?` and takes a
+       positive integer.
+     - No inference asks `ORCHESTRATION_MODE: solo or multi:<N>?`, and the answer is checked by the rule.
+     - A declined confirmation, or an invalid answer, is a refusal: ``ORCHESTRATION_MODE not confirmed; re-run with
+       --mode solo|multi:<N>``.
+   - **Under `--yes` or `--dry-run`:** the clear `solo` inference is written and reported. Anything else, multi or
+     unclear or none, is refused unless `--mode` is given:
+     ``ORCHESTRATION_MODE is not recorded and cannot be inferred unambiguously (<signals>); pass --mode
+     solo|multi:<N>``.
+     `<signals>` names each signal and what it gave, or `no signal`.
+   - **`WORKFLOW_ORCHESTRATOR` is never rewritten** by the mode step.
+4. **No other key** is derived or appended (R4).
+
+### §S7 — The texts
+
+None of these is tested (PRD D6, 2026-12-04); a reviewer checks them.
+
+1. **bootstrap.**
+   - **The version check.** At its registry step it reads `MODELB_VERSION` from the root `.env` and the version from
+     `modelb-axi --version`. When the version is absent or differs, it tells the user to run `modelb-axi migrate`
+     at the project root. It says "differs", never "newer".
+   - **The no-mode paragraph** keeps its inference and names `modelb-axi migrate`, as today.
+   - **The stop for a missing `WORKFLOW_ORCHESTRATOR`** names `modelb-axi migrate`, which renames the old key,
+     instead of "a later Model B release's migrate".
+   - **The board follow-ups.** After it registers, bootstrap reads the board's project metadata (`project-meta`,
+     with no `--agent`). When the metadata still holds `ORCHESTRATOR_LABEL`, it runs the two commands of §S6.2
+     with the project's client.
+   - `ORCHESTRATOR_LABEL` joins `NOT_REGISTRY_KEYS` with its reason: the retired key bootstrap unsets from the
+     board.
+2. **The older-project steps** name `migrate` where they now name `agents` or an edit by hand after an upgrade.
+   - The surfaces:
+     - shutdown's and bootstrap's stack-skill pointer;
+     - `orchestration-common.md`'s older-projects note;
+     - `git-workflow`'s post-release step;
+     - `CRUCIBLE-HANDOVER.md`'s re-render note;
+     - the install guide's "After upgrading Model B" paragraph and its worktree-links paragraph;
+     - `pi-package/README.md`'s matching paragraphs.
+   - The fresh-clone paragraph keeps "recreate each `.env` by hand … until a migrate step can do it" (R4) and adds
+     that `migrate` renders the hook wiring once the `.env` exists.
+3. **Model B's `AGENTS.md`** names `migrate` among the CLI's verbs in its overview and architecture.
+4. **PRD D6 and DN-scaffold-packaging §10** carry this CR's rulings (done at specification).
+
+### §S8 — Tests
+
+1. **Behaviour,** in a new module `tests/test_migrate.py`.
+   - **The setup.** Each test sandboxes `MODELB_HOME`, `XDG_DATA_HOME`, `HOME` and `PI_CODING_AGENT_DIR`. The project
+     is made by `init` and then aged by hand: legacy hook headers, `ORCHESTRATOR_LABEL`, no `ORCHESTRATION_MODE`,
+     no `MODELB_VERSION`, no `RELEASE_TARGETS`. A stub on `PATH` proves that no Crucible client runs and no git
+     write happens (§S1.5).
+   - **The cases:** every §S1.3 refusal with its exact message, and that nothing is written. Then each of these, run
+     twice to show the second run changes nothing:
+     - adoption of the legacy files (§S3.3);
+     - a hand-modified marked file, skipped and then forced;
+     - an unmanaged extension, left and unreported;
+     - removal after a mode switch and after a stack drop (§S3.4);
+     - the rename and the drop, with `board_followups` exact (§S6.1–§S6.2);
+     - each inference row, interactive through the `_confirm` seam and under `--yes` (§S6.3);
+     - the version entry (§S5.3);
+     - `release_workflow`'s two values (§S4.3);
+     - `--dry-run`: the tree's bytes and `trust.json` unchanged, and the envelope equal, apart from `dry_run`, to the
+       real run's (§S2).
+   - **The module count** in `AGENTS.md` moves from 116 to 117 in the GREEN that makes the module pass.
+2. **Data checks of the system's own output are asserted exactly** (PRD D6, 2026-12-08), updated in place:
+
+   | Module | What changes |
+   |---|---|
+   | `test_scaffold`, `test_hooks_compiler`, `test_installer_correctness`, `test_init_hook_script_check`, `test_pi_worktree_isolation`, `test_pi_hook_runtime` | the marked hook texts and their first lines |
+   | `test_project_registry_schema` | `SCHEMA_KEYS`, the `.env` goldens (root ends `MODELB_VERSION=`; sub without), `NOT_REGISTRY_KEYS` |
+   | `test_scaffold`, `test_init_sandesh_address_and_envrc` | the root `.env` renders |
+   | `test_release_workflow_verb` | `workflows.render`'s caller list gains `migrate`'s |
+   | `test_agents*` | the linked-worktree message is unchanged for `agents` |
+
+3. **Prose pins that the §S7 texts break are removed, not rewritten** (PRD D6, 2026-12-06), each with a
+   `# MIGRATED at CR-MDB-082` note. The candidates are in:
+   - `test_bootstrap_shutdown_registry`;
+   - `test_install_guide`;
+   - `test_watcher_launch_supervision`;
+   - `test_gap_analysis_reach_and_pre_review`;
+   - `test_project_setup_section`.
+4. Helpers more than one module needs go in `tests/_helpers.py`.
+
+### §S9 — The cycles
+
+Each GREEN fixes the censuses and texts its own change makes false, so the suite is green at the end of each
+cycle.
+
+1. **"The migrate verb and the renders it reuses (§S1, §S4)":** red-green, 3 points. This cycle covers:
+   - the subparser and `main`'s dispatch;
+   - the refusals;
+   - the envelope;
+   - the `agents` renders, the release workflow and the `workflows.render` caller list;
+   - offline, with no commit.
+   Its GREEN moves `AGENTS.md`'s module count to 117.
+2. **"The hook wiring is marked and re-rendered (§S3)":** red-green, 3 points. This cycle covers:
+   - the marker and the one renderer;
+   - `init`'s marked files;
+   - adoption, skipping and removal.
+3. **"The version key and the registry repairs (§S5, §S6)":** red-green, 4 points. This cycle covers:
+   - the schema row, and `init`'s and `migrate`'s `MODELB_VERSION`;
+   - the rename, the drop and `board_followups`;
+   - the mode inference and its prompts.
+4. **"Dry run and the texts (§S2, §S7)":** red-green, 3 points.
+   - Its RED fails on the plan-only paths.
+   - Its GREEN adds them and the `NOT_REGISTRY_KEYS` row, and removes the prose pins the texts break.
+   - The texts are reviewed, not tested.
+5. **VERIFY**, which includes running `migrate` on a sandbox copy of Model B's own tree:
+   - first `--dry-run`, then a real run, then a second real run that changes nothing;
+   - Model B's own `.pi` is not touched.
+
+## Acceptance criteria
+
+- **AC1 (§S1):**
+  - `modelb-axi migrate` runs on the current directory, or on `--target`.
+  - It refuses each §S1.3 case with its exact message, exit 2 and nothing written.
+  - It prints one `migrate` envelope with §S1.4's fields, and exits 3 on an I/O error.
+  - It runs no Crucible client and no git write.
+- **AC2 (§S2):** a `--dry-run` leaves the project's bytes and `trust.json` unchanged. Its envelope equals the real
+  run's, apart from `dry_run: true`, and it never prompts.
+- **AC3 (§S3):**
+  - `init` writes every hook file under §S3.1's marker.
+  - `migrate` reports a legacy file `adopted`, an intact one `unchanged` or `written`, a hand-modified one `skipped`
+    (`written` under `--force-managed`), and leaves an unmanaged one.
+  - It removes a Model B hook file the stacks and mode no longer select, and never a project's own extension.
+  - `block-raw-git-flow` is wired in an aged project after one run.
+- **AC4 (§S4):**
+  - `migrate` writes what `agents` writes, through the same functions.
+  - It renders the release workflow when `RELEASE_TARGETS` is recorded, and reports `"no RELEASE_TARGETS"` with
+    the exact warning otherwise.
+  - `workflows.render`'s caller list names `migrate`'s caller.
+- **AC5 (§S5):**
+  - `init`'s root `.env` ends `MODELB_VERSION=<__version__>`, and a sub-project's carries none.
+  - `migrate` reports `from_version` (`"unknown"` when absent) and `to_version`, and writes the key last.
+  - A second run makes no `registry` entry.
+- **AC6 (§S6):**
+  - The rename keeps the value and every other byte.
+  - Both keys present drops the old one, with the exact warning when the values differ.
+  - `board_followups` holds §S6.2's two commands exactly, and only after a root rename or drop.
+  - The mode is written exactly when §S6.3 says, to the root and every sub-project `.env`.
+  - An unclear, multi or absent inference under `--yes` without `--mode` is refused with the exact message.
+- **AC7 (§S7):** reviewed, not tested:
+  - bootstrap's version check says "differs" and names `migrate`;
+  - bootstrap runs the follow-ups after it registers;
+  - the older-project steps name `migrate`;
+  - the fresh-clone paragraph still says `.env` is recreated by hand.
+- **AC8 (§S8):**
+  - The data checks are exact with the new values.
+  - The pins of §S8.3 are removed with their notes.
+  - `ruff check` and `python3 generator/build.py --check` are clean.
+  - The suite is green.
+
+## Out of scope
+
+| Item | Where it goes |
+|---|---|
+| The `AGENTS.md` Setup section, the capability contract and its skill-freeze refresh, `crucible.toml`'s generated comment (seed item 6) | CR-MDB-055, release 1.1.0 (R1) |
+| `--target` for `agents`, `release-workflow` and `init` | not scheduled; DN-scaffold-packaging §10 ruling 4 stands as a design record (R4) |
+| Deriving or appending any missing registry key other than `ORCHESTRATION_MODE` and `MODELB_VERSION` | CR-MDB-055's adoption of an ungoverned project (R4) |
+| Recreating a clone's `.env` from the board | not scheduled; it is recreated by hand, as the install guide says (R4) |
+| A step-list interface for later CRs to extend `migrate` | none; each later CR extends the verb as it needs (R4) |
+| A SoL-Pi setup call | CR-MDB-098 (R4) |
+| Writing the board's metadata | `bootstrap`, after it registers (R5) |
+| Committing what `migrate` wrote | the user (R6) |
+| Bringing an ungoverned project in (no `.env`, or no `PROJECT_STACKS`) | CR-MDB-055 |

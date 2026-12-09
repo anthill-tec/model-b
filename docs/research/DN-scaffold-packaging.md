@@ -169,4 +169,30 @@ the hook wiring after `init`. One verb now does both jobs:
    ruling 2, for a project Model B does not yet govern, stays in CR-MDB-055.
 6. **A project records the Model B version that last rendered it,** in its registry. `migrate` reports
    the move from that version to the installed one and records the new one; `bootstrap` says when the
-   installed Model B is newer than the project's recorded version and names `migrate`.
+   installed Model B is newer than the project's recorded version and names `migrate`. (Ruling 9 makes this
+   "differs".)
+
+**`migrate` on a governed project, scoped (user rulings, 2026-12-09, at CR-MDB-082's gap analysis):**
+7. **Release 1.0.0's `migrate` re-renders the files Model B owns, not the prose it scaffolded.** The
+   `AGENTS.md` Setup section, the capability contract with its skill-freeze refresh, and `crucible.toml`'s
+   generated comment move to CR-MDB-055 (release 1.1.0), and projects keep that prose until then. The
+   per-project skill bundles stay with `migrate`, which runs `agents`' renders. (CR-MDB-082 is 13 points.)
+8. **`migrate` owns the hook wiring.** Every hook file carries a first-line ownership marker, `init`'s too. A
+   file with Model B's earlier generated header is Model B's: `migrate` rewrites it and reports it `adopted`.
+   A Model B hook the project's stacks and mode no longer select is removed; a project's own file never is.
+   A hand-modified marked file is skipped unless `--force-managed`.
+9. **The version is `MODELB_VERSION`, in the root `.env`,** a derived row `init` and `migrate` write. The
+   `.env` is gitignored, so the record is per clone, and a missing key reads as behind. `bootstrap` names
+   `migrate` when the installed version differs from the recorded one, or none is recorded: versions are
+   compared for equality, never ordered.
+10. **What `migrate` does not do.** Only `migrate` takes `--target` (ruling 4 is not delivered for `init`,
+    `agents` or `release-workflow`). It derives no missing registry key except the two it owns, never
+    recreates `.env` from the board, and refuses a directory with no `.env`, naming `init` and recreation by
+    hand. It makes no SoL-Pi call (CR-MDB-098).
+11. **`migrate` stays offline.** After renaming `ORCHESTRATOR_LABEL` to `WORKFLOW_ORCHESTRATOR` it prints the
+    two `project-meta` commands (`--set` of the new key, `--unset` of the old), and `bootstrap` runs them after
+    it registers, when the board still holds the old key.
+12. **The orchestration mode is inferred, and `migrate` never commits.** A `vidushi-` orchestrator prefix
+    means solo and `Mainline-` multi; the compiled hooks are a secondary signal. An interactive run confirms
+    the inference; under `--yes` a clear one is written and reported and an unclear one is refused unless
+    `--mode` is given.

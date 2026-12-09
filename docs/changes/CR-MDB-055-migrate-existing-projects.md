@@ -57,6 +57,11 @@ with CR-MDB-082's renders:
    `init` does at scaffold time, never touching services the project has already declared. A project
    that brings its services up by hand-written skills or scripts keeps them; `migrate` reports them as
    candidates to declare.
+9. **The scaffolded prose of a governed project** (moved from CR-MDB-082's seed item 6 by the user,
+   2026-12-09): `migrate` refreshes the `AGENTS.md` sections `init` renders — the Setup section and the
+   capability contract, with the skill freeze naming the per-project bundles — and the generated comment of
+   the project's `crucible.toml`, keeping the project's own tables and hand-written text. Projects keep the
+   prose 1.0.0 left them until this CR ships (PRD D6, 2026-12-07 amendment, deferral note).
 
 Ruled 2026-10-03 (`DN-scaffold-packaging.md` §10, PRD D10 amended): `migrate` takes `init`'s identity
 and shape flags, only for values the project does not record, and `init`'s `--dry-run`, `--no-commit`,
