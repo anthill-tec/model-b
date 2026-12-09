@@ -399,9 +399,10 @@ LINK_FIX = ("  NOTE: the base's .gitignore does not ignore the machine-specific 
 
 def _sub_project_envs(main_wt):
     """Each sub-project `.env` in the main tree that git ignores, relative to it: the `.env`
-    names `git ls-files -oi --exclude-standard` lists below the root, none inside a linked
-    folder or the worktrees."""
-    out = _git_out(["ls-files", "-oi", "--exclude-standard"], main_wt)
+    names `git ls-files -oi --exclude-standard --directory` lists below the root, none inside a
+    linked folder or the worktrees. `--directory` lists an ignored directory as itself, so
+    git never walks it (a `node_modules/` or `.venv/`) and no `.env` inside one is linked."""
+    out = _git_out(["ls-files", "-oi", "--exclude-standard", "--directory"], main_wt)
     skip = (*LINKED_ROOT_PATHS, ".lean-ctx", WORKTREE_SUBDIR)
     return [rel for rel in out.splitlines()
             if "/" in rel and os.path.basename(rel) == ".env"

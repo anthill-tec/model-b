@@ -907,6 +907,22 @@ class StartLinksIgnoredFilesTest(_LinkCase):
                 self.assertEqual(len(self._lines_naming(result.stdout, rel)), 1,
                                  self._output(result))
 
+    def test_start_does_not_link_an_env_inside_an_ignored_directory(self):
+        write_files(self.repo, {".gitignore": ".worktrees/\nnode_modules/\n\n" + gitignore_block()})
+        git_commit_all(self.repo, "chore: ignore node_modules")
+        self._main_files()
+        write_files(self.repo, {"node_modules/x/.env": "A_PACKAGE=1\n"})
+
+        result = self._wf("start", "--cr", CR)
+
+        self.assertEqual(result.returncode, 0, self._output(result))
+        self.assertFalse(os.path.lexists(self.wt / "node_modules"),
+                         "§S4.1: nothing inside an ignored directory is linked")
+        self.assertNotIn("node_modules", result.stdout + result.stderr,
+                         f"start names nothing inside an ignored directory; "
+                         f"{self._output(result)}")
+        self._assert_linked("sub/.env", result)
+
     def test_abort_leaves_the_main_trees_linked_files_intact(self):
         self._main_files()
         started = self._wf("start", "--cr", CR)
