@@ -95,6 +95,7 @@ from tests._helpers import (
     GIT_ISOLATION_ENV,
     _find_pi_package_root,
     git_repo,
+    hook_marker_line,
     init_git_flow,
     repo_git,
 )
@@ -367,6 +368,25 @@ class DefaultExportFactoryTest(PiLoaderTestCase):
         loaded = self._drive(ts_files[0], event={"type": "session_before_compact"})
         self.assertTrue(loaded["defaultIsFunction"])
         self.assertEqual(loaded["registeredEvents"], ["session_before_compact"])
+
+    def test_the_marked_extension_loads_and_registers_its_handler(self):
+        """CR-MDB-082 §S3.1: the ownership marker is the extension's first line, and Pi's
+        loader still imports the marked file and registers its handler."""
+        _report, ts_files = self._compile({
+            "event": "pre-tool-use",
+            "matcher": "bash",
+            "command": "always-allow",
+            "tier": "core",
+            "timeout": 3,
+            "fail_direction": None,
+        })
+        self.assertEqual(len(ts_files), 1, f"expected exactly one emitted file: {ts_files!r}")
+        text = ts_files[0].read_text(encoding="utf-8")
+        self.assertEqual(text.split("\n", 1)[0],
+                         hook_marker_line(".pi/extensions/always-allow.ts", text))
+        loaded = self._drive(ts_files[0], event={"type": "tool_call"})
+        self.assertIsNone(loaded["importError"], loaded["importError"])
+        self.assertEqual(loaded["registeredEvents"], ["tool_call"])
 
 
 # --------------------------------------------------------------------------

@@ -47,6 +47,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests._helpers import CR_ID_PATTERN, HOOK_MARKER_TS, hook_marker_line
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_ROOT = REPO_ROOT / "hooks-src" / "scripts"
 
@@ -302,6 +304,50 @@ class ReportAccountingTest(HooksCompilerTestCase):
                 entry["emitted_files"],
                 f"{harness} emitted nothing",
             )
+
+
+class MarkedExtensionTest(HooksCompilerTestCase):
+    """CR-MDB-082 §S3.1/AC3: every extension `compile_wiring` writes opens with
+    the hooks' ownership marker over the rest of its text, in place of the
+    former header line, and names no CR id."""
+
+    def test_every_written_extension_opens_with_the_marker_over_its_body(self):
+        from modelb_axi.hooks import compile_wiring
+
+        compile_wiring(
+            schema_instances=[AMBIENT_STATUS, WRITE_GUARD_CLOSED],
+            harnesses=["pi"],
+            target=self.target,
+            scripts_root=SCRIPTS_ROOT,
+        )
+        for command in ("ambient-board-status", "block-write-outside-worktree"):
+            rel = f".pi/extensions/{command}.ts"
+            with self.subTest(file=rel):
+                text = (self.target / rel).read_text(encoding="utf-8")
+                first, second = text.split("\n")[:2]
+                self.assertEqual(first, hook_marker_line(rel, text))
+                self.assertEqual(second, 'import { spawn } from "node:child_process";',
+                                 "the former first line is dropped")
+                self.assertEqual(CR_ID_PATTERN.findall(text), [], "no CR id in the text")
+
+    def test_the_marker_digest_changes_with_the_body(self):
+        from modelb_axi.hooks import compile_wiring
+
+        first_lines = []
+        for timeout in (3, 4):
+            target = self.target / f"t{timeout}"
+            compile_wiring(
+                schema_instances=[dict(AMBIENT_STATUS, timeout=timeout)],
+                harnesses=["pi"],
+                target=target,
+                scripts_root=SCRIPTS_ROOT,
+            )
+            text = (target / ".pi" / "extensions" / "ambient-board-status.ts").read_text(
+                encoding="utf-8")
+            first_lines.append(text.split("\n", 1)[0])
+        self.assertTrue(all(line.startswith(HOOK_MARKER_TS) for line in first_lines), first_lines)
+        self.assertNotEqual(first_lines[0], first_lines[1],
+                            "the sha256 covers the body, so a changed body changes it")
 
 
 if __name__ == "__main__":
