@@ -10,10 +10,9 @@ For every Maven project; the sections headed for libraries apply when the projec
 
 **ALWAYS run clean before important builds:**
 ```bash
-# ✅ CORRECT - Clean build before commit/release
+# ✅ CORRECT - Clean build before commit, then your own tests (sub-agent procedure § Test scope)
 ./mvnw clean compile
 python3 ~/.crucible/clients/mvn-crucible.py unit --test <Class> --agent <agent-id>
-./mvnw clean install
 
 # ❌ WRONG - Incremental builds can hide issues
 ./mvnw compile  # May use stale cached files
