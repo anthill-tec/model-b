@@ -25,6 +25,11 @@ Class map:
 - ``CrucibleTomlRefusalTest`` — §S2.3 (AC5): a file that does not parse is not edited; an edit
   whose re-parse is not the intended data (dotted keys, an inline table, a sub-table apart from
   its parent) writes nothing, with a follow-up giving the entry to add.
+- ``CrucibleTomlPerStackTest`` — CR-MDB-110 §S2.6 (AC5's writer half): ``write_crucible_toml``'s
+  ``target_stacks`` keyword maps a ``[targets.*]`` key to the stack whose step declared it (a key it
+  does not name is rust's); each entry is checked and upgraded against its own stack, the
+  another-stack's-framework rule applies per stack, and an arduino entry with a ``stream``
+  sub-table leaves the whole file unwritten with a follow-up.
 
 Isolation: every schema is ``tests._helpers.declaration_schema_fixture``; no file is read.
 
@@ -424,6 +429,74 @@ class CrucibleTomlRefusalTest(_WriterCase):
             '\n[targets.default.stream]\ncodec = "nextest"\n',
             {"targets": {"default": {"stream": {"codec": "nextest", "path": "stdout"}}}},
             "default", 'stream = { codec = "nextest", path = "stdout" }')
+
+
+class CrucibleTomlPerStackTest(_WriterCase):
+    """CR-MDB-110 §S2.6 — each stack checks its own ``[targets.*]`` entries in one file."""
+
+    KEY = "tests/native/junit"
+    HEADER = '[targets."tests/native/junit"]'
+    STREAM = {"codec": "crucible-events", "path": "env:CRUCIBLE_STREAM"}
+    ENTRY = {"framework": "arduino-native", "stream": STREAM}
+    FIELDS = ('framework = "arduino-native"\n'
+              'stream = { codec = "crucible-events", path = "env:CRUCIBLE_STREAM" }\n')
+
+    def toml_by_stack(self, text, decl, stacks):
+        return declaration.write_crucible_toml(text, decl, self.schema, target_stacks=stacks)
+
+    def test_a_new_arduino_entry_is_checked_as_arduinos_and_appended(self):
+        self.assertEqual(self.toml_by_stack("", {"targets": {self.KEY: dict(self.ENTRY)}},
+                                            {self.KEY: "arduino"}),
+                         {"text": self.HEADER + "\n" + self.FIELDS, "warnings": [],
+                          "followups": []})
+
+    def test_a_new_arduino_entry_failing_arduinos_check_is_not_written(self):
+        self.assertEqual(self.toml_by_stack("[gate]\n",
+                                            {"targets": {self.KEY: {"framework": "arduino-native"}}},
+                                            {self.KEY: "arduino"}),
+                         {"text": "[gate]\n",
+                          "warnings": [f'arduino entry "{self.KEY}" not written: stream is '
+                                       f'required'],
+                          "followups": []})
+
+    def test_an_existing_arduino_entry_is_upgraded_in_place(self):
+        before = self.HEADER + '\nframework = "arduino-native"\njunit = "flag"\n'
+        decl = {"targets": {self.KEY: {"junit": None, "stream": dict(self.STREAM)}}}
+        self.assertEqual(self.toml_by_stack(before, decl, {self.KEY: "arduino"}),
+                         {"text": self.HEADER + "\n" + self.FIELDS, "warnings": [],
+                          "followups": []})
+
+    def test_rust_and_arduino_entries_are_each_checked_by_their_own_stack(self):
+        decl = {"targets": {"default": {"framework": "nextest"}, self.KEY: dict(self.ENTRY)}}
+        self.assertEqual(self.toml_by_stack("", decl, {self.KEY: "arduino"}),
+                         {"text": '[targets.default]\nframework = "nextest"\n\n'
+                                  + self.HEADER + "\n" + self.FIELDS,
+                          "warnings": [], "followups": []})
+
+    def test_another_stacks_entry_is_left_by_each_stack(self):
+        before = (self.HEADER + '\nframework = "nextest"\n\n'
+                  '[targets.default]\nframework = "arduino-native"\n')
+        decl = {"targets": {"default": {"framework": "nextest"}, self.KEY: dict(self.ENTRY)}}
+        self.assertEqual(self.toml_by_stack(before, decl, {self.KEY: "arduino"}),
+                         {"text": before,
+                          "warnings": [
+                              "crucible.toml: [targets.default] holds another stack's entry "
+                              '(framework "arduino-native"), so it was left as it is',
+                              f"crucible.toml: {self.HEADER} holds another stack's entry "
+                              '(framework "nextest"), so it was left as it is'],
+                          "followups": []})
+
+    def test_an_arduino_entry_with_a_stream_sub_table_leaves_the_file_unwritten(self):
+        before = (self.HEADER + '\nframework = "arduino-native"\n\n'
+                  '[targets."tests/native/junit".stream]\ncodec = "junit-xml"\n'
+                  'path = "env:CRUCIBLE_STREAM"\n')
+        decl = {"targets": {self.KEY: {"stream": dict(self.STREAM)}}}
+        result = self.toml_by_stack(before, decl, {self.KEY: "arduino"})
+        self.assertIsNone(result["text"])
+        self.assertEqual(len(result["followups"]), 1, result["followups"])
+        self.assertIn(self.HEADER, result["followups"][0])
+        self.assertIn('stream = { codec = "crucible-events", path = "env:CRUCIBLE_STREAM" }',
+                      result["followups"][0])
 
 
 if __name__ == "__main__":

@@ -16,12 +16,33 @@ The three pure functions the step is built on, each asserted on its own output:
   recognised shape; the text itself when it already names ``vitest-crucible.ts`` (§S5.3);
   ``None`` for any other shape (§S5.5).
 
-Nothing here reads a schema or a file: every input is a string (§S9 hermetic).
+Nothing those three read is a schema or a file: every input is a string (§S9 hermetic).
+
+The arduino declaration (CR-MDB-110 §S1, §S2), asserted on the step's own output:
+
+- :func:`modelb_axi.declaration.firmware_directory` — ``firmware_directory(root, value) ->
+  {"directory", "followups"}``: the firmware directory the root ``.env``'s
+  ``ARDUINO_CRUCIBLE_PROJECT_DIR`` value names, relative to ``root`` (``""`` the root itself), or
+  ``directory`` ``None`` with one follow-up naming the value (§S1; AC1). ``FirmwareDirectoryTest``.
+- :func:`modelb_axi.declaration.plan` with ``"arduino"`` among its stacks, and its
+  ``arduino_project_dir`` keyword (the ``.env`` value, ``None`` when unset): the
+  ``[targets."<place>/<target>"]`` entries it writes into ``crucible.toml``, its follow-ups and its
+  warnings. ``ArduinoFirmwareStepTest`` (§S1 at the step; AC1), ``ArduinoDetectionTest`` (§S2.1–
+  §S2.2; AC2), ``ArduinoStreamRuleTest`` (§S2.3, R1; AC3), ``ArduinoReadAndSchemaGapTest``
+  (§S2.4–§S2.5; AC4) and ``ArduinoBesideRustTest`` (§S2.6; AC5's writer half).
+
+Those build their own project tree and schema (``tests._helpers.declaration_schema_fixture``,
+``write_declaration_manifest``) under a ``tempfile`` directory; none reads the real home.
 """
 
+import shutil
+import tempfile
+import tomllib
 import unittest
+from pathlib import Path
 
 from modelb_axi import declaration
+from tests._helpers import declaration_schema_fixture, write_declaration_manifest
 
 #: The stream form every non-bun-test bun entry declares (§S1.4).
 STREAM = {"codec": "crucible-events", "path": "env:CRUCIBLE_STREAM"}
@@ -256,6 +277,360 @@ class VitestWiringTest(unittest.TestCase):
     def test_config_without_define_config_is_another_shape(self):
         text = "export default {\n  test: {\n    globals: true,\n  },\n};\n"
         self.assertIsNone(declaration.wire_vitest(text))
+
+
+# ------------------------------------------------------- the arduino declaration (CR-MDB-110) ----
+
+#: The entry the installed schema's arduino part names (§S2.5), as the fixture models it.
+ARDUINO = {"framework": "arduino-native", "stream": dict(STREAM)}
+#: That entry's fields as the writer renders them inside its ``[targets."<key>"]`` table.
+ARDUINO_FIELDS = ('framework = "arduino-native"\n'
+                  'stream = { codec = "crucible-events", path = "env:CRUCIBLE_STREAM" }\n')
+#: A ``crucible.toml`` the step starts from.
+GATE_TOML = '[gate]\nskip = ["push", "pr", "ci"]\n'
+
+
+def arduino_makefile(*rules: str, stream: bool = True) -> str:
+    """A firmware place's ``Makefile`` declaring each of ``rules`` at the start of a line; with
+    ``stream`` its recipes hand the binary the file ``CRUCIBLE_STREAM`` names."""
+    recipe = ('\t./build/host_tests --events "$(CRUCIBLE_STREAM)"\n' if stream
+              else "\t./build/host_tests\n")
+    return ".PHONY: " + " ".join(rules) + "\n\n" + "".join(f"{rule}:\n{recipe}" for rule in rules)
+
+
+def target_header(key: str) -> str:
+    """The ``[targets."<key>"]`` header the writer gives a place key."""
+    return f'[targets."{key}"]'
+
+
+class _ArduinoProject(unittest.TestCase):
+    """A project root and a home under one temporary directory; the schema is the fixture's,
+    written to the home's Crucible manifest when the step runs, so a test may change it first."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="mdb-arduino-declaration-")).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.home = self.tmp / "home"
+        self.root = self.tmp / "proj"
+        self.root.mkdir()
+        self.schema = declaration_schema_fixture()
+
+    def place(self, rel: str, content: str | bytes = "") -> Path:
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(content, bytes):
+            path.write_bytes(content)
+        else:
+            path.write_text(content, encoding="utf-8")
+        return path
+
+    def step(self, *, verb: str = "init", stacks=("arduino",), text: str | None = GATE_TOML,
+             **kwargs) -> dict:
+        write_declaration_manifest(self.home, self.schema)
+        return declaration.plan(self.root, list(stacks), verb=verb, crucible_toml=text,
+                                home=self.home, **kwargs)
+
+    def targets(self, result: dict) -> dict:
+        self.assertIsNotNone(result["crucible_toml"],
+                             f"the step left crucible.toml as it is: {result['declaration']}, "
+                             f"{result['warnings']}")
+        return tomllib.loads(result["crucible_toml"]).get("targets", {})
+
+    def followups(self, result: dict) -> list:
+        return result["declaration"]["followups"]
+
+
+class FirmwareDirectoryTest(_ArduinoProject):
+    """§S1 (AC1): the firmware directory the ``.env`` value names, normalised, and each value that
+    names no usable one refused with exactly one follow-up naming it."""
+
+    def resolve(self, value):
+        return declaration.firmware_directory(self.root, value)
+
+    def assert_refused(self, value: str) -> None:
+        result = self.resolve(value)
+        self.assertIsNone(result["directory"])
+        self.assertEqual(len(result["followups"]), 1, result["followups"])
+        self.assertIn(value, result["followups"][0])
+
+    def test_an_unset_value_is_the_project_root(self):
+        self.assertEqual(self.resolve(None), {"directory": "", "followups": []})
+
+    def test_empty_dot_and_dot_slash_are_the_project_root(self):
+        for value in ("", ".", "./"):
+            with self.subTest(value=value):
+                self.assertEqual(self.resolve(value), {"directory": "", "followups": []})
+
+    def test_a_sub_project_holding_an_env_is_the_firmware_directory(self):
+        self.place("fw/.env", "PROJECT_ACRONYM=FW\n")
+        self.assertEqual(self.resolve("fw"), {"directory": "fw", "followups": []})
+
+    def test_a_trailing_slash_is_dropped(self):
+        self.place("fw/.env", "PROJECT_ACRONYM=FW\n")
+        self.assertEqual(self.resolve("fw/"), {"directory": "fw", "followups": []})
+
+    def test_a_missing_directory_is_refused(self):
+        self.assert_refused("fw")
+
+    def test_a_path_naming_a_file_is_refused(self):
+        self.place("fw", "not a directory\n")
+        self.assert_refused("fw")
+
+    def test_a_path_resolving_outside_the_root_is_refused(self):
+        outside = self.tmp / "fw"
+        outside.mkdir()
+        (outside / ".env").write_text("PROJECT_ACRONYM=FW\n", encoding="utf-8")
+        self.assert_refused("../fw")
+
+    def test_an_absolute_path_is_refused_even_inside_the_root(self):
+        self.place("fw/.env", "PROJECT_ACRONYM=FW\n")
+        self.assert_refused(str(self.root / "fw"))
+
+    def test_a_sub_project_with_no_env_is_refused(self):
+        (self.root / "fw").mkdir()
+        self.assert_refused("fw")
+
+
+class ArduinoFirmwareStepTest(_ArduinoProject):
+    """§S1 at the step (AC1): the root is the firmware directory when the value is unset, ``.`` or
+    ``./``; a value naming no usable directory gives exactly one follow-up naming it and declares
+    nothing arduino, though the root's own Makefile writes the stream."""
+
+    def setUp(self):
+        super().setUp()
+        self.place("tests/native/Makefile", arduino_makefile("junit"))
+
+    def test_the_root_is_the_firmware_directory_for_an_unset_dot_or_dot_slash_value(self):
+        for value in (None, ".", "./"):
+            with self.subTest(value=value):
+                result = self.step(arduino_project_dir=value)
+                self.assertEqual(self.targets(result), {"tests/native/junit": ARDUINO})
+                self.assertEqual(self.followups(result), [])
+
+    def test_a_value_naming_no_usable_directory_declares_nothing_arduino(self):
+        self.place("afile", "not a directory\n")
+        self.place("noenv/tests/native/Makefile", arduino_makefile("junit"))
+        outside = self.tmp / "fw"
+        outside.mkdir()
+        (outside / ".env").write_text("PROJECT_ACRONYM=FW\n", encoding="utf-8")
+        self.place("inside/.env", "PROJECT_ACRONYM=FW\n")
+        for value in ("missing", "afile", "../fw", str(self.root / "inside"), "noenv"):
+            with self.subTest(value=value):
+                result = self.step(arduino_project_dir=value)
+                self.assertIsNone(result["crucible_toml"])
+                self.assertEqual(len(self.followups(result)), 1, self.followups(result))
+                self.assertIn(value, self.followups(result)[0])
+                self.assertEqual(result["warnings"], [])
+
+
+class ArduinoDetectionTest(_ArduinoProject):
+    """§S2.1–§S2.2 (AC2): a place's ``junit`` rule and ``tests/native``'s ``junit-<tier>`` rules,
+    for the five tiers whose verbs run one, each yield one key holding exactly the schema's
+    entry; any other rule, a place with no Makefile and a Makefile with no such rule yield none."""
+
+    def test_places_and_tier_targets_yield_exactly_their_keys(self):
+        self.place("tests/native/Makefile",
+                   arduino_makefile("junit", "junit-module", "junit-regression", "junit-foo"))
+        self.place("tests/hil/Makefile", arduino_makefile("junit"))
+        result = self.step()
+        self.assertEqual(self.targets(result), {"tests/native/junit": ARDUINO,
+                                                "tests/native/junit-module": ARDUINO,
+                                                "tests/hil/junit": ARDUINO})
+        self.assertTrue(result["crucible_toml"].startswith(GATE_TOML), result["crucible_toml"])
+        self.assertEqual(self.followups(result), [])
+        self.assertEqual(result["warnings"], [])
+
+    def test_one_key_is_appended_as_its_own_table(self):
+        self.place("tests/native/Makefile", arduino_makefile("junit"))
+        result = self.step()
+        self.assertEqual(result["crucible_toml"],
+                         GATE_TOML + "\n" + target_header("tests/native/junit") + "\n"
+                         + ARDUINO_FIELDS)
+
+    def test_each_tier_whose_verb_runs_a_declared_target_yields_a_native_key(self):
+        tiers = ("unit", "module", "integration", "e2e", "bdd")
+        self.place("tests/native/Makefile", arduino_makefile(*(f"junit-{t}" for t in tiers)))
+        result = self.step()
+        self.assertEqual(self.targets(result),
+                         {f"tests/native/junit-{t}": ARDUINO for t in tiers})
+
+    def test_the_sim_place_yields_its_junit_key(self):
+        self.place("tests/sim/Makefile", arduino_makefile("junit"))
+        self.assertEqual(self.targets(self.step()), {"tests/sim/junit": ARDUINO})
+
+    def test_a_tier_rule_outside_tests_native_and_a_makefile_with_no_junit_yield_no_key(self):
+        self.place("tests/native/Makefile", arduino_makefile("junit"))
+        self.place("tests/sim/Makefile", arduino_makefile("all", "junit-unit"))
+        self.place("tests/hil/Makefile", arduino_makefile("flash"))
+        result = self.step()
+        self.assertEqual(self.targets(result), {"tests/native/junit": ARDUINO})
+        self.assertEqual(self.followups(result), [])
+        self.assertEqual(result["warnings"], [])
+
+    def test_a_place_with_no_makefile_yields_no_key(self):
+        self.place("tests/native/main.cpp", "int main() { return 0; }\n")
+        self.place("tests/hil/Makefile", arduino_makefile("junit"))
+        result = self.step()
+        self.assertEqual(self.targets(result), {"tests/hil/junit": ARDUINO})
+        self.assertEqual(self.followups(result), [])
+
+    def test_a_rule_is_a_line_beginning_with_its_target_then_a_colon(self):
+        self.place("tests/native/Makefile",
+                   ".PHONY: junit junit-module\n# junit: runs the host tests\n  junit:\n"
+                   'junit-module :\n\t./build/host_tests --events "$(CRUCIBLE_STREAM)"\n')
+        self.assertEqual(self.targets(self.step()), {"tests/native/junit-module": ARDUINO})
+
+
+class ArduinoStreamRuleTest(_ArduinoProject):
+    """§S2.3, R1 (AC3): a detected key is added only when its place's Makefile mentions
+    ``CRUCIBLE_STREAM``; otherwise one follow-up per key gives its entry, the stream rule and
+    ``modelb-axi migrate``. The verdict is per Makefile, and an ``include``d file is not read."""
+
+    def assert_stream_followup(self, followups: list, key: str) -> None:
+        named = [f for f in followups if target_header(key) in f]
+        self.assertEqual(len(named), 1, followups)
+        for name in ("arduino-native", "CRUCIBLE_STREAM", "test-end", "modelb-axi migrate"):
+            self.assertIn(name, named[0])
+
+    def test_a_makefile_without_the_stream_adds_no_entry_and_one_followup_per_key(self):
+        self.place("tests/native/Makefile", arduino_makefile("junit", "junit-unit", stream=False))
+        result = self.step()
+        self.assertIsNone(result["crucible_toml"])
+        self.assertEqual(len(self.followups(result)), 2, self.followups(result))
+        self.assert_stream_followup(self.followups(result), "tests/native/junit")
+        self.assert_stream_followup(self.followups(result), "tests/native/junit-unit")
+        self.assertEqual(result["warnings"], [])
+
+    def test_the_verdict_is_each_makefiles_own(self):
+        self.place("tests/native/Makefile", arduino_makefile("junit", stream=False))
+        self.place("tests/hil/Makefile", arduino_makefile("junit"))
+        result = self.step()
+        self.assertEqual(self.targets(result), {"tests/hil/junit": ARDUINO})
+        self.assertEqual(len(self.followups(result)), 1, self.followups(result))
+        self.assert_stream_followup(self.followups(result), "tests/native/junit")
+
+    def test_an_included_makefile_is_not_followed(self):
+        self.place("tests/native/Makefile",
+                   "include stream.mk\n\n" + arduino_makefile("junit", stream=False))
+        self.place("tests/native/stream.mk", 'EVENTS := "$(CRUCIBLE_STREAM)"\n')
+        result = self.step()
+        self.assertIsNone(result["crucible_toml"])
+        self.assertEqual(len(self.followups(result)), 1, self.followups(result))
+        self.assert_stream_followup(self.followups(result), "tests/native/junit")
+
+
+class ArduinoReadAndSchemaGapTest(_ArduinoProject):
+    """§S2.4–§S2.5 (AC4): an unreadable Makefile is warned and none of its keys added; the
+    entry's values come from the schema, and a schema with no arduino part, or a ``framework``,
+    ``stream.codec`` or ``stream.path`` not naming exactly one value, declares nothing arduino with
+    one warning."""
+
+    def arduino_fields(self) -> dict:
+        return self.schema["stacks"]["arduino"]["entry"]["fields"]
+
+    def test_an_unreadable_makefile_is_warned_and_its_keys_are_not_added(self):
+        self.place("tests/native/Makefile",
+                   b"junit:\n\t./build/host_tests \xff\xfe $(CRUCIBLE_STREAM)\n")
+        self.place("tests/hil/Makefile", arduino_makefile("junit"))
+        result = self.step()
+        self.assertEqual(self.targets(result), {"tests/hil/junit": ARDUINO})
+        self.assertEqual(len(result["warnings"]), 1, result["warnings"])
+        self.assertIn("tests/native/Makefile", result["warnings"][0])
+        self.assertEqual(self.followups(result), [])
+
+    def test_a_schema_with_no_arduino_part_declares_nothing_arduino(self):
+        self.place("tests/native/Makefile", arduino_makefile("junit"))
+        del self.schema["stacks"]["arduino"]
+        result = self.step()
+        self.assertIsNone(result["crucible_toml"])
+        self.assertEqual(len(result["warnings"]), 1, result["warnings"])
+        self.assertIn("arduino", result["warnings"][0])
+        self.assertEqual(self.followups(result), [])
+
+    def test_a_value_the_schema_does_not_name_exactly_once_declares_nothing_arduino(self):
+        self.place("tests/native/Makefile", arduino_makefile("junit"))
+        cases = {
+            "two frameworks": lambda f: f["framework"].update(
+                values=["arduino-native", "arduino-sim"]),
+            "two codecs": lambda f: f["stream"]["fields"]["codec"].update(
+                values=["crucible-events", "crucible-events-v2"]),
+            "a board-listed codec": lambda f: f["stream"]["fields"]["codec"].update(
+                values={"board-listed": "codecs.stream"}),
+            "two paths": lambda f: f["stream"]["fields"]["path"].update(
+                values=["env:CRUCIBLE_STREAM", "env:OTHER_STREAM"]),
+        }
+        for label, cut in cases.items():
+            with self.subTest(label):
+                self.schema = declaration_schema_fixture()
+                cut(self.arduino_fields())
+                result = self.step()
+                self.assertIsNone(result["crucible_toml"])
+                self.assertEqual(len(result["warnings"]), 1, result["warnings"])
+                self.assertIn("arduino", result["warnings"][0])
+                self.assertEqual(self.followups(result), [])
+
+    def test_a_different_single_codec_is_the_one_written(self):
+        self.place("tests/native/Makefile", arduino_makefile("junit"))
+        self.arduino_fields()["stream"]["fields"]["codec"]["values"] = ["crucible-events-v2"]
+        result = self.step()
+        self.assertEqual(self.targets(result), {"tests/native/junit": {
+            "framework": "arduino-native",
+            "stream": {"codec": "crucible-events-v2", "path": "env:CRUCIBLE_STREAM"}}})
+        self.assertEqual(result["warnings"], [])
+
+
+class ArduinoBesideRustTest(_ArduinoProject):
+    """§S2.6 (AC5's writer half): with the firmware at the root and stacks ``rust,arduino``, one
+    ``crucible.toml`` holds both stacks' entries — a ``<place>/<target>`` key is arduino's and
+    rust's step skips it, any other key stays rust's, and an existing rust entry is unchanged.
+    An existing entry the writer cannot edit in place leaves the whole file unwritten."""
+
+    def test_agents_gives_each_stack_its_own_entries_in_one_file(self):
+        self.place("tests/native/Makefile", arduino_makefile("junit"))
+        text = ('[targets.default]\nframework = "nextest"\n\n'
+                '[targets."tests/native/junit"]\njunit = "flag"\n\n'
+                '[targets.ci]\njunit = "flag"\n')
+        result = self.step(verb="agents", stacks=("rust", "arduino"), text=text)
+        self.assertEqual(result["crucible_toml"],
+                         '[targets.default]\nframework = "nextest"\n\n'
+                         '[targets."tests/native/junit"]\n' + ARDUINO_FIELDS + "\n"
+                         '[targets.ci]\nframework = "nextest"\n')
+        self.assertEqual(self.followups(result), [])
+        self.assertEqual(result["warnings"], [])
+
+    def test_init_declares_both_stacks_into_one_file(self):
+        self.place("tests/native/Makefile", arduino_makefile("junit"))
+        result = self.step(stacks=("rust", "arduino"))
+        self.assertEqual(self.targets(result), {"default": {"framework": "nextest"},
+                                                "tests/native/junit": ARDUINO})
+        self.assertTrue(result["crucible_toml"].startswith(GATE_TOML), result["crucible_toml"])
+
+    def test_without_arduino_among_the_stacks_a_place_key_stays_rusts(self):
+        text = '[targets."tests/native/junit"]\njunit = "flag"\n'
+        result = self.step(verb="agents", stacks=("rust",), text=text)
+        self.assertEqual(result["crucible_toml"],
+                         '[targets."tests/native/junit"]\nframework = "nextest"\n')
+
+    def test_with_the_firmware_in_a_sub_project_the_roots_place_key_stays_rusts(self):
+        self.place("fw/.env", "PROJECT_ACRONYM=FW\n")
+        self.place("fw/tests/native/Makefile", arduino_makefile("junit"))
+        text = '[targets."tests/native/junit"]\njunit = "flag"\n'
+        result = self.step(verb="agents", stacks=("rust", "arduino"), text=text,
+                           arduino_project_dir="fw")
+        self.assertEqual(result["crucible_toml"],
+                         '[targets."tests/native/junit"]\nframework = "nextest"\n')
+
+    def test_an_entry_with_a_stream_sub_table_leaves_the_file_unwritten(self):
+        self.place("tests/native/Makefile", arduino_makefile("junit"))
+        self.place("tests/hil/Makefile", arduino_makefile("junit"))
+        text = ('[targets."tests/hil/junit"]\njunit = "flag"\n\n'
+                '[targets."tests/native/junit"]\nframework = "arduino-native"\n\n'
+                '[targets."tests/native/junit".stream]\ncodec = "junit-xml"\n'
+                'path = "env:CRUCIBLE_STREAM"\n')
+        result = self.step(verb="agents", text=text)
+        self.assertIsNone(result["crucible_toml"])
+        self.assertEqual(len(self.followups(result)), 1, self.followups(result))
+        self.assertIn(target_header("tests/native/junit"), self.followups(result)[0])
 
 
 if __name__ == "__main__":
