@@ -1,6 +1,10 @@
 # CR-MDB-094 — The files Model B generates into a project are gitignored
 
-**Status:** PENDING.
+**Status:** COMPLETED (plan 280, cycles 386–390; VERIFY 389 found F1–F4 and N1–N5: F1, a stale bytecode cache, was
+cleared; the rest were fixed by the user's ruling in FIX cycle 390; editable-install run 5145 tests, 0 failed, 1 skip;
+pre-merge gate 5145 tests, 13,971 results, 0 failed, 1 pending; empty `HOME` 5145 tests, 13 skips, the home left
+empty; clean runner 5082 tests, 0 failed, 28 skips; coverage 7323/7915, 92.5%; merge approved by the user
+2026-12-09).
 - Filed 2026-10-30 as a seed, from Sandesh's request #1507, by the user's ruling.
 - Specified 2026-12-09 from the gap analysis, with the user's rulings R1–R4.
 - Pre-review: FOLD-FIRST, with findings P1–P16. They were folded on 2026-12-09, with the user's rulings R5–R8 on
