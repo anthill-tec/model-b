@@ -258,7 +258,11 @@ from tests._helpers import decode_envelope as _decode_envelope_c3
 from tests._helpers import parse_env_file as _parse_env_file_c3
 from tests._helpers import read_text_lenient as _read
 from tests._helpers import split_frontmatter as _split_frontmatter
-from tests.pi_capability_sandbox import fake_sandesh, with_agent_dir
+from tests.pi_capability_sandbox import (
+    fake_sandesh,
+    shared_home_without_crucible,
+    with_agent_dir,
+)
 from tests.test_execution_knowledge_rules import rule_units
 from tests.test_project_tools_setup import _tools as _rendered_tools
 
@@ -1669,6 +1673,9 @@ class InitToleratesStackWithoutAgentTemplateS6Test(unittest.TestCase):
             "--stacks", "rust,java", "--owner", "tester",
             "--target", tmp_target,
             "--modelb-home", tmp_home,
+            # CR-MDB-099 §S9: a rust init reads the declaration schema from $HOME's
+            # Crucible manifest -- pinned to an empty home, never the installed schema.
+            env_overrides={"HOME": shared_home_without_crucible()},
         )
         # POSITIVE -- `java` in --stacks must never be fatal.
         self.assertEqual(
@@ -1904,6 +1911,8 @@ class AgentsCliReRenderS6Test(unittest.TestCase):
         result = _run_module_c3(
             "--modelb-home", str(self._home), "agents", "--stacks", "python,rust",
             cwd=str(self._target),
+            # CR-MDB-099 §S9: never the installed declaration schema.
+            env_overrides={"HOME": shared_home_without_crucible()},
         )
         self.assertEqual(
             result.returncode, 0,
@@ -3020,6 +3029,9 @@ def _gp_init(test: unittest.TestCase, prefix: str, stacks: str, *, capabilities=
         "--target", str(target),
         "--modelb-home", str(home),
         timeout=120,
+        # CR-MDB-099 §S9: a bun or rust init reads the declaration schema from $HOME's
+        # Crucible manifest -- pinned to an empty home, never the installed schema.
+        env_overrides={"HOME": shared_home_without_crucible()},
     )
     return result, home, asset_root, target
 

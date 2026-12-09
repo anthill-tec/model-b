@@ -1,0 +1,1241 @@
+"""The test declaration: the schema reader, the entry checks and the two file writers
+(CR-MDB-099 §S1/§S2).
+
+- :func:`read_schema` reads the declaration schema Crucible installs beside its clients. Its
+  path and version come from Crucible's manifest, found through the preflight's home seam
+  (:func:`modelb_axi.capabilities.crucible_manifest_path`); Model B holds no copy of the
+  schema's vocabulary (§S1.1). With no schema it returns none and one warning naming the cause
+  and the remediation (§S1.5); a newer schema is read, with a warning naming its version (§S1.6).
+- :func:`check_entry` and :func:`check_stack_table` check an entry, or bun's ``[bun]`` table,
+  against the schema's fields, value shapes and rules (§S1.2/§S1.3/§S2.4). The first fault, in
+  the schema's field order, refuses it; what the schema lacks is left out, with a warning (§S1.7).
+- :func:`write_package_json` and :func:`write_crucible_toml` are the writers, one per file and
+  pure over text (§S2.2/§S2.3): each takes the file's text, the intended declaration and the
+  schema, and returns ``{"text", "warnings", "followups"}``. ``text`` is the new text (the input
+  itself when nothing changes), or ``None`` when the file must not be written. A value of
+  ``None`` in the intended declaration removes that key. The callers write ``text`` atomically.
+
+Nothing here writes a file, runs a process or opens a connection. Stdlib only (PRD D10).
+"""
+
+import copy
+import json
+import re
+import shlex
+import tomllib
+from pathlib import Path
+
+from modelb_axi.capabilities import crucible_manifest_path
+from modelb_axi.requirements import requirement
+
+#: The declaration-schema version this writer was built against (§S1.6).
+SCHEMA_VERSION = 13
+
+#: The one constant Model B holds: the stream form a bun entry declares. The schema's bun
+#: ``stream.codec`` is board-listed and names no value (§S1.4).
+BUN_STREAM = {"codec": "crucible-events", "path": "env:CRUCIBLE_STREAM"}
+
+#: The remediation the ``crucible`` requirement already gives (§S1.5).
+NO_SCHEMA_REMEDIATION = requirement("crucible")["remediation"]
+
+#: The stack whose entries ``package.json`` holds, and the one whose ``[targets.*]`` entries
+#: this writer creates in ``crucible.toml``.
+_PACKAGE_STACK = "bun"
+_TOML_TARGETS_STACK = "rust"
+
+#: Why a stack table's field holds the value it does, for the kept-value warning (§S2.3).
+_STACK_TABLE_FIELD_MEANING = {("bun", "package_dir"): "the directory holding package.json"}
+
+_PLACEHOLDER = re.compile(r"(<[^<>]+>)")
+_VARIABLE_NAME = r"[A-Za-z_][A-Za-z0-9_]*"
+_BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
+_TOML_HEADER = re.compile(r"^\s*\[\[?\s*(?P<name>[^\[\]]+?)\s*\]\]?\s*(?:#.*)?$")
+_TOML_KEY_PART = re.compile(
+    r"\s*(?:\"(?P<basic>(?:[^\"\\]|\\.)*)\"|'(?P<literal>[^']*)'|(?P<bare>[A-Za-z0-9_-]+))\s*")
+_MISSING = object()
+
+
+# ----------------------------------------------------------------------------- the schema ----
+
+def read_schema(home: Path | None = None) -> dict:
+    """``{"schema", "version", "warnings"}`` from the manifest under ``home`` (``$HOME`` when
+    ``None``) (§S1.1/§S1.5/§S1.6). With no schema, ``schema`` and ``version`` are ``None`` and
+    the one warning names the cause and the remediation."""
+    manifest_path = crucible_manifest_path(home)
+    if not manifest_path.is_file():
+        return _no_schema(f"{manifest_path} is absent")
+    parsed, manifest = _load_json(manifest_path)
+    if not parsed:
+        return _no_schema(f"{manifest_path} does not parse")
+    entry = _table(manifest, "declaration_schema")
+    path = entry.get("path")
+    if not isinstance(path, str) or not path:
+        return _no_schema(f"{manifest_path} has no declaration_schema key")
+    schema_path = Path(path)
+    if not schema_path.is_absolute():
+        schema_path = manifest_path.parent / schema_path
+    if not schema_path.is_file():
+        return _no_schema(f"the declaration schema {schema_path} is absent")
+    parsed, schema = _load_json(schema_path)
+    if not parsed or not isinstance(schema, dict):
+        return _no_schema(f"the declaration schema {schema_path} does not parse")
+    version = entry.get("version")
+    if not _is_int(version):
+        version = schema.get("version") if _is_int(schema.get("version")) else None
+    warnings = []
+    if version is not None and version > SCHEMA_VERSION:
+        warnings.append(f"Crucible's declaration schema is version {version}, newer than the "
+                        f"{SCHEMA_VERSION} this writer was built against; it writes only the "
+                        f"stacks and fields it knows")
+    return {"schema": schema, "version": version, "warnings": warnings}
+
+
+def check_entry(schema: dict, stack: str, key: str, entry: dict) -> dict:
+    """``{"entry", "warnings"}``: ``entry`` checked against ``stack``'s entry in ``schema``
+    (§S1.2/§S1.3/§S2.4). A field the schema lacks, or gives a value shape this writer does not
+    know, is left out with a warning (§S1.7); the first fault, in the schema's field order,
+    refuses the entry (``entry`` ``None``) with a warning naming it."""
+    label = f'{stack} entry "{key}"'
+    part = _stack_part(schema, stack)
+    if part is None:
+        return {"entry": None, "warnings": [
+            f"the declaration schema has no {stack} stack, so {label} was not written"]}
+    spec = _table(part, "entry")
+    fields = _table(spec, "fields")
+    if not fields:
+        return {"entry": None, "warnings": [
+            f"the declaration schema has no {stack} entry fields, so {label} was not written"]}
+    refused = _list(spec, "refused")
+    marker = _table(_table(spec, "key"), "marker")
+    marker_field = marker.get("field")
+
+    known = set(fields) | set(refused) | ({marker_field} if marker_field else set())
+    kept, warnings = _strip_unknown(fields, entry, known, None,
+                                    lambda name: f"{stack} field {name}", label)
+    fault = _fields_fault(fields, kept, "", None)
+    if fault is None:
+        fault = next((f"{name} is refused" for name in refused if name in kept), None)
+    marker_values = marker.get("values")
+    if (fault is None and marker_field in kept and isinstance(marker_values, list)
+            and not _one_of(kept[marker_field], marker_values)):
+        fault = f"{marker_field} {_show(kept[marker_field])} is not one of {_show(marker_values)}"
+    if fault is None:
+        one_of = _list(_table(spec, "requires"), "one_of")
+        if one_of and sum(name in kept for name in one_of) != 1:
+            fault = f"exactly one of {', '.join(one_of)} is required"
+    if fault is not None:
+        return {"entry": None, "warnings": warnings + [f"{label} not written: {fault}"]}
+    return {"entry": kept, "warnings": warnings}
+
+
+def check_stack_table(schema: dict, stack: str, table: dict, project: Path) -> dict:
+    """``{"table", "warnings"}``: ``stack``'s table in ``crucible.toml`` (bun's ``[bun]``)
+    checked against the schema's ``stack_table``; a ``path`` value is resolved against
+    ``project`` (§S1.3). A fault refuses the table (``table`` ``None``) with a warning."""
+    part = _stack_part(schema, stack)
+    spec = _table(part, "stack_table")
+    fields = _table(spec, "fields")
+    if not fields:
+        return {"table": None, "warnings": [
+            f"the declaration schema has no {stack} stack table, so [{stack}] was not written"]}
+    table_name = spec.get("table")
+    name = table_name if isinstance(table_name, str) else stack
+    label = f"[{name}]"
+    kept, warnings = _strip_unknown(fields, table, set(fields), project,
+                                    lambda field: f"{label} field {field}", label)
+    fault = _fields_fault(fields, kept, "", project)
+    if fault is not None:
+        return {"table": None, "warnings": warnings + [f"{label} not written: {fault}"]}
+    return {"table": kept, "warnings": warnings}
+
+
+# ---------------------------------------------------------------------------- the writers ----
+
+def write_package_json(text: str, targets: dict, schema: dict, *,
+                       rel: str = "package.json") -> dict:
+    """``{"text", "warnings", "followups"}`` for ``package.json`` with ``targets`` declared under
+    ``crucible.targets`` and the schema's refused package keys removed (§S2.2). ``rel`` names
+    the file in warnings and follow-ups. A malformed file, or one with its own formatting, is not
+    rewritten (``text`` ``None``) and a follow-up gives the declaration to add."""
+    snippet = '"crucible": ' + _show({"targets": targets})
+
+    def refuse(reason: str) -> dict:
+        return {"text": None, "warnings": [],
+                "followups": [f"{rel} {reason}, so it was not rewritten; add this declaration "
+                              f"by hand: {snippet}"]}
+
+    if text.startswith("\ufeff"):
+        return refuse("starts with a byte order mark")
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return refuse("is not valid JSON")
+    if not isinstance(data, dict):
+        return refuse("has a top-level value that is not an object")
+    if "crucible" in data and not isinstance(data["crucible"], dict):
+        return refuse("has a crucible key that is not an object")
+    if "targets" in data.get("crucible", {}) and not isinstance(data["crucible"]["targets"], dict):
+        return refuse("has a crucible.targets key that is not an object")
+    form = _json_form(text)
+    if _dump_json(data, *form) != text:
+        return refuse("has its own formatting")
+
+    warnings: list[str] = []
+    for dotted in _refused_package_keys(schema):
+        _pop_path(data, dotted.split("."))
+    had_crucible = "crucible" in data
+    crucible = data.get("crucible", {})
+    had_targets = "targets" in crucible
+    declared = crucible.get("targets", {})
+    for key, intended in targets.items():
+        existing = declared.get(key, _MISSING)
+        other = _other_framework(schema, _PACKAGE_STACK, existing)
+        if other is not None:
+            warnings.append(f"{rel}: crucible.targets.{key} holds another stack's entry "
+                            f"(framework {_show(other)}), so it was left as it is")
+        elif intended is None:
+            declared.pop(key, None)
+        elif existing is _MISSING:
+            checked = check_entry(schema, _PACKAGE_STACK, key, _without_none(intended))
+            warnings.extend(checked["warnings"])
+            if checked["entry"] is not None:
+                declared[key] = checked["entry"]
+        elif not isinstance(existing, dict):
+            warnings.append(f"{rel}: crucible.targets.{key} is not an object, so it was left as "
+                            f"it is")
+        else:
+            _merge(existing, intended)
+    if declared or had_targets:
+        crucible["targets"] = declared
+    if crucible or had_crucible:
+        data["crucible"] = crucible
+    return {"text": _dump_json(data, *form), "warnings": warnings, "followups": []}
+
+
+def write_crucible_toml(text: str, declaration: dict, schema: dict) -> dict:
+    """``{"text", "warnings", "followups"}`` for ``crucible.toml`` with ``declaration`` —
+    ``{"targets": {key: entry}, "gate": {...}, "<stack>": {...}}`` — written as table-scoped
+    text edits (§S2.3). A new ``[targets.<key>]`` entry is checked first (§S2.4); another stack's
+    entry is left as it is (§S2.5); ``[gate]`` keeps its keys, and a stack table's differing value
+    is kept with a warning. A file that does not parse, or an edit that would not read back as the
+    intended data, is not written (``text`` ``None``)."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return {"text": None, "warnings": ["crucible.toml does not parse, so the test declaration "
+                                           "was not written to it"], "followups": []}
+    warnings: list[str] = []
+    edits: list[tuple[list[str], dict | None]] = []
+    for section, body in declaration.items():
+        if section == "targets":
+            edits.extend(_toml_target_edits(data, body, schema, warnings))
+        else:
+            edits.extend(_toml_table_edits(data, section, body, warnings))
+    newline = "\r\n" if "\r\n" in text else "\n"
+    for path, fields in edits:
+        new_text = _edit_toml_table(text, path, fields, newline)
+        expected = _expected_toml(data, path, fields)
+        if new_text == text:
+            continue
+        try:
+            reread = tomllib.loads(new_text)
+        except tomllib.TOMLDecodeError:
+            reread = _MISSING
+        if not isinstance(reread, dict) or reread != expected:
+            header = _toml_header(path)
+            wanted = ", ".join(f"{_toml_key(k)} = {_toml_value(v)}" if v is not None
+                               else f"remove {_toml_key(k)}" for k, v in (fields or {}).items())
+            return {"text": None, "warnings": warnings,
+                    "followups": [f"crucible.toml: an edit to {header} would not read back as "
+                                  f"intended, so the file was not written; add to {header} by "
+                                  f"hand: {wanted}"]}
+        text, data = new_text, reread
+    return {"text": text, "warnings": warnings, "followups": []}
+
+
+# -------------------------------------------------------------------------- detection ----
+
+#: The runner prefixes a command loses before it is matched, one at most (§S3.1 "Parsing").
+_RUNNER_PREFIXES = (("bun", "x"), ("bun", "run"), ("pnpm", "exec"), ("bunx",), ("npx",),
+                    ("yarn",))
+_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+_SEPARATORS = frozenset({"&&", "||", ";", "|"})
+
+#: The line the step adds to a recognised ``vitest.config.*`` (§S5.4).
+VITEST_LINE = ('reporters: process.env.CRUCIBLE_REPORTERS ? ["default", '
+               '`${process.env.CRUCIBLE_REPORTERS}/vitest-crucible.ts`] : ["default"],')
+_VITEST_WIRED = "vitest-crucible.ts"
+_VITEST_CONFIGS = ("vitest.config.ts", "vitest.config.mts", "vitest.config.js",
+                   "vitest.config.mjs")
+_PLAYWRIGHT_CONFIGS = ("playwright.config.ts", "playwright.config.mts", "playwright.config.js",
+                       "playwright.config.mjs")
+
+#: Playwright's reporter, which the step names and never adds itself (§S3.6).
+PLAYWRIGHT_REPORTER = "$CRUCIBLE_REPORTERS/playwright-crucible.ts"
+_PLAYWRIGHT_FRAMEWORKS = ("playwright", "playwright-bdd")
+
+
+def parse_script(body: str) -> list[list[str]] | None:
+    """``body`` split into commands on ``&&``, ``||``, ``;`` and ``|``, each split with
+    ``shlex``, its leading environment assignments dropped and then one runner prefix
+    (§S3.1 "Parsing"); ``None`` when the body does not split."""
+    lexer = shlex.shlex(body, posix=True, punctuation_chars=";&|")
+    lexer.whitespace_split = True
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        return None
+    commands: list[list[str]] = [[]]
+    for token in tokens:
+        if token in _SEPARATORS:
+            commands.append([])
+        else:
+            commands[-1].append(token)
+    parsed = []
+    for command in commands:
+        while command and _ASSIGNMENT.match(command[0]):
+            command = command[1:]
+        for prefix in _RUNNER_PREFIXES:
+            if tuple(command[:len(prefix)]) == prefix:
+                command = command[len(prefix):]
+                break
+        if command:
+            parsed.append(command)
+    return parsed
+
+
+def detect_script(name: str, body: str, *, rel: str = "package.json") -> dict:
+    """``{"entry", "followups"}``: the bun entry §S3.1's table yields for the script ``name``
+    of ``rel``, or ``entry`` ``None`` with a follow-up naming the script and the file (the
+    precedence, bun-test-last, watch and not-recognised rules)."""
+    label = f"{rel}: script {_show(name)}"
+
+    def undeclared(why: str) -> dict:
+        return {"entry": None, "followups": [f"{label} {why}, so it was not declared"]}
+
+    commands = (parse_script(body) if isinstance(body, str) else None) or []
+    found = [(index, _recognise(command)) for index, command in enumerate(commands)]
+    found = [(index, match) for index, match in found if match is not None]
+    if not found:
+        return undeclared("runs no test command the declaration recognises; declare it by "
+                          "hand under crucible.targets")
+    if any(watch for _index, (_framework, watch) in found):
+        return undeclared("runs in watch or UI mode")
+    frameworks = {framework for _index, (framework, _watch) in found}
+    if "playwright-bdd" in frameworks and frameworks <= {"playwright-bdd", "playwright"}:
+        frameworks = {"playwright-bdd"}
+    if len(frameworks) > 1:
+        return undeclared(f"runs more than one test framework ({', '.join(sorted(frameworks))}); "
+                          f"give each its own script")
+    framework = frameworks.pop()
+    if framework == "bun-test":
+        if found[-1][0] != len(commands) - 1:
+            return undeclared("runs bun test before another command, and the client appends "
+                              "its report flags to the end of the script; make bun test its "
+                              "last command")
+        return {"entry": {"framework": "bun-test", "junit": "flag"}, "followups": []}
+    return {"entry": {"framework": framework, "stream": dict(BUN_STREAM)}, "followups": []}
+
+
+def wire_vitest(text: str) -> str | None:
+    """``text`` with :data:`VITEST_LINE` as the first line inside ``test: {`` when it has §S5.4's
+    one recognised shape; ``text`` itself when it already names ``vitest-crucible.ts`` (§S5.3);
+    ``None`` for any other shape (§S5.5)."""
+    if _VITEST_WIRED in text:
+        return text
+    lines = text.splitlines(keepends=True)
+    defines = [index for index, line in enumerate(lines) if "defineConfig({" in line]
+    if len(defines) != 1:
+        return None
+    blocks = [index for index in range(defines[0] + 1, len(lines))
+              if lines[index].rstrip().endswith("test: {")]
+    if len(blocks) != 1:
+        return None
+    start = blocks[0]
+    first = next((index for index in range(start + 1, len(lines)) if lines[index].strip()), None)
+    if first is None or lines[first].lstrip().startswith("}"):
+        return None
+    depth = 1
+    for index in range(start + 1, len(lines)):
+        line = lines[index]
+        depth += line.count("{") - line.count("}")
+        if depth <= 0:
+            break
+        if line.lstrip().startswith("reporters:"):
+            return None
+    else:
+        return None
+    first_line = lines[first]
+    indent = first_line[:len(first_line) - len(first_line.lstrip(" \t"))]
+    ending = lines[start][len(lines[start].rstrip("\r\n")):] or "\n"
+    lines.insert(start + 1, indent + VITEST_LINE + ending)
+    return "".join(lines)
+
+
+# ---------------------------------------------------------------------------- the step ----
+
+def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
+         sub_projects: list[str] | tuple = (), token: str | None = None,
+         home: Path | None = None) -> dict:
+    """The declaration step for ``verb`` (``init``, ``agents`` or ``migrate``) over the project at
+    ``root``
+    (§S3/§S4/§S5/§S7). It reads the schema, detects, validates and renders; it writes nothing.
+
+    ``crucible_toml`` is the text of the project's ``crucible.toml`` the step starts from (for
+    ``init``, the one it is about to write), or ``None`` when there is none. Returns
+    ``{"declaration", "warnings", "texts", "crucible_toml"}``: the envelope's ``declaration``
+    key, the verb's warnings, ``{relative path: new text}`` for every other file to write, and
+    ``crucible.toml``'s new text (``None`` when the step leaves it as it is).
+
+    ``init`` declares every recognised script and profile, and creates a standalone bun
+    project's minimal ``package.json``; ``agents`` brings existing entries to the current shape
+    and adds none but the one an older ``crucible.testScript`` names (§S4.2); ``migrate``
+    detects as ``init`` does but creates no file, giving a follow-up for each missing one
+    (§S6.4). ``sub_projects`` are the monorepo's sub-project directories (§S3.5, §S3.7)."""
+    read = read_schema(home)
+    state = {"written": [], "unchanged": [], "followups": [], "warnings": list(read["warnings"]),
+             "texts": {}}
+    result = {"declaration": {"schema_version": read["version"], "written": state["written"],
+                              "unchanged": state["unchanged"],
+                              "followups": state["followups"]},
+              "warnings": state["warnings"], "texts": state["texts"], "crucible_toml": None}
+    schema = read["schema"]
+    if schema is None:
+        return result
+    toml_data = _parse_toml(crucible_toml)
+    toml_decl: dict = {}
+    if "bun" in stacks:
+        bun_table = _plan_bun(root, schema, state, verb=verb, toml_data=toml_data,
+                              sub_projects=list(sub_projects), token=token)
+        if bun_table:
+            toml_decl["bun"] = bun_table
+    if "rust" in stacks:
+        targets = _plan_rust(root, schema, state, verb=verb, toml_data=toml_data,
+                             dirs=[""] + list(sub_projects))
+        if targets:
+            toml_decl["targets"] = targets
+    if crucible_toml is None:
+        if toml_decl:
+            state["followups"].append(
+                f"{_CRUCIBLE_TOML} is missing, and this step creates none, so this declaration "
+                f"was not written; add the file by hand, holding:\n{_toml_tables(toml_decl)}")
+        return result
+    if not toml_decl:
+        if "rust" in stacks:
+            state["unchanged"].append(_CRUCIBLE_TOML)
+        return result
+    written = write_crucible_toml(crucible_toml, toml_decl, schema)
+    state["warnings"].extend(written["warnings"])
+    state["followups"].extend(written["followups"])
+    if written["text"] is not None and written["text"] != crucible_toml:
+        state["written"].append(_CRUCIBLE_TOML)
+        result["crucible_toml"] = written["text"]
+    else:
+        state["unchanged"].append(_CRUCIBLE_TOML)
+    return result
+
+
+def minimal_package_json(token: str) -> str:
+    """A fresh standalone bun project's ``package.json`` before its declaration (§S4.1, R2/R5)."""
+    return _dump_json({"name": token, "version": "0.1.0", "scripts": {"test": "bun test"}},
+                      "  ", "\n", True)
+
+
+# ------------------------------------------------------------------------ the step's helpers ----
+
+_CRUCIBLE_TOML = "crucible.toml"
+_PACKAGE_JSON = "package.json"
+_OLD_TEST_SCRIPT = "testScript"
+#: The verbs that add an entry for each recognised script and profile (§S4.1, §S6).
+_DETECTING_VERBS = ("init", "migrate")
+
+
+def _recognise(command: list[str]) -> tuple[str, bool] | None:
+    """``(framework, watch)`` for a recognised command (§S3.1's table), else ``None``."""
+    head, rest = command[0], command[1:]
+    flags = {arg.split("=", 1)[0] for arg in rest if arg.startswith("-")}
+    watch = bool(flags & {"--watch", "--ui"})
+    if head == "bun" and rest[:1] == ["test"]:
+        return "bun-test", watch
+    if head == "vitest":
+        if not rest or rest[0] == "run" or rest[0].startswith("-"):
+            return "vitest", watch
+        if rest[0] in ("watch", "dev"):
+            return "vitest", True
+        return None
+    if head == "playwright" and rest[:1] == ["test"]:
+        return "playwright", watch
+    if head in ("bddgen", "playwright-bdd"):
+        return "playwright-bdd", watch
+    return None
+
+
+def _rel(directory: str, name: str) -> str:
+    return f"{directory}/{name}" if directory else name
+
+
+def _read_text(path: Path, rel: str, state: dict) -> str | None:
+    """The file's text with its line endings kept, or ``None`` with a warning."""
+    try:
+        return path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        state["warnings"].append(f"{rel} cannot be read ({exc}), so the step left it as it is")
+        return None
+
+
+def _parse_toml(text: str | None) -> dict:
+    if text is None:
+        return {}
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return {}
+
+
+def _package_data(text: str) -> dict | None:
+    """``package.json``'s data when the writer could rewrite it, else ``None`` (§S2.2)."""
+    if text.startswith("\ufeff"):
+        return None
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    crucible = data.get("crucible", {})
+    if not isinstance(crucible, dict) or not isinstance(crucible.get("targets", {}), dict):
+        return None
+    return data
+
+
+def _plan_bun(root: Path, schema: dict, state: dict, *, verb: str, toml_data: dict,
+              sub_projects: list[str], token: str | None) -> dict:
+    """Plan every ``package.json`` the step acts on (§S3.1–§S3.5); returns the ``[bun]`` table
+    to declare, or ``{}``."""
+    dirs = [d for d in [""] + sub_projects if (root / d / _PACKAGE_JSON).is_file()]
+    if verb == "init":
+        if not dirs and not sub_projects:
+            _plan_package(root, "", schema, state, verb=verb,
+                          created=minimal_package_json(token or root.name))
+            return {}
+        if not dirs:
+            state["followups"].append(
+                f"no {_PACKAGE_JSON} at the root or in a sub-project, and init cannot tell which "
+                f"sub-project is bun's; add one there, then run `modelb-axi agents`")
+            return {}
+    else:
+        table = toml_data.get("bun")
+        package_dir = table.get("package_dir") if isinstance(table, dict) else None
+        if (isinstance(package_dir, str) and package_dir and package_dir not in dirs
+                and (root / package_dir / _PACKAGE_JSON).is_file()):
+            dirs.append(package_dir)
+        if not dirs and verb == "migrate":
+            where = " at the root or in a sub-project" if sub_projects else ""
+            state["followups"].append(
+                f"no {_PACKAGE_JSON}{where}, and migrate creates none; add one, then run "
+                f"`modelb-axi migrate` again to declare its test scripts")
+            return {}
+    for directory in dirs:
+        _plan_package(root, directory, schema, state, verb=verb)
+    if len(dirs) > 1:
+        names = ", ".join(_rel(d, _PACKAGE_JSON) for d in dirs)
+        state["warnings"].append(f"several package.json files were declared ({names}); "
+                                 f"Crucible's bun client reads one")
+        return {}
+    if verb in _DETECTING_VERBS and dirs and dirs[0]:
+        checked = check_stack_table(schema, _PACKAGE_STACK, {"package_dir": dirs[0]}, root)
+        state["warnings"].extend(checked["warnings"])
+        return checked["table"] or {}
+    return {}
+
+
+def _plan_package(root: Path, directory: str, schema: dict, state: dict, *, verb: str,
+                  created: str | None = None) -> None:
+    """Plan one ``package.json``: detect, mark, upgrade, then Playwright's follow-ups and
+    Vitest's wiring (§S3.1–§S3.4, §S3.6, §S5)."""
+    rel = _rel(directory, _PACKAGE_JSON)
+    if created is None:
+        text = _read_text(root / rel, rel, state)
+        if text is None:
+            return
+    else:
+        text = created
+    data = _package_data(text)
+    if data is None:
+        refused = write_package_json(text, {}, schema, rel=rel)
+        state["warnings"].extend(refused["warnings"])
+        state["followups"].extend(refused["followups"])
+        state["unchanged"].append(rel)
+        return
+    raw_scripts = data.get("scripts")
+    scripts: dict = raw_scripts if isinstance(raw_scripts, dict) else {}
+    crucible = data.get("crucible", {})
+    existing = crucible.get("targets", {})
+    desired: dict = {}
+    entries: dict = {}
+
+    def body(name: object) -> str | None:
+        value = scripts.get(name) if isinstance(name, str) else None
+        return value if isinstance(value, str) and value.strip() else None
+
+    for key, entry in existing.items():
+        if not isinstance(entry, dict) or _other_framework(schema, _PACKAGE_STACK, entry):
+            continue
+        upgraded = _upgrade_bun_entry(entry, key, body(key), rel, state)
+        entries[key] = upgraded
+        if upgraded != entry:
+            desired[key] = upgraded
+    if verb in _DETECTING_VERBS:
+        for name in scripts:
+            if (name == "test" or name.startswith("test:")) and name not in existing \
+                    and isinstance(scripts[name], str):
+                detected = detect_script(name, scripts[name], rel=rel)
+                state["followups"].extend(detected["followups"])
+                if detected["entry"] is not None:
+                    desired[name] = entries[name] = detected["entry"]
+    old = crucible.get(_OLD_TEST_SCRIPT)
+    if isinstance(old, str) and old not in entries:
+        old_body = body(old)
+        detected = (detect_script(old, old_body, rel=rel) if old_body is not None
+                    else {"entry": None})
+        if detected["entry"] is not None:
+            desired[old] = entries[old] = detected["entry"]
+        else:
+            state["followups"].append(
+                f"{rel}: the older crucible.{_OLD_TEST_SCRIPT} named {_show(old)}, a script the "
+                f"step could not declare; declare the project's test script by hand")
+    _mark(entries, desired, old, body)
+
+    refused_present = any(_has_path(data, key.split(".")) for key in _refused_package_keys(schema))
+    final_targets = existing
+    if desired or refused_present:
+        written = write_package_json(text, desired, schema, rel=rel)
+        state["warnings"].extend(written["warnings"])
+        state["followups"].extend(written["followups"])
+        if written["text"] is not None and (created is not None or written["text"] != text):
+            state["written"].append(rel)
+            state["texts"][rel] = written["text"]
+            final_targets = {**existing, **{key: entries[key] for key in desired
+                                            if key in entries}}
+        else:
+            state["unchanged"].append(rel)
+    elif created is None:
+        state["unchanged"].append(rel)
+    else:
+        return
+    package_dir = root / directory
+    for key, entry in final_targets.items():
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("framework") in _PLAYWRIGHT_FRAMEWORKS:
+            config = next((name for name in _PLAYWRIGHT_CONFIGS
+                           if (package_dir / name).is_file()), _PLAYWRIGHT_CONFIGS[0])
+            state["followups"].append(
+                f"{rel}: entry {_show(key)} is a {entry['framework']} entry; add Crucible's "
+                f"reporter {PLAYWRIGHT_REPORTER} to the reporters of "
+                f"{_rel(directory, config)} (the step never edits a Playwright config)")
+    vitest_scripts = [body(key) for key, entry in final_targets.items()
+                      if isinstance(entry, dict) and entry.get("framework") == "vitest"]
+    seen: set = set()
+    for script in vitest_scripts:
+        _plan_vitest(root, directory, script, state, seen)
+
+
+def _has_path(data: dict, parts: list[str]) -> bool:
+    table: object = data
+    for part in parts:
+        if not isinstance(table, dict) or part not in table:
+            return False
+        table = table[part]
+    return True
+
+
+def _upgrade_bun_entry(entry: dict, key: str, script: str | None, rel: str,
+                       state: dict) -> dict:
+    """An existing bun entry with only a missing ``framework`` and a missing record added, as
+    its script would declare them (§S3.3)."""
+    has_record = "junit" in entry or "stream" in entry
+    if "framework" in entry and has_record:
+        return entry
+    detected = (detect_script(key, script, rel=rel) if script is not None
+                else {"entry": None, "followups": []})
+    found = detected["entry"]
+    upgraded = dict(entry)
+    if "framework" not in upgraded:
+        if found is None:
+            state["followups"].append(
+                f"{rel}: entry {_show(key)} has no framework, and the step could not tell its "
+                f"script's; add its framework by hand")
+            return entry
+        upgraded["framework"] = found["framework"]
+    if not has_record:
+        if found is not None and found["framework"] == upgraded["framework"]:
+            record = {name: value for name, value in found.items() if name != "framework"}
+        elif upgraded["framework"] == "bun-test":
+            record = {"junit": "flag"}
+        else:
+            record = {"stream": dict(BUN_STREAM)}
+        upgraded.update(record)
+    return upgraded
+
+
+def _mark(entries: dict, desired: dict, old: object, body) -> None:
+    """At most one entry marked: an existing mark, else the older ``testScript``'s script, else
+    ``test``; a bun-test entry the step marks also gets ``coverage`` (§S3.2)."""
+    if any(entry.get("test") is True for entry in entries.values()):
+        return
+    candidates = [old, "test"] if isinstance(old, str) else ["test"]
+    chosen = next((name for name in candidates if name in entries and body(name) is not None),
+                  None)
+    if chosen is None:
+        return
+    entry = dict(entries[chosen])
+    if (entry.get("framework") == "bun-test" and entry.get("junit") == "flag"
+            and "coverage" not in entry):
+        entry["coverage"] = "lcov"
+    entry["test"] = True
+    desired[chosen] = entries[chosen] = entry
+
+
+def _vitest_flags(script: str | None) -> tuple[str | None, bool]:
+    """The config file a vitest command names with ``--config`` or ``-c``, and whether it
+    passes ``--root`` (§S5.1/§S5.2)."""
+    config, root = None, False
+    for command in parse_script(script or "") or []:
+        if command[0] != "vitest":
+            continue
+        for index, arg in enumerate(command):
+            name, _sep, value = arg.partition("=")
+            if name in ("--root", "-r", "--dir"):
+                root = True
+            elif name in ("--config", "-c"):
+                if value:
+                    config = value
+                elif index + 1 < len(command):
+                    config = command[index + 1]
+    return config, root
+
+
+def _plan_vitest(root: Path, directory: str, script: str | None, state: dict,
+                 seen: set) -> None:
+    """Wire one vitest entry's config, or give the line to add (§S5)."""
+    named, passes_root = _vitest_flags(script)
+    package_dir = root / directory
+    if named is not None:
+        config = named
+    else:
+        config = next((name for name in _VITEST_CONFIGS if (package_dir / name).is_file()), None)
+    rel = _rel(directory, config or _VITEST_CONFIGS[0])
+    if rel in seen:
+        return
+    seen.add(rel)
+    line = f"add this line as the first line inside its test block: {VITEST_LINE}"
+    if passes_root:
+        state["followups"].append(f"{rel}: the script passes --root, so the step edited no "
+                                  f"Vitest config; {line}")
+        return
+    if config is None or not (package_dir / config).is_file():
+        state["followups"].append(f"{rel}: no such Vitest config, so the step edited none; "
+                                  f"create it and {line}")
+        return
+    text = _read_text(package_dir / config, rel, state)
+    if text is None:
+        return
+    wired = wire_vitest(text)
+    if wired is None:
+        state["followups"].append(f"{rel}: not a shape the step edits, so it was left as it "
+                                  f"is; {line}")
+        state["unchanged"].append(rel)
+    elif wired == text:
+        state["unchanged"].append(rel)
+    else:
+        state["written"].append(rel)
+        state["texts"][rel] = wired
+
+
+def _plan_rust(root: Path, schema: dict, state: dict, *, verb: str, toml_data: dict,
+               dirs: list[str]) -> dict:
+    """The ``[targets.*]`` declaration for rust (§S3.7): every existing rust entry upgraded and,
+    for ``init`` and ``migrate``, one entry per nextest profile."""
+    part = _stack_part(schema, _TOML_TARGETS_STACK)
+    if part is None:
+        state["warnings"].append("the declaration schema has no rust stack, so no rust entry "
+                                 "was written")
+        return {}
+    spec = _table(part, "entry")
+    fields = _table(spec, "fields")
+    refused = [name for name in _list(spec, "refused") if isinstance(name, str)]
+    framework_spec = _table(fields, "framework")
+    framework = framework_spec.get("default")
+    if not isinstance(framework, str):
+        values = framework_spec.get("values")
+        framework = values[0] if isinstance(values, list) and values else None
+    if framework is None:
+        state["warnings"].append("the declaration schema names no rust framework, so no rust "
+                                 "entry was written")
+        return {}
+    sources: dict[str, list[str]] = {"default": []}
+    for directory in dirs:
+        rel = _rel(directory, ".config/nextest.toml")
+        if not (root / rel).is_file():
+            continue
+        text = _read_text(root / rel, rel, state)
+        if text is None:
+            continue
+        try:
+            profiles = tomllib.loads(text).get("profile", {})
+        except tomllib.TOMLDecodeError:
+            state["warnings"].append(f"{rel} does not parse, so its profiles were not declared")
+            continue
+        for name in profiles if isinstance(profiles, dict) else {}:
+            sources.setdefault(name, []).append(directory or ".")
+    existing = toml_data.get("targets", {})
+    existing = existing if isinstance(existing, dict) else {}
+    plain = {"framework": framework}
+    targets: dict = {}
+    for key, entry in existing.items():
+        if not isinstance(entry, dict) or _other_framework(schema, _TOML_TARGETS_STACK, entry):
+            continue
+        header = _toml_header(["targets", key])
+        changes: dict[str, object] = {name: None for name in refused if name in entry}
+        if "framework" not in entry:
+            changes["framework"] = framework
+        after = dict(entry)
+        _merge(after, changes)
+        # A refused field is refused for every sub-project alike, so a shared key still loses
+        # it; only what differs once it is gone is kept, with the warning.
+        shared = sorted(set(sources.get(key, [])))
+        if len(shared) > 1 and after != plain:
+            state["warnings"].append(f"{_CRUCIBLE_TOML}: {header} differs from the entry the "
+                                     f"sub-projects {', '.join(shared)} share; it was kept")
+        fault = _fields_fault(fields, after, "", None)
+        if fault is not None:
+            state["warnings"].append(f"{_CRUCIBLE_TOML}: {header} {fault}; it was kept")
+        if changes:
+            targets[key] = changes
+    if verb in _DETECTING_VERBS:
+        for key in sources:
+            if key not in existing:
+                targets[key] = dict(plain)
+    return targets
+
+
+# --------------------------------------------------------------------- the checks' helpers ----
+
+def _no_schema(cause: str) -> dict:
+    return {"schema": None, "version": None,
+            "warnings": [f"no test declaration written: {cause} — {NO_SCHEMA_REMEDIATION}"]}
+
+
+def _load_json(path: Path) -> tuple[bool, object]:
+    try:
+        return True, json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return False, None
+
+
+def _table(mapping: object, key: str) -> dict:
+    """``mapping[key]`` when both are dicts, else an empty dict."""
+    value = mapping.get(key) if isinstance(mapping, dict) else None
+    return value if isinstance(value, dict) else {}
+
+
+def _list(mapping: dict, key: str) -> list:
+    """``mapping[key]`` when it is a list, else an empty list."""
+    value = mapping.get(key)
+    return value if isinstance(value, list) else []
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _show(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _stack_part(schema: dict, stack: str) -> dict | None:
+    stacks = schema.get("stacks") if isinstance(schema, dict) else None
+    part = stacks.get(stack) if isinstance(stacks, dict) else None
+    return part if isinstance(part, dict) else None
+
+
+def _one_of(value: object, values: list) -> bool:
+    """``value`` is one of ``values``, a boolean never equal to a number."""
+    return any(type(value) is type(candidate) and value == candidate for candidate in values)
+
+
+def _unknown_shape(values: object, project: Path | None) -> str | None:
+    """The name of a ``values`` shape this writer does not know, else ``None`` (§S1.3)."""
+    if values is None or isinstance(values, list):
+        return None
+    if isinstance(values, dict) and len(values) == 1:
+        (shape, form), = values.items()
+        if shape == "pattern" and isinstance(form, list):
+            return None
+        if shape == "board-listed":
+            return None
+        if (shape == "path" and project is not None and isinstance(form, dict)
+                and set(form) == {"holds"}):
+            return None
+    if isinstance(values, dict):
+        return ", ".join(values) or "an empty table"
+    return type(values).__name__
+
+
+def _strip_unknown(fields: dict, entry: dict, known: set, project: Path | None,
+                   field_label, label: str) -> tuple[dict, list[str]]:
+    """``entry`` without the fields the schema lacks or gives an unknown value shape, and a
+    warning naming each one (§S1.7)."""
+    warnings = []
+    kept = {}
+    for name, value in entry.items():
+        if name in known:
+            kept[name] = value
+        else:
+            warnings.append(f"the declaration schema has no {field_label(name)}, so it was left "
+                            f"out of {label}")
+    for name, spec in fields.items():
+        if name not in kept or not isinstance(spec, dict):
+            continue
+        shape = _unknown_shape(spec.get("values"), project)
+        if shape is not None:
+            del kept[name]
+            warnings.append(f"the declaration schema gives {field_label(name)} a value shape this "
+                            f"writer does not know ({shape}), so it was left out of {label}")
+    return kept, warnings
+
+
+def _fields_fault(fields: dict, container: dict, prefix: str, project: Path | None) -> str | None:
+    """The first fault in ``container``, in the schema's field order, or ``None``."""
+    for name, spec in fields.items():
+        if not isinstance(spec, dict):
+            continue
+        path = prefix + name
+        if name not in container:
+            if spec.get("required"):
+                return f"{path} is required"
+            continue
+        fault = _field_fault(path, spec, container[name], container, project)
+        if fault is not None:
+            return fault
+    return None
+
+
+def _field_fault(path: str, spec: dict, value: object, container: dict,
+                 project: Path | None) -> str | None:
+    """One field's fault: its value shape, its nested fields, ``excludes``, ``requires`` and
+    ``when`` (§S1.2/§S1.3)."""
+    fault = _value_fault(path, spec.get("values"), value, project)
+    if fault is not None:
+        return fault
+    if isinstance(spec.get("fields"), dict):
+        if not isinstance(value, dict):
+            return f"{path} {_show(value)} is not an object"
+        fault = _fields_fault(spec["fields"], value, path + ".", project)
+        if fault is not None:
+            return fault
+    for other in spec.get("excludes") or []:
+        if other in container:
+            return f"{path} excludes {other}"
+    fault = _requires_fault(path, spec.get("requires"), container)
+    if fault is not None:
+        return fault
+    when = spec.get("when")
+    if isinstance(when, dict) and isinstance(value, str) and isinstance(when.get(value), dict):
+        return _requires_fault(f"{path} {_show(value)}", when[value].get("requires"), container)
+    return None
+
+
+def _requires_fault(subject: str, requires: object, container: dict) -> str | None:
+    if not isinstance(requires, dict):
+        return None
+    for other, allowed in requires.items():
+        if allowed is True:
+            if other not in container:
+                return f"{subject} requires {other}"
+        elif isinstance(allowed, list) and not _one_of(container.get(other, _MISSING), allowed):
+            return f"{subject} requires {other} {' or '.join(_show(v) for v in allowed)}"
+    return None
+
+
+def _value_fault(path: str, values: object, value: object, project: Path | None) -> str | None:
+    """The fault of ``value`` against a known ``values`` shape (§S1.3), or ``None``."""
+    if isinstance(values, list):
+        if not _one_of(value, values):
+            return f"{path} {_show(value)} is not one of {_show(values)}"
+        return None
+    if not isinstance(values, dict) or len(values) != 1:
+        return None
+    (shape, form), = values.items()
+    if shape == "pattern" and isinstance(form, list):
+        if not (isinstance(value, str) and any(_pattern(p).fullmatch(value) for p in form)):
+            return f"{path} {_show(value)} does not match {' or '.join(form)}"
+    elif shape == "board-listed":
+        if not (isinstance(value, str) and value):
+            return f"{path} {_show(value)} is not a non-empty string"
+    elif shape == "path" and project is not None and isinstance(form, dict):
+        holds = form.get("holds")
+        if isinstance(holds, str) and not (isinstance(value, str) and value
+                                           and (project / value / holds).is_file()):
+            return f"{path} {_show(value)} does not hold {holds}"
+    return None
+
+
+def _pattern(template: str) -> re.Pattern:
+    """A ``pattern`` template as a regex: ``<NAME>`` stands for a variable name."""
+    parts = _PLACEHOLDER.split(template)
+    return re.compile("".join(_VARIABLE_NAME if _PLACEHOLDER.fullmatch(part) else re.escape(part)
+                              for part in parts))
+
+
+def _other_framework(schema: dict, stack: str, entry: object) -> str | None:
+    """The framework of an entry held by another stack (§S2.5), else ``None``."""
+    if not isinstance(entry, dict) or not isinstance(entry.get("framework"), str):
+        return None
+    framework = entry["framework"]
+    reserved = schema.get("reserved_frameworks") if isinstance(schema, dict) else None
+    if not isinstance(reserved, dict) or framework in (reserved.get(stack) or []):
+        return None
+    for other, names in reserved.items():
+        if other != stack and isinstance(names, list) and framework in names:
+            return framework
+    return None
+
+
+def _without_none(entry: dict) -> dict:
+    return {name: value for name, value in entry.items() if value is not None}
+
+
+def _merge(existing: dict, intended: dict) -> None:
+    """Set each intended field in place (a new one last), and remove each one given ``None``."""
+    for name, value in intended.items():
+        if value is None:
+            existing.pop(name, None)
+        else:
+            existing[name] = value
+
+
+# -------------------------------------------------------------------- package.json helpers ----
+
+def _refused_package_keys(schema: dict) -> list[str]:
+    part = _stack_part(schema, _PACKAGE_STACK)
+    package = part.get("package") if part is not None else None
+    refused = package.get("refused") if isinstance(package, dict) else None
+    return [key for key in refused if isinstance(key, str)] if isinstance(refused, list) else []
+
+
+def _pop_path(data: dict, parts: list[str]) -> None:
+    table: object = data
+    for part in parts[:-1]:
+        table = table.get(part) if isinstance(table, dict) else None
+    if isinstance(table, dict):
+        table.pop(parts[-1], None)
+
+
+def _json_form(text: str) -> tuple[str, str, bool]:
+    """The file's indent (the first indented line's), line ending and final newline (§S2.2)."""
+    newline = "\r\n" if "\r\n" in text else "\n"
+    indent = "  "
+    for line in text.split(newline)[1:]:
+        stripped = line.lstrip(" \t")
+        if stripped and stripped != line:
+            indent = line[:len(line) - len(stripped)]
+            break
+    return indent, newline, text.endswith(newline)
+
+
+def _dump_json(data: object, indent: str, newline: str, final: bool) -> str:
+    body = json.dumps(data, ensure_ascii=False, indent=indent)
+    if newline != "\n":
+        body = body.replace("\n", newline)
+    return body + (newline if final else "")
+
+
+# ------------------------------------------------------------------- crucible.toml helpers ----
+
+def _toml_target_edits(data: dict, targets: dict, schema: dict,
+                       warnings: list[str]) -> list[tuple[list[str], dict | None]]:
+    declared = data.get("targets", {})
+    if not isinstance(declared, dict):
+        warnings.append("crucible.toml: targets is not a table, so no entry was written to it")
+        return []
+    edits = []
+    for key, intended in targets.items():
+        existing = declared.get(key, _MISSING)
+        other = _other_framework(schema, _TOML_TARGETS_STACK, existing)
+        header = _toml_header(["targets", key])
+        if other is not None:
+            warnings.append(f"crucible.toml: {header} holds another stack's entry (framework "
+                            f"{_show(other)}), so it was left as it is")
+        elif intended is None:
+            if existing is not _MISSING:
+                edits.append((["targets", key], None))
+        elif existing is _MISSING:
+            checked = check_entry(schema, _TOML_TARGETS_STACK, key, _without_none(intended))
+            warnings.extend(checked["warnings"])
+            if checked["entry"] is not None:
+                edits.append((["targets", key], checked["entry"]))
+        elif not isinstance(existing, dict):
+            warnings.append(f"crucible.toml: {header} is not a table, so it was left as it is")
+        else:
+            changes = {name: value for name, value in intended.items()
+                       if (name in existing if value is None
+                           else existing.get(name, _MISSING) != value)}
+            if changes:
+                edits.append((["targets", key], changes))
+    return edits
+
+
+def _toml_table_edits(data: dict, section: str, body: dict,
+                      warnings: list[str]) -> list[tuple[list[str], dict | None]]:
+    """``[gate]`` keeps every key it has; a stack table keeps a differing value, warned."""
+    existing = data.get(section, _MISSING)
+    if existing is _MISSING:
+        fields = _without_none(body)
+        return [([section], fields)] if fields else []
+    if not isinstance(existing, dict):
+        warnings.append(f"crucible.toml: {section} is not a table, so it was left as it is")
+        return []
+    additions = {}
+    for name, value in body.items():
+        if value is None or name not in existing:
+            if value is not None:
+                additions[name] = value
+        elif section != "gate" and existing[name] != value:
+            meaning = _STACK_TABLE_FIELD_MEANING.get((section, name))
+            why = f", {meaning}" if meaning else ""
+            warnings.append(f"crucible.toml: [{section}] {name} is {_show(existing[name])}, not "
+                            f"{_show(value)}{why}; it was kept")
+    return [([section], additions)] if additions else []
+
+
+def _expected_toml(data: dict, path: list[str], fields: dict | None) -> dict:
+    expected = copy.deepcopy(data)
+    table = expected
+    for part in path[:-1]:
+        table = table.setdefault(part, {})
+    if fields is None:
+        table.pop(path[-1], None)
+        return expected
+    table = table.setdefault(path[-1], {})
+    _merge(table, fields)
+    return expected
+
+
+def _edit_toml_table(text: str, path: list[str], fields: dict | None, newline: str) -> str:
+    """``text`` with the table at ``path`` edited in place, appended when absent, or removed when
+    ``fields`` is ``None``; nothing outside the table changes."""
+    lines = text.splitlines(keepends=True)
+    start = _find_toml_table(lines, path)
+    if start is None:
+        if not fields:
+            return text
+        body = "".join(f"{_toml_key(k)} = {_toml_value(v)}{newline}" for k, v in fields.items()
+                       if v is not None)
+        if text and not text.endswith("\n"):
+            text += newline
+        return text + (newline if text else "") + f"{_toml_header(path)}{newline}" + body
+    end = next((i for i in range(start + 1, len(lines)) if _header_name(lines[i]) is not None),
+               len(lines))
+    if fields is None:
+        del lines[start:end]
+        return "".join(lines)
+    for name, value in fields.items():
+        line_pattern = _toml_key_line(name)
+        found = next((i for i in range(start + 1, end) if line_pattern.match(lines[i])), None)
+        if found is not None and value is None:
+            del lines[found]
+            end -= 1
+        elif found is not None:
+            ending = lines[found][len(lines[found].rstrip("\r\n")):]
+            lines[found] = f"{_toml_key(name)} = {_toml_value(value)}{ending}"
+        elif value is not None:
+            at = next((i + 1 for i in range(end - 1, start, -1)
+                       if lines[i].strip() and not lines[i].lstrip().startswith("#")), start + 1)
+            if not lines[at - 1].endswith("\n"):
+                lines[at - 1] += newline
+            lines.insert(at, f"{_toml_key(name)} = {_toml_value(value)}{newline}")
+            end += 1
+    return "".join(lines)
+
+
+def _find_toml_table(lines: list[str], path: list[str]) -> int | None:
+    for index, line in enumerate(lines):
+        if not line.lstrip().startswith("[["):
+            name = _header_name(line)
+            if name is not None and _split_toml_key(name) == path:
+                return index
+    return None
+
+
+def _header_name(line: str) -> str | None:
+    match = _TOML_HEADER.match(line.rstrip("\r\n"))
+    return match["name"] if match else None
+
+
+def _split_toml_key(name: str) -> list[str] | None:
+    """A dotted TOML key's parts, or ``None`` when it is not one this reader follows."""
+    parts = []
+    position = 0
+    while True:
+        match = _TOML_KEY_PART.match(name, position)
+        if match is None:
+            return None
+        if match["basic"] is not None:
+            try:
+                parts.append(json.loads(f'"{match["basic"]}"'))
+            except json.JSONDecodeError:
+                return None
+        else:
+            parts.append(match["literal"] if match["literal"] is not None else match["bare"])
+        position = match.end()
+        if position == len(name):
+            return parts
+        if name[position] != ".":
+            return None
+        position += 1
+
+
+def _toml_key_line(name: str) -> re.Pattern:
+    quoted = re.escape(json.dumps(name, ensure_ascii=False))
+    return re.compile(rf"^\s*(?:{re.escape(name)}|{quoted}|'{re.escape(name)}')\s*=")
+
+
+def _toml_key(name: str) -> str:
+    return name if _BARE_KEY.fullmatch(name) else json.dumps(name, ensure_ascii=False)
+
+
+def _toml_header(path: list[str]) -> str:
+    return "[" + ".".join(_toml_key(part) for part in path) + "]"
+
+
+def _toml_tables(declaration: dict) -> str:
+    """``declaration`` — ``{"targets": {key: entry}, "<stack>": {...}}`` — as TOML tables, one
+    header per entry or stack table, each field on its own line."""
+    lines: list[str] = []
+    for section, body in declaration.items():
+        tables = ([([section, key], fields) for key, fields in body.items()]
+                  if section == "targets" else [([section], body)])
+        for path, fields in tables:
+            lines.append(_toml_header(path))
+            lines.extend(f"{_toml_key(name)} = {_toml_value(value)}"
+                         for name, value in fields.items() if value is not None)
+    return "".join(line + "\n" for line in lines)
+
+
+def _toml_value(value: object) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return repr(value)
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, list):
+        return "[" + ", ".join(_toml_value(item) for item in value) + "]"
+    if isinstance(value, dict):
+        if not value:
+            return "{}"
+        return "{ " + ", ".join(f"{_toml_key(k)} = {_toml_value(v)}"
+                                for k, v in value.items()) + " }"
+    raise TypeError(f"a {type(value).__name__} has no TOML form here")

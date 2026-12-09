@@ -182,14 +182,21 @@ def _add_agents_parser(subparsers) -> None:
             "re-render the agent definitions, the permission policy and the "
             "lean-ctx project config of the project in the current directory"
         ),
+        # Hand-wrapped, so no flag or file name is split across a line.
+        formatter_class=argparse.RawDescriptionHelpFormatter,
         description=(
-            "Re-render the agent definitions of the project in the current "
-            "directory from its .env PROJECT_STACKS, into each installed "
-            "harness's project agent directory, and, for Pi, the project's "
-            "permission policy, and the project's lean-ctx project config "
-            "(.lean-ctx.toml). Files are owned by marker: "
-            "hand-modified files are skipped unless --force-managed; files "
-            "without a marker are never written."
+            "Re-render the agent definitions of the project in the current\n"
+            "directory from its .env PROJECT_STACKS, into each installed\n"
+            "harness's project agent directory, and, for Pi, the project's\n"
+            "permission policy, and the project's lean-ctx project config\n"
+            "(.lean-ctx.toml). Files are owned by marker: hand-modified files\n"
+            "are skipped unless --force-managed; files without a marker are\n"
+            "never written. For a bun or rust project it also brings the test\n"
+            "declaration up to the current shape. The one exception to the\n"
+            "marker rule is that declaration: its edits to the project's own\n"
+            "package.json, crucible.toml and vitest.config.* touch only the\n"
+            "declaration's keys and lines, and --force-managed has no effect\n"
+            "on them."
         ),
     )
     agents_cmd.add_argument(

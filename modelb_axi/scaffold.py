@@ -28,6 +28,7 @@ Each file is itself written atomically (§S2). Stdlib only.
 
 import argparse
 import datetime
+import difflib
 import functools
 import json
 import os
@@ -52,6 +53,7 @@ from modelb_axi import (
     stack_skills,
     workflows,
 )
+from modelb_axi import declaration as test_declaration
 from modelb_axi._fsutil import atomic_write
 from modelb_axi.axi import envelope
 from modelb_axi.capabilities import (
@@ -226,6 +228,9 @@ ENVRC_TEXT = "dotenv\n"
 #: install's board; with neither declaring one, the client refuses (CR-MDB-117
 #: §S2 — there is no default board).
 CRUCIBLE_TOML_NAME = "crucible.toml"
+#: The no-mistakes steps ``[gate] skip`` names in :data:`CRUCIBLE_TOML_TEXT`; added to an
+#: existing ``crucible.toml`` only when its ``[gate]`` has no ``skip`` (CR-MDB-099 §S4.1).
+CRUCIBLE_GATE_SKIP = ("push", "pr", "ci")
 CRUCIBLE_TOML_TEXT = (
     "# Crucible client configuration for this project (read from the project root).\n"
     "#\n"
@@ -2072,6 +2077,8 @@ def _emit_plan(
     skill_names: dict[str, list[str]] | None = None,
     bundle_names: dict[str, list[str]] | None = None,
     tracked_renders: tuple[str, ...] | list[str] = (),
+    crucible_toml_text: str | None = CRUCIBLE_TOML_TEXT,
+    declaration_texts: dict[str, str] | None = None,
 ) -> list[str]:
     """Perform the real §S3/§S4 emission under ``target``; returns the
     emitted file paths (relative to ``target``). Of them, the initial
@@ -2117,7 +2124,11 @@ def _emit_plan(
     each stack's skills, named by the ``AGENTS.md`` stack line (CR-MDB-085
     §S1.3/§S1.5). ``skill_texts`` carries the per-project bundles too, placed
     by the same rules and committed with the rest; ``bundle_names`` each
-    stack's bundles, named beside its skills (CR-MDB-120 §S2.1/§S2.3/§S2.4)."""
+    stack's bundles, named beside its skills (CR-MDB-120 §S2.1/§S2.3/§S2.4).
+
+    ``crucible_toml_text`` is the ``crucible.toml`` :func:`run_init` rendered in validation
+    (``None`` leaves an existing file that does not parse as it is), and ``declaration_texts``
+    the test declaration's other files, keyed by project-relative path (CR-MDB-099 §S4.1)."""
     if emitted is None:
         emitted = []
     tools = tools or {}
@@ -2172,7 +2183,11 @@ def _emit_plan(
     write(".gitignore", _render_gitignore(tracked_renders, existing_gitignore))
     # CR-MDB-057 §S2: one crucible.toml, at the root only — a monorepo
     # sub-project gets none (the client resolves to the repository root).
-    write(CRUCIBLE_TOML_NAME, CRUCIBLE_TOML_TEXT)
+    # CR-MDB-099 §S4.1: an existing one keeps its tables; the test declaration with it.
+    if crucible_toml_text is not None:
+        write(CRUCIBLE_TOML_NAME, crucible_toml_text)
+    for rel, text in (declaration_texts or {}).items():
+        write(rel, text)
     # CR-MDB-058 §S5: one CHANGELOG.md, at the root only — a sub-project
     # gets none.
     write_changelog()
@@ -2438,6 +2453,14 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
         return 2
     release_setup = release_setup_tasks(stacks, release_targets)
 
+    # CR-MDB-099 §S4.1/§S4.4: crucible.toml and the test declaration are
+    # read, detected, validated and rendered now, before the first write;
+    # an existing crucible.toml keeps its tables (never overwritten).
+    crucible_toml_text, declared = _init_declaration(target, stacks, sub_projects, args.token)
+    plan_warnings.extend(declared["warnings"])
+    for warning in declared["warnings"]:
+        print(f"modelb-axi: warning: {warning}", file=sys.stderr)
+
     emitted: list[str] = []
     ownership: dict = {"skipped": [], "unmanaged": []}
     if not dry_run:
@@ -2470,6 +2493,8 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
                 skill_names=skill_names,
                 bundle_names=bundle_names,
                 tracked_renders=tracked_renders,
+                crucible_toml_text=crucible_toml_text,
+                declaration_texts=declared["texts"],
             )
         except (ScaffoldError, OSError) as exc:
             # CR-MDB-033 §S4: a mid-emission failure may leave a partial
@@ -2535,9 +2560,107 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
             skipped=ownership["skipped"],
             unmanaged=ownership["unmanaged"],
             **trust_fields,
+            **declared["fields"],
         )
     )
     return 0
+
+
+#: The stacks whose test declaration the step writes (CR-MDB-099 §S1.8).
+DECLARED_STACKS = ("bun", "rust")
+
+
+def _init_declaration(target: Path, stacks: list[str], sub_projects: list[str],
+                      token: str) -> tuple[str | None, dict]:
+    """``init``'s ``crucible.toml`` text and its test declaration, rendered and written
+    nowhere (CR-MDB-099 §S4.1/§S4.4). The text is :data:`CRUCIBLE_TOML_TEXT` for a new file;
+    an existing one keeps its tables and comments, ``[gate]`` ``skip`` added only when missing
+    (AC3); ``None`` leaves a file that does not parse as it is. The dict carries the step's
+    ``warnings``, its ``texts`` to write and the envelope ``fields`` (a ``declaration`` key only
+    for bun or rust, §S1.8)."""
+    warnings: list[str] = []
+    path = target / CRUCIBLE_TOML_NAME
+    text: str | None = CRUCIBLE_TOML_TEXT
+    if path.is_file():
+        existing = _read_project_text(path)
+        if existing is None:
+            warnings.append(f"{path} cannot be read as UTF-8 text, so it was left as it is")
+            return None, {"warnings": warnings, "texts": {}, "fields": {}}
+        kept = test_declaration.write_crucible_toml(
+            existing, {"gate": {"skip": list(CRUCIBLE_GATE_SKIP)}}, {})
+        warnings += kept["warnings"] + kept["followups"]
+        text = kept["text"]
+    if not any(stack in DECLARED_STACKS for stack in stacks):
+        return text, {"warnings": warnings, "texts": {}, "fields": {}}
+    step = test_declaration.plan(target, stacks, verb="init", crucible_toml=text,
+                            sub_projects=sub_projects, token=token)
+    if step["crucible_toml"] is not None:
+        text = step["crucible_toml"]
+    return text, {"warnings": warnings + step["warnings"], "texts": step["texts"],
+                  "fields": {"declaration": step["declaration"]}}
+
+
+def _read_project_text(path: Path) -> str | None:
+    """A project file's text, line endings kept; ``None`` when it cannot be read as UTF-8."""
+    try:
+        return path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _agents_declaration(root: Path, stacks: list[str]) -> dict:
+    """``agents``' test declaration, rendered and written nowhere (CR-MDB-099 §S4.2/§S4.4):
+    ``warnings``, ``texts`` (``crucible.toml`` among them when it changes) and the envelope
+    ``fields``."""
+    if not any(stack in DECLARED_STACKS for stack in stacks):
+        return {"warnings": [], "texts": {}, "fields": {}}
+    return _project_declaration(root, stacks, "agents")
+
+
+def _project_declaration(root: Path, stacks: list[str], verb: str) -> dict:
+    """The test declaration step of ``agents`` or ``migrate`` over an existing project, every
+    sub-project's files included (CR-MDB-099 §S3.5): ``warnings``, ``texts`` (``crucible.toml``
+    among them when it changes) and the envelope ``fields``. Writes nothing."""
+    path = root / CRUCIBLE_TOML_NAME
+    text = _read_project_text(path) if path.is_file() else None
+    sub_projects = [Path(rel).parent.as_posix() for rel in _sub_project_envs(root)]
+    step = test_declaration.plan(root, stacks, verb=verb, crucible_toml=text,
+                                 sub_projects=sub_projects)
+    texts = dict(step["texts"])
+    if step["crucible_toml"] is not None:
+        texts[CRUCIBLE_TOML_NAME] = step["crucible_toml"]
+    return {"warnings": step["warnings"], "texts": texts,
+            "fields": {"declaration": step["declaration"]}}
+
+
+def _migrate_declaration(root: Path, stacks: list[str], prompts: dict) -> dict:
+    """``migrate``'s test declaration, rendered and asked about before the first write
+    (CR-MDB-099 §S6.1–§S6.4). An interactive run shows each changed file's declaration on
+    stderr and asks once per file; a "no" drops that file from ``texts``, lists it
+    ``unchanged`` and records a follow-up. Returns what :func:`_project_declaration` does."""
+    if not any(stack in DECLARED_STACKS for stack in stacks):
+        return {"warnings": [], "texts": {}, "fields": {}}
+    declared = _project_declaration(root, stacks, "migrate")
+    if not prompts["interactive"]:
+        return declared
+    found = declared["fields"]["declaration"]
+    for rel in list(declared["texts"]):
+        after = declared["texts"][rel]
+        before = _read_project_text(root / rel) or ""
+        print(f"modelb-axi: the test declaration migrate would write to {rel}:",
+              file=sys.stderr)
+        for line in difflib.unified_diff(before.splitlines(), after.splitlines(),
+                                         fromfile=rel, tofile=rel, lineterm=""):
+            print(f"  {line}", file=sys.stderr)
+        if prompts["confirm"](f"Write the test declaration to {rel}?", True):
+            continue
+        del declared["texts"][rel]
+        found["written"].remove(rel)
+        found["unchanged"].append(rel)
+        found["followups"].append(
+            f"{rel} was left as it is, as answered; run `modelb-axi migrate` again to write "
+            "its test declaration")
+    return declared
 
 
 def _read_env_value(env_path: Path, key: str) -> str | None:
@@ -2708,6 +2831,9 @@ def run_agents(args: argparse.Namespace, home: Path, project_root: Path | None =
             stacks = parse_stacks(recorded)
         harnesses, harness_source = resolve_harnesses(home, None)
         renders = _prerender_agents_renders(home, stacks, harnesses)
+        # CR-MDB-099 §S4.2/§S4.4: the test declaration is read, detected,
+        # validated and rendered before the first write; never a prompt.
+        declared = _agents_declaration(root, stacks)
     except (ScaffoldError, UnknownHarnessError) as exc:
         print(f"modelb-axi: error: {exc}", file=sys.stderr)
         print(envelope("agents", False, warnings=[str(exc)], project=str(root)))
@@ -2724,6 +2850,9 @@ def run_agents(args: argparse.Namespace, home: Path, project_root: Path | None =
         # the tracked copies it covers — reported, never untracked.
         gitignore = apply_gitignore_block(root, tracked_renders)
         tracked_ignored = _tracked_ignored(root, tracked_renders)
+        # CR-MDB-099 §S4.3: declaration-scoped edits to the project's own files.
+        for rel, text in declared["texts"].items():
+            atomic_write(root / rel, text.encode("utf-8"))
     except (OSError, ScaffoldError) as exc:
         print(f"modelb-axi: error: {exc}", file=sys.stderr)
         print(envelope(
@@ -2735,6 +2864,7 @@ def run_agents(args: argparse.Namespace, home: Path, project_root: Path | None =
     warnings += _ownership_warnings(report["skipped"], report["unmanaged"])
     trust_fields = _pi_trust_fields(root, harnesses, force_managed, warnings)
     warnings += _no_definitions_warnings(report)
+    warnings += declared["warnings"]
     # CR-MDB-068 §S6: a new stack set does not re-render a managed release
     # workflow — say so, and name the verb that does.
     if requested and _managed_release_workflow(root):
@@ -2758,6 +2888,7 @@ def run_agents(args: argparse.Namespace, home: Path, project_root: Path | None =
         **trust_fields,
         gitignore=gitignore,
         tracked_ignored=tracked_ignored,
+        **declared["fields"],
     ))
     return 0
 
@@ -3338,7 +3469,8 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
     validation and render happens in memory before the first write; then the ``.env``
     repairs (§S6), the renders ``agents`` makes (§S4.1), the hook wiring (§S3), the
     release workflow when ``RELEASE_TARGETS`` is recorded (§S4.3), the ``.gitignore``
-    block, the trust step and ``MODELB_VERSION`` (§S5) are written, in that order.
+    block, the test declaration (CR-MDB-099 §S6), the trust step and ``MODELB_VERSION``
+    (§S5) are written, in that order.
     ``confirm`` and ``ask`` are ``cli``'s prompt seams, called only when the run is
     interactive (§S1.1). Offline: no Crucible client, and git only to read. Emits one
     AXI envelope (verb ``migrate``); exit 2 on a refusal, 3 on an I/O error during the
@@ -3370,6 +3502,9 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
                     registry["hook_instances"], harnesses, registry["hook_scripts_root"])
             except ValueError as exc:  # refusal 10: a schema-invalid instance
                 raise ScaffoldError(str(exc)) from exc
+            # CR-MDB-099 §S6.1: the test declaration is read, detected, validated, rendered
+            # and asked about before the first write.
+            declared = _migrate_declaration(root, stacks, prompts)
         except OSError as exc:
             raise ScaffoldError(_cannot_read(exc)) from exc
     except (ScaffoldError, UnknownHarnessError) as exc:
@@ -3386,6 +3521,8 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
     report: dict = {"adopted": [], "removed": []}
     # §S1.4: the .env files written so far, so a failed write reports their repairs.
     repaired: set[str] = set(repairs["texts"]) if dry_run else set()
+    # CR-MDB-099 §S6.5: the declaration's files written so far, for a failed write's envelope.
+    declared_written: list[str] = []
     try:
         # CR-MDB-082 §S1.6: the .env repairs (§S6) come first; §S2: a dry run plans them.
         if not dry_run:
@@ -3401,10 +3538,18 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
         gitignore = apply_gitignore_block(root, tracked_renders, dry_run=dry_run)
         tracked_ignored = _tracked_ignored(
             root, tracked_renders, planned=dry_run and gitignore["action"] != "unchanged")
+        # CR-MDB-099 §S6.1/§S4.3: the declaration-scoped edits, after the .gitignore block
+        # and before the trust step; a dry run plans them.
+        if not dry_run:
+            for rel, text in declared["texts"].items():
+                atomic_write(root / rel, text.encode("utf-8"))
+                declared_written.append(rel)
     except (OSError, ScaffoldError) as exc:
         print(f"modelb-axi: error: {exc}", file=sys.stderr)
+        failed_fields = {key: {**value, "written": declared_written}
+                         for key, value in declared["fields"].items()}
         print(envelope("migrate", False, warnings=[str(exc)], project=str(root),
-                       **_sorted_report(report),
+                       **_sorted_report(report), **failed_fields,
                        registry=[e for e in repairs["entries"] if e["file"] in repaired],
                        board_followups=(repairs["board_followups"]
                                         if ".env" in repaired else [])))
@@ -3425,9 +3570,10 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
         print(f"modelb-axi: error: {exc}", file=sys.stderr)
         print(envelope("migrate", False, warnings=[str(exc)], project=str(root),
                        **_sorted_report(report), registry=entries,
-                       board_followups=repairs["board_followups"]))
+                       board_followups=repairs["board_followups"], **declared["fields"]))
         return 3
     warnings += _no_definitions_warnings(report)
+    warnings += declared["warnings"]
     if release_texts is None:
         warnings.append(_NO_RELEASE_TARGETS_WARNING)
     for message in warnings:
@@ -3457,6 +3603,7 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
         gitignore=gitignore,
         tracked_ignored=tracked_ignored,
         board_followups=repairs["board_followups"],
+        **declared["fields"],
     ))
     return 0
 

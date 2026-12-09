@@ -1,6 +1,10 @@
 # CR-MDB-099 — Every project verb declares the project's test tools to Crucible, per modality
 
-**Status:** PENDING. This CR was filed as a seed on 2026-11-04 by the user's rulings (DN §D29; the user's suggestion
+**Status:** COMPLETED (plan 283, cycles 400–404; VERIFY 403 approved with S1–S2 and N1–N3, all fixed by the user's
+ruling in FIX cycle 404, with one hermeticity line the pre-merge gate found; editable-install run and pre-merge gate
+5441 tests, 14,398 results, 0 failed, 1 pending; empty `HOME` 5438 tests, 14 skips, the home left empty; clean runner
+5374 tests, 0 failed, 29 skips; coverage 8590/9271, 92.7%, a drop from 92.9% the user approved; merge approved by the
+user 2026-12-09). This CR was filed as a seed on 2026-11-04 by the user's rulings (DN §D29; the user's suggestion
 relayed by Crucible #1528), widened on 2026-11-08 (Crucible #1546, DN §D29 amendment) and on 2026-12-07 (python's
 `[targets]` table, from CR-MDB-117's gap analysis). It was specified on 2026-12-09 from the gap analysis and the
 user's rulings R1–R5 below; R4 moves python's table to CR-MDB-112. Pre-review: ran 2026-12-09 at develop

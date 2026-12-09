@@ -2024,9 +2024,12 @@ class AgentsVerbReadsScaffoldedStacksTest(unittest.TestCase):
         args = argparse.Namespace(stacks=stacks, force_managed=False)
         # MIGRATED (CR-MDB-095 §S4): `agents` now writes Pi's trust.json, so the run pins
         # PI_CODING_AGENT_DIR to the class sandbox's agent dir (never the real ~/.pi).
+        # CR-MDB-099 §S9: and HOME to the class sandbox, which holds no Crucible manifest, so a
+        # bun run never reads the installed declaration schema.
         agent_dir = _sandbox_env(self.root)["PI_CODING_AGENT_DIR"]
         with (
-            mock.patch.dict(os.environ, {"PI_CODING_AGENT_DIR": agent_dir}),
+            mock.patch.dict(os.environ, {"PI_CODING_AGENT_DIR": agent_dir,
+                                         "HOME": str(self.root)}),
             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err),
         ):
             rc = scaffold.run_agents(args, self.home, project_root=self.target)
