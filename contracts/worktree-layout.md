@@ -51,9 +51,10 @@ the session's own directory, never from a parent.
 - **The links.** `start` links each of these files the main tree has into the new worktree,
   with a relative link: the worktree's `.pi` points to `../../.pi`, `.lean-ctx.toml` to
   `../../.lean-ctx.toml` and `.env` to `../../.env`. A sub-project's ignored `.env` is linked
-  one level deeper, `<sub>/.env` to `../../../<sub>/.env`. The `../../` depth is the worktree's
-  two levels below the main checkout's root, so it changes with the string. `.lean-ctx/` is a
-  cache and is never linked.
+  with one more `../` for each directory level of its path: `<sub>/.env` to
+  `../../../<sub>/.env`, and `apps/web/.env` to `../../../../apps/web/.env`. The `../../`
+  depth is the worktree's two levels below the main checkout's root, so it changes with the
+  string. `.lean-ctx/` is a cache and is never linked.
 - **The guards.** A link is made only where the worktree does not have the path, and only
   where the worktree's own checkout ignores it (the committed `.gitignore`). A base whose
   `.gitignore` lacks the managed block gets no links, and `start` names the fix: run
