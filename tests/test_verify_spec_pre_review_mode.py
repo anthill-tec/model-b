@@ -40,10 +40,12 @@ What is pinned (the patterns are the spec's own words; the rest of each sentence
   survey mode registers ``report`` too. That no ``--role report`` command binds ``--cycle`` is the
   data check in ``tests.test_generator_role_contract``.
 - **Branch-mode scoping** (``branch_scope_findings``): every statement of First Actions' cycle
-  requirement, the targeted regression and the ingest (in First Actions, What You Do and Final
-  Actions), every statement under Gate Criteria, the output format's Regression line, and the
-  report ending the VERIFY cycle's work is scoped to branch verification — by the statement
-  itself, or by a heading it sits under. Each site must also still be stated.
+  requirement and the ingest (in First Actions, What You Do and Final Actions), every statement
+  under Gate Criteria, and the report ending the VERIFY cycle's work is scoped to branch
+  verification — by the statement itself, or by a heading it sits under. Each site must also
+  still be stated. MIGRATED at CR-MDB-083 (§S2): the "targeted regression" site and the output
+  format's "Regression line" site are removed, not rewritten — the targeted regression becomes
+  the feature's tests and the ``### Regression:`` line ``### Tests:`` (prose, reviewed; PRD D6).
 - **The stack's VERIFY gotchas** (``gotchas_scope_findings``): the section holding each stack's
   rendered ``[gotchas].verify`` is stated as branch-verification specifics (its heading or a unit
   of it), and their mandated runs are said not to apply in the pre-review mode (in that section,
@@ -178,18 +180,20 @@ SKILL_CITATION = "~/.agents/skills/gap-analysis/skill.md"
 
 #: Branch-mode mandate markers (read in units of the mandate sections).
 CYCLE_REQUIREMENT = (r"--cycle\b", r"\brequired\b")
-TARGETED_REGRESSION = r"\btargeted regression\b|\baffected targets\b|\btargeted results\b"
+# MIGRATED at CR-MDB-083 (§S2): TARGETED_REGRESSION removed — "targeted regression" and "the
+# AFFECTED targets" become the feature's tests (AC2: no "targeted regression" remains).
 INGEST = r"\bingest\w*\b"
 INGEST_NEGATED = NO_INGEST
 ENDS_CYCLE = r"\bends?\b.{0,40}\bverify cycle\b"
-REGRESSION_LINE = re.compile(r"^\s*#{1,6}\s*regression\b", re.IGNORECASE)
+# MIGRATED at CR-MDB-083 (§S2): REGRESSION_LINE removed — the report's `### Regression:` line
+# becomes `### Tests: PASS/FAIL (N/N green, the feature's tests)`.
 
 BRANCH_SITES = (
     "cycle requirement",
-    "targeted regression",
+    # MIGRATED at CR-MDB-083 (§S2): the "targeted regression" site removed.
     "ingest",
     "Gate Criteria",
-    "Regression line",
+    # MIGRATED at CR-MDB-083 (§S2): the "Regression line" site removed.
     "report ends the VERIFY cycle's work",
 )
 
@@ -303,8 +307,7 @@ def branch_scope_findings(body: str) -> list[str]:
             for u in sec_units:
                 if all(re.search(p, u) for p in CYCLE_REQUIREMENT) and not re.search(NO_CYCLE, u):
                     flags["cycle requirement"].append(_scoped(u, chain))
-                if re.search(TARGETED_REGRESSION, u):
-                    flags["targeted regression"].append(_scoped(u, chain))
+                # MIGRATED at CR-MDB-083 (§S2): the targeted-regression statements are no site.
                 if re.search(INGEST, u) and not re.search(INGEST_NEGATED, u):
                     flags["ingest"].append(_scoped(u, chain))
         if _chain_has(chain, GATE_HEADING):
@@ -312,10 +315,7 @@ def branch_scope_findings(body: str) -> list[str]:
         for u in sec_units:
             if re.search(ENDS_CYCLE, u):
                 flags["report ends the VERIFY cycle's work"].append(_scoped(u, chain))
-        noted = any(re.search(r"\bregression\b", u) and re.search(BRANCH, u) for u in sec_units)
-        for line in sec["text"].splitlines():
-            if REGRESSION_LINE.match(line):
-                flags["Regression line"].append(noted or _scoped(normalise(line), chain))
+        # MIGRATED at CR-MDB-083 (§S2): the output format's Regression line is no site.
     problems = []
     for site, marks in flags.items():
         if not marks:
@@ -475,11 +475,8 @@ STEP3_HOW_NOT_HOW_MUCH = (
     r"\bhow\b.{0,40}\b(?:never|not) how much\b",
     r"\b(?:read\w*|reads?) (?:all of it|the whole spec)\b",
 )
-#: §S4 — step 4's targeted regression is a branch-verification step where it is introduced.
-STEP4_BRANCH_ONLY = (
-    r"\btargeted regression\b.{0,30}\bbranch[- ]verification step\b"
-    r"|\bbranch[- ]verification only\b.{0,160}\btargeted regression\b",
-)
+# MIGRATED at CR-MDB-083 (§S2): STEP4_BRANCH_ONLY removed — First Actions step 4's "targeted
+# regression" becomes the feature's tests, found from `git diff <base>..HEAD --stat`.
 
 
 def first_actions_step(body: str, number: int) -> list[str]:
@@ -491,11 +488,10 @@ def first_actions_step(body: str, number: int) -> list[str]:
 
 
 def first_actions_reach_findings(body: str) -> list[str]:
-    """Step 3 says its rule governs how the spec is read, not how much; step 4 states its
-    targeted regression as a branch-verification step."""
+    """Step 3 says its rule governs how the spec is read, not how much. MIGRATED at CR-MDB-083
+    (§S2): step 4's targeted-regression pin is removed."""
     problems = []
-    for number, rule, name in ((3, STEP3_HOW_NOT_HOW_MUCH, "step 3: how, never how much"),
-                               (4, STEP4_BRANCH_ONLY, "step 4: a branch-verification step")):
+    for number, rule, name in ((3, STEP3_HOW_NOT_HOW_MUCH, "step 3: how, never how much"),):
         step = first_actions_step(body, number)
         if len(step) != 1:
             problems.append(f"{name} \u2014 expected one First Actions item {number}, found {len(step)}")
@@ -505,11 +501,11 @@ def first_actions_reach_findings(body: str) -> list[str]:
 
 
 class VerifyFirstActionsReachTest(_RenderedVerify):
-    """\u00a7S4 / AC "Reach": in every rendered VERIFY agent, both forms, First Actions' targeted
-    regression is a branch-verification step where it is introduced, and its spec-reading rule
-    governs how the spec is read, never how much \u2014 so it agrees with "Read the whole spec"."""
+    """\u00a7S4 / AC "Reach": in every rendered VERIFY agent, both forms, First Actions' spec-reading
+    rule governs how the spec is read, never how much \u2014 so it agrees with "Read the whole
+    spec". MIGRATED at CR-MDB-083 (\u00a7S2): the step-4 targeted-regression pin is removed."""
 
-    def test_first_actions_steps_three_and_four_agree_with_the_pre_review(self):
+    def test_first_actions_step_three_agrees_with_the_pre_review(self):
         for stack, form, body, _ in self.each_verify():
             with self.subTest(stack=stack, form=form):
                 self.assertEqual(first_actions_reach_findings(body), [],
@@ -837,11 +833,10 @@ class PreReviewModeDetectorTest(unittest.TestCase):
         mutations = {
             "cycle requirement": ("In branch verification,\n   `--cycle` is REQUIRED",
                                   "`--cycle` is REQUIRED"),
-            "targeted regression": ("(branch verification only):", ":"),
+            # MIGRATED at CR-MDB-083 (§S2): the "targeted regression" mutation removed.
             "ingest": ("## What You Do (branch verification)", "## What You Do"),
             "Gate Criteria": ("## Gate Criteria (branch verification)", "## Gate Criteria"),
-            "Regression line": ("In branch verification, the report carries the Regression line "
-                                "below.", "The report carries these lines."),
+            # MIGRATED at CR-MDB-083 (§S2): the "Regression line" mutation removed.
             "report ends the VERIFY cycle's work": (
                 "In branch verification, your report ends", "Your report ends"),
         }
@@ -930,26 +925,29 @@ class FirstActionsReachDetectorTest(unittest.TestCase):
     def test_the_spec_worded_steps_pass_and_todays_fail_both(self):
         self.assertEqual(first_actions_reach_findings(self.GOOD), [])
         problems = first_actions_reach_findings(self.TODAY)
-        self.assertEqual(len(problems), 2, problems)
+        # MIGRATED at CR-MDB-083 (§S2): step 4's finding removed with its pin; step 3's remains.
+        self.assertEqual(len(problems), 1, problems)
+        self.assertTrue(problems[0].startswith("step 3"), problems)
 
     def test_each_step_bites_when_its_phrase_is_changed(self):
         for name, old, new in (
                 ("step 3", ", never how much of it", ""),
                 ("step 3", "you read all of it,\n   range by range", "you read what you need"),
-                ("step 4", " \u2014 a branch-verification step", ""),
+                # MIGRATED at CR-MDB-083 (§S2): the step-4 mutation removed with its pin.
         ):
             with self.subTest(phrase=old):
                 self.assertIn(old, self.GOOD)
                 mutated = self.GOOD.replace(old, new)
-                if name == "step 4":
-                    mutated = mutated.replace("In branch verification only", "In branch verification")
                 problems = first_actions_reach_findings(mutated)
                 self.assertTrue(any(p.startswith(name) for p in problems), problems)
 
     def test_a_step_outside_first_actions_is_not_read(self):
         moved = self.GOOD.replace("## First Actions (IN THIS ORDER \u2014 NON-NEGOTIABLE)",
                                   "## Elsewhere")
-        self.assertEqual(len(first_actions_reach_findings(moved)), 2)
+        # MIGRATED at CR-MDB-083 (§S2): one step is read now (step 4's pin removed), not two.
+        self.assertEqual(first_actions_reach_findings(moved),
+                         ["step 3: how, never how much \u2014 expected one First Actions item 3, "
+                          "found 0"])
 
 
 if __name__ == "__main__":
