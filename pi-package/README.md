@@ -485,10 +485,12 @@ re-render its agent definitions and its policy, for example after upgrading Mode
 you have edited is left alone unless you pass `--force-managed`.
 
 **Not committed.** The hooks, the policy and the rest of `.pi`, `.lean-ctx.toml` and every
-`.env` are machine-specific: the project's `.gitignore` ignores them, and they are never
-committed. A CR's worktree does not get them from its checkout. `worktree-flow.py start` links
-each one the main tree has into the new worktree (`.pi` to `../../.pi`), so the worktree
-reaches the main tree's hooks and policy through the link. A worktree started from a base whose
+`.env` are machine-specific: the project's `.gitignore` ignores them, so they are not
+committed. A project can keep any of them committed with `init --tracked-renders`, or with the
+`# tracked:` line in Model B's block in `.gitignore`. A CR's worktree does not get them from
+its checkout. `worktree-flow.py start` links each one the main tree has into the new worktree
+(`.pi` to `../../.pi`), so the worktree reaches the main tree's hooks and policy through the
+link. A worktree started from a base whose
 `.gitignore` does not ignore them gets no links; run `modelb-axi agents` and commit
 `.gitignore`.
 
