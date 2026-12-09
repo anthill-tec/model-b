@@ -763,16 +763,18 @@ def _render_registry(schema: list[dict], registry: dict, file: str, *, sub: bool
     containing whitespace is double-quoted, whatever its source (asked,
     derived or captured), so direnv's dotenv parser accepts the line
     (CR-MDB-047 §S2); :func:`_read_env_value` reads it back unquoted."""
-    def value(entry: dict) -> str:
-        text = registry.get(entry["name"], "")
-        if any(ch.isspace() for ch in text):
-            return f'"{text}"'
-        return text
-
     return "".join(
-        f"{e['name']}={value(e)}\n" for e in schema
+        f"{e['name']}={_quoted_env_value(registry.get(e['name'], ''))}\n" for e in schema
         if e["file"] == file and (not sub or e["scope"] == "root+sub")
     )
+
+
+def _quoted_env_value(text: str) -> str:
+    """``text`` as a ``.env`` value: double-quoted when it contains whitespace (CR-MDB-047
+    §S2)."""
+    if any(ch.isspace() for ch in text):
+        return f'"{text}"'
+    return text
 
 
 def read_registry_value(project_root: Path, schema: list[dict], key: str) -> str | None:
@@ -802,13 +804,20 @@ def _setup_required(schema: list[dict], registry: dict) -> list[dict]:
     ]
 
 
-def _render_env(schema: list[dict], registry: dict, *, sub: bool = False) -> str:
+def _render_env(schema: list[dict], registry: dict, *, sub: bool = False,
+                firmware_dir: str | None = None) -> str:
     """The GITIGNORED, machine-local ``.env`` registry (§S3.1; CR-MDB-094
     §S1.1): the schema's ``.env`` keys in schema order, root or sub-project
-    scope (CR-MDB-043 §S2)."""
+    scope (CR-MDB-043 §S2). A non-empty ``firmware_dir`` — the
+    ``ARDUINO_CRUCIBLE_PROJECT_DIR`` value the existing root ``.env`` holds —
+    is carried over after them: it is no registry key, and nothing adds it
+    where it was not (CR-MDB-110 §S1.1)."""
+    carried = (f"{test_declaration.ARDUINO_DIR_VARIABLE}={_quoted_env_value(firmware_dir)}\n"
+               if firmware_dir else "")
     return (
         "# Project naming registry (gitignored; machine-local).\n"
         + _render_registry(schema, registry, ".env", sub=sub)
+        + carried
     )
 
 
@@ -2172,7 +2181,7 @@ def _emit_plan(
     target.mkdir(parents=True, exist_ok=True)
 
     # §S3.1 registry + §S3.5 .gitignore.
-    write(".env", _render_env(schema, registry))
+    write(".env", _render_env(schema, registry, firmware_dir=_firmware_dir_value(target)))
     write_envrc(".envrc")
     write(".env.local", _render_env_local(schema, registry))
     # CR-MDB-094 §S1.4: an existing .gitignore is kept, init's own lines it
@@ -2566,8 +2575,20 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
     return 0
 
 
-#: The stacks whose test declaration the step writes (CR-MDB-099 §S1.8).
-DECLARED_STACKS = ("bun", "rust")
+#: The stacks whose test declaration the step writes (CR-MDB-099 §S1.8, CR-MDB-110 §S3).
+DECLARED_STACKS = ("bun", "rust", "arduino")
+
+
+def _firmware_dir_value(root: Path) -> str | None:
+    """The root ``.env``'s ``ARDUINO_CRUCIBLE_PROJECT_DIR`` value, ``None`` when the file or
+    the key is absent or the file cannot be read as UTF-8 (CR-MDB-110 §S1.1)."""
+    env_path = root / ".env"
+    if not env_path.is_file():
+        return None
+    try:
+        return _read_env_value(env_path, test_declaration.ARDUINO_DIR_VARIABLE)
+    except (OSError, UnicodeDecodeError):
+        return None
 
 
 def _init_declaration(target: Path, stacks: list[str], sub_projects: list[str],
@@ -2577,7 +2598,8 @@ def _init_declaration(target: Path, stacks: list[str], sub_projects: list[str],
     an existing one keeps its tables and comments, ``[gate]`` ``skip`` added only when missing
     (AC3); ``None`` leaves a file that does not parse as it is. The dict carries the step's
     ``warnings``, its ``texts`` to write and the envelope ``fields`` (a ``declaration`` key only
-    for bun or rust, §S1.8)."""
+    for bun, rust or arduino, §S1.8). The firmware directory comes from the target's ``.env``
+    as it is before ``init`` writes it (CR-MDB-110 §S1.1)."""
     warnings: list[str] = []
     path = target / CRUCIBLE_TOML_NAME
     text: str | None = CRUCIBLE_TOML_TEXT
@@ -2593,7 +2615,8 @@ def _init_declaration(target: Path, stacks: list[str], sub_projects: list[str],
     if not any(stack in DECLARED_STACKS for stack in stacks):
         return text, {"warnings": warnings, "texts": {}, "fields": {}}
     step = test_declaration.plan(target, stacks, verb="init", crucible_toml=text,
-                            sub_projects=sub_projects, token=token)
+                                 sub_projects=sub_projects, token=token,
+                                 arduino_project_dir=_firmware_dir_value(target))
     if step["crucible_toml"] is not None:
         text = step["crucible_toml"]
     return text, {"warnings": warnings + step["warnings"], "texts": step["texts"],
@@ -2625,7 +2648,8 @@ def _project_declaration(root: Path, stacks: list[str], verb: str) -> dict:
     text = _read_project_text(path) if path.is_file() else None
     sub_projects = [Path(rel).parent.as_posix() for rel in _sub_project_envs(root)]
     step = test_declaration.plan(root, stacks, verb=verb, crucible_toml=text,
-                                 sub_projects=sub_projects)
+                                 sub_projects=sub_projects,
+                                 arduino_project_dir=_firmware_dir_value(root))
     texts = dict(step["texts"])
     if step["crucible_toml"] is not None:
         texts[CRUCIBLE_TOML_NAME] = step["crucible_toml"]

@@ -2,7 +2,7 @@
 
 **Owner:** CRUCIBLE project (upstream tool provider).
 **Status:** CONSUMED — Model B's declaration writer (CR-MDB-099), `modelb_axi/declaration.py`, reads the schema
-Crucible installs and writes a bun or rust project's test declaration through it. This document records the interface
+Crucible installs and writes a bun, rust or arduino project's test declaration through it. This document records the interface
 the writer depends on; it never forks the schema. The schema is Crucible's: when this document and the installed
 schema disagree, the schema is right and this document is out of date.
 
@@ -23,7 +23,7 @@ cause and the remediation: install Crucible's released clients with Crucible's o
 
 ## The parts the writer reads
 
-For each of the two stacks it covers, the writer reads, under `stacks.<stack>`:
+For each of the three stacks it covers, the writer reads, under `stacks.<stack>`:
 
 - `location`: the file and the table the declaration lives in;
 - `entry.key`: bun's `gate` (the `test:<tier>` template, the marked entry exempt) and `marker` (the field `test`, its
@@ -77,7 +77,9 @@ The constant goes once a released schema carries that default, and the writer th
   warning names the entry and its first fault. An existing entry is kept: the fields the writer intends are set in
   it, its other fields are kept, and a field given no value is removed.
 - **Another stack's entry** — one whose `framework` another stack reserves — is left as it is, with a warning naming
-  the key. In `crucible.toml`, an entry with no framework is rust's.
+  the key. Each stack checks its own entries: in `crucible.toml`, an entry with no framework is rust's, except one
+  whose key has arduino's `<place>/<target>` form while the stacks include arduino and the firmware is the project
+  root, which is arduino's (see arduino below).
 - **`package.json`** is read as JSON and written back with the file's own indent (spaces or a tab), line ending and
   final newline, key order kept and non-ASCII text unescaped. Only `crucible.targets` and the refused package keys
   change; a new `crucible` goes last at the top level and a new `targets` last inside it. A file that is not valid
@@ -90,7 +92,7 @@ The constant goes once a released schema carries that default, and the writer th
   does not parse is not edited, with a warning. An existing `[gate]` keeps its keys and gets `skip` only when it has
   none; an existing `[bun] package_dir` that differs from the one found is kept, with a warning.
 
-## The two stacks
+## The three stacks
 
 - **bun** declares its targets in `package.json`, under `crucible.targets`, one entry per script: a `framework`,
   one of the four the schema lists for bun, and exactly one of `stream` or `junit`. At most one entry is
@@ -99,8 +101,20 @@ The constant goes once a released schema carries that default, and the writer th
 - **rust** declares its targets in `crucible.toml`, one `[targets.<profile>]` entry per nextest profile, with
   `framework = "nextest"`. `junit`, `console` and `coverage` are refused, and a profile with no entry runs as if it
   declared the defaults.
+- **arduino** declares its targets in the firmware's own `crucible.toml`: the file in the directory the root
+  `.env`'s `ARDUINO_CRUCIBLE_PROJECT_DIR` names, relative to the project root, or the root's own file when it is
+  unset. A firmware in a sub-project is declared in that sub-project's file, which the writer edits but never
+  creates: a missing file gets a follow-up holding the entries, then `modelb-axi migrate`. Each entry is a
+  `[targets."<place>/<target>"]` table, `<place>` one of `tests/native`, `tests/sim` and `tests/hil`, and
+  `<target>` a `junit` rule in that place's `Makefile` or, in `tests/native`, a `junit-<tier>` rule for a tier whose
+  verb runs one. Its fields are the schema's: `framework`, its one arduino value (`arduino-native`), and `stream`,
+  its one `codec` and one `path` value (`crucible-events`, `env:CRUCIBLE_STREAM`). `junit`, `console` and
+  `coverage` are refused. A key is added only when its place's `Makefile` contains the text `CRUCIBLE_STREAM`; one
+  that does not gets a follow-up instead, naming the entry, the stream the Makefile must write, and
+  `modelb-axi migrate`. An existing arduino entry is brought to the schema's entry whatever its Makefile, with that
+  follow-up when the Makefile does not mention the stream.
 
-The other stacks' declarations (python, maven, arduino) are not written by this writer, and their entries are never
+The other stacks' declarations (python, maven) are not written by this writer, and their entries are never
 touched.
 
 ## When the schema changes

@@ -20,15 +20,23 @@ Class map:
 - ``StackTablePathShapeTest`` — §S1.3: the ``path`` shape of bun's ``[bun] package_dir``.
 - ``InstalledSchemaConformanceTest`` — §S9: the one check that reads the installed schema; it
   skips, naming the manifest, when the manifest or the file is absent.
+- ``InstalledArduinoClientConformanceTest`` — CR-MDB-110 AC11: the installed arduino client,
+  found through ``~/.crucible/crucible-clients.json``, runs its own entry check
+  (``_targets_fault``), key form (``_declared_key``) and rule reading (``_makefile_declares``) on
+  each entry the step writes for an arduino project, in a separate interpreter; it skips, naming
+  the manifest, when the manifest, its arduino entry, the client file or the schema is absent.
 
-Isolation: every test but the conformance check builds its schema and manifest under a
+Isolation: every test but the conformance checks builds its schema and manifest under a
 ``tempfile`` home (``tests._helpers.declaration_schema_fixture``, ``write_declaration_manifest``).
 
 Stdlib only.
 """
 
 import json
+import subprocess
+import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -36,6 +44,7 @@ from modelb_axi import declaration
 from tests._helpers import (
     CRUCIBLE_MANIFEST_SPELLING,
     declaration_schema_fixture,
+    installed_crucible_file,
     write_declaration_manifest,
 )
 
@@ -347,6 +356,95 @@ class InstalledSchemaConformanceTest(unittest.TestCase):
             with self.subTest(stack=stack, key=key):
                 self.assertEqual(declaration.check_entry(schema, stack, key, dict(entry)),
                                  {"entry": entry, "warnings": []})
+
+
+#: Executed by a SEPARATE interpreter (``-B``: no bytecode beside the installed client), never
+#: imported here. Loads the client named by argv[1]; for each ``{key: entry}`` on stdin prints the
+#: client's own entry fault, the key it forms from the key's place and target, and whether the
+#: Makefile under the project dir argv[2] declares that target.
+_ARDUINO_CLIENT_PROGRAM = (
+    "import argparse, importlib.util, json, sys\n"
+    "spec = importlib.util.spec_from_file_location('arduino_client_conformance', sys.argv[1])\n"
+    "client = importlib.util.module_from_spec(spec)\n"
+    "spec.loader.exec_module(client)\n"
+    "answers = {}\n"
+    "for key, entry in json.loads(sys.stdin.read()).items():\n"
+    "    place, _, target = key.rpartition('/')\n"
+    "    answers[key] = {'fault': client._targets_fault(entry),\n"
+    "                    'key': client._declared_key(argparse.Namespace(dir=place), target),\n"
+    "                    'declared': client._makefile_declares(sys.argv[2], place, target)}\n"
+    "sys.stdout.write(json.dumps(answers))\n"
+)
+
+
+class InstalledArduinoClientConformanceTest(unittest.TestCase):
+    """CR-MDB-110 AC11: every arduino entry the step writes — added by ``init``, upgraded by
+    ``agents`` — passes the installed arduino client's own check, under the key the client forms,
+    for a target the client reads in the Makefile. The schema is the installed one, copied into a
+    temporary home; the client runs out of process."""
+
+    TIER_TARGETS = ("junit-unit", "junit-module", "junit-integration", "junit-e2e", "junit-bdd")
+
+    @classmethod
+    def setUpClass(cls):
+        client, reason = installed_crucible_file("arduino")
+        if client is None:
+            raise unittest.SkipTest(reason)
+        cls.client = client
+        manifest = Path.home() / ".crucible" / "crucible-clients.json"
+        read = declaration.read_schema()
+        if read["schema"] is None:
+            raise unittest.SkipTest(f"{CRUCIBLE_MANIFEST_SPELLING} names no installed "
+                                    f"declaration_schema file ({manifest})")
+        cls.schema = read["schema"]
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="mdb-arduino-conformance-")
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+        self.home = self.tmp / "home"
+        write_declaration_manifest(self.home, self.schema)
+        self.project = self.tmp / "proj"
+        recipe = '\t./build/host_tests --events "$(CRUCIBLE_STREAM)"\n'
+        places = {"tests/native": ("junit",) + self.TIER_TARGETS, "tests/sim": ("junit",),
+                  "tests/hil": ("junit",)}
+        for place, rules in places.items():
+            makefile = self.project / place / "Makefile"
+            makefile.parent.mkdir(parents=True)
+            makefile.write_text("".join(f"{rule}:\n{recipe}" for rule in rules), encoding="utf-8")
+
+    def client_answers(self, entries: dict) -> dict:
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", _ARDUINO_CLIENT_PROGRAM, str(self.client),
+             str(self.project)],
+            input=json.dumps(entries), capture_output=True, text=True, timeout=60, cwd=self.tmp)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def written_targets(self, verb: str, text: str) -> dict:
+        step = declaration.plan(self.project, ["arduino"], verb=verb, crucible_toml=text,
+                                home=self.home)
+        self.assertIsNotNone(step["crucible_toml"],
+                             f"the step wrote no arduino entry: {step['declaration']}, "
+                             f"{step['warnings']}")
+        return tomllib.loads(step["crucible_toml"])["targets"]
+
+    def test_every_entry_init_writes_passes_the_clients_own_check(self):
+        targets = self.written_targets("init", '[gate]\nskip = ["push", "pr", "ci"]\n')
+        expected = ({"tests/native/junit", "tests/sim/junit", "tests/hil/junit"}
+                    | {f"tests/native/{target}" for target in self.TIER_TARGETS})
+        self.assertEqual(set(targets), expected)
+        answers = self.client_answers(targets)
+        for key in sorted(expected):
+            with self.subTest(key=key):
+                self.assertEqual(answers[key], {"fault": None, "key": key, "declared": True})
+
+    def test_an_entry_agents_upgrades_passes_the_clients_own_check(self):
+        targets = self.written_targets(
+            "agents", '[targets."tests/native/junit"]\njunit = "flag"\nframework = "x"\n')
+        self.assertEqual(list(targets), ["tests/native/junit"])
+        self.assertEqual(self.client_answers(targets)["tests/native/junit"],
+                         {"fault": None, "key": "tests/native/junit", "declared": True})
 
 
 if __name__ == "__main__":
