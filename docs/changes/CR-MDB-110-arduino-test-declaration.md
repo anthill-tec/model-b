@@ -1,6 +1,9 @@
 # CR-MDB-110 — The declaration step writes an Arduino project's native test targets
 
-**Status:** PENDING. Filed 2026-11-21 as a seed by the user's ruling (CR-MDB-099's item 5a: each stack's
+**Status:** COMPLETED (plan 284, cycles 405–408; VERIFY 407 approved with S1–S2 and N1–N4, all fixed by the user's
+ruling in FIX cycle 408; editable-install run and pre-merge gate 5514 tests, 14,498 results, 0 failed, 1 pending; empty
+`HOME` 5509 tests, 15 skips, the home left empty; clean runner 5445 tests, 0 failed, 30 skips; coverage 8756/9432,
+92.8%, no drop; merge approved by the user 2026-12-10). Filed 2026-11-21 as a seed by the user's ruling (CR-MDB-099's item 5a: each stack's
 declaration gets one small CR when its Crucible release notes arrive; they arrived with Crucible 0.4.0, #1622).
 Specified 2026-12-09 from the gap analysis and the user's rulings R1–R3 (DN-multi-harness-deploy-model §D29).
 Pre-review: ran — it touches a contract (`contracts/crucible-declaration.md`) and another project's surface
