@@ -1563,3 +1563,119 @@ def retired_trust_claims(text: str) -> list[str]:
     shared by ``test_project_trust`` and ``test_project_permission_policy``."""
     flat = re.sub(r"\s+", " ", text.replace("`", "")).lower()
     return [label for label, pattern in RETIRED_TRUST_CLAIMS if pattern.search(flat)]
+
+
+# ------------------------------------------------ the declaration schema fixture (CR-MDB-099 §S9) ----
+
+#: The declaration-schema version Crucible 0.5.0 installs, and the one Model B's writer was built
+#: against (CR-MDB-099 §S1.6).
+DECLARATION_SCHEMA_VERSION = 13
+
+
+def declaration_schema_fixture(version: int = DECLARATION_SCHEMA_VERSION) -> dict:
+    """A fresh declaration schema, modelled on the bun and rust parts of the one Crucible 0.5.0
+    installs beside its clients (``crucible-declaration.schema.json``, version 13), with its
+    ``reserved_frameworks`` and ``writer`` (CR-MDB-099 §S9: every test builds its own schema; no
+    test but the one conformance check reads the installed file). Each call builds a new dict, so
+    a test may cut or change parts of it."""
+    stream_entry = {"codec": {"values": {"board-listed": "codecs.stream"}, "default": None,
+                              "required": True},
+                    "path": {"values": ["env:CRUCIBLE_STREAM"], "default": None, "required": True}}
+    bun = {
+        "location": {"file": "package.json", "table": "crucible.targets"},
+        "entry": {
+            "key": {
+                "form": "script",
+                "gate": {"template": "test:<tier>", "exempt": ["bun-test"], "in": "scripts",
+                         "marked": "exempt"},
+                "marker": {"field": "test", "values": [True], "at_most": 1,
+                           "script": "present-with-body", "entry_not_a_table": "skipped"},
+            },
+            "open": True,
+            "other_stacks": "refused",
+            "refused": [],
+            "requires": {"one_of": ["stream", "junit"]},
+            "fields": {
+                "framework": {"values": ["bun-test", "vitest", "playwright", "playwright-bdd"],
+                              "default": None, "required": True},
+                "stream": {"default": None, "required": False, "excludes": ["junit", "console"],
+                           "open": True, "fields": stream_entry},
+                "junit": {"values": {"pattern": ["flag", "env:<VAR>"]}, "default": None,
+                          "required": False, "excludes": ["stream"]},
+                "console": {"values": {"board-listed": "codecs.view"}, "default": None,
+                            "required": False, "requires": {"junit": True}, "excludes": ["stream"],
+                            "when": {"bun-console": {"requires": {"framework": ["bun-test"]}}}},
+                "coverage": {"values": ["lcov"], "default": None, "required": False,
+                             "requires": {"junit": ["flag"], "framework": ["bun-test"]}},
+            },
+            "shape": {"targets_not_a_table": "undeclared", "entry_not_a_table": "refused"},
+        },
+        "package": {"file": "package.json",
+                    "refused": ["crucible.reportPath", "crucible.rawReport", "crucible.testScript"]},
+        "stack_table": {
+            "file": "crucible.toml",
+            "table": "bun",
+            "fields": {"package_dir": {"values": {"path": {"holds": "package.json"}},
+                                       "default": None, "required": False}},
+            "shape": {"file_does_not_parse": "undeclared"},
+        },
+    }
+    rust = {
+        "location": {"file": "crucible.toml", "table": "targets.<key>"},
+        "entry": {
+            "key": {"form": "profile"},
+            "open": True,
+            "other_stacks": "skipped",
+            "refused": ["junit", "console", "coverage"],
+            "fields": {
+                "framework": {"values": ["nextest"], "default": "nextest", "required": False},
+                "stream": {"default": {"codec": "nextest", "path": "stdout"}, "required": False,
+                           "open": True,
+                           "fields": {"codec": {"values": ["nextest"], "default": "nextest",
+                                                "required": False},
+                                      "path": {"values": ["stdout"], "default": "stdout",
+                                               "required": False}}},
+            },
+            "shape": {"targets_not_a_table": "undeclared", "entry_not_a_table": "refused",
+                      "file_does_not_parse": "refused"},
+        },
+    }
+    return {
+        "version": version,
+        "stacks": {"bun": bun, "rust": rust},
+        "reserved_frameworks": {
+            "bun": ["bun-test", "vitest", "playwright", "playwright-bdd"],
+            "rust": ["nextest"],
+            "python": ["pytest", "unittest"],
+            "maven": ["surefire"],
+        },
+        "writer": {
+            "writes": "known",
+            "always_writes": ["framework"],
+            "unknown_field": "keep",
+            "newer_version": {"writes": "known", "warn": True, "names_version": True,
+                              "blocked": False},
+            "no_schema": {"writes": "nothing-unchecked", "warn": True, "blocked": False},
+        },
+    }
+
+
+def write_declaration_manifest(home, schema: dict, *, version: int | None = None) -> Path:
+    """Write ``schema`` to ``<home>/.crucible/clients/crucible-declaration.schema.json`` and a
+    ``<home>/.crucible/crucible-clients.json`` whose ``declaration_schema`` names it, with
+    ``version`` (default: the schema's own) — the way Crucible's installer records it, the path
+    absolute (CR-MDB-099 §S1.1, §S9). Returns the schema file's path."""
+    crucible = Path(home) / ".crucible"
+    schema_path = crucible / "clients" / "crucible-declaration.schema.json"
+    schema_path.parent.mkdir(parents=True, exist_ok=True)
+    schema_path.write_text(json.dumps(schema, indent=2) + "\n", encoding="utf-8")
+    manifest = {
+        "clients": {"bun": str(crucible / "clients" / "bun-crucible.py"),
+                    "rust": str(crucible / "clients" / "rust-crucible.py")},
+        "declaration_schema": {"path": str(schema_path),
+                               "version": schema["version"] if version is None else version},
+        "version": "0.5.0",
+    }
+    (crucible / "crucible-clients.json").write_text(json.dumps(manifest, indent=2) + "\n",
+                                                    encoding="utf-8")
+    return schema_path
