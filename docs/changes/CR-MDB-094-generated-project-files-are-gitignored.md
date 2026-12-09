@@ -140,7 +140,9 @@ worktrees get them another way.
 3. **The function.** `scaffold.apply_gitignore_block(root, tracked) -> dict` brings a project's `.gitignore` to the
    block:
    - **no file:** it creates the file holding the block;
-   - **a file without the block:** it appends the block, after one blank line when the file does not end in one;
+   - **a file without the block:** it appends the block, after one blank line when the file does not end in one.
+     A file with no final newline gets one first. An empty file is treated as absent: it ends up holding only the
+     block;
    - **a file with the block:** it replaces the lines between the markers.
 
    In every case:
@@ -149,7 +151,9 @@ worktrees get them another way.
    - a second run with the same input writes nothing;
    - a start marker with no end marker, or a second block, is refused with `ScaffoldError` before any write.
 
-   It returns `{"path": ".gitignore", "action": "created" | "added" | "updated" | "unchanged"}`.
+   It returns `{"path": ".gitignore", "action": "created" | "added" | "updated" | "unchanged"}`. `tracked` is a
+   sequence of the §S3.1 names in their canonical form. The callers validate it: `init` validates its flag, and
+   `agents` validates the marker it read, refusing an unknown name with exit 2 before any write.
 4. **`init`.**
    - `_render_gitignore(tracked)` keeps its own lines (`.env.local`, `.worktrees/`, `__pycache__/`, `test-reports/`)
      and ends with the block.
