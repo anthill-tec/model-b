@@ -2,7 +2,8 @@
 
 **Status:** PENDING. This CR was filed as a seed on 2026-10-28, into release 1.0.0, wave 2, and widened on
 2026-12-06 by item 7. It was specified on 2026-12-09 from the gap analysis and the user's rulings R1–R3 below.
-Pre-review: due — the gap analysis needed rulings from the user.
+Pre-review: ran — the gap analysis needed rulings from the user. It ran 2026-12-09 at develop `9ad4d2c`, verdict
+FOLD-FIRST; its findings P1–P4 are folded into §S1–§S3 and AC3/AC5.
 **Type:** workflow (the sub-agent procedure, generated agent definitions, stack files, skills, orchestration rules)
 **Points:** 3 (re-scored from 5 at gap analysis, R2).
 **Depends on:** CR-MDB-108 (merged). The board is authoritative: read `queue`, not this line.
@@ -73,16 +74,21 @@ the rule; §S2–§S4 point to it rather than restate it. It says:
 1. **A phase agent's own tests are:**
    - the tests the cycle writes or changes;
    - the tests that exercise or read a file the agent changed, found by searching the test tree for that file's
-     path or module name.
+     path or module name. That includes the tests inside or beside the file: for example, a Rust
+     `#[cfg(test)]` module, selected with `--filter 'test(/<module>::/)'`, or a `*.test.ts` file next to its
+     source.
 2. **Each run selects them with the stack's narrowest selection:**
 
    | Client | Selection |
    |---|---|
    | python | `test --tests` |
-   | bun | `test --tests` or `--name` |
-   | rust | `test --crate` with `--test` or `--filter` |
-   | maven | `unit --test` |
-   | arduino | `unit --tests` or `--name` |
+   | bun | `test --tests` or `--name`; an integration-tier script narrows only through the `integration -- <args>` its script accepts |
+   | rust | `test --crate` with `--test` or `--filter`; `unit` and `integration` only with `--crate` (without it they run the whole workspace) |
+   | maven | `unit --test <Class>`; for an `*IT` class, `integration --system-prop it.test=<Class>IT` |
+   | arduino | `unit --tests` or `--name`; `integration` and `e2e` cannot narrow (a client gap) |
+
+   Where a client cannot narrow a run, the stack file names it as a client gap, and the agent runs the narrowest
+   selection there is. Crucible owns closing the gap (§D26).
 
 3. **Never wider:**
    - never a whole tier, suite, crate, module or package;
@@ -108,6 +114,7 @@ The TDD section's step 6 points to this section.
 - **FIX:** the "targeted regression" goes from FIX's steps and final checks.
 - **VERIFY:**
   - "Targeted Regression (NO full-suite, NO coverage)" and "the AFFECTED targets" become the feature's tests.
+  - First Actions step 4 finds the feature's tests from `git diff <base>..HEAD --stat`, not from the prompt.
   - The report's `### Regression:` line becomes `### Tests: PASS/FAIL (N/N green, the feature's tests)`.
   - Its Never list keeps the full-suite and coverage gate as the orchestrator's.
 - **RED:** the chore brief's "Run the affected tiers" becomes the chore's own tests.
@@ -120,13 +127,19 @@ In `generator/stacks/*.toml`, each stack's run commands follow § Test scope:
 
 | Stack | Change |
 |---|---|
-| arduino | `test_command` is `unit --tests <stem>`. GREEN's and FIX's final gate, and VERIFY's gate and description, run the feature's native tests with `unit --tests`, plus the target build. |
-| quarkus | GREEN's "module regression before finishing" and VERIFY's "Targeted regression = affected module(s)" and allowed list become `unit --test <Class>`. |
-| rust | The cycle scope, VERIFY's allowed `test` runs and FIX's "Targeted crates only" select within a crate (`--crate` with `--test`/`--filter`), never the whole crate. `smoke-test`, `workspace-regression` and `pre-merge-gate` stay the orchestrator's. |
+| arduino | `test_command` is `unit --tests <stem>`. GREEN's and FIX's final gate, and VERIFY's gate and description, run the feature's native tests with `unit --tests`, plus the target build. The file names `integration` and `e2e` as a client gap; FIX re-runs a sim or HIL tier only as that gap's narrowest selection. VERIFY's coverage step (`regression --coverage`, and "coverage" in its report line) goes, and "fully verifiable by the native suite" becomes the feature's native tests. |
+| quarkus | GREEN's "module regression before finishing" and VERIFY's "Targeted regression = affected module(s)" and allowed list become `unit --test <Class>`, or `integration --system-prop it.test=<Class>IT` for an `*IT` class. |
+| rust | The cycle scope, VERIFY's allowed `test` runs and FIX's "Targeted crates only" select within a crate (`--crate` with `--test`/`--filter`), never the whole crate. The tier guidance's "targeted `unit`/`integration` runs" always carry `--crate` and a narrowing. VERIFY takes its crates from the diff, not the dispatch prompt. `smoke-test`, `workspace-regression` and `pre-merge-gate` stay the orchestrator's. |
 | bun, python | Re-checked. No change unless a line contradicts § Test scope. |
 
-`generator/skills/rust-stack/references/orchestration.md` changes its "Per cycle = targeted (only the affected
-crates …)" line to match.
+The generated stack skills the agents load change to match:
+- `generator/skills/rust-stack/references/orchestration.md`: "Per cycle = targeted (only the affected crates …)".
+- `generator/skills/java-stack/references/testing-practices.md`:
+  - § Focused Testing First's "Run entire suite for regression checks", and the `module` and bare `integration`
+    runs under § Test Suite Commands;
+  - § Unit Tests' "`unit` or `module` verb".
+- `generator/skills/java-stack/references/maven.md` § Before Every Commit: "the client's `module` verb".
+- `generator/skills/java-stack/SKILL.md` § Removing a method: its integration tests are run narrowed, as in §S1.
 
 ### §S4 — The `crucible` skill and the brief rule
 
@@ -174,12 +187,15 @@ All are reviewed, not tested (PRD D6), except AC6.
   - **arduino:** no stack file's phase-agent text runs a whole native suite.
   - **quarkus:** no phase-agent text runs a whole Maven module.
   - **rust:** no phase-agent text runs a whole crate, and that includes the `rust-stack` orchestration reference.
-  - arduino's `test_command` selects with `--tests`.
+  - **java-stack:** no text in the skill the quarkus agents load runs a whole module or suite.
+  - arduino's `test_command` selects with `--tests`, and no arduino VERIFY step measures coverage.
+  - Each stack file names its client gaps.
 - **AC4:**
   - The `crucible` skill's Who-runs-what points to § Test scope.
   - `orchestration-common.md` has the brief rule.
   - Model B's `AGENTS.md` no longer says VERIFY runs the whole suite.
-- **AC5:** `generator/build.py --check` is clean, and the rendered definitions carry AC1–AC3's text.
+- **AC5:** `generator/build.py --check` is clean, and the rendered definitions carry AC2–AC3's text and point to
+  § Test scope.
 - **AC6:** The suite is green. Every removed pin carries its `# MIGRATED` note.
 
 ## Out of scope
