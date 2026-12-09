@@ -241,8 +241,7 @@ def write_crucible_toml(text: str, declaration: dict, schema: dict, *,
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
-        return {"text": None, "warnings": ["crucible.toml does not parse, so the test declaration "
-                                           "was not written to it"], "followups": []}
+        return {"text": None, "warnings": [_unparsed(_CRUCIBLE_TOML)], "followups": []}
     warnings: list[str] = []
     edits: list[tuple[list[str], dict | None]] = []
     for section, body in declaration.items():
@@ -489,6 +488,8 @@ def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
         return result
     if not toml_decl:
         if "rust" in stacks or arduino_here:
+            if not _parses(crucible_toml):
+                state["warnings"].append(_unparsed(_CRUCIBLE_TOML))
             state["unchanged"].append(_CRUCIBLE_TOML)
         return result
     written = write_crucible_toml(crucible_toml, toml_decl, schema, target_stacks=target_stacks)
@@ -548,6 +549,19 @@ def _read_text(path: Path, rel: str, state: dict) -> str | None:
     except (OSError, UnicodeDecodeError) as exc:
         state["warnings"].append(f"{rel} cannot be read ({exc}), so the step left it as it is")
         return None
+
+
+def _parses(text: str) -> bool:
+    try:
+        tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return False
+    return True
+
+
+def _unparsed(rel: str) -> str:
+    """The warning for the ``crucible.toml`` at ``rel`` that does not parse."""
+    return f"{rel} does not parse, so the test declaration was not written to it"
 
 
 def _parse_toml(text: str | None) -> dict:
@@ -976,6 +990,8 @@ def _plan_firmware_file(root: Path, directory: str, schema: dict, state: dict, *
     targets = _plan_arduino(root, directory, schema, state, verb=verb,
                             toml_data=_parse_toml(text))
     if not targets:
+        if not _parses(text):
+            state["warnings"].append(_unparsed(rel))
         state["unchanged"].append(rel)
         return
     written = write_crucible_toml(text, {"targets": targets}, schema,

@@ -1125,6 +1125,8 @@ FIRMWARE_TOML = "# the firmware's own client settings\n"
 FIRMWARE_FILE = "fw/crucible.toml"
 #: The root ``.env`` key naming the firmware directory (§S1.1).
 FIRMWARE_DIR_KEY = "ARDUINO_CRUCIBLE_PROJECT_DIR"
+#: §S3.4 / AC7: the one warning for a ``crucible.toml`` that does not parse, naming it.
+UNPARSED_WARNING = "{file} does not parse, so the test declaration was not written to it"
 #: §S5 (R2): the stream rule, as the rendered arduino stack text states it — from its subject on,
 #: so the render may open it with ``When`` or after a label. Compared with whitespace collapsed,
 #: so a wrapped line still reads as the one sentence.
@@ -1398,6 +1400,17 @@ class ArduinoAgentsUpgradeTest(_ArduinoCase):
         self.assertEqual(self.text("crucible.toml"), self.base)
         self.assert_declaration(axi, unchanged=["crucible.toml"])
 
+    def test_a_crucible_toml_that_does_not_parse_is_warned_once_and_left(self):
+        self.write("tests/native/Makefile", STREAM_MAKEFILE)
+        broken = "[targets\nframework = \n"
+        self.write("crucible.toml", broken)
+        self.with_schema()
+        axi = self.agents_ok()
+        self.assertEqual(self.text("crucible.toml"), broken)
+        self.assert_declaration(axi, unchanged=["crucible.toml"])
+        self.assertEqual([w for w in axi.get("warnings") or [] if "does not parse" in w],
+                         [UNPARSED_WARNING.format(file="crucible.toml")])
+
     def test_an_entry_with_a_stream_sub_table_leaves_the_file_unwritten(self):
         self.write("tests/native/Makefile", STREAM_MAKEFILE)
         self.write("tests/hil/Makefile", STREAM_MAKEFILE)
@@ -1512,10 +1525,17 @@ class ArduinoSubProjectFileTest(_ArduinoCase):
         self.sub_project_firmware()
         broken = "[targets\nframework = \n"
         self.write(FIRMWARE_FILE, broken)
-        axi = self.migrate_ok("--yes")
-        self.assertEqual(self.text(FIRMWARE_FILE), broken, "§S3.4: a refusal writes nothing")
-        found = self.declaration(axi)
-        self.assertEqual((found["written"], found["unchanged"]), ([], [FIRMWARE_FILE]), found)
+        for verb, run in (("agents", self.agents_ok), ("migrate", lambda: self.migrate_ok("--yes"))):
+            with self.subTest(verb=verb):
+                axi = run()
+                self.assertEqual(self.text(FIRMWARE_FILE), broken,
+                                 "§S3.4: a refusal writes nothing")
+                found = self.declaration(axi)
+                self.assertEqual((found["written"], found["unchanged"]), ([], [FIRMWARE_FILE]),
+                                 found)
+                self.assertEqual(
+                    [w for w in axi.get("warnings") or [] if "does not parse" in w],
+                    [UNPARSED_WARNING.format(file=FIRMWARE_FILE)])
 
     def test_the_writers_followup_names_the_firmware_file_by_its_path(self):
         self.sub_project_firmware()
