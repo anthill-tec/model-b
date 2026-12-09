@@ -21,6 +21,7 @@ Nothing here writes a file, runs a process or opens a connection. Stdlib only (P
 import copy
 import json
 import re
+import shlex
 import tomllib
 from pathlib import Path
 
@@ -250,6 +251,562 @@ def write_crucible_toml(text: str, declaration: dict, schema: dict) -> dict:
                                   f"hand: {wanted}"]}
         text, data = new_text, reread
     return {"text": text, "warnings": warnings, "followups": []}
+
+
+# -------------------------------------------------------------------------- detection ----
+
+#: The runner prefixes a command loses before it is matched, one at most (§S3.1 "Parsing").
+_RUNNER_PREFIXES = (("bun", "x"), ("bun", "run"), ("pnpm", "exec"), ("bunx",), ("npx",),
+                    ("yarn",))
+_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+_SEPARATORS = frozenset({"&&", "||", ";", "|", "&"})
+
+#: The line the step adds to a recognised ``vitest.config.*`` (§S5.4).
+VITEST_LINE = ('reporters: process.env.CRUCIBLE_REPORTERS ? ["default", '
+               '`${process.env.CRUCIBLE_REPORTERS}/vitest-crucible.ts`] : ["default"],')
+_VITEST_WIRED = "vitest-crucible.ts"
+_VITEST_CONFIGS = ("vitest.config.ts", "vitest.config.mts", "vitest.config.js",
+                   "vitest.config.mjs")
+_PLAYWRIGHT_CONFIGS = ("playwright.config.ts", "playwright.config.mts", "playwright.config.js",
+                       "playwright.config.mjs")
+
+#: Playwright's reporter, which the step names and never adds itself (§S3.6).
+PLAYWRIGHT_REPORTER = "$CRUCIBLE_REPORTERS/playwright-crucible.ts"
+_PLAYWRIGHT_FRAMEWORKS = ("playwright", "playwright-bdd")
+
+
+def parse_script(body: str) -> list[list[str]] | None:
+    """``body`` split into commands on ``&&``, ``||``, ``;`` and ``|``, each split with
+    ``shlex``, its leading environment assignments dropped and then one runner prefix
+    (§S3.1 "Parsing"); ``None`` when the body does not split."""
+    lexer = shlex.shlex(body, posix=True, punctuation_chars=";&|")
+    lexer.whitespace_split = True
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        return None
+    commands: list[list[str]] = [[]]
+    for token in tokens:
+        if token in _SEPARATORS:
+            commands.append([])
+        else:
+            commands[-1].append(token)
+    parsed = []
+    for command in commands:
+        while command and _ASSIGNMENT.match(command[0]):
+            command = command[1:]
+        for prefix in _RUNNER_PREFIXES:
+            if tuple(command[:len(prefix)]) == prefix:
+                command = command[len(prefix):]
+                break
+        if command:
+            parsed.append(command)
+    return parsed
+
+
+def detect_script(name: str, body: str, *, rel: str = "package.json") -> dict:
+    """``{"entry", "followups"}``: the bun entry §S3.1's table yields for the script ``name``
+    of ``rel``, or ``entry`` ``None`` with a follow-up naming the script and the file (the
+    precedence, bun-test-last, watch and not-recognised rules)."""
+    label = f"{rel}: script {_show(name)}"
+
+    def undeclared(why: str) -> dict:
+        return {"entry": None, "followups": [f"{label} {why}, so it was not declared"]}
+
+    commands = (parse_script(body) if isinstance(body, str) else None) or []
+    found = [(index, _recognise(command)) for index, command in enumerate(commands)]
+    found = [(index, match) for index, match in found if match is not None]
+    if not found:
+        return undeclared("runs no test command the declaration recognises; declare it by "
+                          "hand under crucible.targets")
+    if any(watch for _index, (_framework, watch) in found):
+        return undeclared("runs in watch or UI mode")
+    frameworks = {framework for _index, (framework, _watch) in found}
+    if "playwright-bdd" in frameworks and frameworks <= {"playwright-bdd", "playwright"}:
+        frameworks = {"playwright-bdd"}
+    if len(frameworks) > 1:
+        return undeclared(f"runs more than one test framework ({', '.join(sorted(frameworks))}); "
+                          f"give each its own script")
+    framework = frameworks.pop()
+    if framework == "bun-test":
+        if found[-1][0] != len(commands) - 1:
+            return undeclared("runs bun test before another command, and the client appends "
+                              "its report flags to the end of the script; make bun test its "
+                              "last command")
+        return {"entry": {"framework": "bun-test", "junit": "flag"}, "followups": []}
+    return {"entry": {"framework": framework, "stream": dict(BUN_STREAM)}, "followups": []}
+
+
+def wire_vitest(text: str) -> str | None:
+    """``text`` with :data:`VITEST_LINE` as the first line inside ``test: {`` when it has §S5.4's
+    one recognised shape; ``text`` itself when it already names ``vitest-crucible.ts`` (§S5.3);
+    ``None`` for any other shape (§S5.5)."""
+    if _VITEST_WIRED in text:
+        return text
+    lines = text.splitlines(keepends=True)
+    defines = [index for index, line in enumerate(lines) if "defineConfig({" in line]
+    if len(defines) != 1:
+        return None
+    blocks = [index for index in range(defines[0] + 1, len(lines))
+              if lines[index].rstrip().endswith("test: {")]
+    if len(blocks) != 1:
+        return None
+    start = blocks[0]
+    first = next((index for index in range(start + 1, len(lines)) if lines[index].strip()), None)
+    if first is None or lines[first].lstrip().startswith("}"):
+        return None
+    depth = 1
+    for index in range(start + 1, len(lines)):
+        line = lines[index]
+        depth += line.count("{") - line.count("}")
+        if depth <= 0:
+            break
+        if line.lstrip().startswith("reporters:"):
+            return None
+    else:
+        return None
+    first_line = lines[first]
+    indent = first_line[:len(first_line) - len(first_line.lstrip(" \t"))]
+    ending = lines[start][len(lines[start].rstrip("\r\n")):] or "\n"
+    lines.insert(start + 1, indent + VITEST_LINE + ending)
+    return "".join(lines)
+
+
+# ---------------------------------------------------------------------------- the step ----
+
+def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
+         sub_projects: list[str] | tuple = (), token: str | None = None,
+         home: Path | None = None) -> dict:
+    """The declaration step for ``verb`` (``init`` or ``agents``) over the project at ``root``
+    (§S3/§S4/§S5/§S7). It reads the schema, detects, validates and renders; it writes nothing.
+
+    ``crucible_toml`` is the text of the project's ``crucible.toml`` the step starts from (for
+    ``init``, the one it is about to write), or ``None`` when there is none. Returns
+    ``{"declaration", "warnings", "texts", "crucible_toml"}``: the envelope's ``declaration``
+    key, the verb's warnings, ``{relative path: new text}`` for every other file to write, and
+    ``crucible.toml``'s new text (``None`` when the step leaves it as it is).
+
+    ``init`` declares every recognised script and profile, and creates a standalone bun
+    project's minimal ``package.json``; ``agents`` brings existing entries to the current shape
+    and adds none but the one an older ``crucible.testScript`` names (§S4.2)."""
+    read = read_schema(home)
+    state = {"written": [], "unchanged": [], "followups": [], "warnings": list(read["warnings"]),
+             "texts": {}}
+    result = {"declaration": {"schema_version": read["version"], "written": state["written"],
+                              "unchanged": state["unchanged"],
+                              "followups": state["followups"]},
+              "warnings": state["warnings"], "texts": state["texts"], "crucible_toml": None}
+    schema = read["schema"]
+    if schema is None:
+        return result
+    toml_data = _parse_toml(crucible_toml)
+    toml_decl: dict = {}
+    if "bun" in stacks:
+        bun_table = _plan_bun(root, schema, state, verb=verb, toml_data=toml_data,
+                              sub_projects=list(sub_projects), token=token)
+        if bun_table:
+            toml_decl["bun"] = bun_table
+    if "rust" in stacks:
+        dirs = [""] + list(sub_projects) if verb == "init" else [""]
+        targets = _plan_rust(root, schema, state, verb=verb, toml_data=toml_data, dirs=dirs)
+        if targets:
+            toml_decl["targets"] = targets
+    if crucible_toml is None:
+        if toml_decl:
+            state["followups"].append(
+                f"{_CRUCIBLE_TOML} cannot be edited, so this declaration was not written to it; "
+                f"add it by hand: {_show(toml_decl)}")
+        return result
+    if not toml_decl:
+        if "rust" in stacks:
+            state["unchanged"].append(_CRUCIBLE_TOML)
+        return result
+    written = write_crucible_toml(crucible_toml, toml_decl, schema)
+    state["warnings"].extend(written["warnings"])
+    state["followups"].extend(written["followups"])
+    if written["text"] is not None and written["text"] != crucible_toml:
+        state["written"].append(_CRUCIBLE_TOML)
+        result["crucible_toml"] = written["text"]
+    else:
+        state["unchanged"].append(_CRUCIBLE_TOML)
+    return result
+
+
+def minimal_package_json(token: str) -> str:
+    """A fresh standalone bun project's ``package.json`` before its declaration (§S4.1, R2/R5)."""
+    return _dump_json({"name": token, "version": "0.1.0", "scripts": {"test": "bun test"}},
+                      "  ", "\n", True)
+
+
+# ------------------------------------------------------------------------ the step's helpers ----
+
+_CRUCIBLE_TOML = "crucible.toml"
+_PACKAGE_JSON = "package.json"
+_OLD_TEST_SCRIPT = "testScript"
+
+
+def _recognise(command: list[str]) -> tuple[str, bool] | None:
+    """``(framework, watch)`` for a recognised command (§S3.1's table), else ``None``."""
+    head, rest = command[0], command[1:]
+    flags = {arg.split("=", 1)[0] for arg in rest if arg.startswith("-")}
+    watch = bool(flags & {"--watch", "--ui"})
+    if head == "bun" and rest[:1] == ["test"]:
+        return "bun-test", watch
+    if head == "vitest":
+        if not rest or rest[0] == "run" or rest[0].startswith("-"):
+            return "vitest", watch
+        if rest[0] in ("watch", "dev"):
+            return "vitest", True
+        return None
+    if head == "playwright" and rest[:1] == ["test"]:
+        return "playwright", watch
+    if head in ("bddgen", "playwright-bdd"):
+        return "playwright-bdd", watch
+    return None
+
+
+def _rel(directory: str, name: str) -> str:
+    return f"{directory}/{name}" if directory else name
+
+
+def _read_text(path: Path, rel: str, state: dict) -> str | None:
+    """The file's text with its line endings kept, or ``None`` with a warning."""
+    try:
+        return path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        state["warnings"].append(f"{rel} cannot be read ({exc}), so the step left it as it is")
+        return None
+
+
+def _parse_toml(text: str | None) -> dict:
+    if text is None:
+        return {}
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return {}
+
+
+def _package_data(text: str) -> dict | None:
+    """``package.json``'s data when the writer could rewrite it, else ``None`` (§S2.2)."""
+    if text.startswith("\ufeff"):
+        return None
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    crucible = data.get("crucible", {})
+    if not isinstance(crucible, dict) or not isinstance(crucible.get("targets", {}), dict):
+        return None
+    return data
+
+
+def _plan_bun(root: Path, schema: dict, state: dict, *, verb: str, toml_data: dict,
+              sub_projects: list[str], token: str | None) -> dict:
+    """Plan every ``package.json`` the step acts on (§S3.1–§S3.5); returns the ``[bun]`` table
+    to declare, or ``{}``."""
+    if verb == "init":
+        dirs = [d for d in [""] + sub_projects if (root / d / _PACKAGE_JSON).is_file()]
+        if not dirs and not sub_projects:
+            _plan_package(root, "", schema, state, verb=verb,
+                          created=minimal_package_json(token or root.name))
+            return {}
+        if not dirs:
+            state["followups"].append(
+                f"no {_PACKAGE_JSON} at the root or in a sub-project, and init cannot tell which "
+                f"sub-project is bun's; add one there, then run `modelb-axi agents`")
+            return {}
+    else:
+        dirs = [""] if (root / _PACKAGE_JSON).is_file() else []
+        table = toml_data.get("bun")
+        package_dir = table.get("package_dir") if isinstance(table, dict) else None
+        if (isinstance(package_dir, str) and package_dir and package_dir not in dirs
+                and (root / package_dir / _PACKAGE_JSON).is_file()):
+            dirs.append(package_dir)
+    for directory in dirs:
+        _plan_package(root, directory, schema, state, verb=verb)
+    if len(dirs) > 1:
+        names = ", ".join(_rel(d, _PACKAGE_JSON) for d in dirs)
+        state["warnings"].append(f"several package.json files were declared ({names}); "
+                                 f"Crucible's bun client reads one")
+        return {}
+    if verb == "init" and dirs and dirs[0]:
+        checked = check_stack_table(schema, _PACKAGE_STACK, {"package_dir": dirs[0]}, root)
+        state["warnings"].extend(checked["warnings"])
+        return checked["table"] or {}
+    return {}
+
+
+def _plan_package(root: Path, directory: str, schema: dict, state: dict, *, verb: str,
+                  created: str | None = None) -> None:
+    """Plan one ``package.json``: detect, mark, upgrade, then Playwright's follow-ups and
+    Vitest's wiring (§S3.1–§S3.4, §S3.6, §S5)."""
+    rel = _rel(directory, _PACKAGE_JSON)
+    if created is None:
+        text = _read_text(root / rel, rel, state)
+        if text is None:
+            return
+    else:
+        text = created
+    data = _package_data(text)
+    if data is None:
+        refused = write_package_json(text, {}, schema, rel=rel)
+        state["warnings"].extend(refused["warnings"])
+        state["followups"].extend(refused["followups"])
+        state["unchanged"].append(rel)
+        return
+    raw_scripts = data.get("scripts")
+    scripts: dict = raw_scripts if isinstance(raw_scripts, dict) else {}
+    crucible = data.get("crucible", {})
+    existing = crucible.get("targets", {})
+    desired: dict = {}
+    entries: dict = {}
+
+    def body(name: object) -> str | None:
+        value = scripts.get(name) if isinstance(name, str) else None
+        return value if isinstance(value, str) and value.strip() else None
+
+    for key, entry in existing.items():
+        if not isinstance(entry, dict) or _other_framework(schema, _PACKAGE_STACK, entry):
+            continue
+        upgraded = _upgrade_bun_entry(entry, key, body(key), rel, state)
+        entries[key] = upgraded
+        if upgraded != entry:
+            desired[key] = upgraded
+    if verb == "init":
+        for name in scripts:
+            if (name == "test" or name.startswith("test:")) and name not in existing \
+                    and isinstance(scripts[name], str):
+                detected = detect_script(name, scripts[name], rel=rel)
+                state["followups"].extend(detected["followups"])
+                if detected["entry"] is not None:
+                    desired[name] = entries[name] = detected["entry"]
+    old = crucible.get(_OLD_TEST_SCRIPT)
+    if isinstance(old, str) and old not in entries:
+        old_body = body(old)
+        detected = (detect_script(old, old_body, rel=rel) if old_body is not None
+                    else {"entry": None})
+        if detected["entry"] is not None:
+            desired[old] = entries[old] = detected["entry"]
+        else:
+            state["followups"].append(
+                f"{rel}: the older crucible.{_OLD_TEST_SCRIPT} named {_show(old)}, a script the "
+                f"step could not declare; declare the project's test script by hand")
+    _mark(entries, desired, old, body)
+
+    refused_present = any(_has_path(data, key.split(".")) for key in _refused_package_keys(schema))
+    final_targets = existing
+    if desired or refused_present:
+        written = write_package_json(text, desired, schema, rel=rel)
+        state["warnings"].extend(written["warnings"])
+        state["followups"].extend(written["followups"])
+        if written["text"] is not None and (created is not None or written["text"] != text):
+            state["written"].append(rel)
+            state["texts"][rel] = written["text"]
+            final_targets = {**existing, **{key: entries[key] for key in desired
+                                            if key in entries}}
+        else:
+            state["unchanged"].append(rel)
+    elif created is None:
+        state["unchanged"].append(rel)
+    else:
+        return
+    package_dir = root / directory
+    for key, entry in final_targets.items():
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("framework") in _PLAYWRIGHT_FRAMEWORKS:
+            config = next((name for name in _PLAYWRIGHT_CONFIGS
+                           if (package_dir / name).is_file()), _PLAYWRIGHT_CONFIGS[0])
+            state["followups"].append(
+                f"{rel}: entry {_show(key)} is a {entry['framework']} entry; add Crucible's "
+                f"reporter {PLAYWRIGHT_REPORTER} to the reporters of "
+                f"{_rel(directory, config)} (the step never edits a Playwright config)")
+    vitest_scripts = [body(key) for key, entry in final_targets.items()
+                      if isinstance(entry, dict) and entry.get("framework") == "vitest"]
+    seen: set = set()
+    for script in vitest_scripts:
+        _plan_vitest(root, directory, script, state, seen)
+
+
+def _has_path(data: dict, parts: list[str]) -> bool:
+    table: object = data
+    for part in parts:
+        if not isinstance(table, dict) or part not in table:
+            return False
+        table = table[part]
+    return True
+
+
+def _upgrade_bun_entry(entry: dict, key: str, script: str | None, rel: str,
+                       state: dict) -> dict:
+    """An existing bun entry with only a missing ``framework`` and a missing record added, as
+    its script would declare them (§S3.3)."""
+    has_record = "junit" in entry or "stream" in entry
+    if "framework" in entry and has_record:
+        return entry
+    detected = (detect_script(key, script, rel=rel) if script is not None
+                else {"entry": None, "followups": []})
+    found = detected["entry"]
+    upgraded = dict(entry)
+    if "framework" not in upgraded:
+        if found is None:
+            state["followups"].append(
+                f"{rel}: entry {_show(key)} has no framework, and the step could not tell its "
+                f"script's; add its framework by hand")
+            return entry
+        upgraded["framework"] = found["framework"]
+    if not has_record:
+        if found is not None and found["framework"] == upgraded["framework"]:
+            record = {name: value for name, value in found.items() if name != "framework"}
+        elif upgraded["framework"] == "bun-test":
+            record = {"junit": "flag"}
+        else:
+            record = {"stream": dict(BUN_STREAM)}
+        upgraded.update(record)
+    return upgraded
+
+
+def _mark(entries: dict, desired: dict, old: object, body) -> None:
+    """At most one entry marked: an existing mark, else the older ``testScript``'s script, else
+    ``test``; a bun-test entry the step marks also gets ``coverage`` (§S3.2)."""
+    if any(entry.get("test") is True for entry in entries.values()):
+        return
+    candidates = [old, "test"] if isinstance(old, str) else ["test"]
+    chosen = next((name for name in candidates if name in entries and body(name) is not None),
+                  None)
+    if chosen is None:
+        return
+    entry = dict(entries[chosen])
+    if (entry.get("framework") == "bun-test" and entry.get("junit") == "flag"
+            and "coverage" not in entry):
+        entry["coverage"] = "lcov"
+    entry["test"] = True
+    desired[chosen] = entries[chosen] = entry
+
+
+def _vitest_flags(script: str | None) -> tuple[str | None, bool]:
+    """The config file a vitest command names with ``--config`` or ``-c``, and whether it
+    passes ``--root`` (§S5.1/§S5.2)."""
+    config, root = None, False
+    for command in parse_script(script or "") or []:
+        if command[0] != "vitest":
+            continue
+        for index, arg in enumerate(command):
+            name, _sep, value = arg.partition("=")
+            if name in ("--root", "-r", "--dir"):
+                root = True
+            elif name in ("--config", "-c"):
+                if value:
+                    config = value
+                elif index + 1 < len(command):
+                    config = command[index + 1]
+    return config, root
+
+
+def _plan_vitest(root: Path, directory: str, script: str | None, state: dict,
+                 seen: set) -> None:
+    """Wire one vitest entry's config, or give the line to add (§S5)."""
+    named, passes_root = _vitest_flags(script)
+    package_dir = root / directory
+    if named is not None:
+        config = named
+    else:
+        config = next((name for name in _VITEST_CONFIGS if (package_dir / name).is_file()), None)
+    rel = _rel(directory, config or _VITEST_CONFIGS[0])
+    if rel in seen:
+        return
+    seen.add(rel)
+    line = f"add this line as the first line inside its test block: {VITEST_LINE}"
+    if passes_root:
+        state["followups"].append(f"{rel}: the script passes --root, so the step edited no "
+                                  f"Vitest config; {line}")
+        return
+    if config is None or not (package_dir / config).is_file():
+        state["followups"].append(f"{rel}: no such Vitest config, so the step edited none; "
+                                  f"create it and {line}")
+        return
+    text = _read_text(package_dir / config, rel, state)
+    if text is None:
+        return
+    wired = wire_vitest(text)
+    if wired is None:
+        state["followups"].append(f"{rel}: not a shape the step edits, so it was left as it "
+                                  f"is; {line}")
+        state["unchanged"].append(rel)
+    elif wired == text:
+        state["unchanged"].append(rel)
+    else:
+        state["written"].append(rel)
+        state["texts"][rel] = wired
+
+
+def _plan_rust(root: Path, schema: dict, state: dict, *, verb: str, toml_data: dict,
+               dirs: list[str]) -> dict:
+    """The ``[targets.*]`` declaration for rust (§S3.7): every existing rust entry upgraded and,
+    for ``init``, one entry per nextest profile."""
+    part = _stack_part(schema, _TOML_TARGETS_STACK)
+    if part is None:
+        state["warnings"].append("the declaration schema has no rust stack, so no rust entry "
+                                 "was written")
+        return {}
+    spec = _table(part, "entry")
+    fields = _table(spec, "fields")
+    refused = [name for name in _list(spec, "refused") if isinstance(name, str)]
+    framework_spec = _table(fields, "framework")
+    framework = framework_spec.get("default")
+    if not isinstance(framework, str):
+        values = framework_spec.get("values")
+        framework = values[0] if isinstance(values, list) and values else None
+    if framework is None:
+        state["warnings"].append("the declaration schema names no rust framework, so no rust "
+                                 "entry was written")
+        return {}
+    sources: dict[str, list[str]] = {"default": []}
+    for directory in dirs:
+        rel = _rel(directory, ".config/nextest.toml")
+        if not (root / rel).is_file():
+            continue
+        text = _read_text(root / rel, rel, state)
+        if text is None:
+            continue
+        try:
+            profiles = tomllib.loads(text).get("profile", {})
+        except tomllib.TOMLDecodeError:
+            state["warnings"].append(f"{rel} does not parse, so its profiles were not declared")
+            continue
+        for name in profiles if isinstance(profiles, dict) else {}:
+            sources.setdefault(name, []).append(directory or ".")
+    existing = toml_data.get("targets", {})
+    existing = existing if isinstance(existing, dict) else {}
+    plain = {"framework": framework}
+    targets: dict = {}
+    for key, entry in existing.items():
+        if not isinstance(entry, dict) or _other_framework(schema, _TOML_TARGETS_STACK, entry):
+            continue
+        header = _toml_header(["targets", key])
+        shared = sorted(set(sources.get(key, [])))
+        if len(shared) > 1 and entry != plain:
+            state["warnings"].append(f"{_CRUCIBLE_TOML}: {header} differs from the entry the "
+                                     f"sub-projects {', '.join(shared)} share; it was kept")
+            continue
+        changes: dict[str, object] = {name: None for name in refused if name in entry}
+        if "framework" not in entry:
+            changes["framework"] = framework
+        after = dict(entry)
+        _merge(after, changes)
+        fault = _fields_fault(fields, after, "", None)
+        if fault is not None:
+            state["warnings"].append(f"{_CRUCIBLE_TOML}: {header} {fault}; it was kept")
+        if changes:
+            targets[key] = changes
+    if verb == "init":
+        for key in sources:
+            if key not in existing:
+                targets[key] = dict(plain)
+    return targets
 
 
 # --------------------------------------------------------------------- the checks' helpers ----
