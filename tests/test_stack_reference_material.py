@@ -193,7 +193,8 @@ GENERATOR_DIR = REPO_ROOT / "generator"
 STACKS_DIR = GENERATOR_DIR / "stacks"
 TEMPLATES_DIR = GENERATOR_DIR / "templates"
 AGENTS_DIR = GENERATOR_DIR / "agents"
-PI_AGENTS_DIR = REPO_ROOT / ".pi" / "agents"
+# MIGRATED at CR-MDB-094 (§S6): PI_AGENTS_DIR dropped — Model B's own .pi/agents is a render of
+# generator/agents/ (AGENTS_DIR), which these tests read.
 SKILLS_DIR = GENERATOR_DIR / "skills"
 
 RUST_TOML = STACKS_DIR / "rust.toml"
@@ -895,7 +896,6 @@ class DefinitionsLoadTheirStackSkillTest(unittest.TestCase):
             {
                 (p.relative_to(REPO_ROOT).as_posix(), p.name.split("-", 1)[0]): read_text(p)
                 for p in sorted(AGENTS_DIR.glob("*-agent.md"))
-                + sorted(PI_AGENTS_DIR.glob("*.md"))
             }
         )
         found = sorted(

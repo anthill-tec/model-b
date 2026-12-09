@@ -15,6 +15,7 @@ Stdlib only.
 """
 
 import ast
+import contextlib
 import hashlib
 import importlib.machinery
 import importlib.util
@@ -25,6 +26,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import textwrap
 from pathlib import Path
 
@@ -60,6 +62,24 @@ def rendered_definition(stack: str, role: str) -> str:
     return agents.render(
         stack, role, agents.load_stack_params(GENERATOR_STACKS_DIR, stack), GENERATOR_TEMPLATES_DIR
     )
+
+
+@contextlib.contextmanager
+def rendered_project_agents(stacks):
+    """Yield the Pi agent directory ``modelb-axi agents`` renders for ``stacks`` (CR-MDB-094 §S6).
+
+    The render is the verb's own call, ``agents.render_project``, on the ``pi`` harness with
+    lean-ctx recorded present and no capability recorded absent (the form ``generator/build.py``
+    writes), from today's ``generator/`` templates and stack files, into a fresh ``tempfile``
+    project. Nothing is written outside that directory, no operator state is read, and the
+    directory is removed on exit."""
+    from modelb_axi import agents
+
+    with tempfile.TemporaryDirectory(prefix="mdb-agents-render-") as tmp:
+        project = Path(tmp)
+        agents.render_project(project, list(stacks), ["pi"], GENERATOR_TEMPLATES_DIR,
+                              GENERATOR_STACKS_DIR, report={}, lean_ctx=True)
+        yield project / agents.PROJECT_AGENT_DIRS["pi"]
 
 
 def installed_crucible_file(stack: str, sibling: str | None = None) -> tuple:

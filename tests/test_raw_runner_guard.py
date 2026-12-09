@@ -50,10 +50,11 @@ A client invocation (``<stack>-crucible.py …``) and a non-runner mention (``[t
 invocations.
 
 **Guarded** (``GUARDED_ROOTS``): ``skills-src/``, ``contracts/``, ``AGENTS.md``, ``generator/templates/``, ``generator/stacks/``,
-``generator/agents/``, ``.pi/agents/`` and — CR-MDB-085 §S6.1 — ``generator/skills/``, the stack
+``generator/agents/`` and — CR-MDB-085 §S6.1 — ``generator/skills/``, the stack
 skills' sources — the stacks' orchestration notes among them since CR-MDB-060 §S1.1 moved them
 there from ``skills-src/memory-templates/``, the one carve-out, which went with the directory
-(CR-MDB-060 §S3.1, §S5.1).
+(CR-MDB-060 §S3.1, §S5.1). MIGRATED at CR-MDB-094 (§S6): ``.pi/agents/`` is no longer guarded
+— its text is a render of ``generator/agents/``, which is.
 
 How a text is read (``runner_findings``): a fence is a line opening with three or more backticks
 or tildes; each line inside it is one command line, judged alone. Outside fences, a block is a
@@ -89,7 +90,7 @@ GUARDED_ROOTS = (
     "generator/templates",
     "generator/stacks",
     "generator/agents",
-    ".pi/agents",
+    # MIGRATED at CR-MDB-094 (§S6): ".pi/agents" dropped — a render of generator/agents, guarded.
     # MIGRATED (CR-MDB-085 §S6.1): the stack skills' sources are guarded too.
     "generator/skills",
 )
@@ -1342,8 +1343,9 @@ class GuardedSetTest(unittest.TestCase):
 
     def test_the_guarded_set_names_each_root_of_section_s3(self):
         self.assertIn("AGENTS.md", self.relative)
+        # MIGRATED at CR-MDB-094 (§S6): ".pi/agents/" dropped — a render of generator/agents/.
         for prefix in ("skills-src/", "contracts/", "generator/templates/", "generator/stacks/",
-                       "generator/agents/", ".pi/agents/", "generator/skills/"):
+                       "generator/agents/", "generator/skills/"):
             with self.subTest(root=prefix):
                 self.assertTrue(any(r.startswith(prefix) for r in self.relative))
 
@@ -1357,8 +1359,9 @@ class GuardedSetTest(unittest.TestCase):
         )
 
     def test_nothing_outside_the_guarded_set_is_guarded(self):
+        # MIGRATED at CR-MDB-094 (§S6): ".pi/agents/" dropped — a render of generator/agents/.
         roots = ("skills-src/", "contracts/", "generator/templates/", "generator/stacks/",
-                 "generator/agents/", ".pi/agents/", "generator/skills/")
+                 "generator/agents/", "generator/skills/")
         stray = [r for r in self.relative if r != "AGENTS.md" and not r.startswith(roots)]
         self.assertEqual(stray, [])
         for outside in ("docs/", "tests/", "hooks-src/", "archive/", "audits/", "scripts/",

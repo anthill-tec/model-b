@@ -22,8 +22,9 @@ Class map (one per C2 acceptance criterion):
   "wrapper" instructions in the ``~/.claude`` gate's surfaces.
 - ``SkillsReadmeD18Test`` / ``SkillsReadmeNotDeployedTest`` — ``skills-src/README.md`` states the
   §D18 rule once, names the ratchet test, and is never deployed.
-- ``RegenerationCleanTest`` — ``generator/build.py --check`` is clean and ``.pi/agents/`` equals a
-  fresh sandboxed ``modelb-axi agents`` render.
+- ``RegenerationCleanTest`` — ``generator/build.py --check`` is clean. (MIGRATED at CR-MDB-094
+  (§S6): its ``.pi/agents/`` render test is replaced by
+  ``tests.test_client_run_rule.RenderedDefinitionsCarryTheRunRuleTest``'s render test.)
 - ``TargetedTextFixesTest`` — the named one-line fixes: ``arduino.toml``'s ``crucible_reference``,
   Panache's ``find()``, the ontology line of the ``model-b`` skill, no NAI project-memory example.
 
@@ -55,18 +56,14 @@ from tests.test_client_path_anchoring import (
     _ratchet_violations,
     _tool_occurrences,
 )
-from tests.test_model_b_release_files import MODEL_B_STACKS
-from tests.test_pi_agent_definitions import (
-    _copy_c3_asset_root,
-    _run_module_c3,
-    _write_install_toml_c3,
-)
 
+# MIGRATED at CR-MDB-094 (§S6): the MODEL_B_STACKS and C3 sandbox-render imports dropped with
+# RegenerationCleanTest's .pi/agents test (tests.test_client_run_rule renders instead).
 SKILLS_SRC = REPO_ROOT / "skills-src"
 SKILLS_README = SKILLS_SRC / "README.md"
 STACKS_DIR = REPO_ROOT / "generator" / "stacks"
 TEMPLATES_DIR = REPO_ROOT / "generator" / "templates"
-PI_AGENTS_DIR = REPO_ROOT / ".pi" / "agents"
+# MIGRATED at CR-MDB-094 (§S6): PI_AGENTS_DIR dropped — no test reads Model B's own .pi/agents.
 BUILD_PY = REPO_ROOT / "generator" / "build.py"
 
 # ------------------------------------------------------------------ surfaces ----
@@ -75,8 +72,10 @@ BUILD_PY = REPO_ROOT / "generator" / "build.py"
 #: import this tuple and extend it themselves).
 #: MIGRATED at CR-MDB-068 C3 RED (§S8): ``workflows-src/`` ships (the rendered release
 #: workflow's parts and scripts), so every surface tuple below gains it (was without it).
+#: MIGRATED at CR-MDB-094 (§S6): ``.pi/agents`` dropped from this tuple and ``CLAUDE_MD_SURFACES``
+#: — its text is a render of ``generator/agents/``, which ``generator`` already scans.
 CLAUDE_HOME_SURFACES = (
-    "skills-src", "generator", "hooks-src", "scripts", "modelb_axi", ".pi/agents",
+    "skills-src", "generator", "hooks-src", "scripts", "modelb_axi",
     "AGENTS.md", "docs/install-guide.md", "workflows-src",
 )
 #: What the ``~/.claude`` and wrapper gates scan: AC 9's surfaces plus ``contracts/`` (C3's rewrite).
@@ -84,7 +83,7 @@ HOME_GATE_SURFACES = CLAUDE_HOME_SURFACES + ("contracts",)
 #: The tool-name gate's surfaces (AC 10), exactly as the spec lists them.
 TOOL_SURFACES = ("skills-src", "generator", "hooks-src", "scripts", "workflows-src")
 #: The ``CLAUDE.md`` gate's surfaces (AC 11), exactly as the spec lists them.
-CLAUDE_MD_SURFACES = ("skills-src", "generator", "hooks-src", "scripts", "modelb_axi", ".pi/agents",
+CLAUDE_MD_SURFACES = ("skills-src", "generator", "hooks-src", "scripts", "modelb_axi",
                       "workflows-src")
 
 #: AC 9's exemptions, as MEASURED at C2 RED (develop-line ``82305e2``): prose that names
@@ -141,7 +140,7 @@ REQUIRED_SANDESH_VERBS = ("send", "fetch", "reply")
 
 def _surface_texts(root: Path, surfaces, excluded=()):
     """Yield ``(rel, text)`` for every UTF-8 file under ``root/<surface>`` (a directory, walked
-    recursively, or a single file). Dot-directories are scanned (``.pi/agents``); ``__pycache__``
+    recursively, or a single file). Dot-directories are scanned; ``__pycache__``
     and any ``rel`` starting with one of ``excluded`` are skipped."""
     for surface in surfaces:
         target = root / surface
@@ -202,8 +201,9 @@ class _SurfacesExist(unittest.TestCase):
 
 class ClaudeHomePathGateTest(_SurfacesExist):
     """AC 9 — zero live ``~/.claude`` paths in ``skills-src/``, ``generator/`` (templates, stacks,
-    agents), ``hooks-src/``, ``scripts/``, ``modelb_axi/``, ``.pi/agents/``, ``AGENTS.md`` and
-    ``docs/install-guide.md``; exempt only ``CLAUDE_HOME_EXEMPT_LINES``."""
+    agents), ``hooks-src/``, ``scripts/``, ``modelb_axi/``, ``AGENTS.md`` and
+    ``docs/install-guide.md``; exempt only ``CLAUDE_HOME_EXEMPT_LINES``. (MIGRATED at CR-MDB-094
+    (§S6): ``.pi/agents/`` dropped — a render of ``generator/agents/``, which is scanned.)"""
 
     def test_zero_live_claude_home_paths_in_the_shipped_surfaces(self):
         self.assert_surfaces_exist(HOME_GATE_SURFACES)
@@ -231,7 +231,9 @@ class ClaudeHomePathGateTest(_SurfacesExist):
                 "Read `~/.agents/skills/model-b/SKILL.md`.\n"                 # spared
                 "Also $HOME/.claude/settings.json and ~/.claude.json\n"      # 4 hit
             ),
-            ".pi/agents/python-red-agent.md": "see ~/.claude/skills/crucible/SKILL.md\n",
+            # MIGRATED at CR-MDB-094 (§S6): the rendered-definition fixture moved from .pi/agents/
+            # to generator/agents/, the surface that carries the definitions' text.
+            "generator/agents/python-red-agent.md": "see ~/.claude/skills/crucible/SKILL.md\n",
             "AGENTS.md": f"{exempt_text}\n{exempt_text} extra\n",
             "skills-src/chezmoi/SKILL.md": "edit ~/.claude then apply\n",
             "contracts/lean-ctx.md": "writes ~/.claude/settings.json\n",
@@ -241,9 +243,9 @@ class ClaudeHomePathGateTest(_SurfacesExist):
             hits = _gate_hits(root, HOME_GATE_SURFACES, CLAUDE_HOME_RE,
                               exempt=CLAUDE_HOME_EXEMPT_LINES)
         self.assertEqual(sorted(h.split(": ", 1)[0] for h in hits), [
-            at_line(".pi/agents/python-red-agent.md", 1),
             f"{exempt_rel}:2",
             at_line("contracts/lean-ctx.md", 1),
+            at_line("generator/agents/python-red-agent.md", 1),
             at_line("skills-src/b/SKILL.md", 1),
             at_line("skills-src/b/SKILL.md", 4),
             at_line("skills-src/chezmoi/SKILL.md", 1),
@@ -289,8 +291,9 @@ class HarnessToolNameGateTest(_SurfacesExist):
 
 class ClaudeMdGateTest(_SurfacesExist):
     """AC 11 — zero ``CLAUDE.md`` in ``skills-src/``, ``generator/`` (templates, stacks, agents),
-    ``hooks-src/``, ``scripts/``, ``modelb_axi/`` and ``.pi/agents/``; project context is named
-    ``AGENTS.md``."""
+    ``hooks-src/``, ``scripts/`` and ``modelb_axi/``; project context is named ``AGENTS.md``.
+    (MIGRATED at CR-MDB-094 (§S6): ``.pi/agents/`` dropped — a render of ``generator/agents/``,
+    which is scanned.)"""
 
     def test_zero_claude_md_in_the_shipped_surfaces(self):
         self.assert_surfaces_exist(CLAUDE_MD_SURFACES)
@@ -311,9 +314,11 @@ class ClaudeMdGateTest(_SurfacesExist):
     # removed — the stack no longer names one project's layout. Its CLAUDE.md half is covered by
     # test_zero_claude_md_in_the_shipped_surfaces, which scans generator/ (stacks and agents).
 
-    def test_detector_bites_in_dot_dirs_and_python_and_spares_agents_md(self):
+    # MIGRATED at CR-MDB-094 (§S6): was test_detector_bites_in_dot_dirs_and_python_and_spares_
+    # agents_md; its .pi/agents/a.md fixture moved to generator/agents/a.md, the scanned surface.
+    def test_detector_bites_in_rendered_agents_and_python_and_spares_agents_md(self):
         tmp, root = _fixture_root({
-            ".pi/agents/a.md": "Read project context — CLAUDE.md.\n",
+            "generator/agents/a.md": "Read project context — CLAUDE.md.\n",
             "modelb_axi/s.py": "LINK = 'CLAUDE.md'\n",
             "generator/templates/r.md.tmpl": "Read project context — AGENTS.md.\n",
             "skills-src/chezmoi/SKILL.md": "CLAUDE.md\n",
@@ -321,7 +326,7 @@ class ClaudeMdGateTest(_SurfacesExist):
         with tmp:
             hits = _gate_hits(root, CLAUDE_MD_SURFACES, CLAUDE_MD_RE)
         self.assertEqual(sorted(h.split(": ", 1)[0] for h in hits),
-                         [at_line(".pi/agents/a.md", 1), at_line("modelb_axi/s.py", 1),
+                         [at_line("generator/agents/a.md", 1), at_line("modelb_axi/s.py", 1),
                           at_line("skills-src/chezmoi/SKILL.md", 1)])
 
 
@@ -498,33 +503,18 @@ def _tree_differences(expected: Path, actual: Path) -> list:
 
 
 class RegenerationCleanTest(unittest.TestCase):
-    """AC 16 — ``generator/build.py --check`` is clean and ``.pi/agents/`` equals a fresh
-    sandboxed ``modelb-axi agents`` render (never hand-edited)."""
+    """AC 16 — ``generator/build.py --check`` is clean (never hand-edited)."""
 
     def test_build_check_is_clean(self):
         result = subprocess.run([sys.executable, str(BUILD_PY), "--check"], cwd=REPO_ROOT,
                                 capture_output=True, text=True, timeout=120)
         self.assertEqual(result.returncode, 0, f"§S2: build.py --check drift:\n{result.stdout}\n{result.stderr}")
 
-    def test_pi_agents_equal_a_fresh_sandboxed_agents_render(self):
-        # MIGRATED at CR-MDB-068 C2 RED (§S7): no test reads Model B's gitignored .env (a fresh
-        # clone has none); Model B's stacks are written once, in tests.test_model_b_release_files.
-        stacks = ",".join(MODEL_B_STACKS)
-        with tempfile.TemporaryDirectory(prefix="mdb-031-c2-render-") as tmp:
-            sandbox = Path(tmp)
-            home, assets, project, user_home = (sandbox / n for n in ("mh", "assets", "proj", "home"))
-            for d in (project, user_home, sandbox / "xdg"):
-                d.mkdir(parents=True)
-            _copy_c3_asset_root(assets)
-            _write_install_toml_c3(home, assets, harnesses=("pi",))
-            (project / ".env").write_text(f"PROJECT_STACKS={stacks}\n", encoding="utf-8")
-            result = _run_module_c3("--modelb-home", str(home), "agents", cwd=str(project),
-                                    env_overrides={"HOME": str(user_home), "MODELB_HOME": str(home),
-                                                   "XDG_DATA_HOME": str(sandbox / "xdg")})
-            self.assertEqual(result.returncode, 0, f"fixture: agents render failed: {result.stderr}")
-            diffs = _tree_differences(project / ".pi" / "agents", PI_AGENTS_DIR)
-        self.assertEqual(diffs, [], "§S2: .pi/agents/ differs from a fresh `modelb-axi agents` render "
-                                    f"(PROJECT_STACKS={stacks}): {diffs}")
+    # MIGRATED at CR-MDB-094 (§S6): test_pi_agents_equal_a_fresh_sandboxed_agents_render removed —
+    # it read Model B's own .pi/agents. Replaced by tests.test_client_run_rule.
+    # RenderedDefinitionsCarryTheRunRuleTest.test_the_agents_render_for_python_is_byte_identical_to_
+    # generator_agents, which renders the python agents with the call `modelb-axi agents` makes into
+    # a temporary directory and compares them, general-purpose.md included, with generator/agents/.
 
     def test_tree_difference_detector_bites(self):
         tmp, root = _fixture_root({"a/x.md": "1", "a/y.md": "2", "b/x.md": "1!", "b/z.md": "3"})

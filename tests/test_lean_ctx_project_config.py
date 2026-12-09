@@ -53,8 +53,10 @@ Class map:
 - ``GuideProjectConfigDetectorTest`` / ``GuideProjectConfigTest`` — §S6: the guide's
   ``project-trust`` region carries the config paragraph (:func:`check_trust_lean_ctx_config`,
   proved both ways on ``tests.test_install_guide.conforming_guide()``).
-- ``ModelBOwnLeanCtxConfigTest`` — §S7: Model B commits its own ``.lean-ctx.toml``, equal to
-  the render with an intact marker, and the sdist does not ship it.
+- ``SdistLeanCtxConfigTest`` — §S7: the sdist does not ship a root ``.lean-ctx.toml``.
+  (MIGRATED at CR-MDB-094 (§S6): ``ModelBOwnLeanCtxConfigTest`` is removed with its two tests of
+  Model B's own committed config; ``InitWritesTheLeanCtxConfigTest`` and the ``agents`` verb
+  classes cover the render. Its two sdist tests stay, in this class.)
 
 Why lean-ctx reads only these keys this way (lean-ctx 3.11.4): five keys are merged when the raw
 project text merely contains their name, so a comment naming one resets that setting for the
@@ -1158,23 +1160,14 @@ def sdist_ships(only_include: list[str], rel: str) -> bool:
                or rel.startswith(entry.rstrip("/") + "/") for entry in only_include)
 
 
-class ModelBOwnLeanCtxConfigTest(unittest.TestCase):
-    """§S7 AC (PRD D5, ruled 2026-10-29): Model B's repository root commits its own
-    ``.lean-ctx.toml``, equal to the render with an intact marker; the sdist does not ship it."""
-
-    def test_git_tracks_the_config_at_the_repository_root(self):
-        listed = subprocess.run(["git", "-C", str(REPO_ROOT), "ls-files", "--", CONFIG_RELPATH],
-                                capture_output=True, text=True, timeout=30, check=True)
-        self.assertEqual(listed.stdout.splitlines(), [CONFIG_RELPATH],
-                         "§S7: `git ls-files -- .lean-ctx.toml` prints .lean-ctx.toml")
-
-    def test_its_text_is_the_render_and_its_marker_is_intact(self):
-        path = REPO_ROOT / CONFIG_RELPATH
-        self.assertTrue(path.is_file(), f"§S7: {CONFIG_RELPATH} at the repository root")
-        text = path.read_bytes().decode("utf-8")
-        module = config_module()
-        self.assertEqual(text, module.render_config(), "§S7: placed through place_project_config")
-        self.assertEqual(module.ownership_state(text), agents.OWNED_INTACT)
+# MIGRATED at CR-MDB-094 (§S6): ModelBOwnLeanCtxConfigTest removed with its two tests of Model B's
+# own committed config (test_git_tracks_the_config_at_the_repository_root and
+# test_its_text_is_the_render_and_its_marker_is_intact). The render and its intact marker are
+# covered by the scaffold's lean-ctx config tests (LeanCtxConfigRenderTest,
+# InitWritesTheLeanCtxConfigTest, AgentsVerbPlacesTheLeanCtxConfigTest); its sdist tests remain,
+# in SdistLeanCtxConfigTest.
+class SdistLeanCtxConfigTest(unittest.TestCase):
+    """§S7 AC (PRD D5, ruled 2026-10-29): the sdist does not ship a root ``.lean-ctx.toml``."""
 
     def test_the_sdist_does_not_ship_it(self):
         with (REPO_ROOT / "pyproject.toml").open("rb") as handle:
