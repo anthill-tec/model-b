@@ -31,6 +31,7 @@ from unittest import mock
 from modelb_axi import scaffold
 from modelb_axi.requirements import requirement
 from tests._helpers import (
+    REPO_ROOT,
     declaration_schema_fixture,
     decode_axi,
     run_module,
@@ -1099,6 +1100,421 @@ class SubProjectPackagesTest(_DeclarationSandbox):
         self.assertIn("web/package.json", found.get("unchanged") or [],
                       f"§S3.5/§S7: the sub-project's package.json was read; {found!r}")
         self.assertNotIn("web/package.json", found.get("written") or [])
+
+
+# ============================================== CR-MDB-110 the arduino declaration (§S3–§S5) ====
+
+#: The schema's arduino entry (CR-MDB-110 §S2.5), as :func:`declaration_schema_fixture` models it.
+ARDUINO = {"framework": "arduino-native", "stream": STREAM}
+#: That entry's fields as the writer renders them inside its ``[targets."<key>"]`` table.
+ARDUINO_FIELDS = ('framework = "arduino-native"\n'
+                  'stream = { codec = "crucible-events", path = "env:CRUCIBLE_STREAM" }\n')
+NATIVE_KEY = "tests/native/junit"
+NATIVE_HEADER = f'[targets."{NATIVE_KEY}"]'
+#: The table the step appends for ``tests/native/junit`` (§S2.1, §S2.5).
+NATIVE_TABLE = "\n" + NATIVE_HEADER + "\n" + ARDUINO_FIELDS
+#: A test place's ``Makefile`` with a ``junit`` rule whose binary is handed the stream file (R1).
+STREAM_MAKEFILE = 'junit:\n\t./build/host_tests --events "$(CRUCIBLE_STREAM)"\n'
+#: The same rule, its Makefile not mentioning the stream (R1's follow-up, no new entry).
+PLAIN_MAKEFILE = "junit:\n\t./build/host_tests\n"
+#: §S3.2 / AC5: an older arduino entry the client refuses today — a refused field, a wrong
+#: framework and no stream.
+OLDER_ARDUINO_ENTRY = f'\n{NATIVE_HEADER}\njunit = "flag"\nframework = "x"\n'
+#: A sub-project firmware's own ``crucible.toml`` before the step (R3).
+FIRMWARE_TOML = "# the firmware's own client settings\n"
+FIRMWARE_FILE = "fw/crucible.toml"
+#: The root ``.env`` key naming the firmware directory (§S1.1).
+FIRMWARE_DIR_KEY = "ARDUINO_CRUCIBLE_PROJECT_DIR"
+#: §S5 (R2): the stream rule, as the rendered arduino stack text states it — from its subject on,
+#: so the render may open it with ``When`` or after a label. Compared with whitespace collapsed,
+#: so a wrapped line still reads as the one sentence.
+STREAM_RULE = (
+    "`CRUCIBLE_STREAM` is set, the Makefile's test binaries write one `test-end` line per test "
+    "to that file, written and flushed as the test ends, with no `run-start` or `run-end` line; "
+    "when it is unset they write nothing; and a target is declared in `crucible.toml` only once "
+    "its Makefile does this.")
+ARDUINO_ROLES = ("red", "green", "verify", "fix")
+
+
+class _ArduinoCase(_DeclarationSandbox):
+    """The arduino declaration through the verbs (CR-MDB-110 §S3): the firmware directory the
+    root ``.env`` names, its test places' Makefiles and its own ``crucible.toml``."""
+
+    def set_firmware_dir(self, value: str) -> None:
+        """The root ``.env``'s ``ARDUINO_CRUCIBLE_PROJECT_DIR`` set to ``value``, any earlier
+        line for it replaced (§S1.1)."""
+        path = self.target / ".env"
+        lines = (path.read_text(encoding="utf-8").splitlines() if path.is_file() else [])
+        kept = [line for line in lines if not line.startswith(f"{FIRMWARE_DIR_KEY}=")]
+        path.write_text("\n".join(kept + [f"{FIRMWARE_DIR_KEY}={value}"]) + "\n",
+                        encoding="utf-8")
+
+    def sub_project_firmware(self) -> None:
+        """A monorepo whose sub-project ``fw`` is the firmware: ``init`` scaffolded it with no
+        schema, the root ``.env`` names ``fw``, ``fw/tests/native/Makefile`` writes the stream;
+        then the schema. ``fw/crucible.toml`` is missing, as ``init`` leaves it."""
+        self.scaffold_project("arduino", repo_shape="monorepo:fw")
+        self.assertTrue((self.target / "fw" / ".env").is_file(), "fixture: fw is a sub-project")
+        self.assertFalse((self.target / FIRMWARE_FILE).exists(), "fixture: no fw/crucible.toml")
+        self.set_firmware_dir("fw")
+        self.write("fw/tests/native/Makefile", STREAM_MAKEFILE)
+        self.with_schema()
+
+    def targets(self, rel: str) -> dict:
+        return tomllib.loads(self.text(rel)).get("targets", {})
+
+    def assert_stream_followup(self, followups: list[str], key: str) -> None:
+        """R1's follow-up for ``key``: exactly one names its entry, the stream and the verb."""
+        self.assert_one_naming(followups, f'[targets."{key}"]', "CRUCIBLE_STREAM", "test-end",
+                               "modelb-axi migrate")
+
+    def assert_missing_file_followup(self, followups: list[str]) -> None:
+        """§S3.1 / AC6: the missing firmware file's follow-up holds the entry as TOML, names
+        the file and ``modelb-axi migrate``."""
+        self.assert_one_naming(followups, FIRMWARE_FILE, NATIVE_HEADER + "\n" + ARDUINO_FIELDS,
+                               "modelb-axi migrate")
+
+
+class ArduinoFirmwareDirectoryVerbsTest(_ArduinoCase):
+    """§S1, §S3.1–§S3.3 / AC1: each verb reads ``ARDUINO_CRUCIBLE_PROJECT_DIR`` from the root
+    ``.env``, declares into that directory's ``crucible.toml`` with keys relative to it, and
+    uses the root when it is unset; ``init`` reads the target's ``.env`` as it was before
+    ``init`` writes it."""
+
+    def test_init_reads_the_targets_env_as_it_was_and_declares_into_the_firmwares_file(self):
+        self.write(".env", f"{FIRMWARE_DIR_KEY}=fw\n")
+        self.write("fw/.env", "PROJECT_ACRONYM=FW\n")
+        self.write(FIRMWARE_FILE, FIRMWARE_TOML)
+        self.write("fw/tests/native/Makefile", STREAM_MAKEFILE)
+        self.with_schema()
+        axi = self.init_ok("arduino", repo_shape="monorepo:fw")
+        self.assertEqual(self.text(FIRMWARE_FILE), FIRMWARE_TOML + NATIVE_TABLE)
+        self.assertEqual(self.text("crucible.toml"), scaffold.CRUCIBLE_TOML_TEXT,
+                         "§S1.1: the root is not the firmware directory, so no entry there")
+        self.assert_declaration(axi, written=[FIRMWARE_FILE])
+
+    def test_init_on_a_target_with_no_env_declares_into_the_roots_file(self):
+        self.write("tests/native/Makefile", STREAM_MAKEFILE)
+        self.with_schema()
+        axi = self.init_ok("arduino")
+        self.assertEqual(self.text("crucible.toml"), scaffold.CRUCIBLE_TOML_TEXT + NATIVE_TABLE)
+        self.assert_declaration(axi, written=["crucible.toml"])
+
+    def test_agents_upgrades_the_entry_in_the_firmware_directory_the_root_env_names(self):
+        self.sub_project_firmware()
+        self.write(FIRMWARE_FILE, FIRMWARE_TOML + OLDER_ARDUINO_ENTRY)
+        root_before = self.text("crucible.toml") + OLDER_ARDUINO_ENTRY
+        self.write("crucible.toml", root_before)
+        self.write("tests/native/Makefile", STREAM_MAKEFILE)
+        axi = self.agents_ok()
+        self.assertEqual(self.targets(FIRMWARE_FILE), {NATIVE_KEY: ARDUINO})
+        self.assertTrue(self.text(FIRMWARE_FILE).startswith(FIRMWARE_TOML), self.text(FIRMWARE_FILE))
+        self.assertEqual(self.text("crucible.toml"), root_before,
+                         "§S1.1: the root's file is not the firmware's, so it is left")
+        self.assert_declaration(axi, written=[FIRMWARE_FILE])
+
+    def test_migrate_adds_the_entry_to_the_firmware_directory_the_root_env_names(self):
+        self.sub_project_firmware()
+        self.write(FIRMWARE_FILE, FIRMWARE_TOML)
+        root_before = self.text("crucible.toml")
+        self.write("tests/native/Makefile", STREAM_MAKEFILE)
+        axi = self.migrate_ok("--yes")
+        self.assertEqual(self.text(FIRMWARE_FILE), FIRMWARE_TOML + NATIVE_TABLE)
+        self.assertEqual(self.text("crucible.toml"), root_before)
+        self.assert_declaration(axi, written=[FIRMWARE_FILE])
+
+    def test_a_trailing_slash_names_the_same_firmware_file(self):
+        self.sub_project_firmware()
+        self.set_firmware_dir("fw/")
+        self.write(FIRMWARE_FILE, FIRMWARE_TOML)
+        axi = self.migrate_ok("--yes")
+        self.assertEqual(self.text(FIRMWARE_FILE), FIRMWARE_TOML + NATIVE_TABLE)
+        self.assert_declaration(axi, written=[FIRMWARE_FILE])
+
+    def test_a_value_naming_no_usable_directory_gives_one_followup_and_declares_nothing(self):
+        self.scaffold_project("arduino")
+        root_before = self.text("crucible.toml") + OLDER_ARDUINO_ENTRY
+        self.write("crucible.toml", root_before)
+        self.write("tests/native/Makefile", STREAM_MAKEFILE)
+        self.write("afile", "not a directory\n")
+        (self.target / "noenv").mkdir()
+        self.write("inside/.env", "PROJECT_ACRONYM=FW\n")
+        outside = self.root / "fw"
+        outside.mkdir()
+        (outside / ".env").write_text("PROJECT_ACRONYM=FW\n", encoding="utf-8")
+        self.with_schema()
+        for value in ("missing", "afile", "../fw", str(self.target / "inside"), "noenv"):
+            with self.subTest(value=value):
+                self.set_firmware_dir(value)
+                axi = self.agents_ok()
+                found = self.declaration(axi)
+                self.assertEqual(len(found["followups"]), 1, found)
+                self.assertIn(value, found["followups"][0])
+                self.assertEqual(found["written"], [], found)
+                self.assertEqual(self.text("crucible.toml"), root_before,
+                                 "§S1.2: nothing arduino is declared, the root's entry included")
+
+
+class ArduinoInitDetectionTest(_ArduinoCase):
+    """§S2–§S3.1, §S3.4 / AC2–AC4, AC7 through ``init`` with the firmware at the root: a
+    Makefile without the stream adds nothing and gives R1's follow-up; ``--dry-run`` writes
+    nothing and lists the file; a schema gap or an unreadable Makefile warns and keeps ``ok``."""
+
+    def test_every_detected_key_is_declared(self):
+        self.write("tests/native/Makefile",
+                   STREAM_MAKEFILE + 'junit-module:\n\t./build/host_tests "$(CRUCIBLE_STREAM)"\n'
+                   + "junit-regression:\n\t./build/host_tests\n")
+        self.write("tests/hil/Makefile", STREAM_MAKEFILE)
+        self.with_schema()
+        axi = self.init_ok("arduino")
+        self.assertEqual(self.targets("crucible.toml"), {
+            NATIVE_KEY: ARDUINO, "tests/native/junit-module": ARDUINO,
+            "tests/hil/junit": ARDUINO})
+        self.assert_declaration(axi, written=["crucible.toml"])
+
+    def test_a_makefile_without_the_stream_adds_no_entry_and_gives_the_followup(self):
+        self.write("tests/native/Makefile", PLAIN_MAKEFILE)
+        self.with_schema()
+        axi = self.init_ok("arduino")
+        self.assertEqual(self.text("crucible.toml"), scaffold.CRUCIBLE_TOML_TEXT)
+        followups = self.assert_declaration(axi, unchanged=["crucible.toml"], followups=1)
+        self.assert_stream_followup(followups, NATIVE_KEY)
+
+    def test_dry_run_writes_no_crucible_toml_and_lists_it(self):
+        self.write("tests/native/Makefile", STREAM_MAKEFILE)
+        self.with_schema()
+        axi = self.init_ok("arduino", dry_run=True)
+        self.assertFalse((self.target / "crucible.toml").exists())
+        self.assert_declaration(axi, written=["crucible.toml"])
+
+    def test_a_schema_with_no_arduino_part_warns_keeps_ok_and_declares_nothing(self):
+        self.write("tests/native/Makefile", STREAM_MAKEFILE)
+        schema = declaration_schema_fixture()
+        del schema["stacks"]["arduino"]
+        write_declaration_manifest(self.home, schema)
+        axi = self.init_ok("arduino")
+        self.assertEqual(self.text("crucible.toml"), scaffold.CRUCIBLE_TOML_TEXT)
+        self.assertEqual(self.declaration(axi)["written"], [])
+        self.assert_one_naming(axi.get("warnings") or [], "arduino", "schema")
+
+    def test_an_unreadable_makefile_warns_naming_it_and_keeps_ok(self):
+        (self.target / "tests" / "native").mkdir(parents=True)
+        (self.target / "tests" / "native" / "Makefile").write_bytes(
+            b"junit:\n\t./build/host_tests \xff\xfe $(CRUCIBLE_STREAM)\n")
+        self.write("tests/hil/Makefile", STREAM_MAKEFILE)
+        self.with_schema()
+        axi = self.init_ok("arduino")
+        self.assertEqual(self.targets("crucible.toml"), {"tests/hil/junit": ARDUINO})
+        self.assert_one_naming(axi.get("warnings") or [], "tests/native/Makefile")
+        self.assert_declaration(axi, written=["crucible.toml"])
+
+
+class ArduinoAgentsUpgradeTest(_ArduinoCase):
+    """§S2.6, §S3.2 (R4) / AC5 through ``agents``, the firmware at the root: an older entry is
+    brought to exactly the schema's entry whatever its Makefile, with R1's follow-up when the
+    Makefile lacks the stream; an entry already right, and another stack's, are left byte for
+    byte; no entry is added; an entry the writer cannot edit in place leaves the file unwritten;
+    beside rust, each stack keeps its own entries in the one file."""
+
+    def setUp(self):
+        super().setUp()
+        self.scaffold_project("arduino")
+        self.base = self.text("crucible.toml")
+
+    def test_an_older_entry_becomes_exactly_the_schemas_entry(self):
+        self.write("tests/native/Makefile", STREAM_MAKEFILE)
+        self.write("crucible.toml", self.base + OLDER_ARDUINO_ENTRY)
+        self.with_schema()
+        axi = self.agents_ok()
+        self.assertEqual(self.targets("crucible.toml"), {NATIVE_KEY: ARDUINO})
+        self.assertTrue(self.text("crucible.toml").startswith(self.base))
+        self.assert_declaration(axi, written=["crucible.toml"])
+
+    def test_an_older_entry_is_upgraded_without_the_stream_and_gets_the_followup(self):
+        self.write("tests/native/Makefile", PLAIN_MAKEFILE)
+        self.write("crucible.toml", self.base + OLDER_ARDUINO_ENTRY)
+        self.with_schema()
+        axi = self.agents_ok()
+        self.assertEqual(self.targets("crucible.toml"), {NATIVE_KEY: ARDUINO})
+        followups = self.assert_declaration(axi, written=["crucible.toml"], followups=1)
+        self.assert_stream_followup(followups, NATIVE_KEY)
+
+    def test_an_entry_already_right_is_left_byte_for_byte(self):
+        self.write("tests/native/Makefile", STREAM_MAKEFILE)
+        before = self.base + NATIVE_TABLE
+        self.write("crucible.toml", before)
+        self.with_schema()
+        axi = self.agents_ok()
+        self.assertEqual(self.text("crucible.toml"), before)
+        self.assert_declaration(axi, unchanged=["crucible.toml"])
+
+    def test_an_entry_naming_another_stacks_framework_is_left(self):
+        self.write("tests/native/Makefile", STREAM_MAKEFILE)
+        before = self.base + f'\n{NATIVE_HEADER}\nframework = "nextest"\njunit = "flag"\n'
+        self.write("crucible.toml", before)
+        self.with_schema()
+        axi = self.agents_ok()
+        self.assertEqual(self.text("crucible.toml"), before)
+        self.assert_declaration(axi, unchanged=["crucible.toml"])
+
+    def test_a_detected_key_with_no_entry_gets_none(self):
+        self.write("tests/native/Makefile", STREAM_MAKEFILE)
+        self.with_schema()
+        axi = self.agents_ok()
+        self.assertEqual(self.text("crucible.toml"), self.base)
+        self.assert_declaration(axi, unchanged=["crucible.toml"])
+
+    def test_an_entry_with_a_stream_sub_table_leaves_the_file_unwritten(self):
+        self.write("tests/native/Makefile", STREAM_MAKEFILE)
+        self.write("tests/hil/Makefile", STREAM_MAKEFILE)
+        before = (self.base + '\n[targets."tests/hil/junit"]\njunit = "flag"\n'
+                  + f'\n{NATIVE_HEADER}\nframework = "arduino-native"\n'
+                  + '\n[targets."tests/native/junit".stream]\ncodec = "junit-xml"\n'
+                  + 'path = "env:CRUCIBLE_STREAM"\n')
+        self.write("crucible.toml", before)
+        self.with_schema()
+        axi = self.agents_ok()
+        self.assertEqual(self.text("crucible.toml"), before, "§S3.4: the whole file is unwritten")
+        found = self.declaration(axi)
+        self.assertEqual(found["written"], [], found)
+        self.assert_one_naming(found["followups"], NATIVE_HEADER)
+
+
+class ArduinoBesideRustAgentsTest(_ArduinoCase):
+    """§S2.6 / AC5 through ``agents``, stacks ``rust,arduino``. With the firmware at the root, a
+    place key with no framework becomes arduino's entry, a profile key with none rust's, and an
+    existing rust entry is unchanged (a regression pin: cycle 405's step already does this when
+    the verb passes it both stacks). With the firmware in ``fw``, the root's place key stays
+    rust's and ``fw/crucible.toml``'s entry becomes arduino's."""
+
+    def test_with_the_firmware_in_a_sub_project_each_stack_upgrades_its_own_file(self):
+        self.scaffold_project("rust,arduino", repo_shape="monorepo:fw")
+        self.set_firmware_dir("fw")
+        base = self.text("crucible.toml")
+        self.write("tests/native/Makefile", STREAM_MAKEFILE)
+        self.write("fw/tests/native/Makefile", STREAM_MAKEFILE)
+        self.write("crucible.toml", base + f'\n{NATIVE_HEADER}\njunit = "flag"\n')
+        self.write(FIRMWARE_FILE, FIRMWARE_TOML + OLDER_ARDUINO_ENTRY)
+        self.with_schema()
+        axi = self.agents_ok()
+        self.assertEqual(self.text("crucible.toml"),
+                         base + f'\n{NATIVE_HEADER}\nframework = "nextest"\n')
+        self.assertEqual(self.targets(FIRMWARE_FILE), {NATIVE_KEY: ARDUINO})
+        self.assert_declaration(axi, written=["crucible.toml", FIRMWARE_FILE])
+
+    def test_each_stack_upgrades_its_own_entries_in_the_one_file(self):
+        self.scaffold_project("rust,arduino")
+        base = self.text("crucible.toml")
+        self.write("tests/native/Makefile", STREAM_MAKEFILE)
+        self.write("crucible.toml", base + TARGETS_DEFAULT
+                   + f'\n{NATIVE_HEADER}\njunit = "flag"\n' + '\n[targets.ci]\njunit = "flag"\n')
+        self.with_schema()
+        axi = self.agents_ok()
+        self.assertEqual(self.text("crucible.toml"),
+                         base + TARGETS_DEFAULT + NATIVE_TABLE
+                         + '\n[targets.ci]\nframework = "nextest"\n')
+        self.assert_declaration(axi, written=["crucible.toml"])
+
+
+class ArduinoSubProjectFileTest(_ArduinoCase):
+    """R3, §S3.1, §S3.3–§S3.5 / AC6–AC8 with the firmware in the sub-project ``fw``: a missing
+    ``fw/crucible.toml`` is created by no verb and gets a follow-up holding the entries; an
+    existing one is edited only after ``migrate``'s question (or ``--yes``); ``--dry-run``,
+    a refusal and an unreadable file leave it; the envelope names it ``fw/crucible.toml``."""
+
+    def test_init_creates_no_missing_firmware_file_and_gives_the_entries_as_toml(self):
+        self.write(".env", f"{FIRMWARE_DIR_KEY}=fw\n")
+        self.write("fw/.env", "PROJECT_ACRONYM=FW\n")
+        self.write("fw/tests/native/Makefile", STREAM_MAKEFILE)
+        self.with_schema()
+        axi = self.init_ok("arduino", repo_shape="monorepo:fw")
+        self.assertFalse((self.target / FIRMWARE_FILE).exists(), "§S3.1: init creates none")
+        self.assert_missing_file_followup(self.assert_declaration(axi, followups=1))
+
+    def test_migrate_creates_no_missing_firmware_file_and_gives_the_entries_as_toml(self):
+        self.sub_project_firmware()
+        axi = self.migrate_ok("--yes")
+        self.assertFalse((self.target / FIRMWARE_FILE).exists(), "§S3.3: migrate creates none")
+        self.assert_missing_file_followup(self.assert_declaration(axi, followups=1))
+
+    def test_migrate_asks_before_editing_the_firmware_file_and_a_yes_writes_it(self):
+        self.sub_project_firmware()
+        self.write(FIRMWARE_FILE, FIRMWARE_TOML)
+        prompts = _Prompts(self, (FIRMWARE_FILE,))
+        axi = self.migrate_ok(prompts=prompts)
+        self.assertEqual([q["file"] for q in prompts.questions], [FIRMWARE_FILE])
+        self.assertEqual(prompts.questions[0]["tree"][FIRMWARE_FILE], FIRMWARE_TOML.encode(),
+                         "§S3.4: the question comes before the write")
+        self.assertEqual(self.text(FIRMWARE_FILE), FIRMWARE_TOML + NATIVE_TABLE)
+        self.assert_declaration(axi, written=[FIRMWARE_FILE])
+
+    def test_a_no_leaves_the_firmware_file_and_lists_it_unchanged(self):
+        self.sub_project_firmware()
+        self.write(FIRMWARE_FILE, FIRMWARE_TOML)
+        prompts = _Prompts(self, (FIRMWARE_FILE,), {FIRMWARE_FILE: False})
+        axi = self.migrate_ok(prompts=prompts)
+        self.assertEqual([q["file"] for q in prompts.questions], [FIRMWARE_FILE])
+        self.assertEqual(self.text(FIRMWARE_FILE), FIRMWARE_TOML)
+        followups = self.assert_declaration(axi, unchanged=[FIRMWARE_FILE], followups=1)
+        self.assert_one_naming(followups, FIRMWARE_FILE)
+
+    def test_yes_writes_the_firmware_file_unasked(self):
+        self.sub_project_firmware()
+        self.write(FIRMWARE_FILE, FIRMWARE_TOML)
+        axi = self.migrate_ok("--yes")
+        self.assertEqual(self.prompts.interactive_calls(), [], "§S3.3: --yes never asks")
+        self.assertEqual(self.text(FIRMWARE_FILE), FIRMWARE_TOML + NATIVE_TABLE)
+        self.assert_declaration(axi, written=[FIRMWARE_FILE])
+
+    def test_dry_run_writes_nothing_and_lists_the_planned_firmware_file(self):
+        self.sub_project_firmware()
+        self.write(FIRMWARE_FILE, FIRMWARE_TOML)
+        before = self.tree()
+        axi = self.migrate_ok("--dry-run")
+        self.assertEqual(self.tree(), before, "§S3.4: --dry-run writes nothing")
+        self.assert_declaration(axi, written=[FIRMWARE_FILE])
+
+    def test_a_firmware_file_that_does_not_parse_is_left_and_listed_unchanged(self):
+        self.sub_project_firmware()
+        broken = "[targets\nframework = \n"
+        self.write(FIRMWARE_FILE, broken)
+        axi = self.migrate_ok("--yes")
+        self.assertEqual(self.text(FIRMWARE_FILE), broken, "§S3.4: a refusal writes nothing")
+        found = self.declaration(axi)
+        self.assertEqual((found["written"], found["unchanged"]), ([], [FIRMWARE_FILE]), found)
+
+    def test_a_firmware_file_that_cannot_be_read_is_warned_and_left(self):
+        self.sub_project_firmware()
+        unreadable = b"# \xff\xfe not UTF-8\n"
+        (self.target / FIRMWARE_FILE).write_bytes(unreadable)
+        axi = self.agents_ok()
+        self.assertEqual((self.target / FIRMWARE_FILE).read_bytes(), unreadable)
+        self.assertEqual(self.declaration(axi)["written"], [])
+        self.assert_one_naming(axi.get("warnings") or [], FIRMWARE_FILE)
+
+
+class ArduinoStreamRuleTextTest(_ArduinoCase):
+    """§S5 (R2) / AC10: the stream rule is stated once in each rendered arduino agent definition
+    and once in the ``arduino-stack`` skill ``init`` renders into a project."""
+
+    @staticmethod
+    def collapsed(text: str) -> str:
+        return " ".join(text.split())
+
+    def test_each_rendered_arduino_agent_definition_states_the_stream_rule(self):
+        agents_dir = REPO_ROOT / "generator" / "agents"
+        for role in ARDUINO_ROLES:
+            with self.subTest(role=role):
+                text = (agents_dir / f"arduino-{role}-agent.md").read_text(encoding="utf-8")
+                self.assertEqual(self.collapsed(text).count(STREAM_RULE), 1)
+
+    def test_the_arduino_stack_skill_init_renders_states_the_stream_rule(self):
+        self.init_ok("arduino")
+        skill = self.target / ".agents" / "skills" / "arduino-stack"
+        files = sorted(path for path in skill.rglob("*.md") if path.is_file())
+        self.assertNotEqual(files, [], "precondition: init rendered arduino-stack")
+        texts = "\n".join(path.read_text(encoding="utf-8") for path in files)
+        self.assertEqual(self.collapsed(texts).count(STREAM_RULE), 1)
 
 
 class AgentsHelpNamesTheOwnershipExceptionTest(unittest.TestCase):
