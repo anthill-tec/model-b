@@ -257,8 +257,14 @@ CHANGELOG_TEXT = (
 )
 
 
-def resolve_harnesses(home: Path, dev_override: str | None) -> tuple[list[str], str]:
+def resolve_harnesses(home: Path, dev_override: str | None,
+                      verb: str = "init") -> tuple[list[str], str]:
     """Resolve the installed harness set per the §S2 seam.
+
+    ``verb`` names the verb in the refusal of an unrecorded set: ``init``'s
+    message (which ``agents`` shares) offers the ``--harnesses`` dev override;
+    any other verb has no such override, and its message names only the
+    installer (CR-MDB-082 §S1.3).
 
     Returns ``(harness_ids, source)`` where source names where the set
     came from. Raises :class:`ScaffoldError` when neither
@@ -276,6 +282,11 @@ def resolve_harnesses(home: Path, dev_override: str | None) -> tuple[list[str], 
     if requested:
         _reject_unknown_harnesses(requested)
         return requested, "--harnesses (dev override)"
+    if verb != "init":
+        raise ScaffoldError(
+            f"no install.toml under {home} records the installed harness set; {verb} "
+            "never guesses it — run the installer, which writes install.toml"
+        )
     raise ScaffoldError(
         f"no install.toml under {home} and no --harnesses given; init "
         "never guesses the installed harness set — run the installer "
@@ -2460,6 +2471,83 @@ def _set_env_value(env_path: Path, key: str, value: str) -> bool:
     return True
 
 
+def _prerender_agents_renders(home: Path, stacks: list[str], harnesses: list[str]) -> dict:
+    """Every render ``agents`` places, in memory before the first write — shared by
+    ``agents`` and ``migrate`` (CR-MDB-082 §S4.1): the agent definitions and the stack
+    skills and per-project bundles, with the sources and the recorded tool verdicts the
+    placing step needs. A render failure is a :class:`ScaffoldError`."""
+    sources = _agent_sources(home)
+    # CR-MDB-045 §S8: the agents match the installation's recorded
+    # lean-ctx verdict, read on every run (never probed).
+    tools, _unrecorded = read_tool_verdicts(load_install_toml(home), stacks)
+    # CR-MDB-045 §S8: rendered in memory before the first write.
+    agent_texts = _prerender_agents(stacks, harnesses, sources, tools)
+    # CR-MDB-085 §S1.4: the stack skills, rendered with the agents and
+    # before the first write — only where the agent definitions render.
+    # CR-MDB-120 §S2.1/§S2.3: the per-project bundles, by the same rule,
+    # placed with the stack skills and named in the same report.
+    skill_texts = ({**_prerender_stack_skills(stacks, sources)[0],
+                    **_prerender_project_bundles(stacks, sources)[0]}
+                   if _renders_agents(harnesses) else {})
+    return {"sources": sources, "tools": tools, "agent_texts": agent_texts,
+            "skill_texts": skill_texts}
+
+
+def _place_agents_renders(root: Path, stacks: list[str], harnesses: list[str],
+                          renders: dict, force_managed: bool, report: dict) -> None:
+    """Place :func:`_prerender_agents_renders`' renders under ``root`` by the ownership
+    rules, filling ``report`` — shared by ``agents`` and ``migrate`` (CR-MDB-082 §S4.1)."""
+    templates_dir, stacks_dir = renders["sources"]
+    lean_ctx = renders["tools"].get("lean-ctx") == TOOL_PRESENT
+    agents.render_project(
+        root, stacks, harnesses, templates_dir, stacks_dir,
+        force_managed=force_managed, report=report,
+        lean_ctx=lean_ctx, rendered=renders["agent_texts"],
+    )
+    # CR-MDB-085 §S1.4: the stack skills, by the same rules; a re-render
+    # writes and never deletes.
+    stack_skills.place_skills(root, renders["skill_texts"], force_managed, report)
+    # CR-MDB-077 §S3: the permission policy, for a Pi project, as
+    # `init` places it; reported beside the agent files.
+    if "pi" in harnesses:
+        permission_policy.place_project_policy(
+            root, force_managed=force_managed, report=report, lean_ctx=lean_ctx,
+        )
+    # CR-MDB-091 §S3: the project's lean-ctx config, as `init` places
+    # it, whatever the harnesses and the recorded lean-ctx verdict.
+    lean_ctx_config.place_project_config(
+        root, force_managed=force_managed, report=report,
+    )
+
+
+def _no_emitter_warnings(harnesses: list[str]) -> list[str]:
+    """The warning of a harness set with no agent emitter, shared by ``agents`` and
+    ``migrate``; empty when one renders."""
+    if _renders_agents(harnesses):
+        return []
+    return ["no installed harness has an agent emitter; nothing rendered "
+            f"(harnesses: {', '.join(harnesses)})"]
+
+
+def _pi_trust_fields(root: Path, harnesses: list[str], force_managed: bool,
+                     warnings: list[str]) -> dict:
+    """The envelope's trust fields of a real run, shared by ``agents`` and ``migrate``
+    (CR-MDB-082 §S4.1); empty when Pi is not among the harnesses."""
+    if "pi" not in harnesses:
+        return {}
+    # CR-MDB-095 §S2.6: the trust step, when Pi is among the harnesses; its
+    # outcome never changes `ok` or the exit code. Its warning is printed
+    # with the others by the caller.
+    return _trust_step(root, force_managed=force_managed,
+                       dry_run=False, warnings=warnings, echo=False)
+
+
+def _no_definitions_warnings(report: dict) -> list[str]:
+    """One warning per stack that rendered no agent definition."""
+    return [f"stack {stack!r} has no agent definitions; none rendered"
+            for stack in report["no_definitions"]]
+
+
 def run_agents(args: argparse.Namespace, home: Path, project_root: Path | None = None) -> int:
     """Entry for the ``agents`` subcommand (CR-MDB-025 §S6): re-render the
     agent definitions of the project in the current directory from its
@@ -2500,20 +2588,7 @@ def run_agents(args: argparse.Namespace, home: Path, project_root: Path | None =
                 )
             stacks = parse_stacks(recorded)
         harnesses, harness_source = resolve_harnesses(home, None)
-        templates_dir, stacks_dir = _agent_sources(home)
-        # CR-MDB-045 §S8: the agents match the installation's recorded
-        # lean-ctx verdict, read on every run (never probed).
-        tools, _unrecorded = read_tool_verdicts(load_install_toml(home), stacks)
-        # CR-MDB-045 §S8: rendered in memory before the first write.
-        agent_texts = _prerender_agents(stacks, harnesses, (templates_dir, stacks_dir), tools)
-        # CR-MDB-085 §S1.4: the stack skills, rendered with the agents and
-        # before the first write — only where the agent definitions render.
-        # CR-MDB-120 §S2.1/§S2.3: the per-project bundles, by the same rule,
-        # placed with the stack skills and named in the same report.
-        sources = (templates_dir, stacks_dir)
-        skill_texts = ({**_prerender_stack_skills(stacks, sources)[0],
-                        **_prerender_project_bundles(stacks, sources)[0]}
-                       if _renders_agents(harnesses) else {})
+        renders = _prerender_agents_renders(home, stacks, harnesses)
     except (ScaffoldError, UnknownHarnessError) as exc:
         print(f"modelb-axi: error: {exc}", file=sys.stderr)
         print(envelope("agents", False, warnings=[str(exc)], project=str(root)))
@@ -2523,26 +2598,7 @@ def run_agents(args: argparse.Namespace, home: Path, project_root: Path | None =
     print(f"  stacks: {', '.join(stacks)}", file=sys.stderr)
     report: dict = {}
     try:
-        agents.render_project(
-            root, stacks, harnesses, templates_dir, stacks_dir,
-            force_managed=force_managed, report=report,
-            lean_ctx=tools.get("lean-ctx") == TOOL_PRESENT, rendered=agent_texts,
-        )
-        # CR-MDB-085 §S1.4: the stack skills, by the same rules; a re-render
-        # writes and never deletes.
-        stack_skills.place_skills(root, skill_texts, force_managed, report)
-        # CR-MDB-077 §S3: the permission policy, for a Pi project, as
-        # `init` places it; reported beside the agent files.
-        if "pi" in harnesses:
-            permission_policy.place_project_policy(
-                root, force_managed=force_managed, report=report,
-                lean_ctx=tools.get("lean-ctx") == TOOL_PRESENT,
-            )
-        # CR-MDB-091 §S3: the project's lean-ctx config, as `init` places
-        # it, whatever the harnesses and the recorded lean-ctx verdict.
-        lean_ctx_config.place_project_config(
-            root, force_managed=force_managed, report=report,
-        )
+        _place_agents_renders(root, stacks, harnesses, renders, force_managed, report)
         if requested:
             _set_env_value(env_path, PROJECT_STACKS_KEY, ",".join(stacks))
         # CR-MDB-094 §S1.5/§S2: the managed block, after the renders, then
@@ -2556,22 +2612,10 @@ def run_agents(args: argparse.Namespace, home: Path, project_root: Path | None =
         ))
         return 3
 
-    warnings: list[str] = []
-    if not _renders_agents(harnesses):
-        warnings.append(
-            "no installed harness has an agent emitter; nothing rendered "
-            f"(harnesses: {', '.join(harnesses)})"
-        )
+    warnings = _no_emitter_warnings(harnesses)
     warnings += _ownership_warnings(report["skipped"], report["unmanaged"])
-    # CR-MDB-095 §S2.6: the trust step, when Pi is among the harnesses; its
-    # outcome never changes `ok` or the exit code. Its warning is printed
-    # with the others below.
-    trust_fields: dict = {}
-    if "pi" in harnesses:
-        trust_fields = _trust_step(root, force_managed=force_managed,
-                                   dry_run=False, warnings=warnings, echo=False)
-    for stack in report["no_definitions"]:
-        warnings.append(f"stack {stack!r} has no agent definitions; none rendered")
+    trust_fields = _pi_trust_fields(root, harnesses, force_managed, warnings)
+    warnings += _no_definitions_warnings(report)
     # CR-MDB-068 §S6: a new stack set does not re-render a managed release
     # workflow — say so, and name the verb that does.
     if requested and _managed_release_workflow(root):
@@ -2612,11 +2656,12 @@ def _git_output(root: Path, *args: str) -> str | None:
     return result.stdout if result.returncode == 0 else None
 
 
-def _refuse_linked_worktree(root: Path) -> None:
+def _refuse_linked_worktree(root: Path, verb: str = "agents") -> None:
     """Raise :class:`ScaffoldError` naming the main tree when ``root`` is in a linked
     worktree, where ``git rev-parse --git-dir`` differs from ``--git-common-dir``
     (CR-MDB-094 §S1.6): there the writes would replace the links with regular files or
-    write into the main tree through them."""
+    write into the main tree through them. The message names ``verb``, the verb to run
+    from the main tree (CR-MDB-082 §S1.3)."""
     out = _git_output(root, "rev-parse", "--path-format=absolute",
                       "--git-dir", "--git-common-dir")
     if out is None:
@@ -2626,7 +2671,7 @@ def _refuse_linked_worktree(root: Path) -> None:
         return
     main_tree = Path(dirs[1]).resolve().parent
     raise ScaffoldError(
-        f"{root} is a linked git worktree; run `modelb-axi agents` from the main tree, "
+        f"{root} is a linked git worktree; run `modelb-axi {verb}` from the main tree, "
         f"{main_tree}, whose renders the worktree reaches through its links"
     )
 
@@ -2789,6 +2834,152 @@ def run_release_workflow(args: argparse.Namespace, home: Path,
         targets=targets,
         force_managed=force_managed,
         **report,
+    ))
+    return 0
+
+
+# ------------------------------------------------------------------ migrate (CR-MDB-082) ----
+
+#: CR-MDB-082 §S4.3: the warning of a project recording no ``RELEASE_TARGETS``.
+_NO_RELEASE_TARGETS_WARNING = (
+    f".env records no {RELEASE_TARGETS_KEY}; the release workflow is not rendered: run "
+    "`modelb-axi release-workflow --release-targets <csv>` (or \"\" for no target) to render "
+    "and record it"
+)
+#: The file report's lists, each sorted in ``migrate``'s envelope (CR-MDB-082 §S1.4).
+_MIGRATE_FILE_LISTS = ("written", "unchanged", "skipped", "unmanaged")
+
+
+def _migrate_registry(root: Path, home: Path) -> dict:
+    """Read and validate what ``migrate`` reads before it renders (CR-MDB-082 §S1.3,
+    refusals 1–6 and 9, in that order): the project's stacks, its canonical
+    ``RELEASE_TARGETS`` (``None`` when absent), the installed harness set and the
+    ``.gitignore`` block's opt-out. Every value is read from the files, never from the
+    environment. Raises :class:`ScaffoldError` or :class:`UnknownHarnessError`; an
+    ``OSError`` while reading propagates."""
+    env_path = root / ".env"
+    _refuse_linked_worktree(root, "migrate")
+    if not env_path.is_file():
+        raise ScaffoldError(
+            f"no .env in {root}; run `modelb-axi migrate` from the root of a project "
+            "scaffolded by `modelb-axi init`; a fresh clone has no .env: recreate it by "
+            "hand, with the original's keys, then run migrate"
+        )
+    schema = load_schema(PROJECT_SCHEMA_PATH)
+    recorded = read_registry_value(root, schema, PROJECT_STACKS_KEY)
+    if not recorded:
+        raise ScaffoldError(
+            f"{env_path} records no {PROJECT_STACKS_KEY}, so Model B does not govern this "
+            "project; migrate cannot bring an ungoverned project in until a later Model B "
+            "release"
+        )
+    stacks = parse_stacks(recorded)
+    release_value = read_registry_value(root, schema, RELEASE_TARGETS_KEY)
+    if release_value is not None:
+        try:
+            release_value = _check_release_targets_csv(release_value)
+        except ValueError as exc:
+            raise ScaffoldError(
+                f"{RELEASE_TARGETS_KEY} (.env): value {release_value!r} {exc}") from exc
+    harnesses, harness_source = resolve_harnesses(home, None, verb="migrate")
+    # CR-MDB-082 §S1.3 refusals 7 and 8 (the mode, then the hook-script store) are
+    # checked here, between the harness set and the .gitignore block.
+    tracked_renders = read_gitignore_tracked(root)
+    return {"stacks": stacks, "release_targets": release_value, "harnesses": harnesses,
+            "harness_source": harness_source, "tracked_renders": tracked_renders}
+
+
+def _cannot_read(exc: OSError) -> str:
+    """The refusal of an ``OSError`` while reading, before the first write (CR-MDB-082
+    §S1.3): ``cannot read <path>: <strerror>``."""
+    if exc.filename is None:
+        return f"cannot read: {exc}"
+    return f"cannot read {exc.filename}: {exc.strerror}"
+
+
+def _sorted_report(report: dict) -> dict:
+    """``report`` with each file list sorted (CR-MDB-082 §S1.4)."""
+    return {key: sorted(value) if key in _MIGRATE_FILE_LISTS else value
+            for key, value in report.items()}
+
+
+def run_migrate(args: argparse.Namespace, home: Path) -> int:
+    """Entry for the ``migrate`` subcommand (CR-MDB-082 §S1): bring the governed project
+    in the current directory, or ``--target``, up to the installed Model B. Every read,
+    validation and render happens in memory before the first write; then the renders
+    ``agents`` makes (§S4.1), the release workflow when ``RELEASE_TARGETS`` is recorded
+    (§S4.3), the ``.gitignore`` block and the trust step are written, in that order.
+    Offline: no Crucible client, and git only to read. Emits one AXI envelope (verb
+    ``migrate``); exit 2 on a refusal, 3 on an I/O error during the writes."""
+    print("modelb-axi: migrate — bring the project up to the installed Model B",
+          file=sys.stderr)
+    target = getattr(args, "target", None)
+    root = Path(target).absolute() if target else Path.cwd()
+    force_managed = bool(getattr(args, "force_managed", False))
+    try:
+        try:
+            registry = _migrate_registry(root, home)
+            stacks, harnesses = registry["stacks"], registry["harnesses"]
+            renders = _prerender_agents_renders(home, stacks, harnesses)
+            release_texts = None
+            if registry["release_targets"] is not None:
+                targets = _release_targets(registry["release_targets"])
+                try:
+                    release_texts = workflows.render(stacks, targets, _workflow_sources(home))
+                except (OSError, ValueError) as exc:
+                    raise ScaffoldError(
+                        f"the release workflow cannot be rendered: {exc}") from exc
+        except OSError as exc:
+            raise ScaffoldError(_cannot_read(exc)) from exc
+    except (ScaffoldError, UnknownHarnessError) as exc:
+        print(f"modelb-axi: error: {exc}", file=sys.stderr)
+        print(envelope("migrate", False, warnings=[str(exc)], project=str(root)))
+        return 2
+
+    print(f"  harnesses ({registry['harness_source']}): {', '.join(harnesses)}",
+          file=sys.stderr)
+    print(f"  stacks: {', '.join(stacks)}", file=sys.stderr)
+    tracked_renders = registry["tracked_renders"]
+    report: dict = {}
+    try:
+        # CR-MDB-082 §S1.6: the .env repairs (§S6) come first.
+        _place_agents_renders(root, stacks, harnesses, renders, force_managed, report)
+        # CR-MDB-082 §S1.6: the hook wiring (§S3) comes here.
+        if release_texts is not None:
+            _place_release_files(root, release_texts, force_managed, report)
+        gitignore = apply_gitignore_block(root, tracked_renders)
+        tracked_ignored = _tracked_ignored(root, tracked_renders)
+    except (OSError, ScaffoldError) as exc:
+        print(f"modelb-axi: error: {exc}", file=sys.stderr)
+        print(envelope("migrate", False, warnings=[str(exc)], project=str(root),
+                       **_sorted_report(report)))
+        return 3
+
+    warnings = _no_emitter_warnings(harnesses)
+    warnings += _ownership_warnings(report["skipped"], report["unmanaged"])
+    trust_fields = _pi_trust_fields(root, harnesses, force_managed, warnings)
+    # CR-MDB-082 §S1.6: MODELB_VERSION (§S5) is written last, after the trust step.
+    warnings += _no_definitions_warnings(report)
+    if release_texts is None:
+        warnings.append(_NO_RELEASE_TARGETS_WARNING)
+    for message in warnings:
+        print(f"modelb-axi: warning: {message}", file=sys.stderr)
+    for line in _gitignore_advice(gitignore, tracked_ignored):
+        print(f"modelb-axi: note: {line}", file=sys.stderr)
+    print(envelope(
+        "migrate", True,
+        warnings=warnings,
+        project=str(root),
+        stacks=stacks,
+        harnesses=harnesses,
+        harness_source=registry["harness_source"],
+        force_managed=force_managed,
+        dry_run=False,
+        **_sorted_report(report),
+        release_workflow="rendered" if release_texts is not None else "no RELEASE_TARGETS",
+        **trust_fields,
+        gitignore=gitignore,
+        tracked_ignored=tracked_ignored,
     ))
     return 0
 

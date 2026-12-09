@@ -58,6 +58,7 @@ from modelb_axi.scaffold import (
     reject_recorded_harnesses,
     run_agents,
     run_init,
+    run_migrate,
     run_release_check,
     run_release_workflow,
 )
@@ -168,6 +169,7 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_agents_parser(subparsers)
     _add_release_workflow_parser(subparsers)
     _add_release_check_parser(subparsers)
+    _add_migrate_parser(subparsers)
     return parser
 
 def _add_agents_parser(subparsers) -> None:
@@ -263,6 +265,43 @@ def _add_release_check_parser(subparsers) -> None:
     )
     # A global flag accepted after the subcommand too; SUPPRESS keeps a
     # pre-subcommand value from being clobbered by a subparser default.
+    cmd.add_argument(
+        "--modelb-home", metavar="DIR", default=argparse.SUPPRESS,
+        help="override $MODELB_HOME (default: ${XDG_DATA_HOME:-~/.local/share}/modelb)",
+    )
+
+
+def _add_migrate_parser(subparsers) -> None:
+    """The `migrate` subcommand — bring a governed project up to the installed
+    Model B (CR-MDB-082 §S1.1). No --stacks: the stacks are the project's
+    recorded PROJECT_STACKS (§S4.1)."""
+    cmd = subparsers.add_parser(
+        "migrate",
+        help="bring a governed project up to the installed Model B",
+        description=(
+            "Bring the project in the current directory, or --target, up to the "
+            "installed Model B: re-render its agent definitions, stack skills, "
+            "permission policy, lean-ctx project config and release workflow from "
+            "its .env, and bring its .gitignore block and Pi trust up to date. "
+            "Files are owned by marker: hand-modified files are skipped unless "
+            "--force-managed; files without a marker are never written. Offline, "
+            "and it commits nothing."
+        ),
+    )
+    cmd.add_argument(
+        "--target", metavar="DIR", default=None,
+        help="the project's root (default: the current directory)",
+    )
+    # Global flags accepted after the subcommand too; SUPPRESS keeps a
+    # pre-subcommand value from being clobbered by a subparser default.
+    cmd.add_argument(
+        "--yes", action="store_true", default=argparse.SUPPRESS,
+        help="non-interactive mode: accept all defaults, never read stdin",
+    )
+    cmd.add_argument(
+        "--force-managed", action="store_true", default=argparse.SUPPRESS,
+        help="overwrite hand-modified rendered files (never an unmarked one)",
+    )
     cmd.add_argument(
         "--modelb-home", metavar="DIR", default=argparse.SUPPRESS,
         help="override $MODELB_HOME (default: ${XDG_DATA_HOME:-~/.local/share}/modelb)",
@@ -908,6 +947,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_release_workflow(args, home)
     if getattr(args, "command", None) == "release-check":
         return run_release_check(args, home)
+    if getattr(args, "command", None) == "migrate":
+        return run_migrate(args, home)
     harnesses = parse_harnesses(args.harnesses)
     target_root = resolve_target_root(args.target_root)
     interactive = not args.yes and sys.stdin.isatty()
