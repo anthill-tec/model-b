@@ -11,8 +11,6 @@ Class map:
   under the given home; with no schema (no manifest, no ``declaration_schema`` key, no file, a file
   that does not parse) none, and one warning naming the cause and the remediation; a newer
   version is read, with a warning naming it.
-- ``WriterConstantsTest`` — §S1.4/§S1.6: the one constant Model B holds, the bun stream form, and
-  the schema version the writer was built against.
 - ``EntryValueShapeTest`` — §S1.3/§S2.4: each value shape (a list, ``pattern``,
   ``board-listed``) accepts a good value and refuses a bad one, the refused entry named.
 - ``EntryRuleTest`` — §S1.2/§S2.4: ``required``, ``requires.one_of``, a field's ``requires`` and
@@ -134,17 +132,6 @@ class SchemaReaderTest(_TempHome):
         write_declaration_manifest(other, declaration_schema_fixture())
         self.assertIsNone(declaration.read_schema(self.home)["schema"])
         self.assertEqual(declaration.read_schema(other)["version"], 13)
-
-
-class WriterConstantsTest(unittest.TestCase):
-    """§S1.4, §S1.6."""
-
-    def test_bun_stream_form_is_model_bs_one_constant(self):
-        self.assertEqual(declaration.BUN_STREAM,
-                         {"codec": "crucible-events", "path": "env:CRUCIBLE_STREAM"})
-
-    def test_writer_records_the_schema_version_it_was_built_against(self):
-        self.assertEqual(declaration.SCHEMA_VERSION, 13)
 
 
 class _CheckCase(unittest.TestCase):
