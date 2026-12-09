@@ -226,7 +226,8 @@ worktrees get them another way.
 3. **Reporting.**
    - `start` prints one stdout line per link, naming its target.
    - `--dry-run` prints the links it would make. It decides "the worktree already has it" from
-     `git cat-file -e <base>:<path>`.
+     `git cat-file -e <base>:<path>`, and "ignored" against the base's committed `.gitignore`, the file the worktree
+     will hold, not the main tree's working copy (VERIFY N5).
 4. **Writes through a link.** The write-boundary hook resolves real paths, so a write through a link lands outside
    the worktree and is refused. Two limits apply:
    - the hook is emitted only in multi mode, which is where worktrees apply;
@@ -260,7 +261,8 @@ must pass on a checkout with the files and on one without them.
     a temporary directory, with the call `agents` makes, and compare them byte for byte with `generator/agents/`.
   - The render helper is new in `tests/_helpers.py`.
   - These three are removed, each with a `# MIGRATED at CR-MDB-094` note naming the one that remains:
-    - `RenderedOutputDisciplineTest` (`test_axi_envelope_read_whole`);
+    - `RenderedOutputDisciplineTest`'s `.pi/agents` test (`test_axi_envelope_read_whole`), whose other tests read
+      in-memory renders and stay (read at cycle 388);
     - `RegenerationCleanTest`'s `.pi/agents` test (`test_harness_neutral_skills`);
     - `ShippedSkillsOnlyS9Test.test_s9_pi_agents_equal_the_agents_render_for_python` (`test_pi_agent_definitions`).
 - **Reads moved to a render or to `generator/agents/`:**
@@ -268,8 +270,9 @@ must pass on a checkout with the files and on one without them.
   - `RoleLeanCtxToolsTest` and `ShippedSkillsOnlyS9Test.test_s9_no_rendered_definition_names_an_unshipped_skill`
     (`test_pi_agent_definitions`);
   - `FrontmatterTreeTest`'s `.pi/agents` test (`test_skill_frontmatter`).
-- **`ModelBOwnLeanCtxConfigTest`** (`test_lean_ctx_project_config`, two tests) is removed with a MIGRATED note.
-  The scaffold's lean-ctx config tests cover the render.
+- **`ModelBOwnLeanCtxConfigTest`** (`test_lean_ctx_project_config`): its two tests that read Model B's own file are
+  removed with a MIGRATED note; the scaffold's lean-ctx config tests cover the render. Its two sdist tests read no
+  tracked file and stay, as `SdistLeanCtxConfigTest` (read at cycle 388).
 - **Text gates.** These drop `.pi/agents` from the surface they require, with a MIGRATED note, because its text is a
   render of `generator/agents/`, which they already read:
   - `ClaudeHomePathGateTest`, `ClaudeMdGateTest` and `CrucibleWrapperRetiredTest` (`test_harness_neutral_skills`);
