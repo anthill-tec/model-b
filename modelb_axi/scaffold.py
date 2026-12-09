@@ -934,19 +934,32 @@ def apply_gitignore_block(root: Path, tracked) -> dict:
 
 def _gitignore_with_own_lines(text: str) -> str:
     """An existing ``.gitignore``'s ``text`` with each of ``init``'s own lines it lacks
-    appended once, after one blank line (CR-MDB-094 §S1.4); an empty ``text`` gets
-    :func:`_render_gitignore`'s own part."""
+    added once, after one blank line (CR-MDB-094 §S1.4): appended, or, when ``text``
+    already holds Model B's block, inserted before the block with one blank line after
+    them, so a file ending with the block still does. The lines added take
+    :func:`_gitignore_eol`'s ending. An empty ``text`` gets :func:`_render_gitignore`'s
+    own part."""
     if not text:
         return _render_gitignore_own()
-    present = {ln.rstrip("\r") for ln in text.splitlines()}
+    lines = text.splitlines(keepends=True)
+    present = {ln.rstrip("\r\n") for ln in lines}
     missing = [ln for ln in GITIGNORE_OWN_LINES if ln not in present]
     if not missing:
         return text
+    eol = _gitignore_eol(text)
+    added = "".join(ln + eol for ln in missing)
+    found = _find_gitignore_block(lines, ".gitignore")
+    if found is not None:
+        start = found[0]
+        head = "".join(lines[:start])
+        if head and lines[start - 1].strip():
+            head += eol
+        return head + added + eol + "".join(lines[start:])
     if not text.endswith("\n"):
-        text += "\n"
-    if text.splitlines()[-1].strip():
-        text += "\n"
-    return text + "".join(ln + "\n" for ln in missing)
+        text += eol
+    if lines[-1].strip():
+        text += eol
+    return text + added
 
 
 def _render_gitignore_own() -> str:

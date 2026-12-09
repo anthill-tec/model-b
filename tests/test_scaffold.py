@@ -1761,6 +1761,17 @@ class InitIntoAnExistingGitignoreTest(unittest.TestCase):
                          "§S1.4: each own line the file lacks, once, outside the block")
         self.assertEqual(text.splitlines().count(".env.local"), 1, "a line it has is not added")
 
+    def test_a_file_already_holding_the_block_gains_its_own_lines_before_the_block(self):
+        head = "# the project's own\nnode_modules/\n\n"
+        (self.target / ".gitignore").write_text(head + gitignore_block(), encoding="utf-8")
+        result = _init_into(self.target, self.home)
+        self.assertEqual(result.returncode, 0, f"stderr={result.stderr!r}")
+        text = (self.target / ".gitignore").read_text(encoding="utf-8")
+        self.assertEqual(
+            text, head + ".env.local\n.worktrees/\n__pycache__/\ntest-reports/\n\n"
+            + gitignore_block(),
+            "§S1.4: the own lines it lacks go before the block, so the file ends with it")
+
 
 class InitTrackedRendersTest(unittest.TestCase):
     """CR-MDB-094 §S3 (AC3) -- `init --tracked-renders <csv>` seeds the block's
