@@ -4,6 +4,8 @@
 
 For every Maven project; the sections headed for libraries apply when the project publishes a library.
 
+**Release or build reference:** every `./mvnw` build below that goes past `compile` (`install`, `deploy`, `verify`) builds and tests the whole reactor outside the Crucible client. It is release or build reference, for the orchestrator or a release, never a phase agent's run; a phase agent runs its own tests through the client (sub-agent procedure § Test scope).
+
 ## Build Lifecycle Management
 
 ### Critical Build Rules
@@ -41,6 +43,7 @@ python3 ~/.crucible/clients/mvn-crucible.py unit --test <Class> --agent <agent-i
 # Run unit and integration tests, the full reactor (the orchestrator's gate)
 python3 ~/.crucible/clients/mvn-crucible.py regression --agent <agent-id>
 
+# Release or build reference — never a phase agent's run:
 # Install to local Maven repository
 ./mvnw clean install
 
@@ -569,7 +572,7 @@ python3 ~/.crucible/clients/mvn-crucible.py integration --system-prop it.test=<C
 </profiles>
 ```
 
-**Usage:**
+**Usage (release or build reference):**
 ```bash
 # Use specific profile
 ./mvnw clean install -Pproduction
@@ -582,7 +585,7 @@ python3 ~/.crucible/clients/mvn-crucible.py integration --system-prop it.test=<C
 
 ### Parallel Builds
 
-**Enable parallel execution:**
+**Enable parallel execution (release or build reference):**
 ```bash
 # Build with multiple threads
 ./mvnw clean install -T 4
@@ -622,6 +625,7 @@ python3 ~/.crucible/clients/mvn-crucible.py integration --system-prop it.test=<C
 # Skip tests for quick compile check
 ./mvnw clean compile -DskipTests
 
+# Release or build reference — never a phase agent's run:
 # Skip integration tests only
 ./mvnw clean install -DskipITs
 
@@ -676,6 +680,8 @@ python3 ~/.crucible/clients/mvn-crucible.py integration --system-prop it.test=<C
 **Maven resolves build order automatically**
 
 ### Reactor Build Commands
+
+Release or build reference — never a phase agent's run:
 
 ```bash
 # Build entire project
@@ -766,7 +772,7 @@ java -version
 
 **Solution:**
 ```bash
-# Force online mode
+# Force online mode (release or build reference)
 ./mvnw clean install -U
 
 # Check effective POM
