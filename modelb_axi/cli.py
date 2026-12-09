@@ -335,6 +335,14 @@ def _add_init_parser(subparsers) -> None:
         help="skip the initial commit (leave the scaffold uncommitted)",
     )
     init.add_argument(
+        "--tracked-renders", metavar="CSV",
+        help=(
+            "generated paths to keep tracked, named on the .gitignore block's "
+            "`# tracked:` marker: any of .pi, .lean-ctx.toml, .lean-ctx, .env "
+            "(default: none, all four ignored)"
+        ),
+    )
+    init.add_argument(
         "--register", action="store_true",
         help="perform Crucible/Sandesh registrations (default: emit manual-step notes)",
     )

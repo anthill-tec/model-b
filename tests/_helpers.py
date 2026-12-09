@@ -15,6 +15,7 @@ Stdlib only.
 """
 
 import ast
+import contextlib
 import hashlib
 import importlib.machinery
 import importlib.util
@@ -25,6 +26,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import textwrap
 from pathlib import Path
 
@@ -60,6 +62,24 @@ def rendered_definition(stack: str, role: str) -> str:
     return agents.render(
         stack, role, agents.load_stack_params(GENERATOR_STACKS_DIR, stack), GENERATOR_TEMPLATES_DIR
     )
+
+
+@contextlib.contextmanager
+def rendered_project_agents(stacks):
+    """Yield the Pi agent directory ``modelb-axi agents`` renders for ``stacks`` (CR-MDB-094 §S6).
+
+    The render is the verb's own call, ``agents.render_project``, on the ``pi`` harness with
+    lean-ctx recorded present and no capability recorded absent (the form ``generator/build.py``
+    writes), from today's ``generator/`` templates and stack files, into a fresh ``tempfile``
+    project. Nothing is written outside that directory, no operator state is read, and the
+    directory is removed on exit."""
+    from modelb_axi import agents
+
+    with tempfile.TemporaryDirectory(prefix="mdb-agents-render-") as tmp:
+        project = Path(tmp)
+        agents.render_project(project, list(stacks), ["pi"], GENERATOR_TEMPLATES_DIR,
+                              GENERATOR_STACKS_DIR, report={}, lean_ctx=True)
+        yield project / agents.PROJECT_AGENT_DIRS["pi"]
 
 
 def installed_crucible_file(stack: str, sibling: str | None = None) -> tuple:
@@ -436,6 +456,55 @@ def write_files(root, files) -> Path:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
     return root
+
+# ------------------------------------------------------------------ the gitignore block ----
+
+#: CR-MDB-094 §S1.2: the managed ``.gitignore`` block's start and end marker lines.
+GITIGNORE_BLOCK_START = "# >>> modelb-axi: generated files, kept out of git"
+GITIGNORE_BLOCK_END = "# <<< modelb-axi"
+
+#: CR-MDB-094 §S1.1: each block line and the path it covers, in the block's order.
+GITIGNORE_BLOCK_LINES = (
+    ("/.pi", ".pi"),
+    ("/.lean-ctx.toml", ".lean-ctx.toml"),
+    ("/.lean-ctx/", ".lean-ctx"),
+    (".env", ".env"),
+)
+
+#: CR-MDB-094 §S3.1: the four paths the ``# tracked:`` marker may name.
+GITIGNORE_BLOCK_PATHS = tuple(path for _line, path in GITIGNORE_BLOCK_LINES)
+
+
+def gitignore_block(tracked=()) -> str:
+    """The managed ``.gitignore`` block as CR-MDB-094 §S1.1/§S1.2/§S3.1 state it, for the
+    opted-out paths ``tracked``: the start marker; when ``tracked`` names any path, the
+    ``# tracked: <path>, …`` line in the block's order; each block line whose path is not
+    tracked; the end marker. Every line ends in a newline."""
+    lines = [GITIGNORE_BLOCK_START]
+    named = [path for path in GITIGNORE_BLOCK_PATHS if path in tracked]
+    if named:
+        lines.append("# tracked: " + ", ".join(named))
+    lines += [line for line, path in GITIGNORE_BLOCK_LINES if path not in tracked]
+    lines.append(GITIGNORE_BLOCK_END)
+    return "\n".join(lines) + "\n"
+
+# ------------------------------------------------------------------ permission patterns ----
+
+def permission_pattern_action(rules: dict, value: str, *, home: str) -> str | None:
+    """The action ``@gotgenes/pi-permission-system`` gives ``value`` under the pattern map
+    ``rules`` (an ``external_directory_read`` map, say), as its ``wildcardMatch``
+    (``src/policy/wildcard-matcher.ts``) decides it: a leading ``~`` expands to ``home``, ``*``
+    matches any run of characters, ``/`` included, ``?`` exactly one, the whole value must match,
+    and the LAST matching pattern in the map's order wins (``findCompiledWildcardMatch``).
+    ``None`` when no pattern matches."""
+    action = None
+    for pattern, rule in rules.items():
+        if pattern == "~" or pattern.startswith("~/"):
+            pattern = home + pattern[1:]
+        regex = ".*".join(re.escape(part).replace(r"\?", ".") for part in pattern.split("*"))
+        if re.fullmatch(regex, value, re.S):
+            action = rule
+    return action
 
 # ------------------------------------------------------------------ tool-script runs ----
 #

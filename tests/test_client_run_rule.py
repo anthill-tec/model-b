@@ -5,8 +5,9 @@ DN-multi-harness-deploy-model §D21 and its 2026-10-13 amendments). The surfaces
 
 - the four role templates ``generator/templates/{red,green,verify,fix}.md.tmpl`` and every
   definition rendered from them into ``generator/agents/`` (4 roles × 5 stacks);
-- Model B's own ``.pi/agents/python-*-agent.md``, byte-identical to their ``generator/agents/``
-  counterparts (§S4);
+- the python agents ``modelb-axi agents`` renders into a project, byte-identical to their
+  ``generator/agents/`` counterparts (§S4; MIGRATED at CR-MDB-094 (§S6): was Model B's own
+  ``.pi/agents/python-*-agent.md``, now rendered into a temporary directory);
 - the five stack files ``generator/stacks/*.toml``;
 - ``skills-src/model-b/references/sub-agent-procedure.md``,
   ``skills-src/model-b/references/orchestration-common.md``, ``skills-src/crucible/SKILL.md`` and
@@ -50,7 +51,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests._helpers import REPO_ROOT, md_section, read_text
+from tests._helpers import REPO_ROOT, md_section, read_text, rendered_project_agents
 from tests.test_generator_role_contract import _role_names, _stack_names
 from tests.test_orchestration_acceptance_model import missing_rules, rule_blocks
 
@@ -58,13 +59,14 @@ GENERATOR_DIR = REPO_ROOT / "generator"
 TEMPLATES_DIR = GENERATOR_DIR / "templates"
 STACKS_DIR = GENERATOR_DIR / "stacks"
 GENERATED_AGENTS_DIR = GENERATOR_DIR / "agents"
-PI_AGENTS_DIR = REPO_ROOT / ".pi" / "agents"
+# MIGRATED at CR-MDB-094 (§S6): PI_AGENTS_DIR dropped — the python agents are rendered with
+# rendered_project_agents (tests._helpers), never read from Model B's own .pi/agents.
 PROCEDURE = REPO_ROOT / "skills-src" / "model-b" / "references" / "sub-agent-procedure.md"
 ORCHESTRATION_COMMON = REPO_ROOT / "skills-src" / "model-b" / "references" / "orchestration-common.md"
 CRUCIBLE_SKILL = REPO_ROOT / "skills-src" / "crucible" / "SKILL.md"
 GAP_ANALYSIS_SKILL = REPO_ROOT / "skills-src" / "gap-analysis" / "SKILL.md"
 
-#: Model B's own project stack: ``.pi/agents/`` holds its four python definitions.
+#: Model B's own project stack: ``modelb-axi agents`` renders its four python definitions.
 PI_PROJECT_STACK = "python"
 
 #: "through the client", "via the stack's Crucible client", "through `python-crucible.py`".
@@ -463,8 +465,8 @@ class RoleTemplatesStateTheRunRuleTest(unittest.TestCase):
 
 
 class RenderedDefinitionsCarryTheRunRuleTest(unittest.TestCase):
-    """§S4 — every rendered definition carries the rule; Model B's own .pi/agents/python-* are
-    byte-identical to their generator/agents/ counterparts."""
+    """§S4 — every rendered definition carries the rule; the python agents ``modelb-axi agents``
+    renders are byte-identical to their generator/agents/ counterparts."""
 
     def test_every_rendered_definition_states_the_run_rule(self):
         paths = _generated_agent_paths()
@@ -475,7 +477,7 @@ class RenderedDefinitionsCarryTheRunRuleTest(unittest.TestCase):
 
     def test_no_rendered_definition_states_a_retired_client_gap(self):
         # REVERSED (CR-MDB-108 §S10; was KNOWN_GAPS in RUN_RULE): no rendered definition states
-        # a client gap Crucible 0.5.0 closed (the .pi/agents copies follow by byte identity).
+        # a client gap Crucible 0.5.0 closed (a project's render follows by byte identity).
         problems = [f"{path.name}: {name}" for path in _generated_agent_paths()
                     for name in retired_gap_findings(read_text(path))]
         self.assertEqual(problems, [], "CR-MDB-108 §S10: no rendered definition states a "
@@ -486,14 +488,24 @@ class RenderedDefinitionsCarryTheRunRuleTest(unittest.TestCase):
                     for finding in manual_run_findings(read_text(path))]
         self.assertEqual(problems, [], "§S4: no rendered definition admits a manual run")
 
-    def test_pi_agents_are_byte_identical_to_their_generator_counterparts(self):
+    # MIGRATED at CR-MDB-094 (§S6): replaces test_pi_agents_are_byte_identical_to_their_generator_
+    # counterparts, which read Model B's own .pi/agents. The python agents are rendered with the call
+    # `modelb-axi agents` makes (agents.render_project, through rendered_project_agents) into a
+    # temporary directory. It is the one render test that also replaces
+    # RenderedOutputDisciplineTest's (test_axi_envelope_read_whole), RegenerationCleanTest's
+    # (test_harness_neutral_skills) and ShippedSkillsOnlyS9Test.test_s9_pi_agents_equal_the_agents_
+    # render_for_python's (test_pi_agent_definitions) .pi/agents tests; general-purpose.md is
+    # compared too, as RegenerationCleanTest compared it.
+    def test_the_agents_render_for_python_is_byte_identical_to_generator_agents(self):
         names = [f"{PI_PROJECT_STACK}-{role}-agent.md" for role in _role_names()]
-        # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents (*-agent.md);
-        # general-purpose.md sits beside them.
-        self.assertEqual(sorted(p.name for p in PI_AGENTS_DIR.glob("*-agent.md")), sorted(names),
-                         "§S4: .pi/agents holds exactly the four python phase definitions")
-        self.assertEqual(byte_mismatches(PI_AGENTS_DIR, GENERATED_AGENTS_DIR, names), [],
-                         "§S4: each .pi/agents/python-* is byte-identical to generator/agents/")
+        names.append("general-purpose.md")
+        with rendered_project_agents([PI_PROJECT_STACK]) as rendered:
+            self.assertEqual(sorted(p.name for p in rendered.iterdir()), sorted(names),
+                             "§S4: `agents` renders exactly the four python phase definitions "
+                             "and general-purpose.md")
+            self.assertEqual(byte_mismatches(rendered, GENERATED_AGENTS_DIR, names), [],
+                             "§S4: each rendered python definition is byte-identical to "
+                             "generator/agents/")
 
 
 class StackFilesNameOnlyClientRunsTest(unittest.TestCase):

@@ -1,7 +1,8 @@
 """Skill and agent frontmatter parses, and stays within Pi's limits (CR-MDB-065 §S3).
 
-The file set is every ``skills-src/*/SKILL.md``, ``generator/agents/*.md`` and
-``.pi/agents/*.md``. Two halves:
+The file set is every ``skills-src/*/SKILL.md``, ``generator/agents/*.md`` and the agents
+``modelb-axi agents`` renders into a project (MIGRATED at CR-MDB-094 (§S6): was Model B's own
+``.pi/agents/*.md``, now a render into a temporary directory). Two halves:
 
 - **§S3.1, the stdlib rule, always run** (``frontmatter_violations``). It reads ``name`` and
   ``description`` only: one top-level line each, holding a one-line plain scalar YAML can read
@@ -64,7 +65,10 @@ RENDERED_SKILLS_RELDIR = Path(".agents") / "skills"
 #: arduino-stack joins them, rendered for arduino.
 STACK_SKILLS = ["arduino-stack", "java-stack", "rust-stack"]
 RENDERED_STACKS = ["arduino", "rust", "quarkus"]
-PI_AGENTS = REPO_ROOT / ".pi" / "agents"
+# MIGRATED at CR-MDB-094 (§S6): PI_AGENTS dropped — the project agents are rendered with
+# _helpers.rendered_project_agents, never read from Model B's own .pi/agents.
+#: Model B's own project stack, the stack its project agents are rendered for.
+PROJECT_STACKS = ["python"]
 
 # ------------------------------------------------------------------ §S3.1 the stdlib rule ----
 
@@ -432,7 +436,8 @@ def _render_stack_skills(project: Path) -> list:
 
 
 def _agent_files() -> list:
-    return sorted(GENERATOR_AGENTS.glob("*.md")) + sorted(PI_AGENTS.glob("*.md"))
+    # MIGRATED at CR-MDB-094 (§S6): generator/agents/ only (was + .pi/agents, a render of it).
+    return sorted(GENERATOR_AGENTS.glob("*.md"))
 
 
 class FrontmatterTreeTest(unittest.TestCase):
@@ -482,8 +487,14 @@ class FrontmatterTreeTest(unittest.TestCase):
         self.assertEqual(found, {}, f"§S3.1: rendered agent frontmatter problems: {found}")
 
     def test_every_project_pi_agent_frontmatter_passes_the_rule(self):
-        found = self._scan(sorted(PI_AGENTS.glob("*.md")), skill=False)
-        self.assertEqual(found, {}, f"§S3.1: .pi/agents frontmatter problems: {found}")
+        # MIGRATED at CR-MDB-094 (§S6): scans the project agents `modelb-axi agents` renders
+        # (_helpers.rendered_project_agents, a temporary directory), not Model B's own .pi/agents.
+        with _helpers.rendered_project_agents(PROJECT_STACKS) as rendered:
+            files = sorted(rendered.glob("*.md"))
+            self.assertNotEqual(files, [], "§S3: the file set must not be empty")
+            found = {p.name: problems for p in files
+                     if (problems := frontmatter_violations(p.read_text(encoding="utf-8"), None))}
+        self.assertEqual(found, {}, f"§S3.1: project agent frontmatter problems: {found}")
 
 
 # ------------------------------------------------------------------ §S3.2 Pi's own loader ----

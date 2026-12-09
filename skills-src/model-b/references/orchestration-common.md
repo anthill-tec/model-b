@@ -155,7 +155,7 @@ Worktrees apply when `ORCHESTRATION_MODE` in the project's `.env` is `multi:<N>`
 - The worktree's files stay readable from your session by path: `.worktrees/` is gitignored, so a gitignore-aware listing does not show it — read `.worktrees/<cr>/…` by explicit path.
 - Name the CR id in every dispatch description (that routes the agent into the CR's worktree) — except a spec pre-review (`CR-<ACRONYM>-NNN-SPEC-REVIEW`), which runs in the main tree, read-only, even with the worktree entered. The dispatch prompt still makes the agent `cd` + assert `git rev-parse --show-toplevel` == worktree before its first write — the agent's own first check; use absolute worktree paths; re-check the main tree is clean after each agent returns.
 - Bring a CR's worktree branch level with develop with `worktree-flow.py sync --cr <cr>` before `finish` (`finish` also merges develop in when develop moved; both merge, never rebase).
-- A fresh worktree lacks the gitignored dependencies (virtualenvs, `node_modules`, `.env`): populate them before running tests there, and never report a count from an unprepared worktree as a regression signal.
+- A fresh worktree lacks the gitignored dependencies (virtualenvs, `node_modules`): populate them before running tests there, and never report a count from an unprepared worktree as a regression signal. The gitignored `.env`, `.pi` and `.lean-ctx.toml` are not copied: `start` links them from the main tree and prints one line per link. A write through a link lands in the main tree, so the write-boundary hook, emitted in multi mode, refuses it.
 
 ## Test runs go through the client (NON-NEGOTIABLE)
 - **Every test run goes through the stack's Crucible client** — the agents' runs and the orchestrator's own alike.

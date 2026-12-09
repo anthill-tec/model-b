@@ -721,6 +721,63 @@ class WorktreeHookCwdFallbackTest(unittest.TestCase):
                 self.assertEqual((res.returncode, res.stdout), (0, b""), res.stderr)
 
 
+#: A scratch root outside ``/tmp`` (CR-MDB-094 §S4.4): the hook allows ``/tmp`` and ``$TMPDIR``
+#: unconditionally, so a main tree under either would hide the refusal under test.
+_OUTSIDE_TMP_ROOT = "/var/tmp"  # noqa: S108 -- deliberately not /tmp
+
+
+class WorktreeHookLinkedFileTest(unittest.TestCase):
+    """CR-MDB-094 §S4.4 (AC4) — a worktree's ``.pi`` is a link to the main tree's (§S4.1), and
+    ``block-write-outside-worktree`` resolves real paths, so a write through the link lands
+    outside the worktree and is refused. The main tree lives under :data:`_OUTSIDE_TMP_ROOT`,
+    the run's ``$TMPDIR`` is a separate directory, and the worktree context is derived from the
+    hook's ``cwd`` (``<main>/.worktrees/CR-X-1``), the dispatch signal removed."""
+
+    def setUp(self):
+        base = Path(tempfile.mkdtemp(prefix="modelb-hooks-link-", dir=_OUTSIDE_TMP_ROOT))
+        self.base = base.resolve()
+        self.addCleanup(shutil.rmtree, self.base, ignore_errors=True)
+        self.tmpdir = Path(tempfile.mkdtemp(prefix="modelb-hooks-link-tmpdir-")).resolve()
+        self.addCleanup(shutil.rmtree, self.tmpdir, ignore_errors=True)
+        for scratch in ("/tmp", str(self.tmpdir)):  # noqa: S108 -- the hook's allowed roots
+            self.assertFalse(f"{self.base}/".startswith(f"{os.path.realpath(scratch)}/"),
+                             f"fixture precondition: the main tree is outside {scratch}")
+        self.main = git_repo(self.base / "main", {
+            ".gitignore": ".worktrees/\n/.pi\n",
+            "README.md": "fixture\n",
+        })
+        (self.main / ".pi" / "agents").mkdir(parents=True)
+        (self.main / ".pi" / "agents" / "x.md").write_text("main tree agent\n", encoding="utf-8")
+        repo_git(self.main, "worktree", "add", "-q", "-b", "feature/CR-X-1",
+                 ".worktrees/CR-X-1", "main")
+        self.wt = self.main / ".worktrees" / "CR-X-1"
+        (self.wt / ".pi").symlink_to("../../.pi")
+
+    def _write(self, target: Path):
+        payload = {"tool_name": "write",
+                   "tool_input": {"path": str(target), "paths": [str(target)]},
+                   "cwd": str(self.wt)}
+        return _run_hook_bytes(SCRIPTS_DIR / "block-write-outside-worktree",
+                               json.dumps(payload).encode(), proc_cwd=self.wt,
+                               env_extra={"TMPDIR": str(self.tmpdir)})
+
+    def test_a_write_through_the_linked_pi_is_refused_naming_the_main_trees_file(self):
+        res = self._write(self.wt / ".pi" / "x")
+
+        self.assertNotIn(b"Traceback", res.stderr, res.stderr)
+        self.assertEqual(res.returncode, 2, f"§S4.4: refused; stdout={res.stdout!r}")
+        reason = json.loads(res.stdout)
+        self.assertEqual(reason.get("decision"), "block")
+        self.assertIn(f"target:        {self.main / '.pi' / 'x'}\n", reason.get("reason", ""),
+                      "the refusal names the main tree's real path")
+        self.assertIn(f"worktree root: {self.wt}\n", reason.get("reason", ""))
+
+    def test_a_write_to_the_worktrees_own_file_beside_the_link_is_allowed(self):
+        res = self._write(self.wt / "src" / "main.py")
+
+        self.assertEqual((res.returncode, res.stdout), (0, b""), res.stderr)
+
+
 #: ``block-cr-completed-without-spec-update``'s ``_staged_paths`` before CR-MDB-066 §S9.2:
 #: ``text=True``, and a catch of ``OSError`` and ``TimeoutExpired`` only.
 _PRE_S9_STAGED_PATHS = '''\

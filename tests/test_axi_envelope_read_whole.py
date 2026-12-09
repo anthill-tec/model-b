@@ -19,8 +19,9 @@ Class map:
   pin only through a shown piped AXI call fails on the §S3 finding.
 - ``RuleInEachPlaceTest`` — §S2 items 1–7 on the real files, one test per place.
 - ``RenderedOutputDisciplineTest`` — §S2 item 8: the rendered output-discipline lines carry the
-  rule in the lean-ctx and the built-in renders, and ``.pi/agents/python-*`` is byte-identical to
-  ``generator/agents/python-*``.
+  rule in the lean-ctx and the built-in renders. (MIGRATED at CR-MDB-094 (§S6): the
+  ``.pi/agents/python-*`` byte-identity test is replaced by
+  ``tests.test_client_run_rule.RenderedDefinitionsCarryTheRunRuleTest``'s render test.)
 
 CR-MDB-090 (§S1, §S2, §S6, §S7; PRD D5, ruled 2026-10-29) extends the rule to a long run read whole:
 
@@ -429,7 +430,8 @@ MODEL_B_SKILL = SKILLS / "model-b" / "SKILL.md"
 CRUCIBLE_SKILL = SKILLS / "crucible" / "SKILL.md"
 ROLE_TEMPLATES = tuple(TEMPLATES_DIR / f"{role}.md.tmpl" for role in ("red", "green", "verify", "fix"))
 RUST_STACK = STACKS_DIR / "rust.toml"
-PI_AGENTS_DIR = REPO_ROOT / ".pi" / "agents"
+# MIGRATED at CR-MDB-094 (§S6): PI_AGENTS_DIR dropped — no test reads Model B's own .pi/agents;
+# RenderedDefinitionsCarryTheRunRuleTest (tests.test_client_run_rule) renders it instead.
 
 # ------------------------------------------------------------------ synthetic samples ----
 
@@ -948,8 +950,7 @@ class RuleInEachPlaceTest(unittest.TestCase):
 
 
 class RenderedOutputDisciplineTest(unittest.TestCase):
-    """§S2 item 8 AC — the rendered output-discipline lines carry the rule in both renders, and
-    ``.pi/agents/python-*`` is byte-identical to ``generator/agents/python-*``."""
+    """§S2 item 8 AC — the rendered output-discipline lines carry the rule in both renders."""
 
     def _render(self, lean_ctx: bool) -> dict[str, str]:
         stacks = sorted(p.stem for p in STACKS_DIR.glob("*.toml"))
@@ -984,12 +985,11 @@ class RenderedOutputDisciplineTest(unittest.TestCase):
             with self.subTest(definition=path.name):
                 self.assertEqual(output_discipline_findings(read_text(path)), [])
 
-    def test_pi_agents_python_definitions_are_byte_identical_to_the_generated_ones(self):
-        for role in ("red", "green", "verify", "fix"):
-            name = f"python-{role}-agent.md"
-            with self.subTest(definition=name):
-                self.assertEqual((PI_AGENTS_DIR / name).read_bytes(),
-                                 (GENERATOR_AGENTS_DIR / name).read_bytes())
+    # MIGRATED at CR-MDB-094 (§S6): test_pi_agents_python_definitions_are_byte_identical_to_the_
+    # generated_ones removed — it read Model B's own .pi/agents. Replaced by
+    # tests.test_client_run_rule.RenderedDefinitionsCarryTheRunRuleTest.
+    # test_the_agents_render_for_python_is_byte_identical_to_generator_agents, which renders the
+    # python agents with the call `modelb-axi agents` makes and compares them with generator/agents/.
 
 
 # ------------------------------------------------------------------ CR-MDB-090 §S7 tests ----

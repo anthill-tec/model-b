@@ -42,6 +42,7 @@ from pathlib import Path
 from unittest import mock
 
 from modelb_axi import requirements as _requirements
+from tests._helpers import GITIGNORE_BLOCK_PATHS, gitignore_block, repo_git
 from tests._helpers import md_section as _md_section
 from tests._helpers import parse_env_file as _parse_env_file
 from tests._helpers import run_module as _run_module
@@ -1013,6 +1014,12 @@ class PiWorktreeCarryAndClosedGuardsTest(unittest.TestCase):
     the installed harness roster makes the §S4 compiler
     (`hooks.compile_wiring` -> `_emit_pi`) emit one `.pi/extensions/
     <command>.ts` per instance.
+
+    MIGRATED at CR-MDB-094 (§S1.1, §S1.4): CR-MDB-094 reverses the
+    `.gitignore` half of §S6 -- the block ignores `/.pi`, so `init`'s
+    commit and a fresh `git worktree add` carry no `.pi/` (worktrees get it
+    through `worktree-flow.py start`'s links, CR-MDB-094 §S4). The two
+    `.gitignore` tests below assert the new rule; the guard tests stand.
     """
 
     @classmethod
@@ -1049,22 +1056,21 @@ class PiWorktreeCarryAndClosedGuardsTest(unittest.TestCase):
             f"stdout={self._result.stdout!r} stderr={self._result.stderr!r}",
         )
 
-    def test_gitignore_has_no_line_ignoring_pi_directory_wholesale(self):
+    def test_gitignore_ignores_the_pi_directory_through_the_block_line_only(self):
+        # MIGRATED at CR-MDB-094 (§S1.1): was
+        # test_gitignore_has_no_line_ignoring_pi_directory_wholesale (no line
+        # may ignore `.pi`); the block's `/.pi` is now the one such line.
         gitignore_path = self._target / ".gitignore"
         self.assertTrue(gitignore_path.is_file(), f"expected {gitignore_path}")
         lines = [
             ln.strip()
             for ln in gitignore_path.read_text(encoding="utf-8").splitlines()
         ]
-        # NEGATIVE/EXACT -- any of these forms blanket-ignores the whole
-        # `.pi/` tree, which would silently drop `.pi/extensions/` AND
-        # `.pi/agents/` from every future `git add -A`.
-        offending = [ln for ln in lines if ln in (".pi/", ".pi", "/.pi/", "/.pi")]
+        pi_lines = [ln for ln in lines if ln in (".pi/", ".pi", "/.pi/", "/.pi")]
         self.assertEqual(
-            offending, [],
-            f"S6: `.gitignore` must not ignore `.pi/` wholesale (so "
-            f".pi/extensions/ and .pi/agents/ can be tracked); got "
-            f"lines={lines!r}",
+            pi_lines, ["/.pi"],
+            f"CR-MDB-094 §S1.1: `.gitignore` ignores `.pi` once, with the "
+            f"block's `/.pi` (no trailing slash); got lines={lines!r}",
         )
 
     def test_every_scaffold_block_guard_instance_is_fail_closed(self):
@@ -1115,31 +1121,31 @@ class PiWorktreeCarryAndClosedGuardsTest(unittest.TestCase):
             "prescribe fail_direction='open'",
         )
 
-    def test_fresh_worktree_checkout_carries_pi_extensions_and_pi_agents(self):
-        # Simulate a user-authored Pi subagent definition living alongside
-        # the scaffold-emitted `.pi/extensions/*.ts` -- proves the
-        # `.gitignore` fix is not merely cosmetic: a REAL `.pi/agents/*`
-        # file survives `git add -A` and is present after `git worktree
-        # add`, exactly like the `.pi/extensions/*.ts` files init already
-        # emitted.
+    def test_fresh_worktree_checkout_carries_no_pi_directory(self):
+        # MIGRATED at CR-MDB-094 (§S1.1, §S1.4): was
+        # test_fresh_worktree_checkout_carries_pi_extensions_and_pi_agents.
+        # The block ignores `/.pi`: a user-authored `.pi/agents/*` file and
+        # the emitted `.pi/extensions/*.ts` are ignored, nothing under `.pi`
+        # is tracked, and a fresh `git worktree add` checks out no `.pi`.
         agents_dir = self._target / ".pi" / "agents"
         agents_dir.mkdir(parents=True, exist_ok=True)
         agent_file = agents_dir / "sample-subagent.md"
         agent_file.write_text("# sample subagent\n", encoding="utf-8")
+        self.assertTrue(
+            list((self._target / ".pi" / "extensions").glob("*.ts")),
+            "fixture precondition: init emitted .pi/extensions/*.ts (pi harness)",
+        )
 
-        # NEGATIVE -- `git check-ignore` exits 0 when a path IS ignored;
-        # this must exit non-zero (not ignored) for both a scaffold-
-        # emitted extension and the manually-added agents file, or
-        # nothing downstream (`add`/`commit`/the worktree) can carry them.
+        # POSITIVE -- `git check-ignore` exits 0 when a path IS ignored.
         for rel in (".pi/agents/sample-subagent.md", ".pi/extensions"):
             check_ignore = subprocess.run(
                 ["git", "check-ignore", rel], cwd=self._target,
                 capture_output=True, text=True,
             )
-            self.assertNotEqual(
+            self.assertEqual(
                 check_ignore.returncode, 0,
-                f"S6: {rel!r} must NOT be git-ignored; `git check-ignore` "
-                f"reported it ignored (stdout={check_ignore.stdout!r})",
+                f"CR-MDB-094 §S1.1: {rel!r} must be git-ignored; `git check-ignore` "
+                f"exit={check_ignore.returncode} stdout={check_ignore.stdout!r}",
             )
 
         add = subprocess.run(
@@ -1147,42 +1153,16 @@ class PiWorktreeCarryAndClosedGuardsTest(unittest.TestCase):
             capture_output=True, text=True,
         )
         self.assertEqual(add.returncode, 0, f"git add failed: {add.stderr!r}")
-        commit = subprocess.run(
-            [
-                "git", "-c", "user.email=modelb-axi-test@localhost",
-                "-c", "user.name=modelb-axi-test",
-                "commit", "-m", "test: add sample .pi/agents fixture",
-            ],
-            cwd=self._target, capture_output=True, text=True,
-        )
-        self.assertEqual(
-            commit.returncode, 0,
-            f"S6: committing the new `.pi/agents/*` file must succeed "
-            f"(it must be a real, add-able change, not gitignored-away); "
-            f"git commit stdout={commit.stdout!r} stderr={commit.stderr!r}",
-        )
 
         ls_files = subprocess.run(
             ["git", "ls-files", ".pi"], cwd=self._target,
             capture_output=True, text=True,
         )
         self.assertEqual(ls_files.returncode, 0, f"git ls-files failed: {ls_files.stderr!r}")
-        tracked = set(ls_files.stdout.split())
-        # POSITIVE/EXACT -- the agents file must be genuinely git-tracked,
-        # not merely present on disk.
-        self.assertIn(
-            ".pi/agents/sample-subagent.md", tracked,
-            f"S6: `.pi/agents/*` must be genuinely git-tracked (not "
-            f"ignored); tracked .pi entries={tracked!r}",
-        )
-        tracked_extensions = [
-            entry for entry in tracked if entry.startswith(".pi/extensions/")
-        ]
-        self.assertTrue(
-            tracked_extensions,
-            f"S6 fixture precondition: at least one .pi/extensions/*.ts "
-            f"must be emitted+tracked (pi harness selected); "
-            f"tracked={tracked!r}",
+        # NEGATIVE/EXACT -- nothing under `.pi` is tracked or staged.
+        self.assertEqual(
+            ls_files.stdout.split(), [],
+            "CR-MDB-094 §S1.4: nothing under `.pi` is tracked or staged",
         )
 
         worktree_root = tempfile.mkdtemp(prefix="modelb-axi-pi-worktree-checkout-")
@@ -1205,26 +1185,12 @@ class PiWorktreeCarryAndClosedGuardsTest(unittest.TestCase):
             worktree_add.returncode, 0,
             f"git worktree add failed: {worktree_add.stderr!r}",
         )
-        # POSITIVE -- the fresh worktree checkout (a SEPARATE working tree
-        # from a fresh `git checkout` of the same commit) must physically
-        # contain both directories -- this is the literal AC wording ("a
-        # fresh `git worktree add` ... contains its .pi/extensions/ and
-        # .pi/agents/").
-        pi_listing = (
-            sorted(str(p.relative_to(checkout_path)) for p in (checkout_path / ".pi").rglob("*"))
-            if (checkout_path / ".pi").exists() else "MISSING .pi"
-        )
-        self.assertTrue(
-            (checkout_path / ".pi" / "agents" / "sample-subagent.md").is_file(),
-            f"S6: fresh worktree checkout must carry .pi/agents/*; "
-            f"listing={pi_listing}",
-        )
-        extensions_dir = checkout_path / ".pi" / "extensions"
-        extensions_in_worktree = list(extensions_dir.glob("*.ts")) if extensions_dir.is_dir() else []
-        self.assertTrue(
-            extensions_in_worktree,
-            f"S6: fresh worktree checkout must carry .pi/extensions/*.ts; "
-            f"listing={pi_listing}",
+        # NEGATIVE -- the fresh worktree checkout carries no `.pi` (a plain
+        # `git worktree add` makes no links; CR-MDB-094 §S4 is the carry).
+        self.assertTrue(checkout_path.is_dir(), f"expected the checkout at {checkout_path}")
+        self.assertFalse(
+            (checkout_path / ".pi").exists() or (checkout_path / ".pi").is_symlink(),
+            "CR-MDB-094 §S1.4: a fresh worktree checkout carries no .pi",
         )
 
 
@@ -1499,6 +1465,372 @@ class NoCommitPolicyTest(unittest.TestCase):
                 staged.stdout.strip(), "",
                 f"S4: --no-commit must leave nothing staged (no partial commit); got staged={staged.stdout!r}",
             )
+
+
+# ---------------------------------------------------------------------------
+# CR-MDB-094 §S1–§S3 -- the managed `.gitignore` block, `init` and the opt-out
+# ---------------------------------------------------------------------------
+
+#: CR-MDB-094 §S7: the header line every rendered `.env` (root and sub-project) opens with.
+GITIGNORED_ENV_HEADER = "# Project naming registry (gitignored; machine-local)."
+
+#: `_render_gitignore`'s own lines (CR-MDB-094 §S1.4), in its order.
+SCAFFOLD_GITIGNORE_OWN_LINES = (".env.local", ".worktrees/", "__pycache__/", "test-reports/")
+
+
+def _gitignore_result(action: str) -> dict:
+    return {"path": ".gitignore", "action": action}
+
+
+def _pattern_lines(text: str) -> list[str]:
+    """The lines of a `.gitignore` text that are neither blank nor comments."""
+    return [ln for ln in text.splitlines() if ln.strip() and not ln.startswith("#")]
+
+
+def _files_on_disk(root: Path) -> set:
+    """Every file under ``root``, posix-relative, the `.git` directory excluded."""
+    return {
+        p.relative_to(root).as_posix() for p in root.rglob("*")
+        if p.is_file() and ".git" not in p.relative_to(root).parts
+    }
+
+
+def _ignored_by_the_block(rel: str) -> bool:
+    """CR-MDB-094 §S1.1: a path the block (no opt-out) or `.env.local` keeps out of git."""
+    name = rel.rsplit("/", 1)[-1]
+    return (rel in (".env.local", ".lean-ctx.toml") or rel.startswith((".pi/", ".lean-ctx/"))
+            or name == ".env")
+
+
+def _init_into(target, home, *extra, repo_shape="standalone"):
+    return _run_module(
+        "--yes", "init",
+        "--name", "X", "--token", "xproj", "--acronym", "XP",
+        "--mode", "solo", "--repo-shape", repo_shape,
+        "--stacks", "python", "--owner", "tester",
+        "--target", str(target),
+        "--modelb-home", str(home),
+        *extra,
+        timeout=120,
+    )
+
+
+class ApplyGitignoreBlockTest(unittest.TestCase):
+    """CR-MDB-094 §S1.2/§S1.3 (AC1) -- ``scaffold.apply_gitignore_block(root, tracked)``
+    brings a project's `.gitignore` to the block: the four actions, the project's own lines kept
+    byte for byte, a second run writing nothing, and an unclosed or doubled block refused with
+    ``ScaffoldError`` before any write. Driven in process on temporary projects."""
+
+    def setUp(self):
+        from modelb_axi import scaffold
+        self.scaffold = scaffold
+        self.root = Path(tempfile.mkdtemp(prefix="modelb-cr094-block-"))
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.path = self.root / ".gitignore"
+
+    def apply(self, tracked=()):
+        return self.scaffold.apply_gitignore_block(self.root, list(tracked))
+
+    def seed(self, text: str) -> None:
+        self.path.write_bytes(text.encode("utf-8"))
+
+    def text(self) -> str:
+        return self.path.read_bytes().decode("utf-8")
+
+    def assert_refused_untouched(self, seeded: str) -> None:
+        with self.assertRaises(self.scaffold.ScaffoldError):
+            self.apply()
+        self.assertEqual(self.text(), seeded, "§S1.3: a refused run writes nothing")
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), [".gitignore"],
+                         "§S1.3: no temporary file is left beside it")
+
+    def test_no_file_creates_one_holding_exactly_the_block(self):
+        self.assertEqual(self.apply(), _gitignore_result("created"))
+        self.assertEqual(self.text(), gitignore_block())
+        self.assertEqual(
+            self.text(),
+            "# >>> modelb-axi: generated files, kept out of git\n"
+            "/.pi\n/.lean-ctx.toml\n/.lean-ctx/\n.env\n"
+            "# <<< modelb-axi\n",
+            "§S1.1/§S1.2: the four lines, in order, between the markers",
+        )
+
+    def test_a_file_ending_in_a_non_blank_line_gets_one_blank_line_then_the_block(self):
+        seeded = "# mine\nnode_modules/\n"
+        self.seed(seeded)
+        self.assertEqual(self.apply(), _gitignore_result("added"))
+        self.assertEqual(self.text(), seeded + "\n" + gitignore_block())
+
+    def test_a_file_ending_in_a_blank_line_gets_the_block_with_no_second_blank_line(self):
+        seeded = "node_modules/\n\n"
+        self.seed(seeded)
+        self.assertEqual(self.apply(), _gitignore_result("added"))
+        self.assertEqual(self.text(), seeded + gitignore_block())
+
+    def test_a_file_with_an_older_block_has_only_the_lines_between_the_markers_replaced(self):
+        before = "# mine\nnode_modules/\n\n"
+        older = ("# >>> modelb-axi: generated files, kept out of git\n"
+                 "/.pi\n.env\n# <<< modelb-axi\n")
+        after = "\n# more of mine\ndist/\n"
+        self.seed(before + older + after)
+        self.assertEqual(self.apply(), _gitignore_result("updated"))
+        self.assertEqual(self.text(), before + gitignore_block() + after,
+                         "§S1.3: the project's lines before and after are kept byte for byte")
+
+    def test_a_second_run_with_the_same_input_writes_nothing(self):
+        seeded = "node_modules/\n"
+        self.seed(seeded)
+        self.apply()
+        first = self.text()
+        os.utime(self.path, ns=(1_000_000_000, 1_000_000_000))
+        inode = self.path.stat().st_ino
+        self.assertEqual(self.apply(), _gitignore_result("unchanged"))
+        self.assertEqual(self.text(), first)
+        stat = self.path.stat()
+        self.assertEqual((stat.st_ino, stat.st_mtime_ns), (inode, 1_000_000_000),
+                         "§S1.3: a second run with the same input writes nothing")
+
+    def test_a_project_line_equal_to_a_block_line_stays_and_the_block_carries_it_too(self):
+        seeded = ".env\n/.pi\n"
+        self.seed(seeded)
+        self.assertEqual(self.apply(), _gitignore_result("added"))
+        text = self.text()
+        self.assertEqual(text, seeded + "\n" + gitignore_block())
+        self.assertEqual((text.splitlines().count(".env"), text.splitlines().count("/.pi")),
+                         (2, 2), "§S1.3: the project's line and the block's line both stay")
+
+    def test_a_tracked_path_is_named_on_the_marker_line_and_left_out_of_the_block(self):
+        self.assertEqual(self.apply([".env"]), _gitignore_result("created"))
+        self.assertEqual(
+            self.text(),
+            "# >>> modelb-axi: generated files, kept out of git\n"
+            "# tracked: .env\n"
+            "/.pi\n/.lean-ctx.toml\n/.lean-ctx/\n"
+            "# <<< modelb-axi\n",
+        )
+
+    def test_every_path_tracked_leaves_only_the_marker_line_in_the_block(self):
+        self.apply(GITIGNORE_BLOCK_PATHS)
+        self.assertEqual(
+            self.text(),
+            "# >>> modelb-axi: generated files, kept out of git\n"
+            "# tracked: .pi, .lean-ctx.toml, .lean-ctx, .env\n"
+            "# <<< modelb-axi\n",
+        )
+
+    def test_a_new_opt_out_updates_the_block_and_keeps_the_project_lines(self):
+        before = "node_modules/\n\n"
+        self.seed(before + gitignore_block())
+        self.assertEqual(self.apply([".pi"]), _gitignore_result("updated"))
+        self.assertEqual(self.text(), before + gitignore_block([".pi"]))
+        self.assertNotIn("/.pi", self.text().splitlines())
+
+    def test_an_unclosed_block_is_refused_before_any_write(self):
+        seeded = ("node_modules/\n"
+                  "# >>> modelb-axi: generated files, kept out of git\n"
+                  "/.pi\n.env\n")
+        self.seed(seeded)
+        self.assert_refused_untouched(seeded)
+
+    def test_a_second_block_is_refused_before_any_write(self):
+        seeded = "node_modules/\n" + gitignore_block() + "\ndist/\n" + gitignore_block()
+        self.seed(seeded)
+        self.assert_refused_untouched(seeded)
+
+    def test_a_crlf_file_keeps_its_bytes_and_gains_the_block_in_its_line_ending(self):
+        seeded = "# mine\r\nnode_modules/\r\n"
+        self.seed(seeded)
+        self.assertEqual(self.apply([".env"]), _gitignore_result("added"))
+        crlf_block = gitignore_block([".env"]).replace("\n", "\r\n")
+        self.assertEqual(self.path.read_bytes(), (seeded + "\r\n" + crlf_block).encode("utf-8"),
+                         "§S1.3: the project's bytes are kept; the block takes the file's ending")
+        self.assertEqual(self.scaffold.read_gitignore_tracked(self.root), [".env"])
+        written = self.path.read_bytes()
+        self.assertEqual(self.apply([".env"]), _gitignore_result("unchanged"))
+        self.assertEqual(self.path.read_bytes(), written, "a second run writes nothing")
+
+    def test_a_file_mixing_line_endings_keeps_its_bytes_and_gains_an_lf_block(self):
+        seeded = "# mine\r\nnode_modules/\n"
+        self.seed(seeded)
+        self.assertEqual(self.apply(), _gitignore_result("added"))
+        self.assertEqual(self.path.read_bytes(),
+                         (seeded + "\n" + gitignore_block()).encode("utf-8"))
+
+
+class InitGitignoreBlockTest(unittest.TestCase):
+    """CR-MDB-094 §S1.4/§S7 (AC1) -- a monorepo `init` (sub-projects `a`, `b`) ends its
+    `.gitignore` with the block; git ignores `.pi`, `.lean-ctx.toml`, `.lean-ctx/`, `.env` and
+    each sub-project's `.env`; the first commit holds every other file `init` wrote; and every
+    rendered `.env` header says gitignored."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp_home = tempfile.mkdtemp(prefix="modelb-cr094-init-home-")
+        cls._tmp_target = tempfile.mkdtemp(prefix="modelb-cr094-init-target-")
+        _write_install_toml(cls._tmp_home, harnesses=("pi",))
+        cls._result = _init_into(cls._tmp_target, cls._tmp_home, repo_shape="monorepo:a,b")
+        cls._target = Path(cls._tmp_target)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls._tmp_home, ignore_errors=True)
+        shutil.rmtree(cls._tmp_target, ignore_errors=True)
+
+    def setUp(self):
+        self.assertEqual(self._result.returncode, 0,
+                         f"fixture: init succeeds; stderr={self._result.stderr!r}")
+
+    def test_the_scaffolded_gitignore_ends_with_the_block(self):
+        text = (self._target / ".gitignore").read_text(encoding="utf-8")
+        self.assertTrue(text.endswith(gitignore_block()), f"§S1.4: .gitignore={text!r}")
+        self.assertEqual(text.count("# >>> modelb-axi"), 1, "one block")
+        self.assertEqual(_pattern_lines(text[: -len(gitignore_block())]),
+                         list(SCAFFOLD_GITIGNORE_OWN_LINES),
+                         "§S1.4: init's own lines stay, outside the block")
+
+    def test_git_ignores_every_machine_specific_render(self):
+        for rel in (".pi", ".lean-ctx.toml", ".lean-ctx/", ".env", "a/.env", "b/.env"):
+            with self.subTest(path=rel):
+                result = subprocess.run(
+                    ["git", "-C", str(self._target), "check-ignore", "-q", rel],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, 0, f"AC1: `git check-ignore` ignores {rel}")
+
+    def test_the_first_commit_holds_every_written_file_but_the_ignored_ones(self):
+        on_disk = _files_on_disk(self._target)
+        ignored = {rel for rel in on_disk if _ignored_by_the_block(rel)}
+        self.assertTrue({".env", "a/.env", "b/.env", ".lean-ctx.toml"} <= ignored,
+                        f"fixture: init wrote the renders; on disk={sorted(on_disk)!r}")
+        self.assertTrue(any(rel.startswith(".pi/") for rel in ignored),
+                        f"fixture: init wrote .pi; on disk={sorted(on_disk)!r}")
+        tracked = set(repo_git(self._target, "ls-files").splitlines())
+        self.assertEqual(tracked, on_disk - ignored,
+                         "AC1: the first commit holds none of the renders and all else")
+        self.assertEqual(repo_git(self._target, "rev-list", "--all", "--count"), "1")
+
+    def test_every_rendered_env_header_says_gitignored(self):
+        for rel in (".env", "a/.env", "b/.env"):
+            with self.subTest(env=rel):
+                first = (self._target / rel).read_text(encoding="utf-8").splitlines()[0]
+                self.assertEqual(first, GITIGNORED_ENV_HEADER, "§S7: the rendered header")
+
+
+class InitGitignoreBlockNoCommitTest(unittest.TestCase):
+    """CR-MDB-094 §S1.4 -- with `--no-commit`, `init` still ends `.gitignore` with the block
+    and stages nothing."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="modelb-cr094-nocommit-home-")
+        self.target = Path(tempfile.mkdtemp(prefix="modelb-cr094-nocommit-target-"))
+        self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
+        self.addCleanup(shutil.rmtree, self.target, ignore_errors=True)
+        _write_install_toml(self.home, harnesses=("pi",))
+
+    def test_no_commit_writes_the_block_and_stages_nothing(self):
+        result = _init_into(self.target, self.home, "--no-commit")
+        self.assertEqual(result.returncode, 0, f"stderr={result.stderr!r}")
+        text = (self.target / ".gitignore").read_text(encoding="utf-8")
+        self.assertTrue(text.endswith(gitignore_block()), f"§S1.4: .gitignore={text!r}")
+        self.assertEqual(repo_git(self.target, "ls-files"), "", "§S1.4: nothing is staged")
+        self.assertEqual(repo_git(self.target, "rev-list", "--all", "--count"), "0")
+
+
+class InitIntoAnExistingGitignoreTest(unittest.TestCase):
+    """CR-MDB-094 §S1.4 (AC1) -- `init` into a target already holding a `.gitignore` keeps its
+    lines byte for byte, appends each of its own lines the file lacks once, outside the block,
+    and then the block."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="modelb-cr094-existing-home-")
+        self.target = Path(tempfile.mkdtemp(prefix="modelb-cr094-existing-target-"))
+        self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
+        self.addCleanup(shutil.rmtree, self.target, ignore_errors=True)
+        _write_install_toml(self.home, harnesses=("pi",))
+
+    def test_the_projects_lines_stay_and_init_adds_its_own_and_the_block(self):
+        original = "# the project's own\nnode_modules/\n.env.local\n"
+        (self.target / ".gitignore").write_text(original, encoding="utf-8")
+        result = _init_into(self.target, self.home)
+        self.assertEqual(result.returncode, 0, f"stderr={result.stderr!r}")
+        text = (self.target / ".gitignore").read_text(encoding="utf-8")
+        self.assertTrue(text.startswith(original), f"§S1.4: kept byte for byte; {text!r}")
+        self.assertTrue(text.endswith(gitignore_block()), f"§S1.4: ends with the block; {text!r}")
+        added = text[len(original): -len(gitignore_block())]
+        self.assertEqual(_pattern_lines(added), [".worktrees/", "__pycache__/", "test-reports/"],
+                         "§S1.4: each own line the file lacks, once, outside the block")
+        self.assertEqual(text.splitlines().count(".env.local"), 1, "a line it has is not added")
+
+    def test_a_crlf_file_keeps_its_bytes_and_every_line_init_adds_ends_crlf(self):
+        original = b"# the project's own\r\nnode_modules/\r\n"
+        (self.target / ".gitignore").write_bytes(original)
+        result = _init_into(self.target, self.home)
+        self.assertEqual(result.returncode, 0, f"stderr={result.stderr!r}")
+        data = (self.target / ".gitignore").read_bytes()
+        self.assertTrue(data.startswith(original), f"§S1.3: kept byte for byte; {data!r}")
+        added = data[len(original):].decode("utf-8").splitlines(keepends=True)
+        self.assertTrue(added, "init adds its own lines and the block")
+        self.assertEqual([ln for ln in added if not ln.endswith("\r\n")], [],
+                         f"every line init adds takes the file's \\r\\n ending; {data!r}")
+        self.assertTrue(data.endswith(gitignore_block().replace("\n", "\r\n").encode()),
+                        f"the file ends with the block; {data!r}")
+
+    def test_a_file_already_holding_the_block_gains_its_own_lines_before_the_block(self):
+        head = "# the project's own\nnode_modules/\n\n"
+        (self.target / ".gitignore").write_text(head + gitignore_block(), encoding="utf-8")
+        result = _init_into(self.target, self.home)
+        self.assertEqual(result.returncode, 0, f"stderr={result.stderr!r}")
+        text = (self.target / ".gitignore").read_text(encoding="utf-8")
+        self.assertEqual(
+            text, head + ".env.local\n.worktrees/\n__pycache__/\ntest-reports/\n\n"
+            + gitignore_block(),
+            "§S1.4: the own lines it lacks go before the block, so the file ends with it")
+
+
+class InitTrackedRendersTest(unittest.TestCase):
+    """CR-MDB-094 §S3 (AC3) -- `init --tracked-renders <csv>` seeds the block's
+    `# tracked:` marker; a named path leaves the block and is committed; an unknown name is
+    refused with exit 2, naming the four, before any write."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="modelb-cr094-tracked-home-")
+        self.root = Path(tempfile.mkdtemp(prefix="modelb-cr094-tracked-"))
+        self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        _write_install_toml(self.home, harnesses=("pi",))
+        self.target = self.root / "proj"
+
+    def test_tracking_env_names_it_on_the_marker_drops_it_from_the_block_and_commits_it(self):
+        result = _init_into(self.target, self.home, "--tracked-renders", ".env")
+        self.assertEqual(result.returncode, 0, f"stderr={result.stderr!r}")
+        text = (self.target / ".gitignore").read_text(encoding="utf-8")
+        self.assertTrue(text.endswith(gitignore_block([".env"])), f"§S3: .gitignore={text!r}")
+        self.assertIn("# tracked: .env", text.splitlines())
+        self.assertNotIn(".env", text.splitlines(), "§S3: the block omits .env")
+        tracked = repo_git(self.target, "ls-files").splitlines()
+        self.assertIn(".env", tracked, "AC3: the first commit includes .env")
+        self.assertNotIn(".lean-ctx.toml", tracked, "the other renders stay ignored")
+
+    def test_the_marker_lists_the_paths_in_block_order_with_a_trailing_slash_dropped(self):
+        result = _init_into(self.target, self.home, "--no-commit",
+                            "--tracked-renders", ".env,.pi/")
+        self.assertEqual(result.returncode, 0, f"stderr={result.stderr!r}")
+        text = (self.target / ".gitignore").read_text(encoding="utf-8")
+        self.assertTrue(text.endswith(gitignore_block([".pi", ".env"])), f".gitignore={text!r}")
+        self.assertIn("# tracked: .pi, .env", text.splitlines())
+
+    def test_an_unknown_name_exits_2_naming_the_four_and_writes_nothing(self):
+        result = _init_into(self.target, self.home, "--tracked-renders", ".env,src")
+        self.assertEqual(result.returncode, 2, f"stderr={result.stderr!r}")
+        axi = _load_toon_codec().decode(result.stdout).get("axi", {})
+        self.assertIs(axi.get("ok"), False, f"stdout={result.stdout!r}")
+        warning = " ".join(axi.get("warnings") or [])
+        self.assertIn("src", warning, "§S3.1: the refusal names the unknown name")
+        for name in GITIGNORE_BLOCK_PATHS:
+            with self.subTest(name=name):
+                self.assertRegex(warning, rf"(?<![\w.-]){re.escape(name)}(?![\w.-])",
+                                 "§S3.1: the refusal names the four")
+        self.assertFalse(self.target.exists(), "§S3.1: refused before any write")
 
 
 class RegisterHonestNoOpTest(unittest.TestCase):

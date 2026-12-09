@@ -99,6 +99,8 @@ WORKTREE_EXTENSION = "pi-package/extensions/worktree.ts"
 WORKTREE_CONSUMERS = (HOOK_SCRIPT, WORKTREE_FLOW) + SKILL_CONSUMERS + (WORKTREE_EXTENSION,)
 
 #: The shipped surfaces: the C2 ``~/.claude`` gate's surfaces plus ``contracts/`` (C3's addition).
+#: MIGRATED at CR-MDB-094 (§S6): ``.pi/agents`` is no longer among them (dropped from
+#: ``CLAUDE_HOME_SURFACES``) — its text is a render of ``generator/agents/``, which is scanned.
 SHIPPED_SURFACES = CLAUDE_HOME_SURFACES + ("contracts",)
 LEGACY_WORKTREE_RE = re.compile(r"\.claude/worktrees")
 #: Every path token ending in ``worktrees/<cr>`` (``…/.claude/worktrees/<cr>``, ``/.worktrees/<cr>``).
@@ -307,14 +309,16 @@ class LegacyWorktreeSegmentGateTest(unittest.TestCase):
             "hooks-src/scripts/h": '_WORKTREES_SEGMENT = "/.claude/worktrees/"\n',
             "scripts/w.py": 'WORKTREE_SUBDIR = ".claude/worktrees"\n',
             "contracts/worktree-layout.md": "replaces .claude/worktrees/<cr>\n",
-            ".pi/agents/python-red-agent.md": "cwd under …/.claude/worktrees/<cr>/\n",
+            # MIGRATED at CR-MDB-094 (§S6): the rendered-definition fixture moved from .pi/agents/
+            # to generator/agents/ — SHIPPED_SURFACES drops .pi/agents (a render of generator/agents).
+            "generator/agents/python-red-agent.md": "cwd under …/.claude/worktrees/<cr>/\n",
             "archive/wave2/orchestration-track.md": "/.claude/worktrees/<cr>\n",
             "docs/changes/CR-X.md": ".claude/worktrees/<cr>\n",
         })
         with tmp:
             hits = _gate_hits(root, SHIPPED_SURFACES, LEGACY_WORKTREE_RE)
         self.assertEqual(sorted(h.split(": ", 1)[0] for h in hits), [
-            at_line(".pi/agents/python-red-agent.md", 1), at_line("contracts/worktree-layout.md", 1),
+            at_line("contracts/worktree-layout.md", 1), at_line("generator/agents/python-red-agent.md", 1),
             at_line("hooks-src/scripts/h", 1), at_line("scripts/w.py", 1), at_line("skills-src/b/SKILL.md", 1),
         ])
 

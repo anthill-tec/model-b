@@ -29,7 +29,8 @@ What is pinned (the patterns are the spec's own words; the rest of each sentence
   sandbox only where reading cannot settle a case; findings F1…Fn, each naming the spec section or
   AC it needs and whether it adds scope or corrects it; each finding names its checklist item and
   the output closes with a one-line verdict (CR-MDB-096 §S3.4); it unregisters when registered.
-  Every committed VERIFY render (``generator/agents/*-verify-agent.md`` and Model B's own
+  Every committed VERIFY render (``generator/agents/*-verify-agent.md``) and the python VERIFY
+  agent ``modelb-axi agents`` renders (MIGRATED at CR-MDB-094 (§S6): was Model B's own
   ``.pi/agents/python-verify-agent.md``) carries the same section (CR-MDB-096 AC4). The section
   cites the skill by its installed path, as the agent cites ``sub-agent-procedure.md``
   (``SKILL_CITATION``). The output-format rule is read in prose: a fenced template may accompany
@@ -66,7 +67,7 @@ import unittest
 from functools import cache
 
 from modelb_axi.agents import AgentRenderError, load_stack_params, render
-from tests._helpers import split_frontmatter
+from tests._helpers import rendered_project_agents, split_frontmatter
 from tests.test_bootstrap_shutdown_registry import normalise
 from tests.test_gap_analysis_reach_and_pre_review import missing, units
 from tests.test_generator_role_contract import (
@@ -165,9 +166,12 @@ CHECKLIST_RULES = (
     "output: each finding F1…Fn names its checklist item, closing with a one-line verdict",
 )
 
-#: AC4 — the committed VERIFY renders: one per stack under ``generator/agents/``, and Model B's own.
+#: AC4 — the committed VERIFY renders: one per stack under ``generator/agents/``, and the one
+#: ``modelb-axi agents`` renders for Model B's own stack.
+#: MIGRATED at CR-MDB-094 (§S6): PI_VERIFY_RENDER (Model B's own ``.pi/agents`` copy) is replaced
+#: by a render of ``PI_VERIFY_STACK`` (``tests._helpers.rendered_project_agents``).
 GENERATOR_AGENTS_DIR = GENERATOR_DIR / "agents"
-PI_VERIFY_RENDER = REPO_ROOT / ".pi" / "agents" / "python-verify-agent.md"
+PI_VERIFY_STACK = "python"
 
 #: The skill, cited by its installed path as ``sub-agent-procedure.md`` is (normalised form).
 SKILL_CITATION = "~/.agents/skills/gap-analysis/skill.md"
@@ -390,17 +394,25 @@ class VerifyPreReviewSectionTest(_RenderedVerify):
 
     def test_every_committed_verify_render_carries_the_templates_pre_review_section(self):
         """CR-MDB-096 AC4: every rendered VERIFY definition carries the same section — each
-        stack's ``generator/agents/<stack>-verify-agent.md`` and Model B's own
-        ``.pi/agents/python-verify-agent.md`` state every rule, and their section is the one the
-        template renders today (so a template edit left unrendered fails here)."""
+        stack's ``generator/agents/<stack>-verify-agent.md`` and the python VERIFY agent
+        ``modelb-axi agents`` renders into a project state every rule, and their section is the
+        one the template renders today (so a template edit left unrendered fails here).
+
+        MIGRATED at CR-MDB-094 (§S6): the project render was Model B's own
+        ``.pi/agents/python-verify-agent.md``; it is now rendered with the call ``agents`` makes
+        (``tests._helpers.rendered_project_agents``) into a temporary directory."""
         stacks = _stack_names()
         committed = sorted(GENERATOR_AGENTS_DIR.glob("*-verify-agent.md"))
         self.assertEqual([p.name for p in committed], [f"{s}-verify-agent.md" for s in stacks])
-        for path in [*committed, PI_VERIFY_RENDER]:
-            stack = path.name.removesuffix("-verify-agent.md")
-            label = str(path.relative_to(REPO_ROOT))
+        texts = [(str(p.relative_to(REPO_ROOT)), p.name.removesuffix("-verify-agent.md"),
+                  p.read_text(encoding="utf-8")) for p in committed]
+        with rendered_project_agents([PI_VERIFY_STACK]) as project_agents:
+            name = f"{PI_VERIFY_STACK}-verify-agent.md"
+            texts.append((f"agents render: {name}", PI_VERIFY_STACK,
+                          (project_agents / name).read_text(encoding="utf-8")))
+        for label, stack, text in texts:
             with self.subTest(render=label):
-                _, body = split_frontmatter(path.read_text(encoding="utf-8"))
+                _, body = split_frontmatter(text)
                 self.assertEqual(pre_review_rule_findings(body), [], label)
                 fresh = [pre_review_sections(_rendered_body(stack, "verify", lean))
                          for _, lean in FORMS]

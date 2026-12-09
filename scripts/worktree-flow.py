@@ -101,9 +101,9 @@ Examples:
 import argparse
 import contextlib
 import os
-import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 WORKTREE_SUBDIR = ".worktrees"
@@ -389,6 +389,115 @@ def _release_lock(repo):
 # start
 # --------------------------------------------------------------------------- #
 
+#: The main tree's machine-specific files a worktree links rather than checks out: they are
+#: gitignored, so a fresh worktree lacks them. `.lean-ctx/` is a cache and is never linked.
+LINKED_ROOT_PATHS = (".pi", ".lean-ctx.toml", ".env")
+
+#: The fix a base without the managed `.gitignore` block is told about.
+LINK_FIX = ("  NOTE: the base's .gitignore does not ignore the machine-specific files, so they "
+            "were not linked; run `modelb-axi agents` and commit .gitignore, then start again.")
+
+
+def _sub_project_envs(main_wt):
+    """Each sub-project `.env` in the main tree that git ignores, relative to it: the `.env`
+    names `git ls-files -oi --exclude-standard --directory` lists below the root, none inside a
+    linked folder or the worktrees. `--directory` lists an ignored directory as itself, so
+    git never walks it (a `node_modules/` or `.venv/`) and no `.env` inside one is linked."""
+    out = _git_out(["ls-files", "-oi", "--exclude-standard", "--directory"], main_wt)
+    skip = (*LINKED_ROOT_PATHS, ".lean-ctx", WORKTREE_SUBDIR)
+    return [rel for rel in out.splitlines()
+            if "/" in rel and os.path.basename(rel) == ".env"
+            and rel.split("/", 1)[0] not in skip]
+
+
+def _link_candidates(main_wt):
+    """The paths `start` would link: each of :data:`LINKED_ROOT_PATHS` and each sub-project
+    `.env` present in the main tree."""
+    present = [rel for rel in LINKED_ROOT_PATHS if os.path.lexists(os.path.join(main_wt, rel))]
+    return present + _sub_project_envs(main_wt)
+
+
+def _link_target(main_wt, wt_dir, rel):
+    """The relative target of the worktree's link at `rel`: `../../.pi` for `.pi`."""
+    link_dir = os.path.dirname(os.path.join(wt_dir, rel))
+    return os.path.relpath(os.path.join(main_wt, rel), link_dir)
+
+
+def _base_ignore_tree(main_wt, base, scratch):
+    """An empty repository at `scratch` holding only the `.gitignore` files committed at
+    `base`, each at its path, and the main tree's `info/exclude`: `check-ignore` run there
+    judges a path as the worktree checked out from `base` will, never by the main tree's
+    working copy (`--dry-run`, which makes no worktree)."""
+    _git(["init", "-q", scratch], main_wt, check=True)
+    listed = _git(["ls-tree", "-r", "-z", "--name-only", base], main_wt).stdout
+    for rel in filter(None, listed.split("\0")):
+        if os.path.basename(rel) != ".gitignore":
+            continue
+        dest = os.path.join(scratch, rel)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        with open(dest, "w", encoding="utf-8", newline="") as fh:
+            fh.write(_git(["show", f"{base}:{rel}"], main_wt).stdout)
+    exclude = os.path.join(_common_git_dir(main_wt), "info", "exclude")
+    if os.path.isfile(exclude):
+        os.makedirs(os.path.join(scratch, ".git", "info"), exist_ok=True)
+        with open(exclude, encoding="utf-8", newline="") as src, \
+                open(os.path.join(scratch, ".git", "info", "exclude"), "w",
+                     encoding="utf-8", newline="") as dst:
+            dst.write(src.read())
+    return scratch
+
+
+def _plan_links(main_wt, wt_dir, base, *, dry_run):
+    """`(links, unignored)`: the `(rel, target)` links to make, and whether a present source
+    was left out because the checkout does not ignore it. A path the worktree has is left out:
+    on disk after the checkout, or, for `--dry-run`, committed at `base`. The ignore check runs
+    in the worktree (its committed `.gitignore`), or, for `--dry-run`, against the `.gitignore`
+    files committed at `base` (:func:`_base_ignore_tree`), never the main tree's working
+    copy. A base whose `.gitignore` files cannot be read is reported, with no links planned:
+    the plan never fails the dry run, as the links never fail `start`."""
+    if not dry_run:
+        return _plan_links_in(main_wt, wt_dir, base, wt_dir, dry_run=False)
+    try:
+        with tempfile.TemporaryDirectory(prefix="worktree-flow-ignore-") as scratch:
+            check_dir = _base_ignore_tree(main_wt, base, scratch)
+            return _plan_links_in(main_wt, wt_dir, base, check_dir, dry_run=True)
+    except (OSError, subprocess.CalledProcessError) as err:
+        print(f"  NOTE: could not read {base}'s .gitignore to plan the links: {err} "
+              "(continuing)")
+        return [], False
+
+
+def _plan_links_in(main_wt, wt_dir, base, check_dir, *, dry_run):
+    """:func:`_plan_links` with the ignore check run in `check_dir`."""
+    links, unignored = [], False
+    for rel in _link_candidates(main_wt):
+        if dry_run:
+            if _git(["cat-file", "-e", f"{base}:{rel}"], main_wt).returncode == 0:
+                continue
+        elif os.path.lexists(os.path.join(wt_dir, rel)):
+            continue
+        if _git(["check-ignore", "-q", rel], check_dir).returncode != 0:
+            unignored = True
+            continue
+        links.append((rel, _link_target(main_wt, wt_dir, rel)))
+    return links, unignored
+
+
+def _make_links(main_wt, wt_dir, base):
+    """Link the main tree's ignored files into the new worktree, one stdout line per link; a
+    link that cannot be made is reported and skipped."""
+    links, unignored = _plan_links(main_wt, wt_dir, base, dry_run=False)
+    for rel, target in links:
+        try:
+            os.symlink(target, os.path.join(wt_dir, rel))
+        except OSError as err:
+            print(f"  NOTE: could not link {rel} → {target}: {err} (continuing)")
+            continue
+        print(f"  link: {rel} → {target}")
+    if unignored:
+        print(LINK_FIX)
+
+
 def cmd_start(args):
     project_dir = _resolve_project_dir(args.project_dir)
     main_wt = _main_worktree(project_dir)
@@ -430,6 +539,11 @@ def cmd_start(args):
     if args.dry_run:
         print(f"[dry-run] git -C {main_wt} {' '.join(cmd)}")
         print(f"[dry-run] would create worktree {wt_dir} on {branch} from {base} ({base_head})")
+        links, unignored = _plan_links(main_wt, wt_dir, base, dry_run=True)
+        for rel, target in links:
+            print(f"[dry-run] would link {rel} → {target}")
+        if unignored:
+            print(LINK_FIX)
         if label:
             print(f"[dry-run] would tag track label: {label}")
         return 0
@@ -439,19 +553,15 @@ def cmd_start(args):
         sys.stderr.write(r.stderr)
         return 1
     print(f"start: ok worktree={wt_dir} branch={branch} base={base}@{base_head}")
-    # Best-effort auto-copy of the main repo's gitignored `.env` into the new worktree.
-    # A git worktree does NOT inherit gitignored files, so the main repo's `.env` (which
-    # holds CRUCIBLE_PROJECT_KEY) is absent in a fresh worktree → in-worktree
-    # `rust-crucible` Crucible ingest hard-fails at close-out. `.env` is gitignored, so
-    # copying it into the worktree does not dirty the worktree. NEVER blocks/fails start.
+    # A git worktree does not inherit gitignored files, so the main tree's `.pi`,
+    # `.lean-ctx.toml` and `.env` files (the hooks, the policy, CRUCIBLE_PROJECT_KEY) are
+    # absent in a fresh worktree. Each is linked, relative, where the worktree's own checkout
+    # ignores it, so the links never dirty the worktree. NEVER blocks/fails start.
     try:
-        env_src = os.path.join(main_wt, ".env")
-        env_dst = os.path.join(wt_dir, ".env")
-        if os.path.isfile(env_src) and not os.path.exists(env_dst):
-            shutil.copy2(env_src, env_dst)
-            print(f"  env: copied .env → {env_dst}  (gitignored; Crucible ingest ready)")
-    except Exception as _env_err:  # noqa: BLE001 — the .env copy must never fail start
-        print(f"  NOTE: could not auto-copy .env into worktree: {_env_err} (continuing)")
+        _make_links(main_wt, wt_dir, base)
+    except Exception as _link_err:  # noqa: BLE001 — the links must never fail start
+        print(f"  NOTE: could not link the ignored files into the worktree: {_link_err} "
+              f"(continuing)")
     print(f"  → enter it with the Model B worktree tool: modelb_worktree_enter {wt_dir}")
     if label:
         _set_track(main_wt, args.cr, label)

@@ -60,6 +60,7 @@ from tests._helpers import (
     WORKTREE_TOOLS,
     decode_axi,
     deploy_hook_scripts,
+    permission_pattern_action,
     retired_trust_claims,
     sha256_text,
     write_interpreter_fixture,
@@ -223,6 +224,15 @@ class _InitSandbox(unittest.TestCase):
             f"precondition: init must succeed; stdout={result.stdout!r} "
             f"stderr={result.stderr!r}",
         )
+
+    def policy_for(self, target: Path) -> str:
+        """``render_policy(target, ...)`` under the init subprocess's ``HOME``, for the recorded
+        lean-ctx verdict. MIGRATED at CR-MDB-094 (§S5): the policy names the root it is written
+        under, so each target is compared with its own render."""
+        from modelb_axi import permission_policy
+        with mock.patch.dict(os.environ, {"HOME": str(self.home)}):
+            return permission_policy.render_policy(
+                target, lean_ctx=self.lean_ctx in ("detected", "installed"))
 
     def render(self, name="render") -> tuple[str, dict]:
         """A fresh init into an empty target: (policy text, envelope)."""
@@ -510,8 +520,9 @@ class HarnessCodeReadsTest(unittest.TestCase):
 
     def _reads(self, path_dir: Path) -> dict:
         from modelb_axi import permission_policy
+        # MIGRATED at CR-MDB-094 (§S5): the render takes the project root.
         with mock.patch.dict(os.environ, {"HOME": str(self.home), "PATH": str(path_dir)}):
-            text = permission_policy.render_policy()
+            text = permission_policy.render_policy(self.root / "proj")
         return _parsed_policy(self, text)["permission"]["external_directory_read"]
 
     def test_bun_installed_pi_allows_reading_bun_install(self):
@@ -873,8 +884,9 @@ class SolPiAndPiBuiltinToolsPolicyTest(unittest.TestCase):
     def _permission(self, lean_ctx: bool) -> dict:
         from modelb_axi import permission_policy
         env = {"HOME": str(self.root / "home"), "PATH": str(self.root / "bin")}
+        # MIGRATED at CR-MDB-094 (§S5): the render takes the project root.
         with mock.patch.dict(os.environ, env):
-            text = permission_policy.render_policy(lean_ctx=lean_ctx)
+            text = permission_policy.render_policy(self.root / "proj", lean_ctx=lean_ctx)
         return _parsed_policy(self, text)["permission"]
 
     def test_sol_pi_tools_are_allowed_by_exact_name_in_both_renderings(self):
@@ -1027,8 +1039,9 @@ class ExternalReadFoldersPolicyTest(unittest.TestCase):
     def _permission(self, lean_ctx: bool = True, path_dir: Path | None = None) -> dict:
         from modelb_axi import permission_policy
         env = {"HOME": str(self.home), "PATH": str(path_dir or self.empty_bin)}
+        # MIGRATED at CR-MDB-094 (§S5): the render takes the project root.
         with mock.patch.dict(os.environ, env):
-            text = permission_policy.render_policy(lean_ctx=lean_ctx)
+            text = permission_policy.render_policy(self.root / "proj", lean_ctx=lean_ctx)
         return _parsed_policy(self, text)["permission"]
 
     def _bun_installed_pi_bin(self) -> Path:
@@ -1164,6 +1177,161 @@ class ExternalReadFoldersRenderedPolicyWithoutLeanCtxTest(ExternalReadFoldersRen
 
 
 # ---------------------------------------------------------------------------
+# CR-MDB-094 §S5 (AC5) — the policy allows reads of the root's linked files
+# ---------------------------------------------------------------------------
+
+#: The paths under a root whose reads the policy allows (§S5): its ``.pi`` folder and everything
+#: in it, its ``.lean-ctx.toml`` and every ``.env`` under it.
+ROOT_READS_ALLOWED = (
+    ".pi", ".pi/agents/python-red-agent.md", ".pi/extensions/pi-permission-system/config.json",
+    ".lean-ctx.toml", ".env", "sub/.env", "apps/web/.env",
+)
+#: Paths under the same root that stay at the ``ask`` fallback: the project's own files, the
+#: lean-ctx cache (never linked, §S4.1) and a name that merely starts like ``.pi``.
+ROOT_READS_ASKED = ("README.md", "src/main.py", ".lean-ctx/cache.db", ".pi-old/x.md")
+
+
+class ProjectRootReadsPolicyTest(unittest.TestCase):
+    """CR-MDB-094 §S5 (AC5), in-process through ``permission_policy.render_policy(<root>, ...)``
+    and ``place_project_policy``, rendered for lean-ctx and without it, ``HOME`` and ``PATH``
+    pinned to an empty sandbox. The ``.pi`` folder is allowed in the folder form (the folder and
+    ``<folder>/*``); what the read map allows is judged as the package's matcher judges it
+    (:func:`tests._helpers.permission_pattern_action`, last match wins)."""
+
+    def setUp(self):
+        # MIGRATED at CR-MDB-094 (§S5): the root lives outside `/tmp` and `$TMPDIR`; the policy
+        # allows `/tmp/*`, which would allow every path under a root there.
+        self.root = Path(tempfile.mkdtemp(prefix="modelb-cr094-reads-",
+                                          dir="/var/tmp")).resolve()  # noqa: S108 -- not /tmp
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        for scratch in ("/tmp", tempfile.gettempdir()):  # noqa: S108 -- the allowed roots
+            self.assertFalse(f"{self.root}/".startswith(f"{os.path.realpath(scratch)}/"),
+                             f"fixture precondition: the root is outside {scratch}")
+        self.home = self.root / "home"
+        self.home.mkdir()
+        self.bin = self.root / "empty-bin"
+        self.bin.mkdir()
+        self.project = self.root / "proj"
+        self.project.mkdir()
+
+    def _env(self) -> dict:
+        return {"HOME": str(self.home), "PATH": str(self.bin)}
+
+    def _text(self, project: Path, lean_ctx: bool = True) -> str:
+        from modelb_axi import permission_policy
+        with mock.patch.dict(os.environ, self._env()):
+            return permission_policy.render_policy(project, lean_ctx=lean_ctx)
+
+    def _permission(self, project: Path, lean_ctx: bool = True) -> dict:
+        return _parsed_policy(self, self._text(project, lean_ctx))["permission"]
+
+    def _action(self, reads: dict, path: Path) -> str | None:
+        return permission_pattern_action(reads, str(path), home=str(self.home))
+
+    def test_the_roots_pi_folder_and_its_contents_are_allowed_in_the_folder_form(self):
+        for label, lean_ctx in RENDERINGS:
+            reads = self._permission(self.project, lean_ctx)["external_directory_read"]
+            for pattern in _folder_patterns(f"{self.project}/.pi"):
+                with self.subTest(rendering=label, pattern=pattern):
+                    self.assertEqual(reads.get(pattern), "allow",
+                                     f"§S5: the root's .pi in the folder form; reads={reads!r}")
+
+    def test_the_roots_lean_ctx_toml_is_allowed(self):
+        for label, lean_ctx in RENDERINGS:
+            with self.subTest(rendering=label):
+                reads = self._permission(self.project, lean_ctx)["external_directory_read"]
+                self.assertEqual(reads.get(f"{self.project}/.lean-ctx.toml"), "allow",
+                                 f"§S5: the root's .lean-ctx.toml; reads={reads!r}")
+
+    def test_every_linked_file_under_the_root_reads_allow_and_nothing_else_of_it_does(self):
+        for label, lean_ctx in RENDERINGS:
+            reads = self._permission(self.project, lean_ctx)["external_directory_read"]
+            for rel in ROOT_READS_ALLOWED:
+                with self.subTest(rendering=label, allowed=rel):
+                    self.assertEqual(self._action(reads, self.project / rel), "allow",
+                                     f"§S5: reading {rel} under the root; reads={reads!r}")
+            for rel in ROOT_READS_ASKED:
+                with self.subTest(rendering=label, asked=rel):
+                    self.assertEqual(self._action(reads, self.project / rel), "ask",
+                                     f"§S5: {rel} stays at the fallback; reads={reads!r}")
+            with self.subTest(rendering=label, other_root=".env"):
+                self.assertEqual(self._action(reads, self.root / "other" / ".env"), "ask",
+                                 "§S5: another root's .env is not this root's")
+
+    def test_the_other_entries_are_unchanged(self):
+        prefix = f"{self.project}/"
+        for label, lean_ctx in RENDERINGS:
+            with self.subTest(rendering=label):
+                permission = self._permission(self.project, lean_ctx)
+                reads = permission["external_directory_read"]
+                self.assertEqual(next(iter(reads)), "*", "the fallback stays first")
+                root_entries = {p: a for p, a in reads.items() if p.startswith(prefix)}
+                self.assertEqual(sorted(set(root_entries.values())), ["allow"],
+                                 f"§S5: the root's entries allow; reads={reads!r}")
+                others = {p: a for p, a in reads.items() if not p.startswith(prefix)}
+                self.assertEqual(others, {"*": "ask", **dict.fromkeys(
+                    (p for folder in CR105_READ_FOLDERS for p in _folder_patterns(folder)),
+                    "allow")}, "§S5: every other read entry is unchanged")
+                other_root = self._permission(self.root / "other", lean_ctx)
+                self.assertEqual({k: v for k, v in permission.items()
+                                  if k != "external_directory_read"},
+                                 {k: v for k, v in other_root.items()
+                                  if k != "external_directory_read"},
+                                 "§S5: the root changes nothing outside the read map")
+                self.assertEqual(
+                    [p for p in other_root["external_directory_read"] if str(self.project) in p],
+                    [], "a render for another root names none of this root's paths")
+
+    def test_place_project_policy_writes_the_policy_rendered_for_its_root(self):
+        from modelb_axi import permission_policy
+        with mock.patch.dict(os.environ, self._env()):
+            report = permission_policy.place_project_policy(self.project, lean_ctx=True)
+        self.assertEqual(report["written"], [POLICY_REL])
+        text = (self.project / POLICY_REL).read_text(encoding="utf-8")
+        reads = _parsed_policy(self, text)["permission"]["external_directory_read"]
+        self.assertEqual(reads.get(f"{self.project}/.pi"), "allow",
+                         f"§S5: place_project_policy passes the root it writes under; "
+                         f"reads={reads!r}")
+        self.assertEqual(text, self._text(self.project, True))
+
+
+class ProjectRootReadsInitPolicyTest(_InitSandbox):
+    """CR-MDB-094 §S5 (AC5) — the policy ``init`` places is rendered for the target it
+    scaffolds."""
+
+    def test_init_renders_the_policy_for_its_target(self):
+        text, _axi = self.render("proj")
+        reads = _parsed_policy(self, text)["permission"]["external_directory_read"]
+        target = self.work / "proj"
+        for pattern in (*_folder_patterns(f"{target}/.pi"), f"{target}/.lean-ctx.toml"):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(reads.get(pattern), "allow", f"§S5: reads={reads!r}")
+
+    def test_a_relative_target_renders_the_resolved_absolute_root(self):
+        """A relative ``--target``, run from the sandbox's working directory, renders the
+        root's read entries as the resolved absolute path — the matcher compares absolute
+        paths, so a relative entry would never match."""
+        target = self.new_target("rel")
+        result = subprocess.run(
+            [sys.executable, "-m", "modelb_axi", "--yes", "init", *_INIT_FLAGS,
+             "--target", "rel", "--modelb-home", str(self.modelb_home), "--no-commit"],
+            capture_output=True, text=True, timeout=90, cwd=self.work,
+            stdin=subprocess.DEVNULL, env=self.env(),
+        )
+        self.assert_ok(result)
+        reads = _parsed_policy(self, (target / POLICY_REL).read_text(encoding="utf-8"))[
+            "permission"]["external_directory_read"]
+        root = target.resolve()
+        expected = [*_folder_patterns(f"{root}/.pi"), f"{root}/.lean-ctx.toml",
+                    f"{root}/.env", f"{root}/*/.env"]
+        for pattern in expected:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(reads.get(pattern), "allow", f"§S5: reads={reads!r}")
+        self.assertEqual([p for p in reads if p.startswith("rel/")], [],
+                         f"no read entry names the relative target; reads={reads!r}")
+
+
+# ---------------------------------------------------------------------------
 # §S3 AC3 — ownership, one subtest per rule (ruling P3)
 # ---------------------------------------------------------------------------
 
@@ -1196,8 +1364,9 @@ class PermissionPolicyOwnershipTest(_InitSandbox):
             target = self.new_target("missing")
             result = self.run_init(target)
             self.assert_ok(result)
+            # MIGRATED at CR-MDB-094 (§S5): compared with the render for this target.
             self.assertEqual(
-                (target / POLICY_REL).read_text(encoding="utf-8"), self.fresh,
+                (target / POLICY_REL).read_text(encoding="utf-8"), self.policy_for(target),
                 "§S3 ownership: a missing policy is written",
             )
 
@@ -1207,8 +1376,9 @@ class PermissionPolicyOwnershipTest(_InitSandbox):
             target = self._seed("intact", intact)
             result = self.run_init(target)
             self.assert_ok(result)
+            # MIGRATED at CR-MDB-094 (§S5): compared with the render for this target.
             self.assertEqual(
-                (target / POLICY_REL).read_text(encoding="utf-8"), self.fresh,
+                (target / POLICY_REL).read_text(encoding="utf-8"), self.policy_for(target),
                 "§S3 ownership: a policy whose marker is intact is rewritten",
             )
 
@@ -1232,8 +1402,9 @@ class PermissionPolicyOwnershipTest(_InitSandbox):
             )
             forced = self.run_init(target, force_managed=True)
             self.assert_ok(forced)
+            # MIGRATED at CR-MDB-094 (§S5): compared with the render for this target.
             self.assertEqual(
-                (target / POLICY_REL).read_text(encoding="utf-8"), self.fresh,
+                (target / POLICY_REL).read_text(encoding="utf-8"), self.policy_for(target),
                 "§S3 ownership: --force-managed rewrites a hand-edited policy",
             )
 
@@ -1285,8 +1456,9 @@ class InitPolicyOwnershipSurfaceTest(_InitSandbox):
             stdin=subprocess.DEVNULL, env=self.env(),
         )
         self.assert_ok(result)
+        # MIGRATED at CR-MDB-094 (§S5): compared with the render for this target.
         self.assertEqual(
-            (target / POLICY_REL).read_text(encoding="utf-8"), self.fresh,
+            (target / POLICY_REL).read_text(encoding="utf-8"), self.policy_for(target),
             "`init ... --force-managed` (flag after the subcommand) rewrites a "
             "hand-edited policy, as the flag before it does",
         )

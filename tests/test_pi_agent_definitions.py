@@ -781,11 +781,9 @@ class SkillsBodyLineS3Test(unittest.TestCase):
 
 SKILLS_SRC_DIR = REPO_ROOT / "skills-src"
 
-#: This repository's own project agent directory, rendered for its
-#: PROJECT_STACKS=python (\u00a7S9: "The fleet and this repository's
-#: `.pi/agents/` are re-rendered").
-PI_AGENTS_DIR = REPO_ROOT / agents_mod.PROJECT_AGENT_DIRS["pi"]
-REPO_PROJECT_STACKS = ("python",)
+# MIGRATED at CR-MDB-094 (§S6): PI_AGENTS_DIR and REPO_PROJECT_STACKS dropped -- no test reads
+# this repository's own .pi/agents. Its python definitions are a render of generator/agents/, which
+# tests.test_client_run_rule.RenderedDefinitionsCarryTheRunRuleTest proves byte for byte.
 
 #: CR-MDB-036 \u00a7S9 -- the nine retired non-Model-B skill names.
 RETIRED_SKILL_NAMES = (
@@ -808,10 +806,12 @@ def _retired_skill_mentions(text: str) -> list[str]:
 
 
 def _rendered_definitions() -> list[Path]:
-    """Every rendered definition in both directories \u00a7S9 AC2 names."""
-    # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents (*-agent.md) in
-    # .pi/agents too; general-purpose.md is the GeneralPurpose* classes'.
-    return sorted(AGENTS_DIR.glob("*-agent.md")) + sorted(PI_AGENTS_DIR.glob("*-agent.md"))
+    """Every rendered phase definition under generator/agents/."""
+    # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents (*-agent.md);
+    # general-purpose.md is the GeneralPurpose* classes'.
+    # MIGRATED at CR-MDB-094 (§S6): .pi/agents dropped -- its python definitions are a render of
+    # generator/agents/ (tests.test_client_run_rule.RenderedDefinitionsCarryTheRunRuleTest).
+    return sorted(AGENTS_DIR.glob("*-agent.md"))
 
 #: A skill named in prose: "the `<name>` skill".
 _PROSE_SKILL_RE = re.compile(r"`([a-z0-9][a-z0-9-]*)` skill\b")
@@ -875,9 +875,12 @@ class ShippedSkillsOnlyS9Test(unittest.TestCase):
     def test_s9_no_rendered_definition_names_an_unshipped_skill(self):
         shipped = _shipped_skills()
         rendered = _rendered_definitions()
+        # MIGRATED at CR-MDB-094 (§S6): reads generator/agents/ only (was + 4 .pi/agents
+        # definitions, a render of generator/agents/ -- tests.test_client_run_rule.
+        # RenderedDefinitionsCarryTheRunRuleTest).
         self.assertEqual(
-            len(rendered), len(STACKS) * len(ROLES) + len(REPO_PROJECT_STACKS) * len(ROLES),
-            "precondition: 20 generator/agents + 4 .pi/agents definitions",
+            len(rendered), len(STACKS) * len(ROLES),
+            "precondition: 20 generator/agents definitions",
         )
         failures = {
             str(p.relative_to(REPO_ROOT)): hits for p in rendered
@@ -885,22 +888,11 @@ class ShippedSkillsOnlyS9Test(unittest.TestCase):
         }
         self.assertEqual(failures, {}, f"\u00a7S9: definitions naming unshipped skills: {failures}")
 
-    def test_s9_pi_agents_equal_the_agents_render_for_python(self):
-        # \u00a7S9 AC2: `.pi/agents/` equals `modelb-axi agents` output for this
-        # repository's PROJECT_STACKS=python -- the exact file set, and each
-        # file byte-equal to agents.render().
-        expected = {
-            f"{stack}-{role}-agent.md": agents_mod.render(
-                stack, role, agents_mod.load_stack_params(STACKS_DIR, stack), TEMPLATES_DIR,
-            )
-            for stack in REPO_PROJECT_STACKS for role in ROLES
-        }
-        # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents (*-agent.md);
-        # general-purpose.md is RegenerationCleanTest's (a fresh sandboxed render).
-        actual = {p.name: _read(p) for p in sorted(PI_AGENTS_DIR.glob("*-agent.md"))}
-        self.assertEqual(sorted(actual), sorted(expected), "\u00a7S9: .pi/agents file set")
-        stale = sorted(name for name in expected if actual.get(name) != expected[name])
-        self.assertEqual(stale, [], f"\u00a7S9: .pi/agents differs from agents.render(): {stale}")
+    # MIGRATED at CR-MDB-094 (§S6): test_s9_pi_agents_equal_the_agents_render_for_python removed --
+    # it read this repository's own .pi/agents. Replaced by tests.test_client_run_rule.
+    # RenderedDefinitionsCarryTheRunRuleTest.test_the_agents_render_for_python_is_byte_identical_to_
+    # generator_agents, which renders the python agents with the call `modelb-axi agents` makes
+    # into a temporary directory and compares them, file set and bytes, with generator/agents/.
 
     def test_s9_no_rendered_definition_names_a_retired_skill(self):
         rendered = _rendered_definitions()
@@ -2731,8 +2723,11 @@ class RoleLeanCtxToolsTest(unittest.TestCase):
 
     def test_the_tracked_definitions_carry_the_role_tools_and_verifys_paragraph(self):
         tracked = _rendered_definitions()
-        self.assertEqual(len(tracked), len(STACKS) * len(ROLES) + len(REPO_PROJECT_STACKS) * len(ROLES),
-                         "precondition: 20 generator/agents + 4 .pi/agents definitions")
+        # MIGRATED at CR-MDB-094 (§S6): reads generator/agents/ only (was + 4 .pi/agents
+        # definitions, a render of generator/agents/ -- tests.test_client_run_rule.
+        # RenderedDefinitionsCarryTheRunRuleTest).
+        self.assertEqual(len(tracked), len(STACKS) * len(ROLES),
+                         "precondition: 20 generator/agents definitions")
         for path in tracked:
             text = _read(path)
             role = _role_of(path.name)

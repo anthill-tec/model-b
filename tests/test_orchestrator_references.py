@@ -93,7 +93,8 @@ SKILLS_DIR = GENERATOR_DIR / "skills"
 STACKS_DIR = GENERATOR_DIR / "stacks"
 TEMPLATES_DIR = GENERATOR_DIR / "templates"
 AGENTS_DIR = GENERATOR_DIR / "agents"
-PI_AGENTS_DIR = REPO_ROOT / ".pi" / "agents"
+# MIGRATED at CR-MDB-094 (§S6): PI_AGENTS_DIR dropped — Model B's own .pi/agents is a render of
+# generator/agents/ (AGENTS_DIR), which these tests read.
 RUST_TOML = STACKS_DIR / "rust.toml"
 MEMORY_TEMPLATES_DIR = REPO_ROOT / "skills-src" / "memory-templates"
 PACKAGE_DIR = REPO_ROOT / "modelb_axi"
@@ -628,7 +629,7 @@ class StackSkillsRouteTheOrchestratorTest(unittest.TestCase):
         texts = {f"render arduino-{role}": _rendered_definition("arduino", role) for role in ROLES}
         texts.update({
             p.relative_to(REPO_ROOT).as_posix(): read_text(p)
-            for p in sorted(AGENTS_DIR.glob("arduino-*.md")) + sorted(PI_AGENTS_DIR.glob("arduino-*.md"))
+            for p in sorted(AGENTS_DIR.glob("arduino-*.md"))
         })
         self.assertGreaterEqual(len(texts), 2 * len(ROLES), "precondition: renders and files read")
         self.assertEqual(skills_lines_naming(texts, ARDUINO_STACK), [], "§S1.2/AC2")

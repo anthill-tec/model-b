@@ -1,6 +1,10 @@
 # CR-MDB-094 — The files Model B generates into a project are gitignored
 
-**Status:** PENDING.
+**Status:** COMPLETED (plan 280, cycles 386–390; VERIFY 389 found F1–F4 and N1–N5: F1, a stale bytecode cache, was
+cleared; the rest were fixed by the user's ruling in FIX cycle 390; editable-install run 5145 tests, 0 failed, 1 skip;
+pre-merge gate 5145 tests, 13,971 results, 0 failed, 1 pending; empty `HOME` 5145 tests, 13 skips, the home left
+empty; clean runner 5082 tests, 0 failed, 28 skips; coverage 7323/7915, 92.5%; merge approved by the user
+2026-12-09).
 - Filed 2026-10-30 as a seed, from Sandesh's request #1507, by the user's ruling.
 - Specified 2026-12-09 from the gap analysis, with the user's rulings R1–R4.
 - Pre-review: FOLD-FIRST, with findings P1–P16. They were folded on 2026-12-09, with the user's rulings R5–R8 on
@@ -140,7 +144,9 @@ worktrees get them another way.
 3. **The function.** `scaffold.apply_gitignore_block(root, tracked) -> dict` brings a project's `.gitignore` to the
    block:
    - **no file:** it creates the file holding the block;
-   - **a file without the block:** it appends the block, after one blank line when the file does not end in one;
+   - **a file without the block:** it appends the block, after one blank line when the file does not end in one.
+     A file with no final newline gets one first. An empty file is treated as absent: it ends up holding only the
+     block;
    - **a file with the block:** it replaces the lines between the markers.
 
    In every case:
@@ -149,7 +155,9 @@ worktrees get them another way.
    - a second run with the same input writes nothing;
    - a start marker with no end marker, or a second block, is refused with `ScaffoldError` before any write.
 
-   It returns `{"path": ".gitignore", "action": "created" | "added" | "updated" | "unchanged"}`.
+   It returns `{"path": ".gitignore", "action": "created" | "added" | "updated" | "unchanged"}`. `tracked` is a
+   sequence of the §S3.1 names in their canonical form. The callers validate it: `init` validates its flag, and
+   `agents` validates the marker it read, refusing an unknown name with exit 2 before any write.
 4. **`init`.**
    - `_render_gitignore(tracked)` keeps its own lines (`.env.local`, `.worktrees/`, `__pycache__/`, `test-reports/`)
      and ends with the block.
@@ -222,7 +230,8 @@ worktrees get them another way.
 3. **Reporting.**
    - `start` prints one stdout line per link, naming its target.
    - `--dry-run` prints the links it would make. It decides "the worktree already has it" from
-     `git cat-file -e <base>:<path>`.
+     `git cat-file -e <base>:<path>`, and "ignored" against the base's committed `.gitignore`, the file the worktree
+     will hold, not the main tree's working copy (VERIFY N5).
 4. **Writes through a link.** The write-boundary hook resolves real paths, so a write through a link lands outside
    the worktree and is refused. Two limits apply:
    - the hook is emitted only in multi mode, which is where worktrees apply;
@@ -256,7 +265,8 @@ must pass on a checkout with the files and on one without them.
     a temporary directory, with the call `agents` makes, and compare them byte for byte with `generator/agents/`.
   - The render helper is new in `tests/_helpers.py`.
   - These three are removed, each with a `# MIGRATED at CR-MDB-094` note naming the one that remains:
-    - `RenderedOutputDisciplineTest` (`test_axi_envelope_read_whole`);
+    - `RenderedOutputDisciplineTest`'s `.pi/agents` test (`test_axi_envelope_read_whole`), whose other tests read
+      in-memory renders and stay (read at cycle 388);
     - `RegenerationCleanTest`'s `.pi/agents` test (`test_harness_neutral_skills`);
     - `ShippedSkillsOnlyS9Test.test_s9_pi_agents_equal_the_agents_render_for_python` (`test_pi_agent_definitions`).
 - **Reads moved to a render or to `generator/agents/`:**
@@ -264,8 +274,9 @@ must pass on a checkout with the files and on one without them.
   - `RoleLeanCtxToolsTest` and `ShippedSkillsOnlyS9Test.test_s9_no_rendered_definition_names_an_unshipped_skill`
     (`test_pi_agent_definitions`);
   - `FrontmatterTreeTest`'s `.pi/agents` test (`test_skill_frontmatter`).
-- **`ModelBOwnLeanCtxConfigTest`** (`test_lean_ctx_project_config`, two tests) is removed with a MIGRATED note.
-  The scaffold's lean-ctx config tests cover the render.
+- **`ModelBOwnLeanCtxConfigTest`** (`test_lean_ctx_project_config`): its two tests that read Model B's own file are
+  removed with a MIGRATED note; the scaffold's lean-ctx config tests cover the render. Its two sdist tests read no
+  tracked file and stay, as `SdistLeanCtxConfigTest` (read at cycle 388).
 - **Text gates.** These drop `.pi/agents` from the surface they require, with a MIGRATED note, because its text is a
   render of `generator/agents/`, which they already read:
   - `ClaudeHomePathGateTest`, `ClaudeMdGateTest` and `CrucibleWrapperRetiredTest` (`test_harness_neutral_skills`);

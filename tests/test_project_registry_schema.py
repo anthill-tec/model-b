@@ -55,7 +55,7 @@ from modelb_axi import permission_policy as _permission_policy
 from modelb_axi import scaffold, workflows
 from modelb_axi.hooks import compile_wiring
 from tests._helpers import at_line, decode_axi, installed_crucible_file, md_section, parse_env_file
-from tests._helpers import run_module, without_project_bundles, write_install_toml
+from tests._helpers import gitignore_block, run_module, without_project_bundles, write_install_toml
 from tests import test_agents_verb_permission_policy as _policy_pins
 
 # MIGRATED at CR-MDB-069 C1 RED (§S1): the shared isolated wheel build.
@@ -118,6 +118,8 @@ NON_REGISTRY_INIT_FLAGS = frozenset({
     "-h", "--help", "--repo-shape", "--harnesses", "--target",
     "--dry-run", "--no-commit", "--register", "--yes", "--force-managed",
     "--modelb-home",
+    # MIGRATED at CR-MDB-094 (§S3.2): the opt-out lives in the committed block, not the registry
+    "--tracked-renders",
 })
 
 # The scaffold inputs every byte-identity golden below is derived from.
@@ -276,8 +278,10 @@ def _golden_env(*, with_stacks: bool, mode: str = "solo") -> str:
     # retired key's absence, by presence and absence.
     # MIGRATED at CR-MDB-100 (§S4.1, §S4.4): ORCHESTRATION_MODE, root and sub-project, in the
     # schema's order — right before the stripped WORKFLOW_ORCHESTRATOR, so after PROJECT_ACRONYM.
+    # MIGRATED at CR-MDB-094 (§S7): the header says gitignored (was
+    # "# Project naming registry (CR-MDB-013 scaffold; committed).").
     text = (
-        "# Project naming registry (CR-MDB-013 scaffold; committed).\n"
+        "# Project naming registry (gitignored; machine-local).\n"
         f'PROJECT_NAME="{NAME}"\n'
         f"PROJECT_TOKEN={TOKEN}\n"
         f"PROJECT_ACRONYM={ACRONYM}\n"
@@ -487,6 +491,9 @@ def _reference_other_files(home: Path, mode: str, scratch: Path) -> dict:
     # MIGRATED PIN (CR-MDB-045 C5 FIX, finding a): this fixture records no
     # lean-ctx verdict, so init renders the policy for Pi's built-in tools
     # (CR-MDB-045 \u00a7S8); the reference is that form.
+    # MIGRATED at CR-MDB-094 (§S5): the policy is rendered for the root it is written under; these
+    # bytes are for `scratch` and only place the file in the set, and the byte comparison takes
+    # the render for init's target (`_reference_for_target`).
     _permission_policy.place_project_policy(scratch, lean_ctx=False)
     # MIGRATED at CR-MDB-091 (§S2): init writes the project's lean-ctx config at the root, on every
     # verdict; the reference places it through the module that owns it.
@@ -1182,6 +1189,11 @@ class _Shared:
             }
             for sub in self.SUBS:
                 literal[f"{sub}/AGENTS.md"] = _golden_sub_agents_md(sub).encode("utf-8")
+            # MIGRATED at CR-MDB-094 (§S5): the policy is today's render for init's target root,
+            # under the same HOME as the init subprocess.
+            with mock.patch.dict(os.environ, {"HOME": str(self._root / "home")}):
+                literal[str(_permission_policy.PROJECT_POLICY_RELPATH)] = (
+                    _permission_policy.render_policy(self._target, lean_ctx=False).encode("utf-8"))
             agents_prefix = f"{Path('.pi') / 'agents'}/"
             reference = {rel: data for rel, data in self._reference.items()
                          if not rel.startswith(agents_prefix)}
@@ -1195,13 +1207,21 @@ class _Shared:
             """MIGRATED PIN (C4 FIX F7, amended AC2): `.gitignore` was pinned
             byte-identical; its `.env.local` comment may now change, and must no
             longer call `.env.local` a registry file."""
-            actual = self._read(".gitignore").splitlines(keepends=True)
+            # MIGRATED at CR-MDB-094 (§S1.4): `.gitignore` now ends with the managed block, and
+            # its comments may change (the `.pi/` comment is replaced); before the block, its
+            # pattern lines are today's, in order, and the comment above `.env.local` is checked.
+            text = self._read(".gitignore")
+            block = gitignore_block()
+            self.assertTrue(text.endswith(block), f"CR-MDB-094 §S1.4: .gitignore={text!r}")
+            actual = text[: -len(block)].splitlines(keepends=True)
+
+            def patterns(lines):
+                return [ln for ln in lines if ln.strip() and not ln.startswith("#")]
+
             golden = GOLDEN_GITIGNORE.splitlines(keepends=True)
-            index = golden.index(GOLDEN_GITIGNORE_ENV_LOCAL_COMMENT)
-            self.assertEqual(len(actual), len(golden), f".gitignore={''.join(actual)!r}")
-            self.assertEqual(actual[:index] + actual[index + 1:],
-                             golden[:index] + golden[index + 1:],
-                             "AC2: every other .gitignore line is today's")
+            self.assertEqual(patterns(actual), patterns(golden),
+                             "AC2: every other .gitignore pattern line is today's")
+            index = actual.index(".env.local\n") - 1
             comment = actual[index]
             self.assertTrue(comment.startswith("# "), comment)
             self.assertNotRegex(
