@@ -417,8 +417,8 @@ def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
     if crucible_toml is None:
         if toml_decl:
             state["followups"].append(
-                f"{_CRUCIBLE_TOML} cannot be edited, so this declaration was not written to it; "
-                f"add it by hand: {_show(toml_decl)}")
+                f"{_CRUCIBLE_TOML} is missing, and this step creates none, so this declaration "
+                f"was not written; add the file by hand, holding:\n{_toml_tables(toml_decl)}")
         return result
     if not toml_decl:
         if "rust" in stacks:
@@ -1208,6 +1208,20 @@ def _toml_key(name: str) -> str:
 
 def _toml_header(path: list[str]) -> str:
     return "[" + ".".join(_toml_key(part) for part in path) + "]"
+
+
+def _toml_tables(declaration: dict) -> str:
+    """``declaration`` — ``{"targets": {key: entry}, "<stack>": {...}}`` — as TOML tables, one
+    header per entry or stack table, each field on its own line."""
+    lines: list[str] = []
+    for section, body in declaration.items():
+        tables = ([([section, key], fields) for key, fields in body.items()]
+                  if section == "targets" else [([section], body)])
+        for path, fields in tables:
+            lines.append(_toml_header(path))
+            lines.extend(f"{_toml_key(name)} = {_toml_value(value)}"
+                         for name, value in fields.items() if value is not None)
+    return "".join(line + "\n" for line in lines)
 
 
 def _toml_value(value: object) -> str:

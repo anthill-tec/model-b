@@ -1005,8 +1005,9 @@ class MigrateCreatesNoFilesTest(_DeclarationSandbox):
         self.with_schema()
         axi = self.migrate_ok("--yes")
         self.assertFalse((self.target / "crucible.toml").exists(), "§S6.4: none created")
-        followups = self.assert_declaration(axi, followups=1)
-        self.assert_one_naming(followups, "crucible.toml")
+        self.assertEqual(self.assert_declaration(axi, followups=1), [
+            "crucible.toml is missing, and this step creates none, so this declaration was not "
+            "written; add the file by hand, holding:\n" + TARGETS_DEFAULT.lstrip("\n")])
 
 
 class MigrateWriteErrorTest(_MigrateBunCase):
