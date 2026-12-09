@@ -868,7 +868,7 @@ def read_gitignore_tracked(root: Path) -> list[str]:
     path = root / ".gitignore"
     if not path.is_file():
         return []
-    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    lines = _read_gitignore(path).splitlines(keepends=True)
     found = _find_gitignore_block(lines, str(path))
     if found is None:
         return []
@@ -878,12 +878,31 @@ def read_gitignore_tracked(root: Path) -> list[str]:
     return []
 
 
+def _read_gitignore(path: Path) -> str:
+    """The ``.gitignore`` at ``path`` exactly as its bytes decode, with no newline
+    translation, so a ``\\r\\n`` file is kept byte for byte (CR-MDB-094 §S1.3)."""
+    return path.read_bytes().decode("utf-8")
+
+
+def _gitignore_eol(text: str) -> str:
+    """The line ending the lines Model B adds to ``text`` take: ``\\r\\n`` when every
+    existing line ends ``\\r\\n``, otherwise ``\\n`` (an empty text, a mixed file and a
+    last line with no ending all take ``\\n``)."""
+    lines = text.splitlines(keepends=True)
+    if lines and all(line.endswith("\r\n") for line in lines):
+        return "\r\n"
+    return "\n"
+
+
 def _with_gitignore_block(text: str, tracked, where: str) -> tuple[str, str]:
     """``text`` brought to the managed block, and the action (CR-MDB-094 §S1.3): the
     lines between the markers replaced (``updated``), or the block appended (``added``)
     after one blank line, a missing final newline added first; an empty ``text`` is
-    treated as absent and yields the block alone (``created``)."""
-    block = _render_gitignore_block(tracked)
+    treated as absent and yields the block alone (``created``). The project's lines are
+    kept byte for byte; the lines added take :func:`_gitignore_eol`'s ending — the
+    file's own when every line ends ``\\r\\n``, otherwise ``\\n``."""
+    eol = _gitignore_eol(text)
+    block = [line[:-1] + eol for line in _render_gitignore_block(tracked)]
     if not text:
         return "".join(block), "created"
     lines = text.splitlines(keepends=True)
@@ -891,10 +910,10 @@ def _with_gitignore_block(text: str, tracked, where: str) -> tuple[str, str]:
     if found is not None:
         start, end = found
         return "".join(lines[:start] + block + lines[end + 1:]), "updated"
-    if not text.endswith("\n"):
-        text += "\n"
+    if not text.endswith(("\n", "\r")):
+        text += eol
     if lines[-1].strip():
-        text += "\n"
+        text += eol
     return text + "".join(block), "added"
 
 
@@ -905,7 +924,7 @@ def apply_gitignore_block(root: Path, tracked) -> dict:
     the same input writes nothing. A malformed block raises :class:`ScaffoldError` before any
     write. Returns ``{"path": ".gitignore", "action": created|added|updated|unchanged}``."""
     path = root / ".gitignore"
-    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    text = _read_gitignore(path) if path.is_file() else ""
     new_text, action = _with_gitignore_block(text, tracked, str(path))
     if new_text == text:
         return {"path": ".gitignore", "action": "unchanged"}

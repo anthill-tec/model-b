@@ -1637,6 +1637,25 @@ class ApplyGitignoreBlockTest(unittest.TestCase):
         self.seed(seeded)
         self.assert_refused_untouched(seeded)
 
+    def test_a_crlf_file_keeps_its_bytes_and_gains_the_block_in_its_line_ending(self):
+        seeded = "# mine\r\nnode_modules/\r\n"
+        self.seed(seeded)
+        self.assertEqual(self.apply([".env"]), _gitignore_result("added"))
+        crlf_block = gitignore_block([".env"]).replace("\n", "\r\n")
+        self.assertEqual(self.path.read_bytes(), (seeded + "\r\n" + crlf_block).encode("utf-8"),
+                         "§S1.3: the project's bytes are kept; the block takes the file's ending")
+        self.assertEqual(self.scaffold.read_gitignore_tracked(self.root), [".env"])
+        written = self.path.read_bytes()
+        self.assertEqual(self.apply([".env"]), _gitignore_result("unchanged"))
+        self.assertEqual(self.path.read_bytes(), written, "a second run writes nothing")
+
+    def test_a_file_mixing_line_endings_keeps_its_bytes_and_gains_an_lf_block(self):
+        seeded = "# mine\r\nnode_modules/\n"
+        self.seed(seeded)
+        self.assertEqual(self.apply(), _gitignore_result("added"))
+        self.assertEqual(self.path.read_bytes(),
+                         (seeded + "\n" + gitignore_block()).encode("utf-8"))
+
 
 class InitGitignoreBlockTest(unittest.TestCase):
     """CR-MDB-094 §S1.4/§S7 (AC1) -- a monorepo `init` (sub-projects `a`, `b`) ends its
