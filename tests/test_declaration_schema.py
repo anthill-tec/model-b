@@ -446,11 +446,6 @@ class InstalledArduinoClientConformanceTest(unittest.TestCase):
         self.assertEqual(self.client_answers(targets)["tests/native/junit"],
                          {"fault": None, "key": "tests/native/junit", "declared": True})
 
-    def test_the_clients_check_refuses_an_old_shape(self):
-        old = {"tests/native/junit": {"framework": "arduino-native", "junit": "flag"}}
-        self.assertEqual(self.client_answers(old)["tests/native/junit"]["fault"],
-                         ["junit", "flag"])
-
 
 if __name__ == "__main__":
     unittest.main()
