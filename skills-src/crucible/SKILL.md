@@ -367,12 +367,14 @@ carries it to you.
 
 ## Who runs what (roles — the boundary the output can't tell you)
 
-- **RED / GREEN / FIX agents** — run ONLY their TARGETED tests (`test`/`unit`
-  scoped to their SUT), FOREGROUND (400000 ms timeout); never the full suite,
-  never run in the background. RED ingests the failing run (a compile
+- **RED / GREEN / FIX agents** — run ONLY their own tests, as the sub-agent
+  procedure's § Test scope defines them, with the stack's narrowest selection
+  (FIX: per finding), FOREGROUND (400000 ms timeout); never a whole tier, suite
+  or build unit, never with coverage, never run in the background. RED ingests the failing run (a compile
   failure IS a RED); GREEN ingests the passing run.
 - **VERIFY agent** — registers + REVIEWS (ACs, wiring, coverage adequacy,
-  quality). Does NOT run the regression.
+  quality). In branch verification it runs the feature's tests, as the
+  sub-agent procedure's § Test scope defines them, never the regression.
   - Its spec pre-review (design phase, before `plan-file`) is also a VERIFY-agent
     duty when the CR meets a trigger (`gap-analysis` Rule 21), with no runs and no ingest: it registers `report`, reads, reports
     findings, unregisters.
