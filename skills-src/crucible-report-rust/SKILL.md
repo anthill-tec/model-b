@@ -64,7 +64,10 @@ the crate's compile errors → ingest as rustc compile errors. It is not a run p
 python3 ~/.crucible/clients/rust-crucible.py auto-ingest --agent CR-<ACRONYM>-<n>-<cycle>-RED --crate <crate>
 ```
 
-### 2. After a full regression (VERIFY / post-merge / orchestrator — tier: regression)
+### 2. After a full regression (post-merge / orchestrator — tier: regression)
+
+The full regression is the orchestrator's. A phase agent, VERIFY included, runs
+only its own tests with `test`, as the sub-agent procedure's § Test scope says.
 
 ```bash
 WORKFLOW_CYCLE="my cycle label" \
@@ -120,7 +123,8 @@ only), with an empty `HOME`.
 | RED agent wrote tests | `test` | Runs + streamed ingest |
 | GREEN agent made tests pass | `test` | Runs + streamed ingest |
 | FIX agent applied fixes | `test` | Runs + streamed ingest |
-| VERIFY / post-merge | `regression-ingest` | Clean + coverage + streamed ingest |
+| VERIFY agent checked the feature | `test` | Runs + streamed ingest (sub-agent procedure § Test scope) |
+| Orchestrator / post-merge | `regression-ingest` | Clean + coverage + streamed ingest |
 
 ## Report Locations
 
