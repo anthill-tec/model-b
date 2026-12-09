@@ -408,7 +408,7 @@ def firmware_directory(root: Path, value: str | None) -> dict:
         return {"directory": "", "followups": []}
     base = root.resolve()
     path = (root / normalised).resolve()
-    if normalised.startswith("..") or not path.is_relative_to(base):
+    if not path.is_relative_to(base):
         return _refused_firmware(value, "resolves outside the project root")
     if not path.exists():
         return _refused_firmware(value, "names no directory: it is missing")

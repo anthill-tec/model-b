@@ -382,6 +382,10 @@ class FirmwareDirectoryTest(_ArduinoProject):
         (outside / ".env").write_text("PROJECT_ACRONYM=FW\n", encoding="utf-8")
         self.assert_refused("../fw")
 
+    def test_a_directory_whose_name_starts_with_two_dots_inside_the_root_is_accepted(self):
+        self.place("..fw/.env", "PROJECT_ACRONYM=FW\n")
+        self.assertEqual(self.resolve("..fw"), {"directory": "..fw", "followups": []})
+
     def test_an_absolute_path_is_refused_even_inside_the_root(self):
         self.place("fw/.env", "PROJECT_ACRONYM=FW\n")
         self.assert_refused(str(self.root / "fw"))
