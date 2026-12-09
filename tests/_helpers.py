@@ -468,6 +468,24 @@ def gitignore_block(tracked=()) -> str:
     lines.append(GITIGNORE_BLOCK_END)
     return "\n".join(lines) + "\n"
 
+# ------------------------------------------------------------------ permission patterns ----
+
+def permission_pattern_action(rules: dict, value: str, *, home: str) -> str | None:
+    """The action ``@gotgenes/pi-permission-system`` gives ``value`` under the pattern map
+    ``rules`` (an ``external_directory_read`` map, say), as its ``wildcardMatch``
+    (``src/policy/wildcard-matcher.ts``) decides it: a leading ``~`` expands to ``home``, ``*``
+    matches any run of characters, ``/`` included, ``?`` exactly one, the whole value must match,
+    and the LAST matching pattern in the map's order wins (``findCompiledWildcardMatch``).
+    ``None`` when no pattern matches."""
+    action = None
+    for pattern, rule in rules.items():
+        if pattern == "~" or pattern.startswith("~/"):
+            pattern = home + pattern[1:]
+        regex = ".*".join(re.escape(part).replace(r"\?", ".") for part in pattern.split("*"))
+        if re.fullmatch(regex, value, re.S):
+            action = rule
+    return action
+
 # ------------------------------------------------------------------ tool-script runs ----
 #
 # CR-MDB-078 §S4: a deployed tool script (``scripts/*``) runs as a subprocess of the test

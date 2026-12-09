@@ -154,9 +154,11 @@ class _AgentsVerbPolicyCase(unittest.TestCase):
         return axi, result
 
     def expected_policy(self, lean_ctx: bool) -> str:
-        """``render_policy(lean_ctx=...)`` under the subprocess's ``HOME`` and ``PATH``."""
+        """``render_policy(<project>, lean_ctx=...)`` under the subprocess's ``HOME`` and
+        ``PATH``. MIGRATED at CR-MDB-094 (§S5): the policy is rendered for the project root the
+        verb writes under, its ``.pi``, ``.lean-ctx.toml`` and ``.env`` reads included."""
         with mock.patch.dict(os.environ, {"HOME": str(self.home), "PATH": self.path}):
-            return permission_policy.render_policy(lean_ctx=lean_ctx)
+            return permission_policy.render_policy(self.project, lean_ctx=lean_ctx)
 
     def seed(self, rel: str, text: str) -> Path:
         path = self.project / rel

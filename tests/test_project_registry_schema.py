@@ -491,6 +491,9 @@ def _reference_other_files(home: Path, mode: str, scratch: Path) -> dict:
     # MIGRATED PIN (CR-MDB-045 C5 FIX, finding a): this fixture records no
     # lean-ctx verdict, so init renders the policy for Pi's built-in tools
     # (CR-MDB-045 \u00a7S8); the reference is that form.
+    # MIGRATED at CR-MDB-094 (§S5): the policy is rendered for the root it is written under; these
+    # bytes are for `scratch` and only place the file in the set, and the byte comparison takes
+    # the render for init's target (`_reference_for_target`).
     _permission_policy.place_project_policy(scratch, lean_ctx=False)
     # MIGRATED at CR-MDB-091 (§S2): init writes the project's lean-ctx config at the root, on every
     # verdict; the reference places it through the module that owns it.
@@ -1186,6 +1189,11 @@ class _Shared:
             }
             for sub in self.SUBS:
                 literal[f"{sub}/AGENTS.md"] = _golden_sub_agents_md(sub).encode("utf-8")
+            # MIGRATED at CR-MDB-094 (§S5): the policy is today's render for init's target root,
+            # under the same HOME as the init subprocess.
+            with mock.patch.dict(os.environ, {"HOME": str(self._root / "home")}):
+                literal[str(_permission_policy.PROJECT_POLICY_RELPATH)] = (
+                    _permission_policy.render_policy(self._target, lean_ctx=False).encode("utf-8"))
             agents_prefix = f"{Path('.pi') / 'agents'}/"
             reference = {rel: data for rel, data in self._reference.items()
                          if not rel.startswith(agents_prefix)}

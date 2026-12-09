@@ -22,7 +22,11 @@
   directory's repository (its main worktree, even from inside a CR worktree), and not a
   repository.
 - ``StartRefusalTest`` / ``StartTest`` — each ``start`` refusal; the local-develop-behind-upstream
-  note; the ``.env`` copy; the track label from ``--track`` and ``$WF_TRACK``; ``--dry-run``.
+  note; the ``.env`` link (MIGRATED at CR-MDB-094 §S4.1: it was a copy); the track label from
+  ``--track`` and ``$WF_TRACK``; ``--dry-run``.
+- ``StartLinksIgnoredFilesTest`` / ``StartWithoutTheBlockTest`` — CR-MDB-094 §S4: ``start``
+  links the main tree's ignored ``.pi``, ``.lean-ctx.toml``, ``.env`` and sub-project ``.env``
+  into the worktree, and makes no link from a base without the managed block.
 - ``StatusTest`` — the merge lock, detached and dirty worktrees, a dirty integration tree, the
   track label and the phase tokens.
 - ``SyncRefusalAndLevelTest`` — a level branch, clean and dirty; a behind branch with a dirty
@@ -82,6 +86,7 @@ from tests._helpers import (
     decode_envelope,
     git_commit_all,
     git_repo,
+    gitignore_block,
     md_section,
     read_text,
     repo_git,
@@ -616,8 +621,8 @@ class StartRefusalTest(_WorktreeFlowPathCase):
 
 class StartTest(_WorktreeFlowPathCase):
     """§S8: ``start`` branches off LOCAL develop into ``.worktrees/<cr>``, notes a local develop
-    behind its upstream, copies ``.env``, stamps the track label from ``--track`` or
-    ``$WF_TRACK``, and ``--dry-run`` prints the plan and changes nothing."""
+    behind its upstream, links ``.env`` (CR-MDB-094 §S4), stamps the track label from
+    ``--track`` or ``$WF_TRACK``, and ``--dry-run`` prints the plan and changes nothing."""
 
     def _assert_started(self, result, branch: str = BRANCH):
         self.assertEqual(result.returncode, 0, self._output(result))
@@ -661,16 +666,23 @@ class StartTest(_WorktreeFlowPathCase):
         self._assert_started(result)
         self.assertNotIn("NOTE:", result.stdout)
 
-    def test_start_copies_the_main_trees_env_file_into_the_new_worktree(self):
+    def test_start_links_the_main_trees_env_file_into_the_new_worktree(self):
+        # MIGRATED at CR-MDB-094 (§S4.1, §S4.5): the `.env` copy is replaced by a relative link,
+        # made only where the base's committed `.gitignore` ignores the path -- so the fixture
+        # commits the managed block first -- and the "env: copied" line is gone.
+        write_files(self.repo, {".gitignore": ".worktrees/\n\n" + gitignore_block()})
+        git_commit_all(self.repo, "chore: the managed block")
         write_files(self.repo, {".env": "CRUCIBLE_PROJECT_KEY=fixture-key\n"})
 
         result = self._wf("start", "--cr", CR)
 
         self._assert_started(result)
-        self.assertTrue((self.wt / ".env").is_file(), "the main tree's .env must be copied")
-        self.assertEqual((self.wt / ".env").read_text(encoding="utf-8"),
-                         "CRUCIBLE_PROJECT_KEY=fixture-key\n")
-        self.assertIn(f"  env: copied .env → {self.wt / '.env'}", result.stdout)
+        env = self.wt / ".env"
+        self.assertTrue(env.is_symlink(), f"§S4.1: the worktree's .env is a link; "
+                                          f"{self._output(result)}")
+        self.assertEqual(os.readlink(env), "../../.env")
+        self.assertEqual(env.read_text(encoding="utf-8"), "CRUCIBLE_PROJECT_KEY=fixture-key\n")
+        self.assertNotIn("env: copied", result.stdout)
 
     def test_start_without_an_env_file_copies_nothing(self):
         result = self._wf("start", "--cr", CR)
@@ -714,6 +726,221 @@ class StartTest(_WorktreeFlowPathCase):
         self.assertFalse(self._branch_exists(BRANCH))
         self.assertIsNone(self._config(f"wf.track.{CR}"))
         self.assertNotIn(["worktree", "add"], [c["argv"][:2] for c in self._git_calls()])
+
+
+#: CR-MDB-094 §S4.1: each ignored path ``start`` links, and the relative target the worktree's
+#: link at ``.worktrees/<cr>/<path>`` carries.
+LINKS = {
+    ".pi": "../../.pi",
+    ".lean-ctx.toml": "../../.lean-ctx.toml",
+    ".env": "../../.env",
+    "sub/.env": "../../../sub/.env",
+}
+
+#: The machine-specific files the main tree holds, uncommitted, under the paths above.
+MAIN_TREE_FILES = {
+    ".pi/agents/x.md": "main tree agent\n",
+    ".lean-ctx.toml": "[main]\n",
+    ".env": "CRUCIBLE_PROJECT_KEY=main\n",
+    "sub/.env": "CRUCIBLE_PROJECT_KEY=sub\n",
+}
+
+#: CR-MDB-094 §S4.5: the fix a base without the managed block is told about.
+AGENTS_FIX = "modelb-axi agents"
+
+
+class _LinkCase(_WorktreeFlowPathCase):
+    """A project with a ``sub/`` sub-project committed, its main tree holding
+    :data:`MAIN_TREE_FILES`; :meth:`_commit_block` commits the managed ``.gitignore`` block."""
+
+    def setUp(self):
+        super().setUp()
+        self._develop_commit("sub/README.md", "sub-project\n", "chore: a sub-project")
+
+    def _commit_block(self, tracked=()):
+        write_files(self.repo, {".gitignore": ".worktrees/\n\n" + gitignore_block(tracked)})
+        git_commit_all(self.repo, "chore: the managed block")
+
+    def _main_files(self, files=None):
+        write_files(self.repo, MAIN_TREE_FILES if files is None else files)
+
+    def _lines_naming(self, text: str, rel: str) -> list:
+        """The lines of ``text`` naming the link target of ``rel``: its relative target or the
+        main tree's file it resolves to."""
+        source = str(self.repo / rel)
+        return [line for line in text.splitlines() if LINKS[rel] in line or source in line]
+
+    def _assert_linked(self, rel: str, result):
+        link = self.wt / rel
+        self.assertTrue(link.is_symlink(), f"§S4.1: {rel} is a link in the worktree; "
+                                           f"{self._output(result)}")
+        self.assertEqual(os.readlink(link), LINKS[rel], f"§S4.1: {rel}'s relative target")
+        self.assertEqual(os.path.realpath(link), os.path.realpath(self.repo / rel),
+                         f"§S4.1: {rel} resolves to the main tree's file")
+
+    def _assert_main_tree_intact(self, files=None):
+        for rel, text in (MAIN_TREE_FILES if files is None else files).items():
+            with self.subTest(main_tree_file=rel):
+                path = self.repo / rel
+                self.assertFalse(path.is_symlink(), f"{rel} stays a regular file")
+                self.assertEqual(path.read_text(encoding="utf-8"), text)
+
+
+class StartLinksIgnoredFilesTest(_LinkCase):
+    """CR-MDB-094 §S4 (AC4): from a base whose committed ``.gitignore`` holds the managed block,
+    ``start`` links each ignored file the main tree has into the worktree, relative and
+    resolving to the main tree's file; one stdout line per link; ``status`` clean; a path the
+    worktree already has and a missing source get no link; ``--dry-run`` links nothing and
+    prints the links; ``abort`` leaves the main tree's files intact."""
+
+    def setUp(self):
+        super().setUp()
+        self._commit_block()
+
+    def test_start_links_each_ignored_file_relative_to_the_main_tree(self):
+        self._main_files()
+
+        result = self._wf("start", "--cr", CR)
+
+        self.assertEqual(result.returncode, 0, self._output(result))
+        for rel in LINKS:
+            with self.subTest(link=rel):
+                self._assert_linked(rel, result)
+        self._assert_linked(".pi", result)
+        self._assert_linked("sub/.env", result)
+        self.assertEqual((self.wt / ".pi" / "agents" / "x.md").read_text(encoding="utf-8"),
+                         MAIN_TREE_FILES[".pi/agents/x.md"], "read through the .pi link")
+        self.assertEqual((self.wt / "sub" / ".env").read_text(encoding="utf-8"),
+                         MAIN_TREE_FILES["sub/.env"], "read through the sub-project's link")
+        self.assertFalse(os.path.lexists(self.wt / ".lean-ctx"), "§S4.1: the cache is never linked")
+
+    def test_start_prints_one_line_per_link_naming_its_target_and_no_copy_line(self):
+        self._main_files()
+
+        result = self._wf("start", "--cr", CR)
+
+        self.assertEqual(result.returncode, 0, self._output(result))
+        for rel in LINKS:
+            with self.subTest(link=rel):
+                self.assertEqual(len(self._lines_naming(result.stdout, rel)), 1,
+                                 f"§S4.3: one stdout line names {rel}'s target; "
+                                 f"{self._output(result)}")
+        self.assertNotIn("env: copied", result.stdout, "§S4.1: the links replace the copy")
+        self.assertNotIn(AGENTS_FIX, result.stdout + result.stderr,
+                         "§S4.5: a base with the block is told no fix")
+
+    def test_status_does_not_report_the_linked_worktree_dirty(self):
+        self._main_files()
+        started = self._wf("start", "--cr", CR)
+        self._assert_linked(".pi", started)
+
+        result = self._wf("status")
+
+        self.assertEqual(result.returncode, 0, self._output(result))
+        self.assertEqual(self._row(result)["state"], "clean — finish-ready")
+        self.assertEqual(repo_git(self.wt, "status", "--porcelain"), "",
+                         "§S4.2: every link is ignored by the worktree's own checkout")
+
+    def test_start_leaves_a_path_the_worktree_already_has(self):
+        # A project that still tracks `.pi/agents/x.md` (CR-MDB-094 §S2): the worktree's checkout
+        # has `.pi`, so it is never replaced by a link; the other paths are linked.
+        write_files(self.repo, {".pi/agents/x.md": "committed agent\n"})
+        repo_git(self.repo, "add", "-f", ".pi/agents/x.md")
+        repo_git(self.repo, "commit", "-q", "-m", "chore: a tracked render")
+        self._main_files()
+
+        result = self._wf("start", "--cr", CR)
+
+        self.assertEqual(result.returncode, 0, self._output(result))
+        pi = self.wt / ".pi"
+        self.assertFalse(pi.is_symlink(), "§S4.2: a path the worktree has is never replaced")
+        self.assertEqual((pi / "agents" / "x.md").read_text(encoding="utf-8"),
+                         "committed agent\n", "the worktree keeps its own checkout")
+        self.assertEqual(self._lines_naming(result.stdout, ".pi"), [], "no link, no line")
+        for rel in (".lean-ctx.toml", ".env", "sub/.env"):
+            with self.subTest(link=rel):
+                self._assert_linked(rel, result)
+        self.assertEqual((self.repo / ".pi" / "agents" / "x.md").read_text(encoding="utf-8"),
+                         MAIN_TREE_FILES[".pi/agents/x.md"], "the main tree's file is untouched")
+
+    def test_start_makes_no_link_for_a_missing_source(self):
+        present = {rel: text for rel, text in MAIN_TREE_FILES.items() if rel != ".lean-ctx.toml"}
+        self._main_files(present)
+
+        result = self._wf("start", "--cr", CR)
+
+        self.assertEqual(result.returncode, 0, self._output(result))
+        self.assertFalse(os.path.lexists(self.wt / ".lean-ctx.toml"),
+                         "§S4.1: no main-tree .lean-ctx.toml, no link")
+        self.assertEqual(self._lines_naming(result.stdout, ".lean-ctx.toml"), [])
+        for rel in (".pi", ".env", "sub/.env"):
+            with self.subTest(link=rel):
+                self._assert_linked(rel, result)
+
+    def test_start_dry_run_prints_each_link_and_makes_none(self):
+        self._main_files()
+
+        result = self._wf("start", "--cr", CR, "--dry-run")
+
+        self.assertEqual(result.returncode, 0, self._output(result))
+        self.assertFalse(os.path.lexists(self.wt), "--dry-run creates no worktree and no link")
+        for rel in LINKS:
+            with self.subTest(link=rel):
+                self.assertEqual(len(self._lines_naming(result.stdout, rel)), 1,
+                                 f"§S4.3: --dry-run prints the link it would make for {rel}; "
+                                 f"{self._output(result)}")
+        self._assert_main_tree_intact()
+
+    def test_start_dry_run_omits_a_path_committed_at_the_base(self):
+        write_files(self.repo, {".pi/agents/x.md": "committed agent\n"})
+        repo_git(self.repo, "add", "-f", ".pi/agents/x.md")
+        repo_git(self.repo, "commit", "-q", "-m", "chore: a tracked render")
+        self._main_files()
+
+        result = self._wf("start", "--cr", CR, "--dry-run")
+
+        self.assertEqual(result.returncode, 0, self._output(result))
+        self.assertEqual(self._lines_naming(result.stdout, ".pi"), [],
+                         "§S4.3: the base has .pi (git cat-file -e <base>:.pi), so no link")
+        for rel in (".lean-ctx.toml", ".env", "sub/.env"):
+            with self.subTest(link=rel):
+                self.assertEqual(len(self._lines_naming(result.stdout, rel)), 1,
+                                 self._output(result))
+
+    def test_abort_leaves_the_main_trees_linked_files_intact(self):
+        self._main_files()
+        started = self._wf("start", "--cr", CR)
+        for rel in LINKS:
+            self._assert_linked(rel, started)
+
+        result = self._wf("abort", "--cr", CR, "--reason", REASON)
+
+        self.assertEqual(result.returncode, 0, self._output(result))
+        self.assertFalse(os.path.lexists(self.wt), "§S4.6: abort removes the worktree")
+        self._assert_main_tree_intact()
+
+
+class StartWithoutTheBlockTest(_LinkCase):
+    """CR-MDB-094 §S4.5 (AC4): from a base whose committed ``.gitignore`` lacks the managed
+    block, ``start`` makes no link, prints one line naming ``modelb-axi agents`` and committing
+    ``.gitignore``, and still succeeds."""
+
+    def test_start_from_a_base_without_the_block_links_nothing_and_names_the_fix(self):
+        self._main_files()
+
+        result = self._wf("start", "--cr", CR)
+
+        self.assertEqual(result.returncode, 0, self._output(result))
+        self.assertTrue(self.wt.is_dir(), "start still creates the worktree")
+        for rel in LINKS:
+            with self.subTest(path=rel):
+                self.assertFalse(os.path.lexists(self.wt / rel),
+                                 f"§S4.5: no link for {rel} the base does not ignore")
+        fix = [line for line in (result.stdout + result.stderr).splitlines()
+               if AGENTS_FIX in line and ".gitignore" in line]
+        self.assertEqual(len(fix), 1, f"§S4.5: one line names `{AGENTS_FIX}` and committing "
+                                      f".gitignore; {self._output(result)}")
+        self.assertNotIn("env: copied", result.stdout)
 
 
 class StatusTest(_WorktreeFlowPathCase):
