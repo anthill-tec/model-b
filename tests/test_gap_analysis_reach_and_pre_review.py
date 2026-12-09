@@ -497,7 +497,8 @@ S2_PINS = (
     ("common: the separate review", COMMON_REL, "## Gap-analysis discipline",
      GA_DISCIPLINE_SEPARATE + (RULE_21_POINTER,)),
     ("common: the design-review milestone", COMMON_REL, None, DESIGN_REVIEW_MILESTONE),
-    ("common: older projects", COMMON_REL, None, OLDER_PROJECTS),
+    # MIGRATED at CR-MDB-082 (§S7): the "common: older projects" row is removed (PRD D6); its
+    # rule pinned `modelb-axi agents`, which §S7.2 points at `modelb-axi migrate`.
     ("common: the setup ordering", COMMON_REL, "## Cycle discipline", CYCLE_SETUP_ORDER),
     ("mainline: the gate's conditional", MAINLINE_REL, None, MAINLINE_GATE),
     ("mainline: the gate presents the record", MAINLINE_REL, None, MAINLINE_GATE_RECORD),
@@ -867,9 +868,10 @@ class OrchestrationCommonPreReviewTest(_RuleAssertions):
     def test_a_pre_review_posts_a_design_review_milestone(self):
         self.assert_rule(_read(COMMON_REL), DESIGN_REVIEW_MILESTONE, COMMON_REL)
 
-    def test_an_older_project_re_renders_its_agents_before_its_next_pre_review(self):
-        # MIGRATED (CR-MDB-096 §S4.1): was ..._before_its_first_pre_review.
-        self.assert_rule(_read(COMMON_REL), RE_RENDER_OLDER, COMMON_REL)
+    # MIGRATED at CR-MDB-082 (§S7): test_an_older_project_re_renders_its_agents_before_its_next_
+    # pre_review is removed, not rewritten (PRD D6): it pinned the older-projects note to
+    # `modelb-axi agents`, which §S7.2 points at `modelb-axi migrate`. RE_RENDER_OLDER stays for
+    # the synthetic proofs.
 
 
 # ------------------------------------- §S2 — orchestration-mainline / track ----
@@ -979,8 +981,9 @@ class ReachOfTheChangedRulesTest(_RuleAssertions):
     def test_the_orchestrator_posts_design_review_after_folding_never_the_report_agent(self):
         self.assert_rule(_read(COMMON_REL), COMMON_WHO_POSTS, COMMON_REL)
 
-    def test_the_re_render_rule_upgrades_model_b_first(self):
-        self.assert_rule(_read(COMMON_REL), COMMON_UPGRADE_FIRST, COMMON_REL)
+    # MIGRATED at CR-MDB-082 (§S7): test_the_re_render_rule_upgrades_model_b_first is removed, not
+    # rewritten (PRD D6): it pinned `modelb-axi agents` in the older-projects note, which §S7.2
+    # points at `modelb-axi migrate`. COMMON_UPGRADE_FIRST stays for the synthetic proofs.
 
     def test_no_shipped_file_states_the_old_ordering(self):
         # KEPT (CR-MDB-096 §S4.1): the no-trigger path is prose only, never an arrow chain.
@@ -1977,8 +1980,7 @@ S2_CUTS = {
     "common: the separate review":
         (COMMON_REL, ", dispatched when a trigger\n  applies (`gap-analysis` Rule 21)", ""),
     "common: the design-review milestone": (COMMON_REL, "when a pre-review ran, ", ""),
-    "common: older projects":
-        (COMMON_REL, "before its next pre-review", "before its first pre-review"),
+    # MIGRATED at CR-MDB-082 (§S7): the "common: older projects" cut leaves with its S2_PINS row.
     "common: the setup ordering":
         (COMMON_REL, "pre-review (when a trigger applies) → approval", "pre-review → approval"),
     "mainline: the gate's conditional":

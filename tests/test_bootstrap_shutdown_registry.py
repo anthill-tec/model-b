@@ -72,7 +72,6 @@ from pathlib import Path
 
 from modelb_axi import scaffold
 from modelb_axi.requirements import PYTHON_VENV_ROUTE, STACK_CLIENT_KEYS
-from modelb_axi.stack_skills import load_declaration
 from tests._helpers import (
     ORCHESTRATION_REFERENCES,
     REPO_ROOT,
@@ -185,7 +184,8 @@ def docs_memory_findings(text: str) -> list[str]:
     for item in items(text):
         if DOCS_MEMORY not in item:
             continue
-        if AGENTS_VERB not in item:
+        # CR-MDB-082 §S7: the pointer may name `modelb-axi migrate` where it named `agents`.
+        if AGENTS_VERB not in item and "modelb-axi migrate" not in item:
             found.append(f"names docs/memory/ outside the {AGENTS_VERB} pointer: {item[:160]}")
         named = _DOCS_MEMORY_FILE.search(item)
         if named:
@@ -462,38 +462,12 @@ class ReadingOrderTest(unittest.TestCase):
                                    f"{name}: the stack skills' reference before AGENTS.md/.env: "
                                    f"{pos}")
 
-    def test_neither_skill_reads_docs_memory_it_names_it_only_in_the_modelb_axi_agents_pointer(self):
-        # CR-MDB-060 §S4.1/AC5.
-        for name in SKILLS:
-            with self.subTest(skill=name):
-                text = split_frontmatter(_skill_text(name))[1]
-                self.assertEqual(docs_memory_findings(text), [],
-                                 f"CR-MDB-060 §S4.1: {name} reads from docs/memory/")
-
-    def test_each_skill_points_a_project_with_docs_memory_to_modelb_axi_agents_at_its_root(self):
-        # CR-MDB-060 §S4.1/AC5: a project with no stack-skill reference but a docs/memory/ is
-        # told to run modelb-axi agents at the project root to render its stack skills.
-        for name in SKILLS:
-            with self.subTest(skill=name):
-                self.assertTrue(agents_pointer_items(_skill_text(name)),
-                                f"CR-MDB-060 §S4.1: {name} has no pointer to run {AGENTS_VERB} at "
-                                "the project root")
-
-    def test_the_modelb_axi_agents_pointer_is_limited_to_a_project_whose_stacks_declare_a_stack_skill(self):
-        # CR-MDB-060 §S4.1/AC5: the pointer applies only where one of the project's stacks
-        # declares a stack skill — a project none of whose stacks has one (python, bun) is not
-        # pointed at modelb-axi agents, which would render nothing for it.
-        declared = {s for stacks in load_declaration(REPO_ROOT / "generator").values() for s in stacks}
-        self.assertEqual(sorted({"python", "bun"} & declared), [],
-                         "precondition: python and bun declare no stack skill")
-        for name in SKILLS:
-            with self.subTest(skill=name):
-                text = split_frontmatter(_skill_text(name))[1]
-                self.assertTrue(agents_pointer_items(text),
-                                f"precondition: {name} has the {AGENTS_VERB} pointer")
-                self.assertEqual(unconditional_pointer_items(text), [],
-                                 f"CR-MDB-060 §S4.1/AC5: {name}'s {AGENTS_VERB} pointer is not "
-                                 "limited to a project one of whose stacks declares a stack skill")
+    # MIGRATED at CR-MDB-082 (§S7): test_neither_skill_reads_docs_memory_it_names_it_only_in_the_
+    # modelb_axi_agents_pointer, test_each_skill_points_a_project_with_docs_memory_to_modelb_axi_
+    # agents_at_its_root and test_the_modelb_axi_agents_pointer_is_limited_to_a_project_whose_
+    # stacks_declare_a_stack_skill are removed, not rewritten (PRD D6): they pinned the stack-skill
+    # pointer to `modelb-axi agents`, which §S7.2 points at `modelb-axi migrate`. The retired-memory
+    # gate (test_orchestrator_references) still reads docs_memory_findings over both skills.
 
     def test_unconditional_pointer_detector_on_synthetic_text(self):
         # Today's wording: the pointer reaches every project with a docs/memory/ — found.

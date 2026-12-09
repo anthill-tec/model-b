@@ -2160,6 +2160,8 @@ NOT_REGISTRY_KEYS = {
     # (`CHROME_DEVTOOLS_AXI_BRIDGE_TIMEOUT_MS=120000`, in its code spans and fenced calls).
     "CHROME_DEVTOOLS_AXI_BRIDGE_TIMEOUT_MS": "chrome-devtools-axi tool env: the bridge start-up "
                                              "wait, 120000 ms (chrome-ui-relay skill)",
+    # CR-MDB-082 (§S7.1): the gate reports ORCHESTRATOR_LABEL in bootstrap's board follow-ups.
+    "ORCHESTRATOR_LABEL": "the retired key bootstrap unsets from the board",
 }
 #: CR-MDB-076 §S4: the one name :data:`NOT_REGISTRY_KEYS` gained for the chrome-ui-relay skill.
 CHROME_UI_RELAY_BRIDGE_WAIT_NAME = "CHROME_DEVTOOLS_AXI_BRIDGE_TIMEOUT_MS"
