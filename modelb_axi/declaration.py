@@ -14,12 +14,15 @@
   schema, and returns ``{"text", "warnings", "followups"}``. ``text`` is the new text (the input
   itself when nothing changes), or ``None`` when the file must not be written. A value of
   ``None`` in the intended declaration removes that key. The callers write ``text`` atomically.
+- :func:`firmware_directory` resolves an arduino project's firmware directory, and
+  :func:`plan` detects its native test targets beside bun's and rust's (CR-MDB-110 §S1/§S2).
 
 Nothing here writes a file, runs a process or opens a connection. Stdlib only (PRD D10).
 """
 
 import copy
 import json
+import posixpath
 import re
 import shlex
 import tomllib
@@ -42,6 +45,17 @@ NO_SCHEMA_REMEDIATION = requirement("crucible")["remediation"]
 #: this writer creates in ``crucible.toml``.
 _PACKAGE_STACK = "bun"
 _TOML_TARGETS_STACK = "rust"
+
+#: The arduino stack, its test places under the firmware directory, and the tiers whose verbs
+#: run a declared ``junit-<tier>`` target in ``tests/native`` (CR-MDB-110 §S2.1/§S2.2).
+_ARDUINO_STACK = "arduino"
+_ARDUINO_PLACES = ("tests/native", "tests/sim", "tests/hil")
+_ARDUINO_TIER_PLACE = "tests/native"
+_ARDUINO_TIERS = ("unit", "module", "integration", "e2e", "bdd")
+#: The text a place's Makefile mentions when it writes the stream (CR-MDB-110 §S2.3, R1).
+_ARDUINO_STREAM_VARIABLE = "CRUCIBLE_STREAM"
+#: The ``.env`` variable naming the firmware directory (CR-MDB-110 §S1).
+_ARDUINO_DIR_VARIABLE = "ARDUINO_CRUCIBLE_PROJECT_DIR"
 
 #: Why a stack table's field holds the value it does, for the kept-value warning (§S2.3).
 _STACK_TABLE_FIELD_MEANING = {("bun", "package_dir"): "the directory holding package.json"}
@@ -212,13 +226,18 @@ def write_package_json(text: str, targets: dict, schema: dict, *,
     return {"text": _dump_json(data, *form), "warnings": warnings, "followups": []}
 
 
-def write_crucible_toml(text: str, declaration: dict, schema: dict) -> dict:
+def write_crucible_toml(text: str, declaration: dict, schema: dict, *,
+                        target_stacks: dict[str, str] | None = None) -> dict:
     """``{"text", "warnings", "followups"}`` for ``crucible.toml`` with ``declaration`` —
     ``{"targets": {key: entry}, "gate": {...}, "<stack>": {...}}`` — written as table-scoped
     text edits (§S2.3). A new ``[targets.<key>]`` entry is checked first (§S2.4); another stack's
     entry is left as it is (§S2.5); ``[gate]`` keeps its keys, and a stack table's differing value
     is kept with a warning. A file that does not parse, or an edit that would not read back as the
-    intended data, is not written (``text`` ``None``)."""
+    intended data, is not written (``text`` ``None``).
+
+    ``target_stacks`` maps a ``[targets.*]`` key to the stack whose step declared it; each entry
+    is checked, and another stack's entry recognised, against that stack, and a key the map does
+    not name is rust's (CR-MDB-110 §S2.6)."""
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
@@ -228,7 +247,8 @@ def write_crucible_toml(text: str, declaration: dict, schema: dict) -> dict:
     edits: list[tuple[list[str], dict | None]] = []
     for section, body in declaration.items():
         if section == "targets":
-            edits.extend(_toml_target_edits(data, body, schema, warnings))
+            edits.extend(_toml_target_edits(data, body, schema, warnings,
+                                            target_stacks or {}))
         else:
             edits.extend(_toml_table_edits(data, section, body, warnings))
     newline = "\r\n" if "\r\n" in text else "\n"
@@ -374,9 +394,35 @@ def wire_vitest(text: str) -> str | None:
 
 # ---------------------------------------------------------------------------- the step ----
 
+def firmware_directory(root: Path, value: str | None) -> dict:
+    """``{"directory", "followups"}``: the firmware directory the root ``.env``'s
+    ``ARDUINO_CRUCIBLE_PROJECT_DIR`` ``value`` names, relative to ``root`` (``""`` the root
+    itself), normalised; or ``directory`` ``None`` with one follow-up naming the value and why
+    it names no usable firmware directory (CR-MDB-110 §S1)."""
+    if value is None:
+        return {"directory": "", "followups": []}
+    if Path(value).is_absolute():
+        return _refused_firmware(value, "is an absolute path")
+    normalised = posixpath.normpath(value) if value else "."
+    if normalised == ".":
+        return {"directory": "", "followups": []}
+    base = root.resolve()
+    path = (root / normalised).resolve()
+    if normalised.startswith("..") or not path.is_relative_to(base):
+        return _refused_firmware(value, "resolves outside the project root")
+    if not path.exists():
+        return _refused_firmware(value, "names no directory: it is missing")
+    if not path.is_dir():
+        return _refused_firmware(value, "names a file, not a directory")
+    if not (path / ".env").is_file():
+        return _refused_firmware(value, "names a directory holding no .env, which the arduino "
+                                        "client refuses as a project directory")
+    return {"directory": normalised, "followups": []}
+
+
 def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
          sub_projects: list[str] | tuple = (), token: str | None = None,
-         home: Path | None = None) -> dict:
+         home: Path | None = None, arduino_project_dir: str | None = None) -> dict:
     """The declaration step for ``verb`` (``init``, ``agents`` or ``migrate``) over the project at
     ``root``
     (§S3/§S4/§S5/§S7). It reads the schema, detects, validates and renders; it writes nothing.
@@ -391,7 +437,12 @@ def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
     project's minimal ``package.json``; ``agents`` brings existing entries to the current shape
     and adds none but the one an older ``crucible.testScript`` names (§S4.2); ``migrate``
     detects as ``init`` does but creates no file, giving a follow-up for each missing one
-    (§S6.4). ``sub_projects`` are the monorepo's sub-project directories (§S3.5, §S3.7)."""
+    (§S6.4). ``sub_projects`` are the monorepo's sub-project directories (§S3.5, §S3.7).
+
+    With ``"arduino"`` among ``stacks``, ``arduino_project_dir`` is the root ``.env``'s
+    ``ARDUINO_CRUCIBLE_PROJECT_DIR`` value (``None`` when unset): it names the firmware directory
+    whose test places are detected and whose ``[targets."<place>/<target>"]`` entries are
+    declared and upgraded (CR-MDB-110 §S1/§S2)."""
     read = read_schema(home)
     state = {"written": [], "unchanged": [], "followups": [], "warnings": list(read["warnings"]),
              "texts": {}}
@@ -404,6 +455,12 @@ def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
         return result
     toml_data = _parse_toml(crucible_toml)
     toml_decl: dict = {}
+    # CR-MDB-110 §S2.6: with the firmware at the root, the root file holds arduino's entries too.
+    arduino_here = False
+    if _ARDUINO_STACK in stacks:
+        firmware = firmware_directory(root, arduino_project_dir)
+        state["followups"].extend(firmware["followups"])
+        arduino_here = firmware["directory"] == ""
     if "bun" in stacks:
         bun_table = _plan_bun(root, schema, state, verb=verb, toml_data=toml_data,
                               sub_projects=list(sub_projects), token=token)
@@ -411,9 +468,15 @@ def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
             toml_decl["bun"] = bun_table
     if "rust" in stacks:
         targets = _plan_rust(root, schema, state, verb=verb, toml_data=toml_data,
-                             dirs=[""] + list(sub_projects))
+                             dirs=[""] + list(sub_projects), skip_arduino_keys=arduino_here)
         if targets:
             toml_decl["targets"] = targets
+    target_stacks: dict[str, str] = {}
+    if arduino_here:
+        targets = _plan_arduino(root, "", schema, state, verb=verb, toml_data=toml_data)
+        if targets:
+            toml_decl.setdefault("targets", {}).update(targets)
+            target_stacks = dict.fromkeys(targets, _ARDUINO_STACK)
     if crucible_toml is None:
         if toml_decl:
             state["followups"].append(
@@ -421,10 +484,10 @@ def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
                 f"was not written; add the file by hand, holding:\n{_toml_tables(toml_decl)}")
         return result
     if not toml_decl:
-        if "rust" in stacks:
+        if "rust" in stacks or arduino_here:
             state["unchanged"].append(_CRUCIBLE_TOML)
         return result
-    written = write_crucible_toml(crucible_toml, toml_decl, schema)
+    written = write_crucible_toml(crucible_toml, toml_decl, schema, target_stacks=target_stacks)
     state["warnings"].extend(written["warnings"])
     state["followups"].extend(written["followups"])
     if written["text"] is not None and written["text"] != crucible_toml:
@@ -754,9 +817,10 @@ def _plan_vitest(root: Path, directory: str, script: str | None, state: dict,
 
 
 def _plan_rust(root: Path, schema: dict, state: dict, *, verb: str, toml_data: dict,
-               dirs: list[str]) -> dict:
+               dirs: list[str], skip_arduino_keys: bool = False) -> dict:
     """The ``[targets.*]`` declaration for rust (§S3.7): every existing rust entry upgraded and,
-    for ``init`` and ``migrate``, one entry per nextest profile."""
+    for ``init`` and ``migrate``, one entry per nextest profile. With ``skip_arduino_keys``, a
+    ``<place>/<target>`` key is arduino's and is skipped (CR-MDB-110 §S2.6)."""
     part = _stack_part(schema, _TOML_TARGETS_STACK)
     if part is None:
         state["warnings"].append("the declaration schema has no rust stack, so no rust entry "
@@ -796,6 +860,8 @@ def _plan_rust(root: Path, schema: dict, state: dict, *, verb: str, toml_data: d
     for key, entry in existing.items():
         if not isinstance(entry, dict) or _other_framework(schema, _TOML_TARGETS_STACK, entry):
             continue
+        if skip_arduino_keys and _is_arduino_key(key):
+            continue
         header = _toml_header(["targets", key])
         changes: dict[str, object] = {name: None for name in refused if name in entry}
         if "framework" not in entry:
@@ -815,9 +881,124 @@ def _plan_rust(root: Path, schema: dict, state: dict, *, verb: str, toml_data: d
             targets[key] = changes
     if verb in _DETECTING_VERBS:
         for key in sources:
-            if key not in existing:
+            if key not in existing and not (skip_arduino_keys and _is_arduino_key(key)):
                 targets[key] = dict(plain)
     return targets
+
+
+def _plan_arduino(root: Path, directory: str, schema: dict, state: dict, *, verb: str,
+                  toml_data: dict) -> dict:
+    """The ``[targets.*]`` declaration for arduino in the firmware ``directory``'s file
+    (CR-MDB-110 §S2): every existing arduino entry brought to the schema's entry whatever its
+    Makefile (R4) and, for ``init`` and ``migrate``, one entry per detected key whose Makefile
+    writes the stream (R1); a key whose Makefile does not gets R1's follow-up."""
+    entry = _arduino_entry(schema)
+    if entry is None:
+        state["warnings"].append(
+            "the declaration schema's arduino part does not name exactly one framework, stream "
+            "codec and stream path, so no arduino entry was written")
+        return {}
+    refused = [name for name in _list(_table(_stack_part(schema, _ARDUINO_STACK), "entry"),
+                                      "refused") if isinstance(name, str)]
+    makefiles: dict[str, tuple[str, str | None]] = {}
+    unreadable: set[str] = set()
+    for place in _ARDUINO_PLACES:
+        rel = _rel(directory, f"{place}/Makefile")
+        text = None
+        if (root / rel).is_file():
+            text = _read_text(root / rel, rel, state)
+            if text is None:
+                unreadable.add(place)
+        makefiles[place] = (rel, text)
+
+    def stream_followup(key: str) -> None:
+        place = key.rpartition("/")[0]
+        rel, text = makefiles[place]
+        if place in unreadable or _ARDUINO_STREAM_VARIABLE in (text or ""):
+            return
+        state["followups"].append(
+            f"{rel} does not mention {_ARDUINO_STREAM_VARIABLE}, so the entry "
+            f"{_toml_header(['targets', key])} is not declared as a stream it writes; the "
+            f"Makefile must first write one test-end line per test to the file "
+            f"{_ARDUINO_STREAM_VARIABLE} names, then run `modelb-axi migrate` for the entry:\n"
+            f"{_toml_tables({'targets': {key: entry}})}")
+
+    existing = toml_data.get("targets", {})
+    existing = existing if isinstance(existing, dict) else {}
+    targets: dict = {}
+    for key, current in existing.items():
+        if (not _is_arduino_key(key) or not isinstance(current, dict)
+                or _other_framework(schema, _ARDUINO_STACK, current)):
+            continue
+        changes: dict[str, object] = {name: None for name in refused if name in current}
+        for name, value in entry.items():
+            if current.get(name, _MISSING) != value:
+                changes[name] = copy.deepcopy(value)
+        if changes:
+            targets[key] = changes
+        stream_followup(key)
+    if verb in _DETECTING_VERBS:
+        for key in _arduino_keys(makefiles):
+            if key in existing:
+                continue
+            if _ARDUINO_STREAM_VARIABLE in (makefiles[key.rpartition("/")[0]][1] or ""):
+                targets[key] = copy.deepcopy(entry)
+            else:
+                stream_followup(key)
+    return targets
+
+
+def _arduino_keys(makefiles: dict[str, tuple[str, str | None]]) -> list[str]:
+    """The keys the readable Makefiles' rules yield: a place's ``junit`` rule, and each
+    ``junit-<tier>`` rule in ``tests/native`` (CR-MDB-110 §S2.1/§S2.2)."""
+    keys = []
+    for place, (_rel_path, text) in makefiles.items():
+        if text is None:
+            continue
+        targets = ["junit"] + ([f"junit-{tier}" for tier in _ARDUINO_TIERS]
+                               if place == _ARDUINO_TIER_PLACE else [])
+        keys.extend(f"{place}/{target}" for target in targets if _makefile_rule(text, target))
+    return keys
+
+
+def _makefile_rule(text: str, target: str) -> bool:
+    """Whether ``text`` holds a rule for ``target``: a line matching ``^<target>\\s*:``, the
+    arduino client's own reading (CR-MDB-110 §S2.1)."""
+    return re.search(rf"^{re.escape(target)}\s*:", text, re.MULTILINE) is not None
+
+
+def _is_arduino_key(key: str) -> bool:
+    """Whether ``key`` has the form ``<place>/<target>`` for a test place (CR-MDB-110 §S2.6)."""
+    place, _sep, target = key.rpartition("/")
+    return place in _ARDUINO_PLACES and bool(target)
+
+
+def _arduino_entry(schema: dict) -> dict | None:
+    """The arduino entry the schema names — its one ``framework``, ``stream.codec`` and
+    ``stream.path`` value — or ``None`` when it has no arduino part or any of the three does not
+    name exactly one value (CR-MDB-110 §S2.5)."""
+    fields = _table(_table(_stack_part(schema, _ARDUINO_STACK), "entry"), "fields")
+    stream_fields = _table(_table(fields, "stream"), "fields")
+    framework = _single_value(_table(fields, "framework"))
+    codec = _single_value(_table(stream_fields, "codec"))
+    path = _single_value(_table(stream_fields, "path"))
+    if framework is None or codec is None or path is None:
+        return None
+    return {"framework": framework, "stream": {"codec": codec, "path": path}}
+
+
+def _single_value(spec: dict) -> str | None:
+    values = spec.get("values")
+    if isinstance(values, list) and len(values) == 1 and isinstance(values[0], str):
+        return values[0]
+    return None
+
+
+def _refused_firmware(value: str, why: str) -> dict:
+    return {"directory": None, "followups": [
+        f"the root .env's {_ARDUINO_DIR_VARIABLE} {_show(value)} {why}, so nothing arduino was "
+        f"declared; set it to the firmware directory, relative to the project root, or unset it "
+        f"when the firmware is the project root"]}
 
 
 # --------------------------------------------------------------------- the checks' helpers ----
@@ -1054,16 +1235,17 @@ def _dump_json(data: object, indent: str, newline: str, final: bool) -> str:
 
 # ------------------------------------------------------------------- crucible.toml helpers ----
 
-def _toml_target_edits(data: dict, targets: dict, schema: dict,
-                       warnings: list[str]) -> list[tuple[list[str], dict | None]]:
+def _toml_target_edits(data: dict, targets: dict, schema: dict, warnings: list[str],
+                       target_stacks: dict[str, str]) -> list[tuple[list[str], dict | None]]:
     declared = data.get("targets", {})
     if not isinstance(declared, dict):
         warnings.append("crucible.toml: targets is not a table, so no entry was written to it")
         return []
     edits = []
     for key, intended in targets.items():
+        stack = target_stacks.get(key, _TOML_TARGETS_STACK)
         existing = declared.get(key, _MISSING)
-        other = _other_framework(schema, _TOML_TARGETS_STACK, existing)
+        other = _other_framework(schema, stack, existing)
         header = _toml_header(["targets", key])
         if other is not None:
             warnings.append(f"crucible.toml: {header} holds another stack's entry (framework "
@@ -1072,7 +1254,7 @@ def _toml_target_edits(data: dict, targets: dict, schema: dict,
             if existing is not _MISSING:
                 edits.append((["targets", key], None))
         elif existing is _MISSING:
-            checked = check_entry(schema, _TOML_TARGETS_STACK, key, _without_none(intended))
+            checked = check_entry(schema, stack, key, _without_none(intended))
             warnings.extend(checked["warnings"])
             if checked["entry"] is not None:
                 edits.append((["targets", key], checked["entry"]))
