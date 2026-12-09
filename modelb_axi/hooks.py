@@ -142,8 +142,8 @@ _LEGACY_README_LINE = "# hooks \u2014 compiler report"
 #: The compiler report's note on a Pi install (CR-MDB-095 §S3.4; CR-MDB-082
 #: §S3.1 drops its parenthesised CR id).
 PI_TRUST_NOTE = (
-    "pi loads .pi/extensions/*.ts only in a trusted project; `init` "
-    "and `modelb-axi agents` record the project root as trusted in "
+    "pi loads .pi/extensions/*.ts only in a trusted project; `init`, "
+    "`modelb-axi agents` and `modelb-axi migrate` record the project root as trusted in "
     "~/.pi/agent/trust.json unless a saved `false` stands"
 )
 

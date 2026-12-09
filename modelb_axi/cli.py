@@ -280,12 +280,15 @@ def _add_migrate_parser(subparsers) -> None:
         help="bring a governed project up to the installed Model B",
         description=(
             "Bring the project in the current directory, or --target, up to the "
-            "installed Model B: re-render its agent definitions, stack skills, "
-            "permission policy, lean-ctx project config and release workflow from "
-            "its .env, and bring its .gitignore block and Pi trust up to date. "
-            "Files are owned by marker: hand-modified files are skipped unless "
-            "--force-managed; files without a marker are never written. Offline, "
-            "and it commits nothing."
+            "installed Model B: repair its .env files (the orchestrator key's "
+            "rename, and ORCHESTRATION_MODE where none is recorded); re-render its "
+            "agent definitions, stack skills, permission policy, lean-ctx project "
+            "config, hook wiring and release workflow from its .env; bring its "
+            ".gitignore block and Pi trust up to date; and record MODELB_VERSION "
+            "last. Files are owned by marker: a hand-modified file is skipped "
+            "unless --force-managed, a hook file with the old header is adopted, "
+            "and any other file without a marker is never written. Offline, and "
+            "it commits nothing."
         ),
     )
     cmd.add_argument(
@@ -310,7 +313,8 @@ def _add_migrate_parser(subparsers) -> None:
     )
     cmd.add_argument(
         "--force-managed", action="store_true", default=argparse.SUPPRESS,
-        help="overwrite hand-modified rendered files (never an unmarked one)",
+        help=("overwrite hand-modified rendered files, or delete a hand-modified hook "
+              "file no longer rendered (never an unmarked one)"),
     )
     cmd.add_argument(
         "--modelb-home", metavar="DIR", default=argparse.SUPPRESS,

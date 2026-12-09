@@ -38,9 +38,12 @@ def atomic_write(path: Path, data: bytes, mode: int | None = None) -> None:
 
     ``mode`` is applied to the temp file before the replace; ``None`` means
     the umask default (``0o666 & ~umask``), never ``tempfile``'s 0600. The
-    parent directory must already exist. On any failure the temp file is
+    parent directory must already exist. A symlinked ``path`` stays a link:
+    the write goes through to its target. On any failure the temp file is
     removed and the original exception propagates."""
     path = Path(path)
+    if path.is_symlink():
+        path = Path(os.path.realpath(path))
     final_mode = _umask_default_mode() if mode is None else mode
     fd, tmp_name = tempfile.mkstemp(
         prefix=f".{path.name}.", suffix=".tmp", dir=path.parent,

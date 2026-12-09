@@ -1049,6 +1049,29 @@ class AtomicWriteSixSitesTest(unittest.TestCase):
             )
 
 
+class AtomicWriteThroughSymlinkTest(unittest.TestCase):
+    """``atomic_write`` over a symlinked destination (a symlinked ``.env``) writes through
+    to the link's target: the link stays a link, unchanged, and the target takes the data,
+    with no temp file left in either directory."""
+
+    def test_a_symlinked_destination_stays_a_link_and_its_target_takes_the_data(self):
+        from modelb_axi._fsutil import atomic_write
+
+        with tempfile.TemporaryDirectory(prefix="modelb-axi-atomic-link-") as tmp:
+            shared, project = Path(tmp) / "shared", Path(tmp) / "project"
+            shared.mkdir()
+            project.mkdir()
+            (shared / "env").write_bytes(b"OLD=1\n")
+            link = project / ".env"
+            link.symlink_to(Path("..") / "shared" / "env")
+            atomic_write(link, b"NEW=2\n")
+            self.assertEqual(
+                (link.is_symlink(), os.readlink(link), (shared / "env").read_bytes()),
+                (True, os.path.join("..", "shared", "env"), b"NEW=2\n"))
+            self.assertEqual((sorted(os.listdir(shared)), sorted(os.listdir(project))),
+                             (["env"], [".env"]))
+
+
 class NoDirectWriteCallsOutsideFsutilTest(unittest.TestCase):
     """AC2 (§S2, C2) -- grep gate: no ``shutil.copyfile``, ``.write_text(``
     or ``.write_bytes(`` remains anywhere in ``modelb_axi/`` outside

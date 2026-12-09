@@ -403,8 +403,9 @@ HOOKS_README_OPENING = (
 )
 #: §S3.1 — the compiler report's trust note, ending without its parenthesised CR id.
 HOOKS_README_TRUST_NOTE = (
-    "pi loads .pi/extensions/*.ts only in a trusted project; `init` and `modelb-axi agents` "
-    "record the project root as trusted in ~/.pi/agent/trust.json unless a saved `false` stands"
+    "pi loads .pi/extensions/*.ts only in a trusted project; `init`, `modelb-axi agents` and "
+    "`modelb-axi migrate` record the project root as trusted in ~/.pi/agent/trust.json unless "
+    "a saved `false` stands"
 )
 #: §S8.1/AC3 — a CR id, as no hook file, ``migrate`` stderr line or envelope string carries one.
 CR_ID_PATTERN = re.compile(r"CR-[A-Z]+-\d+")

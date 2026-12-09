@@ -951,9 +951,9 @@ def store_unusable_message(store: Path, *commands: str) -> str:
             "to redeploy the hook scripts, then re-run migrate")
 
 
-def skip_warning(rel: str) -> str:
+def skip_warning(rel: str, action: str = "overwrite") -> str:
     return (f"skipping hand-modified managed file {rel} (marker hash mismatch; re-run with "
-            "--force-managed to overwrite)")
+            f"--force-managed to {action})")
 
 
 def unmanaged_warning(rel: str) -> str:
@@ -1171,7 +1171,7 @@ class MigrateHookRemovalTest(_HookCase):
         axi = self.migrate_ok()
         self.assertEqual(self.hook_report(axi, "skipped"), [rel])
         self.assertEqual(axi.get("removed"), [])
-        self.assertEqual(axi.get("warnings"), [skip_warning(rel)])
+        self.assertEqual(axi.get("warnings"), [skip_warning(rel, "delete")])
         self.assertEqual(self.read(rel), hand)
         forced = self.migrate_ok("--force-managed")
         self.assertEqual((forced.get("removed"), self.hook_report(forced, "skipped")), ([rel], []))

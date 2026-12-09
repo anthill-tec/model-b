@@ -906,6 +906,14 @@ class OrchestrationModeKeyTest(unittest.TestCase):
                     rule(bad)
                 self.assertEqual(str(ctx.exception), MODE_RULE_MESSAGE)
 
+    def test_the_rule_refuses_a_track_count_below_one_or_not_in_ascii_digits(self):
+        rule = scaffold.VALIDATE_RULES["orchestration_mode"]
+        for bad in ("multi:0", "multi:00", "multi:\u0663", "multi:\uff12"):
+            with self.subTest(value=bad):
+                with self.assertRaises(ValueError) as ctx:
+                    rule(bad)
+                self.assertEqual(str(ctx.exception), MODE_RULE_MESSAGE)
+
     def test_a_bad_mode_fails_through_the_rule_before_any_write(self):
         target = self.root / "bad-mode"
         rc, axi, err = _run_init_in_process(self.env, self.home, target, mode="duo")

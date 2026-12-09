@@ -541,10 +541,12 @@ def _check_release_targets_csv(value: str) -> str:
 
 def _check_orchestration_mode(value: str) -> str:
     """Validate rule: an ``ORCHESTRATION_MODE``, ``solo`` or ``multi:<N>``
-    (CR-MDB-100 §S4.2) — the one check of ``--mode``."""
+    (CR-MDB-100 §S4.2) — the one check of ``--mode``. ``N``, the Track count, is ASCII
+    digits and at least 1."""
     if value == "solo":
         return value
-    if value.startswith("multi:") and value.removeprefix("multi:").isdigit():
+    count = value.removeprefix("multi:")
+    if value.startswith("multi:") and count.isascii() and count.isdigit() and int(count) > 0:
         return value
     raise ValueError("must be solo or multi:<N>")
 
@@ -1239,12 +1241,14 @@ def _render_capability_contract(
     if "pi" in harnesses:
         # CR-MDB-037 §S4: Pi loads .pi/extensions only in a trusted project.
         # CR-MDB-085 §S1.5: nor its stack skills under `.agents/skills/`.
-        # CR-MDB-095 §S3.2: `init` and `agents` record the root as trusted.
+        # CR-MDB-095 §S3.2: `init` and `agents` record the root as trusted;
+        # CR-MDB-082 §S1.6: `migrate` too.
         lines.append(
             "- project trust (Pi): this project's hooks and permission "
             "policy under `.pi/extensions/`, and its stack skills under "
-            "`.agents/skills/`, load only in a trusted project; `init` and "
-            "`modelb-axi agents` record the project root as trusted unless "
+            "`.agents/skills/`, load only in a trusted project; `init`, "
+            "`modelb-axi agents` and `modelb-axi migrate` record the project "
+            "root as trusted unless "
             "a saved `false` stands; otherwise run `/trust` in Pi from the "
             "project root"
         )
@@ -1655,6 +1659,15 @@ def _place_hook_files(root: Path, texts: dict[str, str], force_managed: bool,
     return report
 
 
+def _is_hook_file(rel: str) -> bool:
+    """Whether ``rel`` is a top-level ``.pi/extensions/<c>.ts`` or
+    ``hooks/instances/<c>.toml`` with ``<c>`` in :func:`_hook_command_set`: the hook files
+    :func:`_place_hook_files` removes when the rendering no longer selects them."""
+    return any(rel in (f"{_HOOK_EXTENSIONS_DIR}/{command}.ts",
+                       f"{_HOOK_INSTANCES_DIR}/{command}.toml")
+               for command in _hook_command_set())
+
+
 def _hook_scripts_root(home: Path, verb: str = "init") -> Path:
     """Scripts root the compiled wiring points its commands at (§S5).
 
@@ -1912,11 +1925,15 @@ def _managed_release_workflow(root: Path) -> bool:
     return workflows.ownership_state(text) != agents.NOT_OWNED
 
 
-def _ownership_warnings(skipped: list[str], unmanaged: list[str]) -> list[str]:
+def _ownership_warnings(skipped: list[str], unmanaged: list[str],
+                        stale: frozenset[str] = frozenset()) -> list[str]:
     """One warning per file the ownership rules left alone (CR-MDB-025 §S6): a hand-modified
-    one names ``--force-managed``; an unmanaged one says no flag overwrites it."""
+    one names ``--force-managed``, which deletes it when it is in ``stale`` (a hook file the
+    rendering no longer selects, CR-MDB-082 §S3.4) and overwrites it otherwise; an unmanaged
+    one says no flag overwrites it."""
     return ([f"skipping hand-modified managed file {rel} (marker hash mismatch; re-run with "
-             "--force-managed to overwrite)" for rel in skipped]
+             f"--force-managed to {'delete' if rel in stale else 'overwrite'})"
+             for rel in skipped]
             + [f"unmanaged: {rel} — no Model B marker; left untouched (no flag "
                "overwrites it)" for rel in unmanaged])
 
@@ -2795,7 +2812,8 @@ def _tracked_ignored(root: Path, tracked, *, planned: bool = False) -> list[str]
     (CR-MDB-094 §S2.1); empty when ``root`` is not in a git repository. ``planned``
     is a dry run whose block write is only planned (CR-MDB-082 §S2.2): git cannot see
     the unwritten block, so every tracked file is listed and the block's own lines
-    decide."""
+    decide. That plan is an approximation in one case: a ``!`` rule after the block
+    re-includes a path git would then not ignore, and the plan still lists it."""
     if planned:
         out = _git_output(root, "ls-files", "-c")
     else:
@@ -3394,7 +3412,9 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
 
     warnings = list(repairs["warnings"])
     warnings += _no_emitter_warnings(harnesses)
-    warnings += _ownership_warnings(report["skipped"], report["unmanaged"])
+    stale = frozenset(rel for rel in report["skipped"]
+                      if rel not in hook_texts and _is_hook_file(rel))
+    warnings += _ownership_warnings(report["skipped"], report["unmanaged"], stale)
     trust_fields = _pi_trust_fields(root, harnesses, force_managed, warnings,
                                     dry_run=dry_run)
     # CR-MDB-082 §S1.6: MODELB_VERSION (§S5) is written last, after the trust step.
