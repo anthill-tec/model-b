@@ -431,7 +431,8 @@ rendered hook files, `hooks/README.md` and the skill and doc texts of §S7.
        `ORCHESTRATION_MODE is not recorded (<signals>); solo or multi:<N>?`, and the answer is checked by the rule.
      - A declined confirmation, or an answer the rule refuses, is a refusal: ``ORCHESTRATION_MODE not confirmed;
        re-run with --mode solo|multi:<N>``.
-   - **Under `--yes` or `--dry-run`, with no `--mode`:**
+   - **Whenever the run is not interactive (under `--yes` or `--dry-run`, or with stdin not a TTY), with no
+     `--mode`** (the non-TTY case read at RED, cycle 393):
      - the clear `solo` inference is written and reported;
      - a multi inference is refused (R8):
        ``ORCHESTRATION_MODE is not recorded and was inferred as multi from <signals>, which records no Track count;
