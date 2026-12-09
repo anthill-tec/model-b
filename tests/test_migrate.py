@@ -1346,19 +1346,23 @@ def followup_note(command: str) -> str:
 
 
 def renamed(rel: str) -> dict:
-    return {"file": rel, "key": ORCHESTRATOR_KEY, "action": "renamed", "from": RETIRED_KEY}
+    return {"file": rel, "key": ORCHESTRATOR_KEY, "action": "renamed", "from": RETIRED_KEY,
+            "to": None, "value": None}
 
 
 def dropped(rel: str) -> dict:
-    return {"file": rel, "key": ORCHESTRATOR_KEY, "action": "dropped", "from": RETIRED_KEY}
+    return {"file": rel, "key": ORCHESTRATOR_KEY, "action": "dropped", "from": RETIRED_KEY,
+            "to": None, "value": None}
 
 
 def mode_added(rel: str, value: str) -> dict:
-    return {"file": rel, "key": MODE_KEY, "action": "added", "value": value}
+    return {"file": rel, "key": MODE_KEY, "action": "added", "from": None, "to": None,
+            "value": value}
 
 
 def version_set(old: str) -> dict:
-    return {"file": ".env", "key": VERSION_KEY, "action": "set", "from": old, "to": VERSION}
+    return {"file": ".env", "key": VERSION_KEY, "action": "set", "from": old, "to": VERSION,
+            "value": None}
 
 
 def env_with(text: str, key: str, value: str | None) -> str:
