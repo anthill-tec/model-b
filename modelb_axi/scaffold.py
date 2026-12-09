@@ -2830,7 +2830,8 @@ def _gitignore_advice(gitignore: dict, tracked_ignored: list[str]) -> list[str]:
         "untrack them on master and develop together: checking out a branch that still "
         "tracks a file overwrites the local copy, and switching back deletes it"
     )
-    lines.append("after such a loss, `modelb-axi agents` re-renders .pi and .lean-ctx.toml")
+    lines.append("after such a loss, `modelb-axi migrate` re-renders .pi, the hook wiring "
+                 "included, and .lean-ctx.toml")
     if any(rel.rsplit("/", 1)[-1] == ".env" for rel in tracked_ignored):
         lines.append("back up every .env named first: no verb recreates it")
     return lines

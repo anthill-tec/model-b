@@ -526,10 +526,9 @@ link. A worktree started from a base whose
 `.gitignore` does not ignore them gets no links; run `modelb-axi migrate` and commit
 `.gitignore`.
 
-**A fresh clone.** A clone has none of these files. `modelb-axi agents` renders `.pi` and
-`.lean-ctx.toml` again; recreate each `.env` by hand, with the same keys as the original,
-until a migrate step can do it. Once the `.env` exists, `modelb-axi migrate` renders the hook
-wiring too.
+**A fresh clone.** A clone has none of these files. Recreate each `.env` by hand, with the
+same keys as the original, until a migrate step can do it. Once the `.env` exists,
+`modelb-axi migrate` renders `.pi` again, the hook wiring included, and `.lean-ctx.toml`.
 
 **lean-ctx's project config.** `init` also writes `.lean-ctx.toml`, lean-ctx's project config:
 the knowledge store's fact cap and automatic consolidation off. It needs no `lean-ctx trust`,
