@@ -55,7 +55,7 @@ _ARDUINO_TIERS = ("unit", "module", "integration", "e2e", "bdd")
 #: The text a place's Makefile mentions when it writes the stream (CR-MDB-110 §S2.3, R1).
 _ARDUINO_STREAM_VARIABLE = "CRUCIBLE_STREAM"
 #: The ``.env`` variable naming the firmware directory (CR-MDB-110 §S1).
-_ARDUINO_DIR_VARIABLE = "ARDUINO_CRUCIBLE_PROJECT_DIR"
+ARDUINO_DIR_VARIABLE = "ARDUINO_CRUCIBLE_PROJECT_DIR"
 
 #: Why a stack table's field holds the value it does, for the kept-value warning (§S2.3).
 _STACK_TABLE_FIELD_MEANING = {("bun", "package_dir"): "the directory holding package.json"}
@@ -442,7 +442,9 @@ def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
     With ``"arduino"`` among ``stacks``, ``arduino_project_dir`` is the root ``.env``'s
     ``ARDUINO_CRUCIBLE_PROJECT_DIR`` value (``None`` when unset): it names the firmware directory
     whose test places are detected and whose ``[targets."<place>/<target>"]`` entries are
-    declared and upgraded (CR-MDB-110 §S1/§S2)."""
+    declared and upgraded (CR-MDB-110 §S1/§S2). A firmware in a sub-project is declared in that
+    directory's own ``crucible.toml``: edited when it exists (its new text among ``texts``, keyed
+    by its project-relative path), else given a follow-up holding the entries (§S3, R3)."""
     read = read_schema(home)
     state = {"written": [], "unchanged": [], "followups": [], "warnings": list(read["warnings"]),
              "texts": {}}
@@ -461,6 +463,8 @@ def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
         firmware = firmware_directory(root, arduino_project_dir)
         state["followups"].extend(firmware["followups"])
         arduino_here = firmware["directory"] == ""
+        if firmware["directory"]:
+            _plan_firmware_file(root, firmware["directory"], schema, state, verb=verb)
     if "bun" in stacks:
         bun_table = _plan_bun(root, schema, state, verb=verb, toml_data=toml_data,
                               sub_projects=list(sub_projects), token=token)
@@ -948,6 +952,42 @@ def _plan_arduino(root: Path, directory: str, schema: dict, state: dict, *, verb
     return targets
 
 
+def _plan_firmware_file(root: Path, directory: str, schema: dict, state: dict, *,
+                        verb: str) -> None:
+    """The arduino declaration for a firmware in the sub-project ``directory``, in that
+    directory's own ``crucible.toml`` (CR-MDB-110 §S3, R3): an existing file is edited and named
+    by its project-relative path in ``written`` or ``unchanged``; a missing one is created by no
+    verb and gets one follow-up holding the entries; one that cannot be read is warned and
+    left."""
+    rel = _rel(directory, _CRUCIBLE_TOML)
+    path = root / rel
+    if not path.is_file():
+        targets = _plan_arduino(root, directory, schema, state, verb=verb, toml_data={})
+        if targets:
+            state["followups"].append(
+                f"{rel} is missing, and this step creates none, so this declaration was not "
+                f"written; add the file, holding:\n{_toml_tables({'targets': targets})}"
+                f"then run `modelb-axi migrate`")
+        return
+    text = _read_text(path, rel, state)
+    if text is None:
+        return
+    targets = _plan_arduino(root, directory, schema, state, verb=verb,
+                            toml_data=_parse_toml(text))
+    if not targets:
+        state["unchanged"].append(rel)
+        return
+    written = write_crucible_toml(text, {"targets": targets}, schema,
+                                  target_stacks=dict.fromkeys(targets, _ARDUINO_STACK))
+    state["warnings"].extend(written["warnings"])
+    state["followups"].extend(written["followups"])
+    if written["text"] is not None and written["text"] != text:
+        state["written"].append(rel)
+        state["texts"][rel] = written["text"]
+    else:
+        state["unchanged"].append(rel)
+
+
 def _arduino_keys(makefiles: dict[str, tuple[str, str | None]]) -> list[str]:
     """The keys the readable Makefiles' rules yield: a place's ``junit`` rule, and each
     ``junit-<tier>`` rule in ``tests/native`` (CR-MDB-110 §S2.1/§S2.2)."""
@@ -996,7 +1036,7 @@ def _single_value(spec: dict) -> str | None:
 
 def _refused_firmware(value: str, why: str) -> dict:
     return {"directory": None, "followups": [
-        f"the root .env's {_ARDUINO_DIR_VARIABLE} {_show(value)} {why}, so nothing arduino was "
+        f"the root .env's {ARDUINO_DIR_VARIABLE} {_show(value)} {why}, so nothing arduino was "
         f"declared; set it to the firmware directory, relative to the project root, or unset it "
         f"when the firmware is the project root"]}
 

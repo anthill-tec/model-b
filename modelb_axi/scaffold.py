@@ -2566,8 +2566,20 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
     return 0
 
 
-#: The stacks whose test declaration the step writes (CR-MDB-099 §S1.8).
-DECLARED_STACKS = ("bun", "rust")
+#: The stacks whose test declaration the step writes (CR-MDB-099 §S1.8, CR-MDB-110 §S3).
+DECLARED_STACKS = ("bun", "rust", "arduino")
+
+
+def _firmware_dir_value(root: Path) -> str | None:
+    """The root ``.env``'s ``ARDUINO_CRUCIBLE_PROJECT_DIR`` value, ``None`` when the file or
+    the key is absent or the file cannot be read as UTF-8 (CR-MDB-110 §S1.1)."""
+    env_path = root / ".env"
+    if not env_path.is_file():
+        return None
+    try:
+        return _read_env_value(env_path, test_declaration.ARDUINO_DIR_VARIABLE)
+    except (OSError, UnicodeDecodeError):
+        return None
 
 
 def _init_declaration(target: Path, stacks: list[str], sub_projects: list[str],
@@ -2577,7 +2589,8 @@ def _init_declaration(target: Path, stacks: list[str], sub_projects: list[str],
     an existing one keeps its tables and comments, ``[gate]`` ``skip`` added only when missing
     (AC3); ``None`` leaves a file that does not parse as it is. The dict carries the step's
     ``warnings``, its ``texts`` to write and the envelope ``fields`` (a ``declaration`` key only
-    for bun or rust, §S1.8)."""
+    for bun, rust or arduino, §S1.8). The firmware directory comes from the target's ``.env``
+    as it is before ``init`` writes it (CR-MDB-110 §S1.1)."""
     warnings: list[str] = []
     path = target / CRUCIBLE_TOML_NAME
     text: str | None = CRUCIBLE_TOML_TEXT
@@ -2593,7 +2606,8 @@ def _init_declaration(target: Path, stacks: list[str], sub_projects: list[str],
     if not any(stack in DECLARED_STACKS for stack in stacks):
         return text, {"warnings": warnings, "texts": {}, "fields": {}}
     step = test_declaration.plan(target, stacks, verb="init", crucible_toml=text,
-                            sub_projects=sub_projects, token=token)
+                                 sub_projects=sub_projects, token=token,
+                                 arduino_project_dir=_firmware_dir_value(target))
     if step["crucible_toml"] is not None:
         text = step["crucible_toml"]
     return text, {"warnings": warnings + step["warnings"], "texts": step["texts"],
@@ -2625,7 +2639,8 @@ def _project_declaration(root: Path, stacks: list[str], verb: str) -> dict:
     text = _read_project_text(path) if path.is_file() else None
     sub_projects = [Path(rel).parent.as_posix() for rel in _sub_project_envs(root)]
     step = test_declaration.plan(root, stacks, verb=verb, crucible_toml=text,
-                                 sub_projects=sub_projects)
+                                 sub_projects=sub_projects,
+                                 arduino_project_dir=_firmware_dir_value(root))
     texts = dict(step["texts"])
     if step["crucible_toml"] is not None:
         texts[CRUCIBLE_TOML_NAME] = step["crucible_toml"]
