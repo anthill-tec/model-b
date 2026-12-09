@@ -797,16 +797,17 @@ def _plan_rust(root: Path, schema: dict, state: dict, *, verb: str, toml_data: d
         if not isinstance(entry, dict) or _other_framework(schema, _TOML_TARGETS_STACK, entry):
             continue
         header = _toml_header(["targets", key])
-        shared = sorted(set(sources.get(key, [])))
-        if len(shared) > 1 and entry != plain:
-            state["warnings"].append(f"{_CRUCIBLE_TOML}: {header} differs from the entry the "
-                                     f"sub-projects {', '.join(shared)} share; it was kept")
-            continue
         changes: dict[str, object] = {name: None for name in refused if name in entry}
         if "framework" not in entry:
             changes["framework"] = framework
         after = dict(entry)
         _merge(after, changes)
+        # A refused field is refused for every sub-project alike, so a shared key still loses
+        # it; only what differs once it is gone is kept, with the warning.
+        shared = sorted(set(sources.get(key, [])))
+        if len(shared) > 1 and after != plain:
+            state["warnings"].append(f"{_CRUCIBLE_TOML}: {header} differs from the entry the "
+                                     f"sub-projects {', '.join(shared)} share; it was kept")
         fault = _fields_fault(fields, after, "", None)
         if fault is not None:
             state["warnings"].append(f"{_CRUCIBLE_TOML}: {header} {fault}; it was kept")

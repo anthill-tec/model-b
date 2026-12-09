@@ -779,6 +779,40 @@ class AgentsRustTest(_DeclarationSandbox):
         self.assert_declaration(axi, unchanged=["crucible.toml"])
 
 
+class AgentsRustSharedKeyTest(_DeclarationSandbox):
+    """§S3.7 (P9, P16) / AC4: a key several sub-projects' nextest profiles share still loses its
+    refused fields and gains a missing framework; only what differs once they are gone is kept,
+    with a warning naming the sub-projects."""
+
+    def setUp(self):
+        super().setUp()
+        self.scaffold_project("rust", repo_shape="monorepo:api,core")
+        self.write("api/.config/nextest.toml", "[profile.ci]\nretries = 1\n")
+        self.write("core/.config/nextest.toml", "[profile.ci]\nretries = 2\n")
+        self.toml_before = self.text("crucible.toml")
+
+    def test_a_shared_key_loses_its_refused_field_and_draws_no_warning(self):
+        self.write("crucible.toml", self.toml_before + '\n[targets.ci]\njunit = "flag"\n')
+        self.with_schema()
+        axi = self.agents_ok()
+        self.assertEqual(self.text("crucible.toml"),
+                         self.toml_before + '\n[targets.ci]\nframework = "nextest"\n')
+        self.assertEqual([w for w in axi.get("warnings") or [] if "targets.ci" in w], [])
+        self.assert_declaration(axi, written=["crucible.toml"])
+
+    def test_a_shared_key_keeps_what_else_differs_with_the_warning(self):
+        self.write("crucible.toml",
+                   self.toml_before + '\n[targets.ci]\njunit = "flag"\nretries = 2\n')
+        self.with_schema()
+        axi = self.agents_ok()
+        self.assertEqual(self.text("crucible.toml"), self.toml_before
+                         + '\n[targets.ci]\nretries = 2\nframework = "nextest"\n')
+        self.assertEqual([w for w in axi.get("warnings") or [] if "targets.ci" in w],
+                         ["crucible.toml: [targets.ci] differs from the entry the sub-projects "
+                          "api, core share; it was kept"])
+        self.assert_declaration(axi, written=["crucible.toml"])
+
+
 # ===================================================================== §S6 migrate ====
 
 #: A bun project's older declaration: its ``test`` script, a vitest run, named by
