@@ -3,8 +3,8 @@
 Contract: ``docs/changes/CR-MDB-082-migrate-updates-a-governed-project.md`` — §S1 (the verb, its
 refusals, its envelope, offline and no commit) and §S4 (the renders it shares with ``agents`` and
 ``release-workflow``); AC1 and AC4; §S3 (the hook wiring, marked and re-rendered), AC3; and §S5,
-§S6 (the version key and the registry repairs), AC5 and AC6. ``--dry-run`` (§S2) is not asserted
-here.
+§S6 (the version key and the registry repairs), AC5 and AC6; and §S2 (``--dry-run``), AC2. The
+§S7 texts are reviewed, not tested (PRD D6).
 
 Class map:
 
@@ -62,6 +62,13 @@ Class map:
   neither-key warning, and §S8.1's aged project (§S6.1, §S6.2).
 - ``MigrateSubProjectWalkTest`` — the bounded walk: a sub-project counted, nothing else (§S6.1).
 - ``MigrateVersionKeyTest`` — ``MODELB_VERSION``, ``from_version`` and ``to_version`` (§S5.3).
+- ``MigrateDryRunTest`` — ``--dry-run`` on a project aged to exercise every placer: the file and
+  directory set, every byte and ``trust.json`` unchanged; the envelope equal to a real run's on a
+  twin copy apart from ``dry_run``, ``project`` and the trust step (``trust_write: "planned"``,
+  the current ``trust``, no ``/trust`` warning); the refusals still run; offline (§S2, AC2).
+- ``MigrateDryRunNeverPromptsTest`` — a dry run with a TTY on stdin never prompts or reads it,
+  and applies ``--yes``'s mode rule: a clear ``solo`` reported, a multi or unclear inference
+  refused, ``--mode`` reported (§S2.4, §S6.3, AC2).
 
 Isolation: the project is created by an in-process ``run_init`` (python, solo, no release target)
 in the sandbox of ``tests.test_project_setup_section``; every verb runs as ``python -m modelb_axi``
@@ -89,7 +96,7 @@ from pathlib import Path
 from unittest import mock
 
 import modelb_axi
-from modelb_axi import cli, hooks, scaffold
+from modelb_axi import cli, hooks, project_trust, scaffold
 from tests import test_project_setup_section as _setup
 from tests._helpers import (
     CR_ID_PATTERN,
@@ -194,6 +201,11 @@ class MigrateParserTest(unittest.TestCase):
         self.assertEqual((args.command, getattr(args, "mode", None), args.modelb_home),
                          (VERB, "multi:3", None),
                          "§S1.1: --mode is migrate's own flag, never an abbreviated --modelb-home")
+
+    def test_dry_run_is_an_option_of_migrate_given_after_the_subcommand(self):
+        args = self.parse(VERB, "--dry-run")
+        self.assertEqual((args.command, getattr(args, "dry_run", None)), (VERB, True),
+                         "§S1.1: --dry-run is migrate's own flag")
 
     def test_stacks_is_not_an_option_of_migrate(self):
         self.parse(VERB)  # the subcommand exists, so the refusal below is the flag's
@@ -1914,6 +1926,250 @@ class MigrateVersionKeyTest(_RegistryCase):
         self.assertEqual((rc, axi.get("ok")), (3, False), f"stderr={err!r}")
         self.assertEqual([ln for ln in self.env_of().splitlines() if ln.startswith(VERSION_KEY)],
                          [f"{VERSION_KEY}=0.0.1"], "§S1.6: the version is written last")
+
+
+# ------------------------------------------------------------------ the dry run ----
+
+#: The hook extension the aged project hand-modifies under a marker with the wrong digest.
+SKIPPED_TS = ".pi/extensions/block-raw-git-flow.ts"
+#: The legacy-headed extension of a guard the solo python project no longer renders: removed.
+REMOVED_TS = f".pi/extensions/{MULTI_ONLY[0]}.ts"
+#: The directories the aged project loses, so a real run makes each one again (§S2.1): the
+#: agent definitions, a stack skill bundle, the permission policy, the hook instances and the
+#: release workflow.
+DRY_RUN_DIRS = (".pi/agents", ".agents/skills/crucible-report-python",
+                ".pi/extensions/pi-permission-system", "hooks/instances", ".github")
+#: The envelope fields a dry run reports differently from the real run (§S2.3), and ``project``,
+#: which names the twin; ``warnings`` is compared apart, without the trust warning.
+DRY_RUN_APART = ("project", "dry_run", "trust", "trust_write", "warnings")
+
+
+class _DryRunCase(_RegistryCase):
+    """The migrate sandbox with Pi's ``trust.json`` writer, the twin copy a real run is made on,
+    and the project aged so that a real run has something to do in every placer (§S2.2)."""
+
+    def write_trust(self, entries: dict) -> None:
+        (self.agent_dir / "trust.json").write_text(json.dumps(entries) + "\n", encoding="utf-8")
+
+    def twin(self) -> Path:
+        """A byte-for-byte copy of the project, ``.git`` included, beside it."""
+        twin = self.root / "twin"
+        shutil.copytree(self.target, twin, symlinks=True)
+        return twin
+
+    def real_run_on(self, twin: Path) -> dict:
+        rc, axi, err = self.run_verb(VERB, "--yes", cwd=twin)
+        self.assertEqual((rc, axi.get("verb"), axi.get("ok")), (0, VERB, True),
+                         f"fixture: the real run on the twin succeeds; stderr={err!r}")
+        self.assertIs(axi.get("dry_run"), False, "fixture: the twin's run is real")
+        return axi
+
+    def age_every_placer(self) -> dict:
+        """§S8.1's aged project, every placer given work: the directories of
+        :data:`DRY_RUN_DIRS`, ``.lean-ctx.toml`` and ``.gitignore`` deleted; the hook extensions
+        and README under the legacy headers, one extension hand-modified and one legacy guard
+        no longer rendered; ``ORCHESTRATOR_LABEL`` in place of ``WORKFLOW_ORCHESTRATOR``, no
+        mode, no version; and the project absent from ``trust.json``. Returns the hook files
+        a run adopts."""
+        files = hook_files(rendered_commands(["python"], "solo"))
+        adopted = [rel for rel in files
+                   if not rel.startswith("hooks/instances/") and rel != SKIPPED_TS]
+        self.age(adopted)
+        self.plant(SKIPPED_TS, HOOK_MARKER_TS + "0" * 64 + "\n" + PLANTED_BODY)
+        self.plant(REMOVED_TS, LEGACY_TS_HEADER + "\n" + PLANTED_BODY)
+        for rel in DRY_RUN_DIRS:
+            shutil.rmtree(self.target / rel)
+        self.delete(".lean-ctx.toml", ".gitignore")
+        self.set_key(".env", MODE_KEY, None)
+        self.set_key(".env", VERSION_KEY, None)
+        self.swap_line(".env", ORCHESTRATOR_KEY, f"{RETIRED_KEY}={SOLO_LABEL}\n")
+        self.write_trust({})
+        return {"adopted": adopted}
+
+    @staticmethod
+    def expected_plan(aged: dict) -> dict:
+        """What a run of :meth:`age_every_placer`'s project does, beyond the written renders:
+        each placer's report key, the ``.env`` repairs and ``MODELB_VERSION``, in order."""
+        return {"adopted": aged["adopted"], "removed": [REMOVED_TS], "skipped": [SKIPPED_TS],
+                "unmanaged": [], "gitignore": {"path": ".gitignore", "action": "created"},
+                "release_workflow": "rendered",
+                "registry": [renamed(".env"), mode_added(".env", "solo"),
+                             version_set("unknown")],
+                "board_followups": board_followups(SOLO_LABEL),
+                "from_version": "unknown", "to_version": VERSION,
+                "mode": {"value": "solo", "source": "inferred"},
+                "warnings": [skip_warning(SKIPPED_TS)]}
+
+    def dry_run(self) -> dict:
+        """``migrate --dry-run`` on the project: it succeeds, and the project's file and
+        directory set, every byte and ``trust.json`` are as they were (§S2.1, AC2)."""
+        before = self.state()
+        rc, axi, err = self.migrate("--dry-run")
+        self.assertEqual(self.state(), before,
+                         "§S2.1: a dry run writes no file, .env line, .gitignore change, "
+                         "trust.json change or directory")
+        self.dry_err = err
+        return {"rc": rc, "axi": axi, "err": err}
+
+    def assert_dry_ok(self, run: dict) -> dict:
+        axi = run["axi"]
+        self.assertEqual((run["rc"], axi.get("verb"), axi.get("ok")), (0, VERB, True),
+                         f"§S2: the dry run succeeds with one migrate envelope; "
+                         f"stderr={run['err']!r}")
+        self.assertIs(axi.get("dry_run"), True, "§S2.3: dry_run is true")
+        return axi
+
+    def assert_envelope_is_the_real_runs(self, dry: dict, real: dict,
+                                         trust_warning: str | None) -> None:
+        """§S2.3/AC2 — every field equal apart from :data:`DRY_RUN_APART`; the warnings equal
+        without the real run's one ``/trust`` warning, which the dry run never carries."""
+        self.assertEqual({k: v for k, v in dry.items() if k not in DRY_RUN_APART},
+                         {k: v for k, v in real.items() if k not in DRY_RUN_APART},
+                         "§S2.3: the dry run's envelope is the one the real run prints")
+        self.assertEqual(dry.get("warnings"),
+                         [w for w in real.get("warnings") or [] if w != trust_warning],
+                         "§S2.3: the warnings are the real run's, without the trust warning")
+        if trust_warning is not None:
+            self.assertNotIn(trust_warning, dry.get("warnings") or [])
+
+
+class MigrateDryRunTest(_DryRunCase):
+    """§S2/AC2 — ``--dry-run`` runs every check and render and writes nothing; its envelope is
+    the real run's, made on a twin copy of the project, apart from ``dry_run: true`` and the
+    trust step's honest difference."""
+
+    def test_a_dry_run_of_an_aged_project_writes_nothing_and_reports_the_real_runs_envelope(self):
+        aged = self.age_every_placer()
+        self.assertEqual(project_trust.resolve_trust(self.target, self.agent_dir), "ask",
+                         "fixture: the project is not trusted before the run")
+        twin = self.twin()
+        run = self.dry_run()
+        real = self.real_run_on(twin)
+        plan = self.expected_plan(aged)
+        self.assertEqual({k: real.get(k) for k in plan}, plan,
+                         "fixture: the real run has work in every placer")
+        for rel in DRY_RUN_DIRS:
+            with self.subTest(directory=rel):
+                self.assertTrue((twin / rel).is_dir(),
+                                f"fixture: the real run makes {rel} again, so the dry run "
+                                "would have to make it")
+                self.assertFalse((self.target / rel).exists(),
+                                 "§S2.1: the dry run makes no directory")
+        self.assertEqual((real.get("trust_write"), real.get("trust")), ("written", "trusted"),
+                         "fixture: the real run's trust step writes")
+        dry = self.assert_dry_ok(run)
+        self.assertEqual(dry.get("project"), str(self.target))
+        self.assertEqual((dry.get("trust_write"), dry.get("trust")), ("planned", "ask"),
+                         "§S2.3: trust_write is planned, trust the state before the write")
+        self.assert_envelope_is_the_real_runs(dry, real, trust_warning=None)
+
+    def test_a_dry_run_reports_what_every_placer_would_do(self):
+        aged = self.age_every_placer()
+        dry = self.assert_dry_ok(self.dry_run())
+        instances = [f"hooks/instances/{c}.toml" for c in rendered_commands(["python"], "solo")]
+        written = dry.get("written") or []
+        for rel in (AGENT_FILE, ".agents/skills/crucible-report-python/SKILL.md",
+                    ".pi/extensions/pi-permission-system/config.json", ".lean-ctx.toml"):
+            with self.subTest(render=rel):
+                self.assertIn(rel, written, "§S2.2: agents' placers classify as a real run")
+        self.assertEqual([rel for rel in written if rel.startswith("hooks/")], sorted(instances),
+                         "§S2.2: the hook placer reports the missing instances written")
+        self.assertEqual([rel for rel in written if rel.startswith(".github/")],
+                         sorted(RENDERED_FILES), "§S2.2: _place_release_files' plan")
+        plan = self.expected_plan(aged)
+        self.assertEqual(
+            {k: dry.get(k) for k in plan}, plan,
+            "§S2.2/§S2.3: each placer, the .env repairs and MODELB_VERSION reported, unwritten")
+
+    def test_a_dry_run_reports_the_trust_state_before_the_write_without_the_trust_warning(self):
+        twin = self.twin()
+        self.write_trust({str(self.target): False, str(twin): False})
+        run = self.dry_run()
+        real = self.real_run_on(twin)
+        self.assertEqual(
+            (real.get("trust_write"), real.get("trust"), real.get("warnings")),
+            ("left", "untrusted", [project_trust.LEFT_WARNING]),
+            "fixture: the real run leaves the saved false and carries the /trust warning")
+        dry = self.assert_dry_ok(run)
+        self.assertEqual((dry.get("trust_write"), dry.get("trust"), dry.get("warnings")),
+                         ("planned", "untrusted", []),
+                         "§S2.3: planned, the current state, and no /trust warning")
+        self.assertNotIn("/trust", self.dry_err, "§S2.3: no /trust warning on stderr")
+        self.assert_envelope_is_the_real_runs(dry, real,
+                                              trust_warning=project_trust.LEFT_WARNING)
+
+    def test_a_dry_run_then_a_real_run_then_a_second_real_run(self):
+        self.age_every_placer()
+        dry = self.assert_dry_ok(self.dry_run())
+        real = self.migrate_ok()
+        self.assert_envelope_is_the_real_runs(dry, real, trust_warning=None)
+        settled = self.state()
+        again = self.assert_dry_ok(self.dry_run())
+        self.assertEqual(
+            {k: again.get(k) for k in ("written", "adopted", "removed", "skipped", "registry",
+                                       "board_followups", "gitignore", "trust_write", "trust")},
+            {"written": [], "adopted": [], "removed": [], "skipped": [SKIPPED_TS],
+             "registry": [], "board_followups": [],
+             "gitignore": {"path": ".gitignore", "action": "unchanged"},
+             "trust_write": "planned", "trust": "trusted"},
+            "§S2.3: a dry run of a migrated project plans nothing")
+        second = self.migrate_ok()
+        self.assert_envelope_is_the_real_runs(again, second, trust_warning=None)
+        self.assertEqual(self.state(), settled, "a second real run changes no byte")
+
+    def test_a_dry_run_still_refuses_before_writing(self):
+        (self.store() / "block-raw-git-flow").unlink()
+        self.assert_refused_writing_nothing(
+            store_unusable_message(self.store(), "block-raw-git-flow"), "--dry-run")
+
+    def test_a_dry_run_stays_offline(self):
+        self.age_every_placer()
+        self.assert_dry_ok(self.dry_run())
+        self.assertFalse(self.client_log.exists(), "§S1.5: a dry run runs no Crucible client")
+        commands = {git_subcommand(json.loads(line)["argv"])
+                    for line in self.git_log.read_text(encoding="utf-8").splitlines()}
+        self.assertEqual(commands, READ_ONLY_GIT,
+                         "§S1.5: git rev-parse and git ls-files only")
+
+
+class MigrateDryRunNeverPromptsTest(_DryRunCase):
+    """§S2.4/§S6.3/AC2 — a dry run with a TTY on stdin never prompts and never reads stdin; it
+    applies ``--yes``'s mode rule, and reports the mode it would write."""
+
+    STDIN = "n\nunread\n"
+
+    def dry_in_process(self, *args: str) -> tuple[int, dict, str]:
+        before = self.state()
+        rc, axi, err = self.migrate_in_process("--dry-run", *args, stdin=self.STDIN)
+        self.assertEqual(self.state(), before, "§S2.1: a dry run writes nothing")
+        self.assertEqual(self.stdin.read(), self.STDIN, "§S2.4: stdin is never read")
+        self.assert_no_prompt(err)
+        return rc, axi, err
+
+    def assert_dry_mode(self, rc: int, axi: dict, err: str, value: str, source: str) -> None:
+        self.assertEqual((rc, axi.get("ok"), axi.get("dry_run")), (0, True, True),
+                         f"stderr={err!r}")
+        self.assertEqual((axi.get("mode"), axi.get("registry")),
+                         ({"value": value, "source": source}, [mode_added(".env", value)]),
+                         "§S2.3: the mode entry is reported, not written")
+
+    def test_a_clear_solo_inference_is_reported_without_a_prompt(self):
+        self.mode_project("solo", "solo")
+        self.assert_dry_mode(*self.dry_in_process(), "solo", "inferred")
+
+    def test_a_multi_inference_is_refused_without_a_prompt(self):
+        self.mode_project("multi", "multi")
+        rc, axi, err = self.dry_in_process()
+        self.assert_refused(rc, axi, err, multi_refusal(f"{PREFIX_MULTI}; {HOOKS_MULTI}"))
+
+    def test_an_unclear_inference_is_refused_without_a_prompt(self):
+        self.mode_project("solo", "multi")
+        rc, axi, err = self.dry_in_process()
+        self.assert_refused(rc, axi, err, unclear_refusal(f"{PREFIX_SOLO}; {HOOKS_MULTI}"))
+
+    def test_a_mode_flag_is_reported_with_source_flag(self):
+        self.mode_project("multi", "multi")
+        self.assert_dry_mode(*self.dry_in_process("--mode", "multi:2"), "multi:2", "flag")
 
 
 if __name__ == "__main__":
