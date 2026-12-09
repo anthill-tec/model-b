@@ -10,3 +10,10 @@ test-reports/
 .worktrees/
 # The npm package's CHANGELOG.md: copied from the root at publish time, never committed.
 pi-package/CHANGELOG.md
+
+# >>> modelb-axi: generated files, kept out of git
+/.pi
+/.lean-ctx.toml
+/.lean-ctx/
+.env
+# <<< modelb-axi
