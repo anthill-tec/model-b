@@ -1498,6 +1498,21 @@ installed with `uv tool install sol-pi-axi`) that writes only the project's conf
   the tests that read or pin the tracked copies; a chore then gitignores and untracks both, once that CR
   closes.
 
+**AMENDED 2026-12-09 (user rulings at CR-MDB-094's gap analysis; reverses CR-MDB-030 §S6's tracked `.pi/`):**
+- **The ignored set is the machine-specific renders:** `.pi`, `.lean-ctx.toml` and `.env` (`.env.local` was
+  already ignored). `init` and `agents` keep them in a marked managed block of the project's `.gitignore`. The
+  stack skills under `.agents/skills/`, `crucible.toml` and the release workflow stay committed: the same on every
+  machine, and carried by git to every clone and worktree.
+- **A worktree gets them by link.** Pi reads a project's extensions, settings, permission policy and
+  `.agents/skills` only from the agent's own directory, never a parent's, so a sub-agent rooted in
+  `.worktrees/<cr>` would otherwise run without the hooks and the policy. `worktree-flow.py start` links each one
+  present in the main tree into the new worktree, relative symlinks, so an `agents` re-render reaches every
+  worktree at once. The agent definitions need no link: pi-subagents reads them from the parent session's
+  directory.
+- **A project that already tracks one is told, never changed:** `agents` names each tracked path the block now
+  covers, with the `git rm -r --cached` command that untracks it, and never touches the git index.
+- **The opt-out is a registry key** listing the paths Model B leaves out of its block and its report.
+
 - **SoL-Pi's status is a Model B skill** (user 2026-11-08, relayed as SoL-Pi #1556): SoL-Pi registers no
   status command. A `sol-pi-status` skill reads SoL-Pi's installed surface (its home view) and reports to
   the user; like every Model B surface it never installs or registers SoL-Pi.
