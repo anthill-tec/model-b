@@ -128,7 +128,10 @@ def _project_root_reads(root: Path) -> list[str]:
     """The read patterns for the main tree's files a worktree links
     (CR-MDB-094 §S5): ``<root>/.pi`` in the folder form, ``<root>/.lean-ctx.toml``,
     and ``<root>/.env`` with ``<root>/*/.env`` — the matcher's ``*`` crosses
-    ``/``, so the second allows every sub-project ``.env`` and nothing else."""
+    ``/``, so the second allows every sub-project ``.env`` and nothing else.
+    ``root`` is resolved first: the matcher compares absolute, resolved paths,
+    so a relative or symlinked root would render entries that never match."""
+    root = Path(root).expanduser().resolve()
     return [*_folder_reads([f"{root}/.pi"]), f"{root}/.lean-ctx.toml",
             f"{root}/.env", f"{root}/*/.env"]
 

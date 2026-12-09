@@ -1307,6 +1307,29 @@ class ProjectRootReadsInitPolicyTest(_InitSandbox):
             with self.subTest(pattern=pattern):
                 self.assertEqual(reads.get(pattern), "allow", f"§S5: reads={reads!r}")
 
+    def test_a_relative_target_renders_the_resolved_absolute_root(self):
+        """A relative ``--target``, run from the sandbox's working directory, renders the
+        root's read entries as the resolved absolute path — the matcher compares absolute
+        paths, so a relative entry would never match."""
+        target = self.new_target("rel")
+        result = subprocess.run(
+            [sys.executable, "-m", "modelb_axi", "--yes", "init", *_INIT_FLAGS,
+             "--target", "rel", "--modelb-home", str(self.modelb_home), "--no-commit"],
+            capture_output=True, text=True, timeout=90, cwd=self.work,
+            stdin=subprocess.DEVNULL, env=self.env(),
+        )
+        self.assert_ok(result)
+        reads = _parsed_policy(self, (target / POLICY_REL).read_text(encoding="utf-8"))[
+            "permission"]["external_directory_read"]
+        root = target.resolve()
+        expected = [*_folder_patterns(f"{root}/.pi"), f"{root}/.lean-ctx.toml",
+                    f"{root}/.env", f"{root}/*/.env"]
+        for pattern in expected:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(reads.get(pattern), "allow", f"§S5: reads={reads!r}")
+        self.assertEqual([p for p in reads if p.startswith("rel/")], [],
+                         f"no read entry names the relative target; reads={reads!r}")
+
 
 # ---------------------------------------------------------------------------
 # §S3 AC3 — ownership, one subtest per rule (ruling P3)
