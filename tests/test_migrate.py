@@ -2082,10 +2082,14 @@ class MigrateDryRunTest(_DryRunCase):
             "§S2.2/§S2.3: each placer, the .env repairs and MODELB_VERSION reported, unwritten")
 
     def test_a_dry_run_reports_the_trust_state_before_the_write_without_the_trust_warning(self):
-        twin = self.twin()
-        self.write_trust({str(self.target): False, str(twin): False})
+        # The real run is made on the project itself, after the dry run, never on a twin: the
+        # permission policy names the project's absolute root, so a twin's copy differs.
+        self.write_trust({str(self.target): False})
+        before = self.state()
         run = self.dry_run()
-        real = self.real_run_on(twin)
+        self.assertEqual(self.state(), before,
+                         "§S2.1: the dry run left the project and trust.json unchanged")
+        real = self.real_run_on(self.target)
         self.assertEqual(
             (real.get("trust_write"), real.get("trust"), real.get("warnings")),
             ("left", "untrusted", [project_trust.LEFT_WARNING]),
