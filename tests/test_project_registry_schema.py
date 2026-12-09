@@ -55,7 +55,7 @@ from modelb_axi import permission_policy as _permission_policy
 from modelb_axi import scaffold, workflows
 from modelb_axi.hooks import compile_wiring
 from tests._helpers import at_line, decode_axi, installed_crucible_file, md_section, parse_env_file
-from tests._helpers import run_module, without_project_bundles, write_install_toml
+from tests._helpers import gitignore_block, run_module, without_project_bundles, write_install_toml
 from tests import test_agents_verb_permission_policy as _policy_pins
 
 # MIGRATED at CR-MDB-069 C1 RED (§S1): the shared isolated wheel build.
@@ -276,8 +276,10 @@ def _golden_env(*, with_stacks: bool, mode: str = "solo") -> str:
     # retired key's absence, by presence and absence.
     # MIGRATED at CR-MDB-100 (§S4.1, §S4.4): ORCHESTRATION_MODE, root and sub-project, in the
     # schema's order — right before the stripped WORKFLOW_ORCHESTRATOR, so after PROJECT_ACRONYM.
+    # MIGRATED at CR-MDB-094 (§S7): the header says gitignored (was
+    # "# Project naming registry (CR-MDB-013 scaffold; committed).").
     text = (
-        "# Project naming registry (CR-MDB-013 scaffold; committed).\n"
+        "# Project naming registry (gitignored; machine-local).\n"
         f'PROJECT_NAME="{NAME}"\n'
         f"PROJECT_TOKEN={TOKEN}\n"
         f"PROJECT_ACRONYM={ACRONYM}\n"
@@ -1195,13 +1197,21 @@ class _Shared:
             """MIGRATED PIN (C4 FIX F7, amended AC2): `.gitignore` was pinned
             byte-identical; its `.env.local` comment may now change, and must no
             longer call `.env.local` a registry file."""
-            actual = self._read(".gitignore").splitlines(keepends=True)
+            # MIGRATED at CR-MDB-094 (§S1.4): `.gitignore` now ends with the managed block, and
+            # its comments may change (the `.pi/` comment is replaced); before the block, its
+            # pattern lines are today's, in order, and the comment above `.env.local` is checked.
+            text = self._read(".gitignore")
+            block = gitignore_block()
+            self.assertTrue(text.endswith(block), f"CR-MDB-094 §S1.4: .gitignore={text!r}")
+            actual = text[: -len(block)].splitlines(keepends=True)
+
+            def patterns(lines):
+                return [ln for ln in lines if ln.strip() and not ln.startswith("#")]
+
             golden = GOLDEN_GITIGNORE.splitlines(keepends=True)
-            index = golden.index(GOLDEN_GITIGNORE_ENV_LOCAL_COMMENT)
-            self.assertEqual(len(actual), len(golden), f".gitignore={''.join(actual)!r}")
-            self.assertEqual(actual[:index] + actual[index + 1:],
-                             golden[:index] + golden[index + 1:],
-                             "AC2: every other .gitignore line is today's")
+            self.assertEqual(patterns(actual), patterns(golden),
+                             "AC2: every other .gitignore pattern line is today's")
+            index = actual.index(".env.local\n") - 1
             comment = actual[index]
             self.assertTrue(comment.startswith("# "), comment)
             self.assertNotRegex(

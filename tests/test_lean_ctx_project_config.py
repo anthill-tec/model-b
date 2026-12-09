@@ -24,7 +24,8 @@ Class map:
   module's docstring citations and that it writes through no ``.write_text(``.
 - ``InitWritesTheLeanCtxConfigTest`` — §S2: for every shape, exactly one root ``.lean-ctx.toml``
   equal to the render; ``plan_files``, ``planned`` and ``emitted`` list it once; the scaffold
-  commit carries it and the scaffolded ``.gitignore`` does not ignore it; ``--dry-run`` plans it
+  commit leaves it out and the scaffolded ``.gitignore`` ignores it (MIGRATED at CR-MDB-094
+  §S1.4: it was committed); ``--dry-run`` plans it
   and writes nothing; every lean-ctx verdict writes the same file; an unmarked existing file is
   left byte-identical and reported ``unmanaged`` with ``_ownership_warnings``' wording.
 - ``AgentsVerbPlacesTheLeanCtxConfigTest`` — §S3, the wired path: ``python3 -m modelb_axi agents``
@@ -410,20 +411,25 @@ class InitWritesTheLeanCtxConfigTest(_setup._Case):
                 self.assertEqual(len(emitted), len(set(emitted)), "each file emitted once")
                 self.assertEqual(set(emitted), self.on_disk(), "emitted equals the files on disk")
 
-    def test_every_shape_commits_the_config_and_the_gitignore_does_not_ignore_it(self):
+    # MIGRATED at CR-MDB-094 (§S1.1, §S1.4): was
+    # test_every_shape_commits_the_config_and_the_gitignore_does_not_ignore_it; the block
+    # ignores `/.lean-ctx.toml`, so the scaffold commit no longer carries it.
+    def test_every_shape_ignores_the_config_and_leaves_it_out_of_the_commit(self):
         for mode, shape in _setup.SHAPES:
             with self.subTest(mode=mode, shape=shape):
                 self.use_target(f"git-{mode.replace(':', '')}-{shape.split(':')[0]}")
                 self.init_ok(mode=mode, repo_shape=shape, no_commit=False)
+                self.assertTrue((self.target / CONFIG_RELPATH).is_file(), "§S2: init writes it")
                 tracked = subprocess.run(
                     ["git", "-C", str(self.target), "ls-files"], capture_output=True, text=True,
                     timeout=30, check=True).stdout.splitlines()
-                self.assertIn(CONFIG_RELPATH, tracked, "§S2: the scaffold commit carries it")
+                self.assertNotIn(CONFIG_RELPATH, tracked,
+                                 "CR-MDB-094 §S1.4: the scaffold commit does not carry it")
                 ignored = subprocess.run(
                     ["git", "-C", str(self.target), "check-ignore", "-q", CONFIG_RELPATH],
                     capture_output=True, text=True, timeout=30)
-                self.assertEqual(ignored.returncode, 1,
-                                 "§S2: the scaffolded .gitignore does not ignore it")
+                self.assertEqual(ignored.returncode, 0,
+                                 "CR-MDB-094 §S1.1: the scaffolded .gitignore ignores it")
 
     def test_dry_run_plans_the_config_once_at_the_root_and_writes_nothing(self):
         axi, _err = self.init_ok(mode=_setup.MULTI, repo_shape=_setup.MONOREPO, dry_run=True)

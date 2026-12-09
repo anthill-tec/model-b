@@ -46,7 +46,14 @@ from unittest import mock
 
 from modelb_axi import agents, permission_policy
 from modelb_axi.cli import _build_parser
-from tests._helpers import SANDESH_ALLOWED_TOOLS, decode_axi, without_project_bundles
+from tests._helpers import (
+    SANDESH_ALLOWED_TOOLS,
+    decode_axi,
+    git_repo,
+    gitignore_block,
+    repo_git,
+    without_project_bundles,
+)
 from tests._helpers import sha256_text as _sha256
 from tests.pi_capability_sandbox import AGENT_DIR_ENV, make_agent_dir, make_home
 
@@ -409,6 +416,129 @@ class AgentsVerbPolicyFailurePathsTest(_AgentsVerbPolicyCase):
                          f"§S3: a validation refusal exits 2; stderr={result.stderr!r}")
         self.assertFalse(self.policy.exists(), "§S3: a refused run writes no policy")
         self.assertFalse((self.project / ".pi").exists(), "nothing under .pi at all")
+
+
+# ---------------------------------------------------------------------------
+# CR-MDB-094 §S1.5/§S1.6/§S2/§S3 — the gitignore block and the tracked report
+# ---------------------------------------------------------------------------
+
+#: CR-MDB-094 §S2.2: the untrack command's head, as stderr carries it.
+UNTRACK_COMMAND = "git rm -r --cached"
+_UNTRACK_PATHS_RE = re.compile(r"git rm -r --cached((?: +[^\s`'\"]+)+)")
+
+
+class AgentsVerbGitignoreBlockTest(_AgentsVerbPolicyCase):
+    """CR-MDB-094 §S1.5, §S1.6, §S2 and §S3 (AC2, AC3): ``agents`` applies the block on every
+    run, reports it in the envelope's ``gitignore`` and never in ``written``; it names each
+    tracked file the block covers in ``tracked_ignored`` with the ``git rm -r --cached`` advice
+    on stderr, and never touches the index; a ``# tracked:`` marker leaves its paths out of the
+    block and the report; inside a linked worktree it refuses with exit 2 and writes nothing."""
+
+    def gitignore_text(self) -> str:
+        return (self.project / ".gitignore").read_text(encoding="utf-8")
+
+    def commit_fixture(self, files: dict) -> None:
+        """Make the project a git repository tracking exactly ``files`` (the root ``.env`` is
+        left untracked unless named)."""
+        git_repo(self.project)
+        for rel, text in files.items():
+            self.seed(rel, text)
+        repo_git(self.project, "add", "-f", "--", *files)
+        repo_git(self.project, "commit", "-q", "-m", "fixture")
+
+    def untrack_paths(self, stderr: str) -> set:
+        match = _UNTRACK_PATHS_RE.search(stderr)
+        if match is None:
+            self.fail(f"§S2.2: stderr carries `{UNTRACK_COMMAND}`; {stderr!r}")
+        return set(match.group(1).split())
+
+    def assert_not_an_outcome(self, axi: dict, rel: str = ".gitignore") -> None:
+        for key in ("written", "unchanged", "skipped", "unmanaged"):
+            with self.subTest(bucket=key):
+                self.assertNotIn(rel, axi.get(key) or [],
+                                 f"§S1.5: .gitignore is never listed in `{key}`")
+
+    def test_a_project_without_the_block_gets_it_added_and_reported_beside_written(self):
+        self.seed(".gitignore", "node_modules/\n")
+        axi, result = self.agents_ok()
+        self.assertEqual(self.gitignore_text(), "node_modules/\n\n" + gitignore_block(),
+                         "§S1.3: the block is appended after one blank line")
+        self.assertEqual(axi.get("gitignore"), {"path": ".gitignore", "action": "added"})
+        self.assert_not_an_outcome(axi)
+        self.assertEqual(axi.get("tracked_ignored"), [],
+                         "§S2.1: a project that is not a git repository gets an empty list")
+        advice = [ln for ln in result.stderr.splitlines()
+                  if ".gitignore" in ln and "commit" in ln.lower()]
+        self.assertEqual(len(advice), 1,
+                         f"§S1.5: stderr says to commit .gitignore; {result.stderr!r}")
+        self.assertNotIn(UNTRACK_COMMAND, result.stderr, "§S2.2: nothing tracked, no command")
+
+    def test_tracked_generated_files_are_reported_with_the_untrack_advice_and_the_index_kept(self):
+        self.commit_fixture({
+            ".pi/agents/x.md": "# a tracked agent\n",
+            ".lean-ctx.toml": "# a tracked lean-ctx config\n",
+            "sub/.env": "PROJECT_TOKEN=sub\n",
+            "README.md": "# fixture\n",
+        })
+        index_before = repo_git(self.project, "ls-files", "-s")
+        axi, result = self.agents_ok()
+        self.assertEqual(axi.get("tracked_ignored"),
+                         [".lean-ctx.toml", ".pi/agents/x.md", "sub/.env"],
+                         "§S2.2: one entry per tracked file the block covers, as git lists it")
+        self.assertEqual(self.untrack_paths(result.stderr), {".lean-ctx.toml", ".pi", "sub/.env"},
+                         "§S2.2: the command names each path, those under .pi collapsed to .pi")
+        for word in ("master", "develop"):
+            with self.subTest(warning=word):
+                self.assertIn(word, result.stderr, "§S2.2 (R6): untrack on master and develop")
+        self.assertRegex(result.stderr, re.compile(r"back\s*-?\s*(it\s+)?up", re.IGNORECASE),
+                         "§S2.2 (R6): `.env` is named, so back it up first")
+        self.assertEqual(repo_git(self.project, "ls-files", "-s"), index_before,
+                         "§S2.3: the index is unchanged")
+        self.assertEqual(repo_git(self.project, "diff", "--cached", "--name-only"), "",
+                         "§S2.3: nothing is staged")
+        self.assertEqual(self.gitignore_text(), gitignore_block(),
+                         "§S1.3: a project with no .gitignore gets one holding the block")
+        self.assertEqual(axi.get("gitignore"), {"path": ".gitignore", "action": "created"})
+
+    def test_a_tracked_marker_naming_pi_drops_it_from_the_block_and_the_report(self):
+        edited = gitignore_block().replace(
+            "# >>> modelb-axi: generated files, kept out of git\n",
+            "# >>> modelb-axi: generated files, kept out of git\n# tracked: .pi\n")
+        self.commit_fixture({
+            ".gitignore": "node_modules/\n\n" + edited,
+            ".pi/agents/x.md": "# a tracked agent\n",
+            ".lean-ctx.toml": "# a tracked lean-ctx config\n",
+        })
+        axi, result = self.agents_ok()
+        self.assertEqual(self.gitignore_text(), "node_modules/\n\n" + gitignore_block([".pi"]),
+                         "AC3: the marker's path leaves the block")
+        self.assertNotIn("/.pi", self.gitignore_text().splitlines())
+        self.assertEqual(axi.get("gitignore"), {"path": ".gitignore", "action": "updated"})
+        self.assertEqual(axi.get("tracked_ignored"), [".lean-ctx.toml"],
+                         "§S2.3/§S3.3: an opted-out path is not listed")
+        self.assertEqual(self.untrack_paths(result.stderr), {".lean-ctx.toml"})
+        self.assertNotRegex(result.stderr, re.compile(r"back\s*-?\s*(it\s+)?up", re.IGNORECASE),
+                            "§S2.2: no .env is named, so no back-up warning")
+
+    def test_inside_a_linked_worktree_it_exits_2_and_writes_nothing(self):
+        self.commit_fixture({".env": f"PROJECT_STACKS={STACK}\n", "README.md": "# fixture\n"})
+        worktree = self.root / "wt"
+        repo_git(self.project, "worktree", "add", "-q", "-b", "wt", str(worktree))
+
+        def tree(root: Path) -> dict:
+            return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*")
+                    if p.is_file() and ".git" not in p.relative_to(root).parts}
+
+        before_wt, before_main = tree(worktree), tree(self.project)
+        result = self.run_agents(cwd=worktree)
+        axi = decode_axi(result.stdout)
+        self.assertEqual((result.returncode, axi.get("ok")), (2, False),
+                         f"§S1.6: refused with exit 2; stdout={result.stdout!r} "
+                         f"stderr={result.stderr!r}")
+        self.assertIn(str(self.project), " ".join(axi.get("warnings") or []),
+                      "§S1.6: the refusal names the main tree to run it from")
+        self.assertEqual(tree(worktree), before_wt, "§S1.6: nothing written in the worktree")
+        self.assertEqual(tree(self.project), before_main, "§S1.6: nothing written in the main tree")
 
 
 # ---------------------------------------------------------------------------

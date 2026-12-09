@@ -437,6 +437,37 @@ def write_files(root, files) -> Path:
         target.write_text(text, encoding="utf-8")
     return root
 
+# ------------------------------------------------------------------ the gitignore block ----
+
+#: CR-MDB-094 §S1.2: the managed ``.gitignore`` block's start and end marker lines.
+GITIGNORE_BLOCK_START = "# >>> modelb-axi: generated files, kept out of git"
+GITIGNORE_BLOCK_END = "# <<< modelb-axi"
+
+#: CR-MDB-094 §S1.1: each block line and the path it covers, in the block's order.
+GITIGNORE_BLOCK_LINES = (
+    ("/.pi", ".pi"),
+    ("/.lean-ctx.toml", ".lean-ctx.toml"),
+    ("/.lean-ctx/", ".lean-ctx"),
+    (".env", ".env"),
+)
+
+#: CR-MDB-094 §S3.1: the four paths the ``# tracked:`` marker may name.
+GITIGNORE_BLOCK_PATHS = tuple(path for _line, path in GITIGNORE_BLOCK_LINES)
+
+
+def gitignore_block(tracked=()) -> str:
+    """The managed ``.gitignore`` block as CR-MDB-094 §S1.1/§S1.2/§S3.1 state it, for the
+    opted-out paths ``tracked``: the start marker; when ``tracked`` names any path, the
+    ``# tracked: <path>, …`` line in the block's order; each block line whose path is not
+    tracked; the end marker. Every line ends in a newline."""
+    lines = [GITIGNORE_BLOCK_START]
+    named = [path for path in GITIGNORE_BLOCK_PATHS if path in tracked]
+    if named:
+        lines.append("# tracked: " + ", ".join(named))
+    lines += [line for line, path in GITIGNORE_BLOCK_LINES if path not in tracked]
+    lines.append(GITIGNORE_BLOCK_END)
+    return "\n".join(lines) + "\n"
+
 # ------------------------------------------------------------------ tool-script runs ----
 #
 # CR-MDB-078 §S4: a deployed tool script (``scripts/*``) runs as a subprocess of the test
