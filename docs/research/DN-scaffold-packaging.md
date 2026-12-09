@@ -196,3 +196,11 @@ the hook wiring after `init`. One verb now does both jobs:
     means solo and `Mainline-` multi; the compiled hooks are a secondary signal. An interactive run confirms
     the inference; under `--yes` a clear one is written and reported and an unclear one is refused unless
     `--mode` is given.
+
+**`migrate` on a governed project, refined (user rulings, 2026-12-09, at CR-MDB-082's spec pre-review):**
+13. **`MODELB_VERSION` never reaches the board.** It is a fact of one clone, so it is never mirrored to the
+    project's board metadata: `init`'s Setup task mirrors the root `.env`'s keys except `CRUCIBLE_PROJECT_KEY` and
+    `MODELB_VERSION`.
+14. **A multi inference is never written without its count.** Nothing records the `<N>` of `multi:<N>`, so a
+    `Mainline-` project is not a clear inference: under `--yes` it is refused unless `--mode multi:<N>` is given, an
+    interactive run asks for N, and no path writes a guessed count. Only a `solo` inference is clear.

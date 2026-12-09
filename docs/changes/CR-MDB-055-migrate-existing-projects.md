@@ -51,7 +51,8 @@ with CR-MDB-082's renders:
 7. **The skills' older-project paths point at `migrate`.** The by-hand steps the skills describe for a
    project scaffolded before a feature existed (bootstrap Step 1's `SANDESH_ADDRESS`/`.envrc`, which today
    warns that re-running `init` overwrites the project; orchestration-common's older-project notes) name
-   `migrate` instead.
+   `migrate` instead. CR-MDB-082 §S7.2 already points the older-project steps of a governed project at
+   `migrate` (2026-12-09, at its spec pre-review); what is left here is bootstrap Step 1's `.envrc` path.
 8. **The dependency-services scripts** (DN §D25, CR-MDB-074): `migrate` drops Model B's service
    scripts into the project's own folder and adds the empty services section to its configuration, as
    `init` does at scaffold time, never touching services the project has already declared. A project
