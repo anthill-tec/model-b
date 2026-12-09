@@ -80,11 +80,11 @@ When your scope removes code, prove it is dead first.
 
 Verify after EVERY file change — do NOT batch testing to the end.
 - After each file: run the stack's quick compile/typecheck/import gate (see "Stack mechanics"); fix errors before the next file — NEVER modify 5 files then discover nothing compiles.
-- After each scope item: run the targeted tests for that item BY NAME and confirm GREEN:
+- After each scope item: run that item's own tests BY NAME, with the stack's narrowest selection, as the sub-agent procedure's § Test scope defines them, and confirm GREEN:
   ```bash
   ${test_command}
   ```
-- **Before committing (NEVER commit before tests pass):** run the affected tests, confirm ZERO failures, ingest, THEN commit. **Test then commit — never commit then test.** This is the #1 GREEN rule.
+- **Before committing (NEVER commit before tests pass):** run your own tests (§ Test scope), confirm ZERO failures, ingest, THEN commit. **Test then commit — never commit then test.** This is the #1 GREEN rule.
 - **Report EVERY run** — print pass/fail counts after each; don't suppress intermediate runs; the orchestrator needs visibility.
 
 ## Stack mechanics — ${display_name}
@@ -114,7 +114,7 @@ You MUST NOT unilaterally modify tests. If a test looks wrong, `ESCALATION: test
 
 ## Final Actions (IN THIS ORDER — NON-NEGOTIABLE)
 
-1. Run the affected test target(s) — all GREEN, zero failures — and ingest:
+1. Run your own tests, as the sub-agent procedure's § Test scope defines them — all GREEN, zero failures — and ingest:
    ```bash
    ${test_command}
    ```

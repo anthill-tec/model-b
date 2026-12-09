@@ -46,7 +46,7 @@ Never big-bang across layers ("migrate 10 files then fix tests later") — each 
 ### Unit Tests vs Integration Tests
 
 **Unit Tests (`*Test.java`)**
-- Run through the client's `unit` or `module` verb (surefire)
+- Run through the client's `unit` verb, one class at a time with `unit --test <Class>` (surefire); a whole `module` run is the orchestrator's
 - Use mocking for external dependencies
 - Fast execution
 - Test business logic in isolation
@@ -531,15 +531,15 @@ Quarkus produces TWO JaCoCo outputs; only one is correct for Quarkus-managed cla
 ### Focused Testing First
 1. Test current SUT (System Under Test) first
 2. Verify it's clean (all tests GREEN)
-3. Run entire suite for regression checks
+3. Run only your own tests, as the sub-agent procedure's § Test scope defines them; the regression over the whole suite is the orchestrator's pre-merge gate
 
 ### Test Suite Commands
 ```bash
-# Unit tests only (a module's surefire suite)
-python3 ~/.crucible/clients/mvn-crucible.py module --agent <agent-id>
+# A phase agent's own tests (sub-agent procedure § Test scope): one surefire class
+python3 ~/.crucible/clients/mvn-crucible.py unit --test OrderServiceTest --agent <agent-id>
 
-# Integration tests: failsafe *IT, at Maven's integration-test phase (surefire's tests are deselected)
-python3 ~/.crucible/clients/mvn-crucible.py integration --agent <agent-id>
+# One failsafe *IT class, at Maven's integration-test phase (surefire's tests are deselected)
+python3 ~/.crucible/clients/mvn-crucible.py integration --system-prop it.test=OrderServiceIT --agent <agent-id>
 
 # Clean build + all tests (the orchestrator's gate)
 python3 ~/.crucible/clients/mvn-crucible.py regression --agent <agent-id>

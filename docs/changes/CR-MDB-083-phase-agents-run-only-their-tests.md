@@ -1,6 +1,10 @@
 # CR-MDB-083 — Phase agents run only their own tests: one test-scope rule for every adopting project
 
-**Status:** PENDING. This CR was filed as a seed on 2026-10-28, into release 1.0.0, wave 2, and widened on
+**Status:** COMPLETED (plan 282, cycles 397–399; VERIFY 398 found F1 and N1–N7, all fixed by the user's ruling
+in FIX cycle 399, N6 widening the scope to the `crucible-report-rust` bundle; editable-install run and pre-merge gate
+5280 tests, 14,186 results, 0 failed, 1 pending; empty `HOME` 5280 tests, 13 skips, the home left empty; clean runner
+5216 tests, 0 failed, 28 skips, on its second run after a PyPI download timeout; coverage 7731/8326, 92.9%; merge
+approved by the user 2026-12-09). This CR was filed as a seed on 2026-10-28, into release 1.0.0, wave 2, and widened on
 2026-12-06 by item 7. It was specified on 2026-12-09 from the gap analysis and the user's rulings R1–R3 below.
 Pre-review: ran — the gap analysis needed rulings from the user. It ran 2026-12-09 at develop `9ad4d2c`, verdict
 FOLD-FIRST; its findings P1–P4 are folded into §S1–§S3 and AC3/AC5.

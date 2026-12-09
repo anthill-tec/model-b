@@ -4,16 +4,17 @@
 
 For every Maven project; the sections headed for libraries apply when the project publishes a library.
 
+**Release or build reference:** every `./mvnw` build below that goes past `compile` (`install`, `deploy`, `verify`) builds and tests the whole reactor outside the Crucible client. It is release or build reference, for the orchestrator or a release, never a phase agent's run; a phase agent runs its own tests through the client (sub-agent procedure § Test scope).
+
 ## Build Lifecycle Management
 
 ### Critical Build Rules
 
 **ALWAYS run clean before important builds:**
 ```bash
-# ✅ CORRECT - Clean build before commit/release
+# ✅ CORRECT - Clean build before commit, then your own tests (sub-agent procedure § Test scope)
 ./mvnw clean compile
-python3 ~/.crucible/clients/mvn-crucible.py module --agent <agent-id>
-./mvnw clean install
+python3 ~/.crucible/clients/mvn-crucible.py unit --test <Class> --agent <agent-id>
 
 # ❌ WRONG - Incremental builds can hide issues
 ./mvnw compile  # May use stale cached files
@@ -36,12 +37,13 @@ validate → compile → test → package → verify → install → deploy
 # Compile only
 ./mvnw clean compile
 
-# Compile and run unit tests
-python3 ~/.crucible/clients/mvn-crucible.py module --agent <agent-id>
+# Compile and run your own unit tests (sub-agent procedure § Test scope)
+python3 ~/.crucible/clients/mvn-crucible.py unit --test <Class> --agent <agent-id>
 
 # Run unit and integration tests, the full reactor (the orchestrator's gate)
 python3 ~/.crucible/clients/mvn-crucible.py regression --agent <agent-id>
 
+# Release or build reference — never a phase agent's run:
 # Install to local Maven repository
 ./mvnw clean install
 
@@ -86,8 +88,8 @@ A RED commit holds failing tests only (a test-only commit); every other commit i
 # 2. Verify exit code
 echo $?  # Should be 0
 
-# 3. Run tests
-python3 ~/.crucible/clients/mvn-crucible.py module --agent <agent-id>
+# 3. Run your own tests (sub-agent procedure § Test scope)
+python3 ~/.crucible/clients/mvn-crucible.py unit --test <Class> --agent <agent-id>
 
 # 4. Commit when the tests pass
 git commit -m "Your message"
@@ -312,11 +314,11 @@ git commit -m "Your message"
 
 **Usage:**
 ```bash
-# Run only unit tests
-python3 ~/.crucible/clients/mvn-crucible.py module --agent <agent-id>
+# Run one unit test class
+python3 ~/.crucible/clients/mvn-crucible.py unit --test <Class> --agent <agent-id>
 
-# Run integration tests: failsafe *IT, at the integration-test phase (surefire's tests are deselected)
-python3 ~/.crucible/clients/mvn-crucible.py integration --agent <agent-id>
+# Run one integration test class: failsafe *IT, at the integration-test phase (surefire's tests are deselected)
+python3 ~/.crucible/clients/mvn-crucible.py integration --system-prop it.test=<Class>IT --agent <agent-id>
 ```
 
 ### JAR Plugin (Library Packaging)
@@ -570,7 +572,7 @@ python3 ~/.crucible/clients/mvn-crucible.py integration --agent <agent-id>
 </profiles>
 ```
 
-**Usage:**
+**Usage (release or build reference):**
 ```bash
 # Use specific profile
 ./mvnw clean install -Pproduction
@@ -583,7 +585,7 @@ python3 ~/.crucible/clients/mvn-crucible.py integration --agent <agent-id>
 
 ### Parallel Builds
 
-**Enable parallel execution:**
+**Enable parallel execution (release or build reference):**
 ```bash
 # Build with multiple threads
 ./mvnw clean install -T 4
@@ -623,6 +625,7 @@ python3 ~/.crucible/clients/mvn-crucible.py integration --agent <agent-id>
 # Skip tests for quick compile check
 ./mvnw clean compile -DskipTests
 
+# Release or build reference — never a phase agent's run:
 # Skip integration tests only
 ./mvnw clean install -DskipITs
 
@@ -677,6 +680,8 @@ python3 ~/.crucible/clients/mvn-crucible.py integration --agent <agent-id>
 **Maven resolves build order automatically**
 
 ### Reactor Build Commands
+
+Release or build reference — never a phase agent's run:
 
 ```bash
 # Build entire project
@@ -753,8 +758,8 @@ python3 ~/.crucible/clients/mvn-crucible.py integration --agent <agent-id>
 
 **Solution:**
 ```bash
-# Force clean test
-python3 ~/.crucible/clients/mvn-crucible.py module --agent <agent-id>
+# Force clean test of the failing class
+python3 ~/.crucible/clients/mvn-crucible.py unit --test <Class> --agent <agent-id>
 
 # Check versions
 ./mvnw --version
@@ -767,7 +772,7 @@ java -version
 
 **Solution:**
 ```bash
-# Force online mode
+# Force online mode (release or build reference)
 ./mvnw clean install -U
 
 # Check effective POM
@@ -873,7 +878,7 @@ jobs:
 
 ### Before Every Commit
 - [ ] Run `./mvnw clean compile` (verify no compilation errors)
-- [ ] Run the tests through the client's `module` verb (verify all tests pass)
+- [ ] Run your own tests through the client, narrowed as the sub-agent procedure's § Test scope says (`unit --test <Class>`, or `integration --system-prop it.test=<Class>IT` for an `*IT` class), and verify they pass
 - [ ] Remove unused imports from Java files
 - [ ] Run tests again after import cleanup
 - [ ] Verify exit codes are 0
@@ -910,7 +915,7 @@ jobs:
 **BEFORE building:**
 1. "Is this a release build?" → Checkout master, run clean install
 2. "Have I made code changes?" → Run clean compile first
-3. "Are tests passing?" → Run full test suite
+3. "Are tests passing?" → Run your own tests (sub-agent procedure § Test scope); the full suite is the orchestrator's gate
 4. "Is this a library?" → Verify sources/javadoc attached
 
 **BEFORE committing:**
