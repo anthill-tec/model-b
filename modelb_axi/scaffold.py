@@ -41,6 +41,7 @@ import unicodedata
 from pathlib import Path
 
 from modelb_axi import (
+    __version__,
     agents,
     hooks,
     lean_ctx_config,
@@ -457,6 +458,12 @@ def _sandesh_address(sandesh_project: str) -> str:
     return f"Mainline - {sandesh_project}"
 
 
+def _modelb_version(version: str) -> str:
+    """Derive rule: the Model B version that renders the project, the init input
+    ``modelb_version`` (CR-MDB-082 §S5.1)."""
+    return version
+
+
 #: Named derive rules a schema entry's ``rule`` refers to; each takes the
 #: entry's ``inputs`` values positionally (CR-MDB-043 §S2).
 DERIVE_RULES: dict = {
@@ -464,6 +471,7 @@ DERIVE_RULES: dict = {
     "remove_whitespace": _remove_whitespace,
     "knowledge_category": _knowledge_category,
     "sandesh_address": _sandesh_address,
+    "modelb_version": _modelb_version,
 }
 
 
@@ -566,7 +574,9 @@ _SCHEMA_SOURCES = ("ask", "derive", "capture")
 
 #: ``init`` inputs a derive rule may name besides the schema's own keys —
 #: the argparse dests of ``init``'s plan flags (CR-MDB-043 §S2).
-DERIVE_INIT_INPUTS = frozenset({"repo_shape"})
+#: ``modelb_version`` is never a flag: it is always the installed
+#: ``modelb_axi.__version__`` (CR-MDB-082 §S5.1).
+DERIVE_INIT_INPUTS = frozenset({"repo_shape", "modelb_version"})
 
 
 def _is_text(value) -> bool:
@@ -689,7 +699,9 @@ def resolve_registry(schema: list[dict], inputs: dict) -> dict:
     key from its rule over its inputs (its ``override`` flag winning when
     given), a capture key empty (captured later). Each asked or derived
     value passes its validate rule; a failure raises :class:`ScaffoldError`
-    naming the key and its flag."""
+    naming the key and its flag. The init input ``modelb_version`` is
+    always the installed version, whatever ``inputs`` holds (CR-MDB-082 §S5.1)."""
+    inputs = {**inputs, "modelb_version": __version__}
     registry: dict = {}
     derived: set = set()
     for entry in schema:
@@ -1060,7 +1072,7 @@ def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = 
         f"- [ ] {_remediation_first(tools, 'crucible', 'Crucible')}"
         "Once the key is filled, register the orchestrator "
         f"(`register --agent {orchestrator} --role ORCHESTRATOR`), then mirror the root "
-        "`.env`'s keys, except `CRUCIBLE_PROJECT_KEY`, with "
+        "`.env`'s keys, except `CRUCIBLE_PROJECT_KEY` and `MODELB_VERSION`, with "
         f"`project-meta --set KEY=VALUE … --agent {orchestrator}`; re-run it whenever "
         "`.env` changes\n"
     )
@@ -2925,14 +2937,286 @@ _NO_RELEASE_TARGETS_WARNING = (
 _MIGRATE_FILE_LISTS = ("written", "unchanged", "skipped", "unmanaged", "adopted", "removed")
 
 
-def _migrate_registry(root: Path, home: Path) -> dict:
+#: The registry key ``migrate`` writes last: the Model B version that last rendered
+#: the project (CR-MDB-082 §S5).
+MODELB_VERSION_KEY = "MODELB_VERSION"
+#: The orchestrator key's retired name, renamed or dropped by ``migrate`` (CR-MDB-082 §S6.1).
+_RETIRED_ORCHESTRATOR_KEY = "ORCHESTRATOR_LABEL"
+#: Directories the sub-project walk never enters, besides any whose name starts with
+#: ``.`` (CR-MDB-082 §S6.1).
+_WALK_SKIPPED_DIRS = frozenset({"node_modules", "target"})
+#: The hook extension whose presence gives the hooks signal multi (CR-MDB-082 §S6.3).
+_WORKTREE_GUARD = "block-write-outside-worktree"
+_MODE_NOT_CONFIRMED = (
+    f"{ORCHESTRATION_MODE_KEY} not confirmed; re-run with --mode solo|multi:<N>")
+
+
+def _registry_entry(rel: str, key: str, action: str, *, from_: str | None = None,
+                    to: str | None = None, value: str | None = None) -> dict:
+    """One ``registry`` entry of ``migrate``'s envelope (CR-MDB-082 §S1.4): every entry
+    carries the one key set ``file, key, action, from, to, value``, in that order, with
+    None for a field its action does not use."""
+    return {"file": rel, "key": key, "action": action, "from": from_, "to": to,
+            "value": value}
+
+
+def _env_key(line: str) -> str | None:
+    """The key of one ``KEY=VALUE`` registry line, or None for a blank line, a
+    comment or a line with no ``=``."""
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#") or "=" not in stripped:
+        return None
+    return stripped.partition("=")[0].strip()
+
+
+def _env_line_value(line: str) -> str:
+    """The value of one ``KEY=VALUE`` line, read as :func:`_read_env_value` reads it."""
+    value = line.strip().partition("=")[2].strip()
+    if len(value) >= 2 and value[0] == value[-1] == '"':
+        value = value[1:-1]
+    return value
+
+
+def _env_value(lines: list[str], key: str) -> str | None:
+    """The value of the first ``key`` line of ``lines``, or None."""
+    return next((_env_line_value(line) for line in lines if _env_key(line) == key), None)
+
+
+def _read_env_lines(path: Path) -> list[str]:
+    """``path``'s lines with their endings, every byte kept."""
+    return path.read_bytes().decode("utf-8").splitlines(keepends=True)
+
+
+def _sub_project_envs(root: Path) -> list[str]:
+    """The project-relative paths of the sub-project ``.env`` files (CR-MDB-082 §S6.1):
+    a ``.env`` below ``root`` recording ``PROJECT_TOKEN`` and not ``PROJECT_STACKS``,
+    found by a walk that never enters ``.git``, ``.worktrees``, ``node_modules``,
+    ``target`` or a ``.``-named directory, never descends into a directory below the
+    root holding ``.git`` (a nested repository or a submodule), and on each path stops
+    at the first ``.env`` below the root. Sorted."""
+    found: list[str] = []
+    for current, dirs, _files in os.walk(root):
+        here = Path(current)
+        keep = []
+        for name in sorted(dirs):
+            child = here / name
+            if name.startswith(".") or name in _WALK_SKIPPED_DIRS:
+                continue
+            if os.path.lexists(child / ".git"):
+                continue
+            env = child / ".env"
+            if env.is_file():
+                lines = _read_env_lines(env)
+                if _env_value(lines, "PROJECT_TOKEN") and not _env_value(lines, PROJECT_STACKS_KEY):
+                    found.append(env.relative_to(root).as_posix())
+                continue
+            keep.append(name)
+        dirs[:] = keep
+    return sorted(found)
+
+
+def _orchestrator_repair(rel: str, lines: list[str]) -> tuple[list[str], dict | None, str | None]:
+    """The orchestrator key's rename or drop in one ``.env`` (CR-MDB-082 §S6.1): an
+    ``ORCHESTRATOR_LABEL`` line with no ``WORKFLOW_ORCHESTRATOR`` is rewritten in
+    place with the same value text; beside one it is deleted, with a warning when the
+    values differ; with neither key, a warning and nothing derived. Returns the new
+    lines, the entry (or None) and the warning (or None)."""
+    old_at = [i for i, line in enumerate(lines) if _env_key(line) == _RETIRED_ORCHESTRATOR_KEY]
+    current = _env_value(lines, ORCHESTRATOR_KEY)
+    if not old_at:
+        if current is None:
+            return lines, None, (
+                f"{rel} records no {ORCHESTRATOR_KEY}; add it by hand (vidushi-<token> solo, "
+                "Mainline-<token> multi): bootstrap stops without it")
+        return lines, None, None
+    if current is None:
+        line = lines[old_at[0]]
+        lead = line[:len(line) - len(line.lstrip())]
+        renamed = lead + ORCHESTRATOR_KEY + line[line.index("="):]
+        out = [renamed if i == old_at[0] else text
+               for i, text in enumerate(lines) if i == old_at[0] or i not in old_at]
+        return out, _registry_entry(rel, ORCHESTRATOR_KEY, "renamed",
+                                    from_=_RETIRED_ORCHESTRATOR_KEY), None
+    old_value = _env_line_value(lines[old_at[0]])
+    warning = None
+    if old_value != current:
+        warning = (f"{rel} carried {_RETIRED_ORCHESTRATOR_KEY}={old_value} beside "
+                   f"{ORCHESTRATOR_KEY}={current}; kept {ORCHESTRATOR_KEY}")
+    out = [text for i, text in enumerate(lines) if i not in old_at]
+    return out, _registry_entry(rel, ORCHESTRATOR_KEY, "dropped",
+                                from_=_RETIRED_ORCHESTRATOR_KEY), warning
+
+
+def _with_mode_line(lines: list[str], mode: str) -> list[str]:
+    """``lines`` with ``ORCHESTRATION_MODE=<mode>`` directly before the
+    ``WORKFLOW_ORCHESTRATOR`` line, or appended when there is none (CR-MDB-082 §S6.3)."""
+    new_line = f"{ORCHESTRATION_MODE_KEY}={mode}\n"
+    at = next((i for i, line in enumerate(lines) if _env_key(line) == ORCHESTRATOR_KEY), None)
+    if at is not None:
+        return lines[:at] + [new_line] + lines[at:]
+    out = list(lines)
+    if out and not out[-1].endswith("\n"):
+        out[-1] += "\n"
+    return out + [new_line]
+
+
+def _prefix_signal(orchestrator: str | None) -> str | None:
+    """The prefix signal (CR-MDB-082 §S6.3): ``vidushi-`` gives solo, ``Mainline-``
+    gives multi; any other value, or none, gives none."""
+    if orchestrator and orchestrator.startswith("vidushi-"):
+        return "solo"
+    if orchestrator and orchestrator.startswith("Mainline-"):
+        return "multi"
+    return None
+
+
+def _hooks_signal(root: Path) -> str | None:
+    """The hooks signal (CR-MDB-082 §S6.3): over the top-level ``.pi/extensions/<c>.ts``
+    with ``<c>`` in Model B's command set whose state is intact, hand-modified or
+    legacy, multi when the worktree guard is among them, solo when it is not; none
+    when there is no such file."""
+    ours = []
+    for command in sorted(_hook_command_set()):
+        rel = f"{_HOOK_EXTENSIONS_DIR}/{command}.ts"
+        path = root / rel
+        if path.is_symlink() or not path.is_file():
+            continue
+        state = hooks.ownership_state(rel, path.read_bytes().decode("utf-8", errors="replace"))
+        if state != agents.NOT_OWNED:
+            ours.append(command)
+    if not ours:
+        return None
+    return "multi" if _WORKTREE_GUARD in ours else "solo"
+
+
+def _signals_text(prefix: str | None, hooks_signal: str | None) -> str:
+    """``<signals>`` (CR-MDB-082 §S6.3): the signals that gave a value, prefix first,
+    joined by ``; ``, or ``no signal``."""
+    parts = []
+    if prefix == "solo":
+        parts.append(f"{ORCHESTRATOR_KEY} prefix vidushi- \u2192 solo")
+    elif prefix == "multi":
+        parts.append(f"{ORCHESTRATOR_KEY} prefix Mainline- \u2192 multi")
+    if hooks_signal == "multi":
+        parts.append(f"compiled hooks ({_WORKTREE_GUARD}.ts present) \u2192 multi")
+    elif hooks_signal == "solo":
+        parts.append(f"compiled hooks ({_WORKTREE_GUARD}.ts absent) \u2192 solo")
+    return "; ".join(parts) or "no signal"
+
+
+def _infer_mode(prefix: str | None, hooks_signal: str | None) -> str | None:
+    """The inference table (CR-MDB-082 §S6.3): ``solo``, ``multi``, ``unclear`` or None."""
+    given = {signal for signal in (prefix, hooks_signal) if signal is not None}
+    if not given:
+        return None
+    return given.pop() if len(given) == 1 else "unclear"
+
+
+def _check_mode_value(value: str, source: str) -> str:
+    """``value`` by the ``orchestration_mode`` rule, refused in ``_release_registry``'s
+    composed form, ``ORCHESTRATION_MODE (<source>): value <value!r> <message>``."""
+    try:
+        return _check_orchestration_mode(value)
+    except ValueError as exc:
+        raise ScaffoldError(
+            f"{ORCHESTRATION_MODE_KEY} ({source}): value {value!r} {exc}") from exc
+
+
+def _settle_mode(root: Path, recorded: str | None, orchestrator: str | None,
+                 mode_flag: str | None, prompts: dict) -> dict:
+    """The mode a ``migrate`` run uses, and its source (CR-MDB-082 §S6.3, refusal 7):
+    an invalid ``--mode`` refused first; a recorded mode validated, used, and never
+    changed by a differing ``--mode``; else ``--mode``, or the inference — written when
+    it is the clear ``solo``, confirmed or answered when the run is interactive, and
+    refused otherwise. ``prompts`` holds ``interactive``, ``confirm`` and ``ask``."""
+    flag = _check_mode_value(mode_flag, "--mode") if mode_flag is not None else None
+    if recorded is not None:
+        value = _check_mode_value(recorded, ".env")
+        if flag is not None and flag != value:
+            raise ScaffoldError(
+                f".env records {ORCHESTRATION_MODE_KEY}={value}; migrate does not change a "
+                "recorded mode")
+        return {"value": value, "source": "recorded"}
+    if flag is not None:
+        return {"value": flag, "source": "flag"}
+    prefix, hooks_signal = _prefix_signal(orchestrator), _hooks_signal(root)
+    inference = _infer_mode(prefix, hooks_signal)
+    signals = _signals_text(prefix, hooks_signal)
+    if not prompts["interactive"]:
+        if inference == "solo":
+            return {"value": "solo", "source": "inferred"}
+        if inference == "multi":
+            raise ScaffoldError(
+                f"{ORCHESTRATION_MODE_KEY} is not recorded and was inferred as multi from "
+                f"{signals}, which records no Track count; pass --mode multi:<N>")
+        raise ScaffoldError(
+            f"{ORCHESTRATION_MODE_KEY} is not recorded and cannot be inferred unambiguously "
+            f"({signals}); pass --mode solo|multi:<N>")
+    if inference == "solo":
+        if not prompts["confirm"](
+                f"{ORCHESTRATION_MODE_KEY} inferred as solo from {signals}; write it?", True):
+            raise ScaffoldError(_MODE_NOT_CONFIRMED)
+        return {"value": "solo", "source": "inferred"}
+    if inference == "multi":
+        answer = "multi:" + prompts["ask"](
+            f"{ORCHESTRATION_MODE_KEY} inferred as multi from {signals}; "
+            "how many Tracks (N)?", True)
+    else:
+        answer = prompts["ask"](
+            f"{ORCHESTRATION_MODE_KEY} is not recorded ({signals}); solo or multi:<N>?", True)
+    try:
+        value = _check_orchestration_mode(answer)
+    except ValueError as exc:
+        raise ScaffoldError(_MODE_NOT_CONFIRMED) from exc
+    return {"value": value, "source": "inferred"}
+
+
+def _plan_env_repairs(root: Path, mode_flag: str | None, prompts: dict) -> dict:
+    """The ``.env`` repairs of CR-MDB-082 §S6, in memory: the orchestrator key's rename
+    or drop in the root and every sub-project ``.env``, the settled mode (refusal 7)
+    and where it is written, and the board follow-ups of a root rename or drop. Writes
+    nothing. Returns ``mode``, ``texts`` (each changed file's new text, by relative
+    path), ``entries`` (renames and drops, then mode additions), ``warnings`` and
+    ``board_followups``."""
+    rels = [".env", *_sub_project_envs(root)]
+    lines = {rel: _read_env_lines(root / rel) for rel in rels}
+    renames, warnings, followups = [], [], []
+    for rel in rels:
+        lines[rel], entry, warning = _orchestrator_repair(rel, lines[rel])
+        if entry is not None:
+            renames.append(entry)
+        if warning is not None:
+            warnings.append(warning)
+    root_orchestrator = _env_value(lines[".env"], ORCHESTRATOR_KEY)
+    if renames and renames[0]["file"] == ".env":
+        followups = [
+            f'project-meta --set {ORCHESTRATOR_KEY}={root_orchestrator} '
+            f'--agent "${ORCHESTRATOR_KEY}"',
+            f'project-meta --unset {_RETIRED_ORCHESTRATOR_KEY} --agent "${ORCHESTRATOR_KEY}"',
+        ]
+    recorded = _env_value(lines[".env"], ORCHESTRATION_MODE_KEY)
+    mode = _settle_mode(root, recorded, root_orchestrator, mode_flag, prompts)
+    additions = []
+    for rel in rels:
+        if _env_value(lines[rel], ORCHESTRATION_MODE_KEY) is None:
+            lines[rel] = _with_mode_line(lines[rel], mode["value"])
+            additions.append(_registry_entry(rel, ORCHESTRATION_MODE_KEY, "added",
+                                             value=mode["value"]))
+    changed = {entry["file"] for entry in renames + additions}
+    return {"mode": mode, "texts": {rel: "".join(lines[rel]) for rel in rels if rel in changed},
+            "entries": renames + additions, "warnings": warnings,
+            "board_followups": followups}
+
+
+def _migrate_registry(root: Path, home: Path, mode_flag: str | None, prompts: dict) -> dict:
     """Read and validate what ``migrate`` reads before it renders (CR-MDB-082 §S1.3,
-    refusals 1–6 and 9, in that order): the project's stacks, its canonical
-    ``RELEASE_TARGETS`` (``None`` when absent), the installed harness set and the
-    ``.gitignore`` block's opt-out; and the recorded mode, its hook instances and the
-    hook-script store they run from (refusal 8, §S3.5). Every value is read from the
-    files, never from the environment. Raises :class:`ScaffoldError` or :class:`UnknownHarnessError`; an
-    ``OSError`` while reading propagates."""
+    refusals 1–9, in that order): the project's stacks, its canonical
+    ``RELEASE_TARGETS`` (``None`` when absent), the installed harness set, the settled
+    mode and the ``.env`` repairs (§S6, refusal 7), the mode's hook instances and the
+    hook-script store they run from (refusal 8, §S3.5), the recorded
+    ``MODELB_VERSION`` (§S5) and the ``.gitignore`` block's opt-out. Every value is
+    read from the files, never from the environment. Raises :class:`ScaffoldError` or
+    :class:`UnknownHarnessError`; an ``OSError`` while reading propagates."""
     env_path = root / ".env"
     _refuse_linked_worktree(root, "migrate")
     if not env_path.is_file():
@@ -2958,19 +3242,18 @@ def _migrate_registry(root: Path, home: Path) -> dict:
             raise ScaffoldError(
                 f"{RELEASE_TARGETS_KEY} (.env): value {release_value!r} {exc}") from exc
     harnesses, harness_source = resolve_harnesses(home, None, verb="migrate")
-    # CR-MDB-082 §S1.3 refusal 7 (the mode, §S6.3) is settled here. Until it lands the
-    # mode is the recorded one; with none recorded the hook wiring is left alone.
-    mode = read_registry_value(root, schema, ORCHESTRATION_MODE_KEY)
-    instances = scripts_root = None
-    if mode:
-        # Refusal 8: the hook-script store, against the mode's instances (§S3.5).
-        instances = _hook_instances(stacks, mode)
-        scripts_root = _hook_scripts_root(home, "migrate")
-        _check_hook_scripts(scripts_root, instances, "migrate")
+    # Refusal 7: the mode (§S6.3), settled before the store, whose instances depend on it.
+    repairs = _plan_env_repairs(root, mode_flag, prompts)
+    # Refusal 8: the hook-script store, against the mode's instances (§S3.5).
+    instances = _hook_instances(stacks, repairs["mode"]["value"])
+    scripts_root = _hook_scripts_root(home, "migrate")
+    _check_hook_scripts(scripts_root, instances, "migrate")
     tracked_renders = read_gitignore_tracked(root)
     return {"stacks": stacks, "release_targets": release_value, "harnesses": harnesses,
             "harness_source": harness_source, "tracked_renders": tracked_renders,
-            "hook_instances": instances, "hook_scripts_root": scripts_root}
+            "hook_instances": instances, "hook_scripts_root": scripts_root,
+            "repairs": repairs,
+            "from_version": read_registry_value(root, schema, MODELB_VERSION_KEY) or "unknown"}
 
 
 def _cannot_read(exc: OSError) -> str:
@@ -2987,22 +3270,40 @@ def _sorted_report(report: dict) -> dict:
             for key, value in report.items()}
 
 
-def run_migrate(args: argparse.Namespace, home: Path) -> int:
+def _write_modelb_version(root: Path, from_version: str) -> list[dict]:
+    """Write ``MODELB_VERSION=<__version__>`` to the root ``.env``, in place or appended
+    (CR-MDB-082 §S5.3), and return its ``registry`` entry; no entry, and no write, when
+    ``from_version`` is already the installed version. Equality, never an order (§S5.4)."""
+    if from_version == __version__:
+        return []
+    _set_env_value(root / ".env", MODELB_VERSION_KEY, __version__)
+    return [_registry_entry(".env", MODELB_VERSION_KEY, "set", from_=from_version,
+                            to=__version__)]
+
+
+def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
     """Entry for the ``migrate`` subcommand (CR-MDB-082 §S1): bring the governed project
     in the current directory, or ``--target``, up to the installed Model B. Every read,
-    validation and render happens in memory before the first write; then the renders
-    ``agents`` makes (§S4.1), the release workflow when ``RELEASE_TARGETS`` is recorded
-    (§S4.3), the ``.gitignore`` block and the trust step are written, in that order.
-    Offline: no Crucible client, and git only to read. Emits one AXI envelope (verb
-    ``migrate``); exit 2 on a refusal, 3 on an I/O error during the writes."""
+    validation and render happens in memory before the first write; then the ``.env``
+    repairs (§S6), the renders ``agents`` makes (§S4.1), the hook wiring (§S3), the
+    release workflow when ``RELEASE_TARGETS`` is recorded (§S4.3), the ``.gitignore``
+    block, the trust step and ``MODELB_VERSION`` (§S5) are written, in that order.
+    ``confirm`` and ``ask`` are ``cli``'s prompt seams, called only when the run is
+    interactive (§S1.1). Offline: no Crucible client, and git only to read. Emits one
+    AXI envelope (verb ``migrate``); exit 2 on a refusal, 3 on an I/O error during the
+    writes."""
     print("modelb-axi: migrate — bring the project up to the installed Model B",
           file=sys.stderr)
     target = getattr(args, "target", None)
     root = Path(target).absolute() if target else Path.cwd()
     force_managed = bool(getattr(args, "force_managed", False))
+    # §S1.1: interactive means no --yes, no --dry-run, and stdin a TTY.
+    interactive = (not getattr(args, "yes", False) and not getattr(args, "dry_run", False)
+                   and sys.stdin.isatty())
+    prompts = {"interactive": interactive, "confirm": confirm, "ask": ask}
     try:
         try:
-            registry = _migrate_registry(root, home)
+            registry = _migrate_registry(root, home, getattr(args, "mode", None), prompts)
             stacks, harnesses = registry["stacks"], registry["harnesses"]
             renders = _prerender_agents_renders(home, stacks, harnesses)
             release_texts = None
@@ -3013,13 +3314,11 @@ def run_migrate(args: argparse.Namespace, home: Path) -> int:
                 except (OSError, ValueError) as exc:
                     raise ScaffoldError(
                         f"the release workflow cannot be rendered: {exc}") from exc
-            hook_texts = None
-            if registry["hook_instances"] is not None:
-                try:
-                    hook_texts = _render_hook_files(
-                        registry["hook_instances"], harnesses, registry["hook_scripts_root"])
-                except ValueError as exc:  # refusal 10: a schema-invalid instance
-                    raise ScaffoldError(str(exc)) from exc
+            try:
+                hook_texts = _render_hook_files(
+                    registry["hook_instances"], harnesses, registry["hook_scripts_root"])
+            except ValueError as exc:  # refusal 10: a schema-invalid instance
+                raise ScaffoldError(str(exc)) from exc
         except OSError as exc:
             raise ScaffoldError(_cannot_read(exc)) from exc
     except (ScaffoldError, UnknownHarnessError) as exc:
@@ -3031,13 +3330,16 @@ def run_migrate(args: argparse.Namespace, home: Path) -> int:
           file=sys.stderr)
     print(f"  stacks: {', '.join(stacks)}", file=sys.stderr)
     tracked_renders = registry["tracked_renders"]
+    repairs = registry["repairs"]
+    from_version = registry["from_version"]
     report: dict = {"adopted": [], "removed": []}
     try:
         # CR-MDB-082 §S1.6: the .env repairs (§S6) come first.
+        for rel, text in repairs["texts"].items():
+            atomic_write(root / rel, text.encode("utf-8"))
         _place_agents_renders(root, stacks, harnesses, renders, force_managed, report)
         # CR-MDB-082 §S1.6: the hook wiring (§S3).
-        if hook_texts is not None:
-            _place_hook_files(root, hook_texts, force_managed, report)
+        _place_hook_files(root, hook_texts, force_managed, report)
         if release_texts is not None:
             _place_release_files(root, release_texts, force_managed, report)
         gitignore = apply_gitignore_block(root, tracked_renders)
@@ -3048,10 +3350,19 @@ def run_migrate(args: argparse.Namespace, home: Path) -> int:
                        **_sorted_report(report)))
         return 3
 
-    warnings = _no_emitter_warnings(harnesses)
+    warnings = list(repairs["warnings"])
+    warnings += _no_emitter_warnings(harnesses)
     warnings += _ownership_warnings(report["skipped"], report["unmanaged"])
     trust_fields = _pi_trust_fields(root, harnesses, force_managed, warnings)
     # CR-MDB-082 §S1.6: MODELB_VERSION (§S5) is written last, after the trust step.
+    entries = list(repairs["entries"])
+    try:
+        entries += _write_modelb_version(root, from_version)
+    except OSError as exc:
+        print(f"modelb-axi: error: {exc}", file=sys.stderr)
+        print(envelope("migrate", False, warnings=[str(exc)], project=str(root),
+                       **_sorted_report(report), registry=entries))
+        return 3
     warnings += _no_definitions_warnings(report)
     if release_texts is None:
         warnings.append(_NO_RELEASE_TARGETS_WARNING)
@@ -3059,6 +3370,10 @@ def run_migrate(args: argparse.Namespace, home: Path) -> int:
         print(f"modelb-axi: warning: {message}", file=sys.stderr)
     for line in _gitignore_advice(gitignore, tracked_ignored):
         print(f"modelb-axi: note: {line}", file=sys.stderr)
+    for command in repairs["board_followups"]:
+        print("modelb-axi: note: the board still mirrors the old orchestrator key; after "
+              f"bootstrap registers, run with the project's Crucible client: {command}",
+              file=sys.stderr)
     print(envelope(
         "migrate", True,
         warnings=warnings,
@@ -3068,11 +3383,16 @@ def run_migrate(args: argparse.Namespace, home: Path) -> int:
         harness_source=registry["harness_source"],
         force_managed=force_managed,
         dry_run=False,
+        from_version=from_version,
+        to_version=__version__,
+        mode=repairs["mode"],
         **_sorted_report(report),
+        registry=entries,
         release_workflow="rendered" if release_texts is not None else "no RELEASE_TARGETS",
         **trust_fields,
         gitignore=gitignore,
         tracked_ignored=tracked_ignored,
+        board_followups=repairs["board_followups"],
     ))
     return 0
 

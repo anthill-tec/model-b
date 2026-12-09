@@ -161,3 +161,15 @@ rule = "sandesh_address"
 inputs = ["SANDESH_PROJECT"]
 validate = "non_empty"
 readers = ["bootstrap skill (the role's address)", "shutdown skill (stops and unregisters the address)", "Sandesh's Pi extension, sandesh-pi (the wake watcher's default address, from the environment)"]
+
+[[key]]
+name = "MODELB_VERSION"
+description = "The Model B version that last rendered the project, recorded per clone."
+required = true
+file = ".env"
+scope = "root"
+source = "derive"
+rule = "modelb_version"
+inputs = ["modelb_version"]
+validate = "non_empty"
+readers = ["bootstrap skill (the version check)", "modelb-axi migrate"]

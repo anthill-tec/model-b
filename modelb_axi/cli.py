@@ -292,6 +292,11 @@ def _add_migrate_parser(subparsers) -> None:
         "--target", metavar="DIR", default=None,
         help="the project's root (default: the current directory)",
     )
+    cmd.add_argument(
+        "--mode", metavar="M", default=None,
+        help=("the orchestration mode to record when .env records none: solo or "
+              "multi:<N> (default: inferred; never changes a recorded mode)"),
+    )
     # Global flags accepted after the subcommand too; SUPPRESS keeps a
     # pre-subcommand value from being clobbered by a subparser default.
     cmd.add_argument(
@@ -434,6 +439,16 @@ def _confirm(prompt: str, interactive: bool) -> bool:
     print(f"{prompt} [Y/n] ", end="", file=sys.stderr, flush=True)
     answer = input().strip().lower()
     return answer in ("", "y", "yes")
+
+
+def _ask(prompt: str, interactive: bool) -> str:
+    """Open-question prompt seam (CR-MDB-082 \u00a7S1.1): writes ``<prompt> `` to
+    stderr, reads one line of stdin and returns it stripped. Never called when
+    the run is not interactive; called so, it reads nothing and returns ""."""
+    if not interactive:
+        return ""
+    print(f"{prompt} ", end="", file=sys.stderr, flush=True)
+    return sys.stdin.readline().strip()
 
 
 def _offer(prompt: str) -> bool:
@@ -948,7 +963,7 @@ def main(argv: list[str] | None = None) -> int:
     if getattr(args, "command", None) == "release-check":
         return run_release_check(args, home)
     if getattr(args, "command", None) == "migrate":
-        return run_migrate(args, home)
+        return run_migrate(args, home, confirm=_confirm, ask=_ask)
     harnesses = parse_harnesses(args.harnesses)
     target_root = resolve_target_root(args.target_root)
     interactive = not args.yes and sys.stdin.isatty()

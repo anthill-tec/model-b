@@ -209,7 +209,7 @@ Display/classification context survives as env vars:
   takes no `--agent`: it posts nothing. A write, `project-meta --set KEY=VALUE …
   --agent <id>` or `project-meta --unset KEY --agent <id>`, posts as a registered
   ORCHESTRATOR; an unregistered id is refused 409. A Model B project mirrors its
-  root registry's keys there, all but `CRUCIBLE_PROJECT_KEY`, and re-runs the write
+  root registry's keys there, all but `CRUCIBLE_PROJECT_KEY` and `MODELB_VERSION`, and re-runs the write
   whenever that registry changes (the project's Setup section carries the task).
 
 ## Queue verbs — the board holds the queue
