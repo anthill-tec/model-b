@@ -1578,6 +1578,16 @@ declaration follows the tool it runs for each modality.
   it knows, warns naming the schema version it does not fully know, and never removes a field it does
   not know.
 
+**User rulings 2026-12-09 (CR-MDB-099's gap analysis).**
+
+- **Only `migrate` asks.** `init` and `agents` write what they detect, or the defaults, and never prompt.
+  `migrate` shows the proposed declaration and asks unless `--yes`. This narrows "interactive when the user is"
+  to the verb with something to confirm.
+- **A fresh bun project gets a minimal `package.json`** from `init`, declaring its `test` script.
+- **The step wires Vitest's reporter** into `vitest.config.*` when the file has the one recognised shape;
+  otherwise it reports the line to add.
+- **Python's `[targets]` table moves to CR-MDB-112,** the python declaration CR. CR-MDB-099 covers bun and rust.
+
 Pending: CR-MDB-099 (release 1.0.0).
 
 ### D30 — Context optimisation: lean-ctx and SoL-Pi are used together, and every rule set and brief says how
