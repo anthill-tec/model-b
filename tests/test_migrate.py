@@ -1867,6 +1867,18 @@ class MigrateSubProjectWalkTest(_RegistryCase):
                          ([renamed(".env")], board_followups(SOLO_LABEL)))
         self.assertEqual(self.env_of("b/.env"), before_b, "fixture: b's write failed")
 
+    def test_the_walk_does_not_follow_a_symlinked_directory(self):
+        """§S6.1 — a ``.env`` below the root only: one reached through a symlinked directory,
+        outside the project, is neither read as a sub-project nor written."""
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / ".env").write_text(self.PLANTED, encoding="utf-8")
+        (self.target / "sibling").symlink_to(outside, target_is_directory=True)
+        rc, axi, err = self.migrate()
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err!r}")
+        self.assertEqual(axi.get("registry"), [])
+        self.assertEqual((outside / ".env").read_text(encoding="utf-8"), self.PLANTED)
+
     def test_envs_the_walk_does_not_count_are_untouched_and_unreported(self):
         nested_repo = self.target / "vendor" / "lib"
         repo_git(self.root, "init", "-q", "--separate-git-dir", str(self.root / "lib.git"),

@@ -3012,16 +3012,17 @@ def _sub_project_envs(root: Path) -> list[str]:
     """The project-relative paths of the sub-project ``.env`` files (CR-MDB-082 §S6.1):
     a ``.env`` below ``root`` recording ``PROJECT_TOKEN`` and not ``PROJECT_STACKS``,
     found by a walk that never enters ``.git``, ``.worktrees``, ``node_modules``,
-    ``target`` or a ``.``-named directory, never descends into a directory below the
-    root holding ``.git`` (a nested repository or a submodule), and on each path stops
-    at the first ``.env`` below the root. Sorted."""
+    ``target``, a ``.``-named directory or a symlinked one (which may lead outside the
+    root), never descends into a directory below the root holding ``.git`` (a nested
+    repository or a submodule), and on each path stops at the first ``.env`` below the
+    root. Sorted."""
     found: list[str] = []
     for current, dirs, _files in os.walk(root):
         here = Path(current)
         keep = []
         for name in sorted(dirs):
             child = here / name
-            if name.startswith(".") or name in _WALK_SKIPPED_DIRS:
+            if name.startswith(".") or name in _WALK_SKIPPED_DIRS or child.is_symlink():
                 continue
             if os.path.lexists(child / ".git"):
                 continue
