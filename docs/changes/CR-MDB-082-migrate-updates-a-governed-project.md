@@ -1,6 +1,10 @@
 # CR-MDB-082 — `migrate` brings a governed project up to the installed Model B
 
-**Status:** PENDING. This CR was filed as a seed on 2026-10-19, into release 1.0.0, wave 2. It was specified on
+**Status:** COMPLETED (plan 281, cycles 391–396; VERIFY 395 found F1–F4, S1–S2 and N1–N7, all fixed by the user's
+ruling in FIX cycle 396; editable-install run 5280 tests, 0 failed, 1 skip; pre-merge gate 5280 tests, 14,191 results,
+0 failed, 1 pending, on its second run after a first run's one `uv tool install` timeout under load; empty `HOME` 5280
+tests, 13 skips, the home left empty; clean runner 5216 tests, 0 failed, 28 skips; coverage 7731/8326, 92.9%; merge
+approved by the user 2026-12-09). This CR was filed as a seed on 2026-10-19, into release 1.0.0, wave 2. It was specified on
 2026-12-09 from the gap analysis and the user's rulings R1–R6 below.
 Pre-review: done 2026-12-09 at develop `eb99159` (verdict FOLD-FIRST). Its findings P1–P15 are folded into this
 spec, with the user's rulings R7 and R8 below. Its three triggers were:
