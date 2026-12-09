@@ -1104,16 +1104,27 @@ class SubProjectPackagesTest(_DeclarationSandbox):
 class AgentsHelpNamesTheOwnershipExceptionTest(unittest.TestCase):
     """§S4.3 (P11): the ``agents`` help says its declaration edits to the project's own
     ``package.json``, ``crucible.toml`` and ``vitest.config.*`` are the exception to the marker
-    rule, and that ``--force-managed`` has no effect on them — read from the real ``--help``."""
+    rule, and that ``--force-managed`` has no effect on them — the paragraph the real ``--help``
+    prints, as argparse renders it at 80 columns."""
 
-    def test_agents_help_names_the_three_files_and_force_managed_in_one_sentence(self):
-        result = run_module("agents", "--help")
+    PARAGRAPH = (
+        "Re-render the agent definitions of the project in the current\n"
+        "directory from its .env PROJECT_STACKS, into each installed\n"
+        "harness's project agent directory, and, for Pi, the project's\n"
+        "permission policy, and the project's lean-ctx project config\n"
+        "(.lean-ctx.toml). Files are owned by marker: hand-modified files\n"
+        "are skipped unless --force-managed; files without a marker are\n"
+        "never written. For a bun or rust project it also brings the test\n"
+        "declaration up to the current shape. The one exception to the\n"
+        "marker rule is that declaration: its edits to the project's own\n"
+        "package.json, crucible.toml and vitest.config.* touch only the\n"
+        "declaration's keys and lines, and --force-managed has no effect\n"
+        "on them.")
+
+    def test_agents_help_prints_the_ownership_exception(self):
+        result = run_module("agents", "--help", env_overrides={"COLUMNS": "80"})
         self.assertEqual(result.returncode, 0, result.stderr)
-        flat = " ".join(result.stdout.split())
-        sentences = [s for s in flat.split(". ") if "package.json" in s]
-        hits = [s for s in sentences
-                if all(name in s for name in ("crucible.toml", "vitest.config", "--force-managed"))]
-        self.assertEqual(len(hits), 1, f"§S4.3: one sentence names the exception; {flat!r}")
+        self.assertEqual(result.stdout.split("\n\n")[1], self.PARAGRAPH)
 
 
 if __name__ == "__main__":
