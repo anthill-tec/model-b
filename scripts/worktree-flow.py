@@ -103,6 +103,7 @@ import contextlib
 import os
 import subprocess
 import sys
+import tempfile
 import time
 
 WORKTREE_SUBDIR = ".worktrees"
@@ -422,13 +423,53 @@ def _link_target(main_wt, wt_dir, rel):
     return os.path.relpath(os.path.join(main_wt, rel), link_dir)
 
 
+def _base_ignore_tree(main_wt, base, scratch):
+    """An empty repository at `scratch` holding only the `.gitignore` files committed at
+    `base`, each at its path, and the main tree's `info/exclude`: `check-ignore` run there
+    judges a path as the worktree checked out from `base` will, never by the main tree's
+    working copy (`--dry-run`, which makes no worktree)."""
+    _git(["init", "-q", scratch], main_wt, check=True)
+    listed = _git(["ls-tree", "-r", "-z", "--name-only", base], main_wt).stdout
+    for rel in filter(None, listed.split("\0")):
+        if os.path.basename(rel) != ".gitignore":
+            continue
+        dest = os.path.join(scratch, rel)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        with open(dest, "w", encoding="utf-8", newline="") as fh:
+            fh.write(_git(["show", f"{base}:{rel}"], main_wt).stdout)
+    exclude = os.path.join(_common_git_dir(main_wt), "info", "exclude")
+    if os.path.isfile(exclude):
+        os.makedirs(os.path.join(scratch, ".git", "info"), exist_ok=True)
+        with open(exclude, encoding="utf-8", newline="") as src, \
+                open(os.path.join(scratch, ".git", "info", "exclude"), "w",
+                     encoding="utf-8", newline="") as dst:
+            dst.write(src.read())
+    return scratch
+
+
 def _plan_links(main_wt, wt_dir, base, *, dry_run):
     """`(links, unignored)`: the `(rel, target)` links to make, and whether a present source
     was left out because the checkout does not ignore it. A path the worktree has is left out:
     on disk after the checkout, or, for `--dry-run`, committed at `base`. The ignore check runs
-    in the worktree (its committed `.gitignore`), or in the main tree for `--dry-run`."""
+    in the worktree (its committed `.gitignore`), or, for `--dry-run`, against the `.gitignore`
+    files committed at `base` (:func:`_base_ignore_tree`), never the main tree's working
+    copy. A base whose `.gitignore` files cannot be read is reported, with no links planned:
+    the plan never fails the dry run, as the links never fail `start`."""
+    if not dry_run:
+        return _plan_links_in(main_wt, wt_dir, base, wt_dir, dry_run=False)
+    try:
+        with tempfile.TemporaryDirectory(prefix="worktree-flow-ignore-") as scratch:
+            check_dir = _base_ignore_tree(main_wt, base, scratch)
+            return _plan_links_in(main_wt, wt_dir, base, check_dir, dry_run=True)
+    except (OSError, subprocess.CalledProcessError) as err:
+        print(f"  NOTE: could not read {base}'s .gitignore to plan the links: {err} "
+              "(continuing)")
+        return [], False
+
+
+def _plan_links_in(main_wt, wt_dir, base, check_dir, *, dry_run):
+    """:func:`_plan_links` with the ignore check run in `check_dir`."""
     links, unignored = [], False
-    check_dir = main_wt if dry_run else wt_dir
     for rel in _link_candidates(main_wt):
         if dry_run:
             if _git(["cat-file", "-e", f"{base}:{rel}"], main_wt).returncode == 0:

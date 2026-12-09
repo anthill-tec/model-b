@@ -958,6 +958,25 @@ class StartWithoutTheBlockTest(_LinkCase):
                                       f".gitignore; {self._output(result)}")
         self.assertNotIn("env: copied", result.stdout)
 
+    def test_start_dry_run_judges_the_bases_gitignore_not_the_main_trees_working_copy(self):
+        # The main tree's working `.gitignore` holds the block, uncommitted: the base does not.
+        write_files(self.repo, {".gitignore": ".worktrees/\n\n" + gitignore_block()})
+        self._main_files()
+
+        result = self._wf("start", "--cr", CR, "--dry-run")
+
+        self.assertEqual(result.returncode, 0, self._output(result))
+        for rel in LINKS:
+            with self.subTest(path=rel):
+                self.assertEqual(self._lines_naming(result.stdout, rel), [],
+                                 f"§S4.3: the base does not ignore {rel}, so no link line; "
+                                 f"{self._output(result)}")
+        fix = [line for line in (result.stdout + result.stderr).splitlines()
+               if AGENTS_FIX in line and ".gitignore" in line]
+        self.assertEqual(len(fix), 1, f"§S4.5: one line names `{AGENTS_FIX}` and committing "
+                                      f".gitignore; {self._output(result)}")
+        self.assertFalse(os.path.lexists(self.wt), "--dry-run creates no worktree")
+
 
 class StatusTest(_WorktreeFlowPathCase):
     """§S8: ``status`` reports the merge lock, detached and dirty worktrees, a dirty integration
