@@ -297,6 +297,11 @@ def _add_migrate_parser(subparsers) -> None:
         help=("the orchestration mode to record when .env records none: solo or "
               "multi:<N> (default: inferred; never changes a recorded mode)"),
     )
+    cmd.add_argument(
+        "--dry-run", action="store_true",
+        help=("run every check and render and print the envelope a real run would, "
+              "writing nothing and never prompting"),
+    )
     # Global flags accepted after the subcommand too; SUPPRESS keeps a
     # pre-subcommand value from being clobbered by a subparser default.
     cmd.add_argument(

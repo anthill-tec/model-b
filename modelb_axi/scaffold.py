@@ -942,18 +942,20 @@ def _with_gitignore_block(text: str, tracked, where: str) -> tuple[str, str]:
     return text + "".join(block), "added"
 
 
-def apply_gitignore_block(root: Path, tracked) -> dict:
+def apply_gitignore_block(root: Path, tracked, *, dry_run: bool = False) -> dict:
     """Bring ``root``'s ``.gitignore`` to the managed block for the opted-out paths
     ``tracked`` (CR-MDB-094 §S1.3): create the file, append the block, or replace the
     lines between its markers; the project's own lines are never altered. A second run with
     the same input writes nothing. A malformed block raises :class:`ScaffoldError` before any
-    write. Returns ``{"path": ".gitignore", "action": created|added|updated|unchanged}``."""
+    write. Returns ``{"path": ".gitignore", "action": created|added|updated|unchanged}``.
+    With ``dry_run`` the action is reported and nothing is written (CR-MDB-082 §S2.2)."""
     path = root / ".gitignore"
     text = _read_gitignore(path) if path.is_file() else ""
     new_text, action = _with_gitignore_block(text, tracked, str(path))
     if new_text == text:
         return {"path": ".gitignore", "action": "unchanged"}
-    atomic_write(path, new_text.encode("utf-8"))
+    if not dry_run:
+        atomic_write(path, new_text.encode("utf-8"))
     return {"path": ".gitignore", "action": action}
 
 
@@ -1617,7 +1619,7 @@ def _render_hook_files(
 
 
 def _place_hook_files(root: Path, texts: dict[str, str], force_managed: bool,
-                      report: dict) -> dict:
+                      report: dict, *, dry_run: bool = False) -> dict:
     """Place the rendered hook files under ``root`` by the ownership rules
     (``agents.place_owned`` classifying by :func:`modelb_axi.hooks.ownership_state`:
     a legacy file is ``adopted``), then remove each Model B hook file the
@@ -1626,12 +1628,14 @@ def _place_hook_files(root: Path, texts: dict[str, str], force_managed: bool,
     :func:`_hook_command_set` and not rendered are candidates: an intact or
     legacy one is deleted and reported ``removed``, a hand-modified one
     ``skipped`` unless ``force_managed``, an unmanaged one never touched nor
-    reported. Fills and returns ``report``."""
+    reported. Fills and returns ``report``; with ``dry_run`` nothing is written or
+    deleted (CR-MDB-082 §S2.2)."""
     for key in ("written", "unchanged", "skipped", "unmanaged", "adopted", "removed"):
         report.setdefault(key, [])
     for rel, text in texts.items():
         agents.place_owned(root / rel, rel, text, force_managed, report,
-                           classify=functools.partial(hooks.ownership_state, rel))
+                           classify=functools.partial(hooks.ownership_state, rel),
+                           dry_run=dry_run)
     for command in sorted(_hook_command_set()):
         for rel in (f"{_HOOK_EXTENSIONS_DIR}/{command}.ts",
                     f"{_HOOK_INSTANCES_DIR}/{command}.toml"):
@@ -1645,7 +1649,8 @@ def _place_hook_files(root: Path, texts: dict[str, str], force_managed: bool,
             if state == agents.OWNED_HAND_MODIFIED and not force_managed:
                 report["skipped"].append(rel)
                 continue
-            path.unlink()
+            if not dry_run:
+                path.unlink()
             report["removed"].append(rel)
     return report
 
@@ -1884,16 +1889,16 @@ def _release_targets(value: str) -> list[str]:
 
 
 def _place_release_files(root: Path, texts: dict[str, str], force_managed: bool,
-                         report: dict) -> dict:
+                         report: dict, *, dry_run: bool = False) -> dict:
     """Write the pre-rendered release files under ``root`` by the ownership rules
     (``agents.place_owned`` classifying by :func:`workflows.ownership_state`, CR-MDB-068
     §S5/§S6); fills and returns ``report`` (``written`` / ``unchanged`` / ``skipped``
-    / ``unmanaged``)."""
+    / ``unmanaged``); with ``dry_run`` nothing is written (CR-MDB-082 §S2.2)."""
     for key in ("written", "unchanged", "skipped", "unmanaged"):
         report.setdefault(key, [])
     for rel, text in texts.items():
         agents.place_owned(root / rel, rel, text, force_managed, report,
-                           classify=workflows.ownership_state)
+                           classify=workflows.ownership_state, dry_run=dry_run)
     return report
 
 
@@ -2581,29 +2586,33 @@ def _prerender_agents_renders(home: Path, stacks: list[str], harnesses: list[str
 
 
 def _place_agents_renders(root: Path, stacks: list[str], harnesses: list[str],
-                          renders: dict, force_managed: bool, report: dict) -> None:
+                          renders: dict, force_managed: bool, report: dict,
+                          *, dry_run: bool = False) -> None:
     """Place :func:`_prerender_agents_renders`' renders under ``root`` by the ownership
-    rules, filling ``report`` — shared by ``agents`` and ``migrate`` (CR-MDB-082 §S4.1)."""
+    rules, filling ``report`` — shared by ``agents`` and ``migrate`` (CR-MDB-082 §S4.1).
+    With ``dry_run`` every placer reports its plan and writes nothing (§S2.2)."""
     templates_dir, stacks_dir = renders["sources"]
     lean_ctx = renders["tools"].get("lean-ctx") == TOOL_PRESENT
     agents.render_project(
         root, stacks, harnesses, templates_dir, stacks_dir,
         force_managed=force_managed, report=report,
-        lean_ctx=lean_ctx, rendered=renders["agent_texts"],
+        lean_ctx=lean_ctx, rendered=renders["agent_texts"], dry_run=dry_run,
     )
     # CR-MDB-085 §S1.4: the stack skills, by the same rules; a re-render
     # writes and never deletes.
-    stack_skills.place_skills(root, renders["skill_texts"], force_managed, report)
+    stack_skills.place_skills(root, renders["skill_texts"], force_managed, report,
+                              dry_run=dry_run)
     # CR-MDB-077 §S3: the permission policy, for a Pi project, as
     # `init` places it; reported beside the agent files.
     if "pi" in harnesses:
         permission_policy.place_project_policy(
             root, force_managed=force_managed, report=report, lean_ctx=lean_ctx,
+            dry_run=dry_run,
         )
     # CR-MDB-091 §S3: the project's lean-ctx config, as `init` places
     # it, whatever the harnesses and the recorded lean-ctx verdict.
     lean_ctx_config.place_project_config(
-        root, force_managed=force_managed, report=report,
+        root, force_managed=force_managed, report=report, dry_run=dry_run,
     )
 
 
@@ -2617,16 +2626,17 @@ def _no_emitter_warnings(harnesses: list[str]) -> list[str]:
 
 
 def _pi_trust_fields(root: Path, harnesses: list[str], force_managed: bool,
-                     warnings: list[str]) -> dict:
-    """The envelope's trust fields of a real run, shared by ``agents`` and ``migrate``
-    (CR-MDB-082 §S4.1); empty when Pi is not among the harnesses."""
+                     warnings: list[str], *, dry_run: bool = False) -> dict:
+    """The envelope's trust fields, shared by ``agents`` and ``migrate`` (CR-MDB-082
+    §S4.1); empty when Pi is not among the harnesses. With ``dry_run``,
+    ``trust_root``'s plan: ``planned``, the state before the write, no warning (§S2.3)."""
     if "pi" not in harnesses:
         return {}
     # CR-MDB-095 §S2.6: the trust step, when Pi is among the harnesses; its
     # outcome never changes `ok` or the exit code. Its warning is printed
     # with the others by the caller.
     return _trust_step(root, force_managed=force_managed,
-                       dry_run=False, warnings=warnings, echo=False)
+                       dry_run=dry_run, warnings=warnings, echo=False)
 
 
 def _no_definitions_warnings(report: dict) -> list[str]:
@@ -2775,10 +2785,16 @@ def _covered_by_block(rel: str, tracked) -> bool:
     return any(hit and path not in tracked for path, hit in covered.items())
 
 
-def _tracked_ignored(root: Path, tracked) -> list[str]:
+def _tracked_ignored(root: Path, tracked, *, planned: bool = False) -> list[str]:
     """Every tracked file under ``root`` that a block line covers, as git lists it
-    (CR-MDB-094 §S2.1); empty when ``root`` is not in a git repository."""
-    out = _git_output(root, "ls-files", "-ci", "--exclude-standard")
+    (CR-MDB-094 §S2.1); empty when ``root`` is not in a git repository. ``planned``
+    is a dry run whose block write is only planned (CR-MDB-082 §S2.2): git cannot see
+    the unwritten block, so every tracked file is listed and the block's own lines
+    decide."""
+    if planned:
+        out = _git_output(root, "ls-files", "-c")
+    else:
+        out = _git_output(root, "ls-files", "-ci", "--exclude-standard")
     if out is None:
         return []
     return [rel for rel in out.splitlines() if _covered_by_block(rel, tracked)]
@@ -3270,13 +3286,15 @@ def _sorted_report(report: dict) -> dict:
             for key, value in report.items()}
 
 
-def _write_modelb_version(root: Path, from_version: str) -> list[dict]:
+def _write_modelb_version(root: Path, from_version: str, *, dry_run: bool = False) -> list[dict]:
     """Write ``MODELB_VERSION=<__version__>`` to the root ``.env``, in place or appended
     (CR-MDB-082 §S5.3), and return its ``registry`` entry; no entry, and no write, when
-    ``from_version`` is already the installed version. Equality, never an order (§S5.4)."""
+    ``from_version`` is already the installed version. Equality, never an order (§S5.4).
+    With ``dry_run`` the entry is returned and nothing is written (§S2.2)."""
     if from_version == __version__:
         return []
-    _set_env_value(root / ".env", MODELB_VERSION_KEY, __version__)
+    if not dry_run:
+        _set_env_value(root / ".env", MODELB_VERSION_KEY, __version__)
     return [_registry_entry(".env", MODELB_VERSION_KEY, "set", from_=from_version,
                             to=__version__)]
 
@@ -3297,9 +3315,9 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
     target = getattr(args, "target", None)
     root = Path(target).absolute() if target else Path.cwd()
     force_managed = bool(getattr(args, "force_managed", False))
-    # §S1.1: interactive means no --yes, no --dry-run, and stdin a TTY.
-    interactive = (not getattr(args, "yes", False) and not getattr(args, "dry_run", False)
-                   and sys.stdin.isatty())
+    dry_run = bool(getattr(args, "dry_run", False))
+    # §S1.1/§S2.4: interactive means no --yes, no --dry-run, and stdin a TTY.
+    interactive = (not getattr(args, "yes", False) and not dry_run and sys.stdin.isatty())
     prompts = {"interactive": interactive, "confirm": confirm, "ask": ask}
     try:
         try:
@@ -3334,16 +3352,19 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
     from_version = registry["from_version"]
     report: dict = {"adopted": [], "removed": []}
     try:
-        # CR-MDB-082 §S1.6: the .env repairs (§S6) come first.
-        for rel, text in repairs["texts"].items():
-            atomic_write(root / rel, text.encode("utf-8"))
-        _place_agents_renders(root, stacks, harnesses, renders, force_managed, report)
+        # CR-MDB-082 §S1.6: the .env repairs (§S6) come first; §S2: a dry run plans them.
+        if not dry_run:
+            for rel, text in repairs["texts"].items():
+                atomic_write(root / rel, text.encode("utf-8"))
+        _place_agents_renders(root, stacks, harnesses, renders, force_managed, report,
+                              dry_run=dry_run)
         # CR-MDB-082 §S1.6: the hook wiring (§S3).
-        _place_hook_files(root, hook_texts, force_managed, report)
+        _place_hook_files(root, hook_texts, force_managed, report, dry_run=dry_run)
         if release_texts is not None:
-            _place_release_files(root, release_texts, force_managed, report)
-        gitignore = apply_gitignore_block(root, tracked_renders)
-        tracked_ignored = _tracked_ignored(root, tracked_renders)
+            _place_release_files(root, release_texts, force_managed, report, dry_run=dry_run)
+        gitignore = apply_gitignore_block(root, tracked_renders, dry_run=dry_run)
+        tracked_ignored = _tracked_ignored(
+            root, tracked_renders, planned=dry_run and gitignore["action"] != "unchanged")
     except (OSError, ScaffoldError) as exc:
         print(f"modelb-axi: error: {exc}", file=sys.stderr)
         print(envelope("migrate", False, warnings=[str(exc)], project=str(root),
@@ -3353,11 +3374,12 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
     warnings = list(repairs["warnings"])
     warnings += _no_emitter_warnings(harnesses)
     warnings += _ownership_warnings(report["skipped"], report["unmanaged"])
-    trust_fields = _pi_trust_fields(root, harnesses, force_managed, warnings)
+    trust_fields = _pi_trust_fields(root, harnesses, force_managed, warnings,
+                                    dry_run=dry_run)
     # CR-MDB-082 §S1.6: MODELB_VERSION (§S5) is written last, after the trust step.
     entries = list(repairs["entries"])
     try:
-        entries += _write_modelb_version(root, from_version)
+        entries += _write_modelb_version(root, from_version, dry_run=dry_run)
     except OSError as exc:
         print(f"modelb-axi: error: {exc}", file=sys.stderr)
         print(envelope("migrate", False, warnings=[str(exc)], project=str(root),
@@ -3382,7 +3404,7 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
         harnesses=harnesses,
         harness_source=registry["harness_source"],
         force_managed=force_managed,
-        dry_run=False,
+        dry_run=dry_run,
         from_version=from_version,
         to_version=__version__,
         mode=repairs["mode"],

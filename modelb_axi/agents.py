@@ -455,6 +455,7 @@ def render_project(
     lean_ctx: bool = True,
     rendered: dict[str, str] | None = None,
     tools: dict | None = None,
+    dry_run: bool = False,
 ) -> dict:
     """Render the project's definitions into each harness's project agent
     directory under the §S6 ownership rules — in the lean-ctx form, or,
@@ -478,7 +479,8 @@ def render_project(
     Returns (and fills, per file as it goes, when given) ``report`` with
     lists of project-relative paths: ``written``, ``unchanged``, ``skipped``
     (hand-modified, left as-is) and ``unmanaged`` (no marker, never written),
-    plus ``no_definitions`` (stack ids).
+    plus ``no_definitions`` (stack ids). With ``dry_run`` each file is
+    classified and reported and nothing is written (CR-MDB-082 §S2.2).
     """
     if report is None:
         report = {}
@@ -505,13 +507,13 @@ def render_project(
             for role in ROLES:
                 rel = reldir / f"{stack}-{role}-agent.md"
                 place_owned(project_root / rel, str(rel), rendered[str(rel)],
-                            force_managed, report)
+                            force_managed, report, dry_run=dry_run)
         # CR-MDB-103 §S2.2: the general-purpose definition, once per
         # project, when it was rendered (render_general_purpose).
         rel = general_purpose_relpath(harness)
         if str(rel) in rendered:
             place_owned(project_root / rel, str(rel), rendered[str(rel)],
-                        force_managed, report)
+                        force_managed, report, dry_run=dry_run)
     return report
 
 
@@ -527,6 +529,8 @@ def place_owned(
     force_managed: bool,
     report: dict,
     classify=ownership_state,
+    *,
+    dry_run: bool = False,
 ) -> None:
     """Apply the §S6 ownership rules to one target file: write it if
     missing, rewrite it when ``classify`` finds the marker intact, skip it
@@ -535,7 +539,9 @@ def place_owned(
     ``hand_modified`` / ``unmanaged`` (default: the agent-definition
     frontmatter marker; CR-MDB-037 §S3 passes the policy's ``//`` one), or
     ``legacy``: a file Model B wrote before its marker, written and reported
-    ``adopted`` (CR-MDB-082 §S3.3)."""
+    ``adopted`` (CR-MDB-082 §S3.3). With ``dry_run`` the file is classified and
+    reported exactly as a real run would, and nothing is written, no directory
+    included (CR-MDB-082 §S2.2)."""
     if path.exists():
         existing = path.read_bytes().decode("utf-8", errors="replace")
         state = classify(existing)
@@ -546,12 +552,14 @@ def place_owned(
             report["skipped"].append(rel)
             return
         if state == OWNED_LEGACY:
-            atomic_write(path, content.encode("utf-8"))
+            if not dry_run:
+                atomic_write(path, content.encode("utf-8"))
             report.setdefault("adopted", []).append(rel)
             return
         if existing == content:
             report["unchanged"].append(rel)
             return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write(path, content.encode("utf-8"))
+    if not dry_run:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(path, content.encode("utf-8"))
     report["written"].append(rel)
