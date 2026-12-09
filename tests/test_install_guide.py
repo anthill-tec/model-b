@@ -456,8 +456,9 @@ PROJECT_SPECIFIC_NAMES = ("modelb", "model b", "model-b")
 # MIGRATED at CR-MDB-077 (§S4): the post-release maintenance step runs `modelb-axi agents` in each existing
 # project to re-render its policy — the CLI's verb, spared too (was: release-workflow,
 # release-check and init).
+# CR-MDB-082 §S7: `modelb-axi migrate` joins the verbs, named by git-workflow's post-release step.
 RELEASE_WORKFLOW_COMMANDS_RE = re.compile(
-    r"(?<![\w-])modelb-axi (?:release-workflow|release-check|init|agents)(?![\w-])")
+    r"(?<![\w-])modelb-axi (?:release-workflow|release-check|init|agents|migrate)(?![\w-])")
 #: CR-MDB-029 §S4 — the Pi package release step, same shape as
 #: PYTHON_RELEASE_STEPS: after the version is set, npm publish with credentials
 #: the user supplies at publish time; then install the published version into
@@ -2862,8 +2863,9 @@ class InstallGuideProjectTrustPolicyTest(unittest.TestCase):
     def test_the_guides_policy_item_allows_the_sandesh_tools_except_archive_and_unarchive(self):
         self.assertEqual(check_trust_sandesh_policy(_read(GUIDE)), [])
 
-    def test_the_guides_project_trust_paragraph_re_renders_the_policy_with_the_agents_verb(self):
-        self.assertEqual(check_trust_policy_rerender(_read(GUIDE)), [])
+    # MIGRATED at CR-MDB-082 (§S7): test_the_guides_project_trust_paragraph_re_renders_the_policy_
+    # with_the_agents_verb is removed, not rewritten (PRD D6): it pinned the guide's policy-update
+    # paragraph to `modelb-axi agents`, which §S7.2 points at `modelb-axi migrate`.
 
     def test_the_guide_names_no_sandesh_tool(self):
         self.assertEqual(check_no_sandesh_tool(_read(GUIDE)), [])
@@ -3581,8 +3583,9 @@ class GitWorkflowPostReleasePolicyTest(unittest.TestCase):
                "to re-render its policy")
     NOT_AFTER = f"{POST_RELEASE_WHERE}: `{AGENTS_COMMAND}` does not come after the reinstall"
 
-    def test_git_workflow_post_release_maintenance_re_renders_each_projects_policy(self):
-        self.assertEqual(check_post_release_policy_rerender(_read(GIT_WORKFLOW_SKILL)), [])
+    # MIGRATED at CR-MDB-082 (§S7): test_git_workflow_post_release_maintenance_re_renders_each_
+    # projects_policy is removed, not rewritten (PRD D6): it pinned git-workflow's post-release
+    # step to `modelb-axi agents`, which §S7.2 points at `modelb-axi migrate`.
 
     def test_git_workflow_post_release_maintenance_names_no_sandesh_tool(self):
         step = post_release_maintenance_step(_read(GIT_WORKFLOW_SKILL))

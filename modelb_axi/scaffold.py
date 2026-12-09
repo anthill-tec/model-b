@@ -28,6 +28,7 @@ Each file is itself written atomically (§S2). Stdlib only.
 
 import argparse
 import datetime
+import functools
 import json
 import os
 import re
@@ -40,7 +41,9 @@ import unicodedata
 from pathlib import Path
 
 from modelb_axi import (
+    __version__,
     agents,
+    hooks,
     lean_ctx_config,
     permission_policy,
     project_bundles,
@@ -257,8 +260,14 @@ CHANGELOG_TEXT = (
 )
 
 
-def resolve_harnesses(home: Path, dev_override: str | None) -> tuple[list[str], str]:
+def resolve_harnesses(home: Path, dev_override: str | None,
+                      verb: str = "init") -> tuple[list[str], str]:
     """Resolve the installed harness set per the §S2 seam.
+
+    ``verb`` names the verb in the refusal of an unrecorded set: ``init``'s
+    message (which ``agents`` shares) offers the ``--harnesses`` dev override;
+    any other verb has no such override, and its message names only the
+    installer (CR-MDB-082 §S1.3).
 
     Returns ``(harness_ids, source)`` where source names where the set
     came from. Raises :class:`ScaffoldError` when neither
@@ -276,6 +285,11 @@ def resolve_harnesses(home: Path, dev_override: str | None) -> tuple[list[str], 
     if requested:
         _reject_unknown_harnesses(requested)
         return requested, "--harnesses (dev override)"
+    if verb != "init":
+        raise ScaffoldError(
+            f"no install.toml under {home} records the installed harness set; {verb} "
+            "never guesses it — run the installer, which writes install.toml"
+        )
     raise ScaffoldError(
         f"no install.toml under {home} and no --harnesses given; init "
         "never guesses the installed harness set — run the installer "
@@ -444,6 +458,12 @@ def _sandesh_address(sandesh_project: str) -> str:
     return f"Mainline - {sandesh_project}"
 
 
+def _modelb_version(version: str) -> str:
+    """Derive rule: the Model B version that renders the project, the init input
+    ``modelb_version`` (CR-MDB-082 §S5.1)."""
+    return version
+
+
 #: Named derive rules a schema entry's ``rule`` refers to; each takes the
 #: entry's ``inputs`` values positionally (CR-MDB-043 §S2).
 DERIVE_RULES: dict = {
@@ -451,6 +471,7 @@ DERIVE_RULES: dict = {
     "remove_whitespace": _remove_whitespace,
     "knowledge_category": _knowledge_category,
     "sandesh_address": _sandesh_address,
+    "modelb_version": _modelb_version,
 }
 
 
@@ -520,10 +541,12 @@ def _check_release_targets_csv(value: str) -> str:
 
 def _check_orchestration_mode(value: str) -> str:
     """Validate rule: an ``ORCHESTRATION_MODE``, ``solo`` or ``multi:<N>``
-    (CR-MDB-100 §S4.2) — the one check of ``--mode``."""
+    (CR-MDB-100 §S4.2) — the one check of ``--mode``. ``N``, the Track count, is ASCII
+    digits and at least 1."""
     if value == "solo":
         return value
-    if value.startswith("multi:") and value.removeprefix("multi:").isdigit():
+    count = value.removeprefix("multi:")
+    if value.startswith("multi:") and count.isascii() and count.isdigit() and int(count) > 0:
         return value
     raise ValueError("must be solo or multi:<N>")
 
@@ -553,7 +576,9 @@ _SCHEMA_SOURCES = ("ask", "derive", "capture")
 
 #: ``init`` inputs a derive rule may name besides the schema's own keys —
 #: the argparse dests of ``init``'s plan flags (CR-MDB-043 §S2).
-DERIVE_INIT_INPUTS = frozenset({"repo_shape"})
+#: ``modelb_version`` is never a flag: it is always the installed
+#: ``modelb_axi.__version__`` (CR-MDB-082 §S5.1).
+DERIVE_INIT_INPUTS = frozenset({"repo_shape", "modelb_version"})
 
 
 def _is_text(value) -> bool:
@@ -676,7 +701,9 @@ def resolve_registry(schema: list[dict], inputs: dict) -> dict:
     key from its rule over its inputs (its ``override`` flag winning when
     given), a capture key empty (captured later). Each asked or derived
     value passes its validate rule; a failure raises :class:`ScaffoldError`
-    naming the key and its flag."""
+    naming the key and its flag. The init input ``modelb_version`` is
+    always the installed version, whatever ``inputs`` holds (CR-MDB-082 §S5.1)."""
+    inputs = {**inputs, "modelb_version": __version__}
     registry: dict = {}
     derived: set = set()
     for entry in schema:
@@ -917,18 +944,20 @@ def _with_gitignore_block(text: str, tracked, where: str) -> tuple[str, str]:
     return text + "".join(block), "added"
 
 
-def apply_gitignore_block(root: Path, tracked) -> dict:
+def apply_gitignore_block(root: Path, tracked, *, dry_run: bool = False) -> dict:
     """Bring ``root``'s ``.gitignore`` to the managed block for the opted-out paths
     ``tracked`` (CR-MDB-094 §S1.3): create the file, append the block, or replace the
     lines between its markers; the project's own lines are never altered. A second run with
     the same input writes nothing. A malformed block raises :class:`ScaffoldError` before any
-    write. Returns ``{"path": ".gitignore", "action": created|added|updated|unchanged}``."""
+    write. Returns ``{"path": ".gitignore", "action": created|added|updated|unchanged}``.
+    With ``dry_run`` the action is reported and nothing is written (CR-MDB-082 §S2.2)."""
     path = root / ".gitignore"
     text = _read_gitignore(path) if path.is_file() else ""
     new_text, action = _with_gitignore_block(text, tracked, str(path))
     if new_text == text:
         return {"path": ".gitignore", "action": "unchanged"}
-    atomic_write(path, new_text.encode("utf-8"))
+    if not dry_run:
+        atomic_write(path, new_text.encode("utf-8"))
     return {"path": ".gitignore", "action": action}
 
 
@@ -1047,7 +1076,7 @@ def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = 
         f"- [ ] {_remediation_first(tools, 'crucible', 'Crucible')}"
         "Once the key is filled, register the orchestrator "
         f"(`register --agent {orchestrator} --role ORCHESTRATOR`), then mirror the root "
-        "`.env`'s keys, except `CRUCIBLE_PROJECT_KEY`, with "
+        "`.env`'s keys, except `CRUCIBLE_PROJECT_KEY` and `MODELB_VERSION`, with "
         f"`project-meta --set KEY=VALUE … --agent {orchestrator}`; re-run it whenever "
         "`.env` changes\n"
     )
@@ -1212,12 +1241,14 @@ def _render_capability_contract(
     if "pi" in harnesses:
         # CR-MDB-037 §S4: Pi loads .pi/extensions only in a trusted project.
         # CR-MDB-085 §S1.5: nor its stack skills under `.agents/skills/`.
-        # CR-MDB-095 §S3.2: `init` and `agents` record the root as trusted.
+        # CR-MDB-095 §S3.2: `init` and `agents` record the root as trusted;
+        # CR-MDB-082 §S1.6: `migrate` too.
         lines.append(
             "- project trust (Pi): this project's hooks and permission "
             "policy under `.pi/extensions/`, and its stack skills under "
-            "`.agents/skills/`, load only in a trusted project; `init` and "
-            "`modelb-axi agents` record the project root as trusted unless "
+            "`.agents/skills/`, load only in a trusted project; `init`, "
+            "`modelb-axi agents` and `modelb-axi migrate` record the project "
+            "root as trusted unless "
             "a saved `false` stands; otherwise run `/trust` in Pi from the "
             "project root"
         )
@@ -1541,11 +1572,9 @@ def _render_instance_toml(instance: dict) -> str:
     """One neutral-schema instance as TOML. String values go through
     ``config._toml_string`` — the package's one TOML string writer
     (CR-MDB-033 §S5) — so any quote, backslash or control character
-    is escaped; ints are written bare."""
-    lines = [
-        "# Generated by `modelb-axi init` (CR-MDB-015 §S5) — neutral hook",
-        "# schema v1 (see the installation's hooks-src/schema.md).",
-    ]
+    is escaped; ints are written bare. The first line is the hooks'
+    ownership marker, the second the schema line (CR-MDB-082 §S3.1)."""
+    lines = ["# neutral hook schema v1 (see the installation's hooks-src/schema.md)."]
     for field in _INSTANCE_FIELD_ORDER:
         value = instance.get(field)
         if value is None:
@@ -1554,10 +1583,92 @@ def _render_instance_toml(instance: dict) -> str:
             lines.append(f"{field} = {value}")
         else:
             lines.append(f"{field} = {_toml_string(str(value))}")
-    return "\n".join(lines) + "\n"
+    rel = f"{_HOOK_INSTANCES_DIR}/{instance['command']}.toml"
+    return hooks.marked(rel, "\n".join(lines) + "\n")
 
 
-def _hook_scripts_root(home: Path) -> Path:
+#: The project-relative homes of the hook wiring (CR-MDB-082 §S3).
+_HOOK_INSTANCES_DIR = "hooks/instances"
+_HOOK_EXTENSIONS_DIR = ".pi/extensions"
+_HOOKS_README = "hooks/README.md"
+#: Two orchestration modes covering every mode's hook set (CR-MDB-082 §S3.4).
+_HOOK_MODES = ("solo", "multi:2")
+
+
+def _hook_command_set() -> set[str]:
+    """Model B's command set (CR-MDB-082 §S3.4): the union of the commands
+    :func:`_hook_instances` returns over every stack in ``KNOWN_STACKS`` and
+    both modes."""
+    return {instance["command"]
+            for stack in KNOWN_STACKS for mode in _HOOK_MODES
+            for instance in _hook_instances([stack], mode)}
+
+
+def _render_hook_files(
+    instances: list[dict], harnesses: list[str], scripts_root: Path,
+) -> dict[str, str]:
+    """Every hook file ``init`` writes for ``instances``, in memory, keyed by
+    project-relative path (CR-MDB-082 §S3.2): each instance's TOML, the
+    wiring :func:`modelb_axi.hooks.render_wiring` renders for the roster
+    harnesses, and ``hooks/README.md``. A schema-invalid instance raises
+    :class:`ValueError` before anything is returned. Writes nothing."""
+    roster_harnesses = [h for h in harnesses if h in HARNESS_ROSTER_IDS]
+    wiring = hooks.render_wiring(instances, roster_harnesses, scripts_root)
+    texts = {f"{_HOOK_INSTANCES_DIR}/{i['command']}.toml": _render_instance_toml(i)
+             for i in instances}
+    texts.update(wiring)
+    texts[_HOOKS_README] = _render_hooks_readme(
+        hooks.wiring_report(wiring, roster_harnesses), instances, harnesses)
+    return texts
+
+
+def _place_hook_files(root: Path, texts: dict[str, str], force_managed: bool,
+                      report: dict, *, dry_run: bool = False) -> dict:
+    """Place the rendered hook files under ``root`` by the ownership rules
+    (``agents.place_owned`` classifying by :func:`modelb_axi.hooks.ownership_state`:
+    a legacy file is ``adopted``), then remove each Model B hook file the
+    rendering no longer selects (CR-MDB-082 §S3.3/§S3.4). Only the top-level
+    ``.pi/extensions/<c>.ts`` and ``hooks/instances/<c>.toml`` with ``<c>`` in
+    :func:`_hook_command_set` and not rendered are candidates: an intact or
+    legacy one is deleted and reported ``removed``, a hand-modified one
+    ``skipped`` unless ``force_managed``, an unmanaged one never touched nor
+    reported. Fills and returns ``report``; with ``dry_run`` nothing is written or
+    deleted (CR-MDB-082 §S2.2)."""
+    for key in ("written", "unchanged", "skipped", "unmanaged", "adopted", "removed"):
+        report.setdefault(key, [])
+    for rel, text in texts.items():
+        agents.place_owned(root / rel, rel, text, force_managed, report,
+                           classify=functools.partial(hooks.ownership_state, rel),
+                           dry_run=dry_run)
+    for command in sorted(_hook_command_set()):
+        for rel in (f"{_HOOK_EXTENSIONS_DIR}/{command}.ts",
+                    f"{_HOOK_INSTANCES_DIR}/{command}.toml"):
+            path = root / rel
+            if rel in texts or path.is_symlink() or not path.is_file():
+                continue
+            state = hooks.ownership_state(
+                rel, path.read_bytes().decode("utf-8", errors="replace"))
+            if state == agents.NOT_OWNED:
+                continue
+            if state == agents.OWNED_HAND_MODIFIED and not force_managed:
+                report["skipped"].append(rel)
+                continue
+            if not dry_run:
+                path.unlink()
+            report["removed"].append(rel)
+    return report
+
+
+def _is_hook_file(rel: str) -> bool:
+    """Whether ``rel`` is a top-level ``.pi/extensions/<c>.ts`` or
+    ``hooks/instances/<c>.toml`` with ``<c>`` in :func:`_hook_command_set`: the hook files
+    :func:`_place_hook_files` removes when the rendering no longer selects them."""
+    return any(rel in (f"{_HOOK_EXTENSIONS_DIR}/{command}.ts",
+                       f"{_HOOK_INSTANCES_DIR}/{command}.toml")
+               for command in _hook_command_set())
+
+
+def _hook_scripts_root(home: Path, verb: str = "init") -> Path:
     """Scripts root the compiled wiring points its commands at (§S5).
 
     Called ONCE, from :func:`run_init`'s validation phase — before the
@@ -1580,13 +1691,15 @@ def _hook_scripts_root(home: Path) -> Path:
     :class:`ScaffoldError` says so and names the installer as the
     remedy — no hook scripts have been deployed anywhere. The two cases
     are told apart by whether the file exists, never by which keys are
-    present. Read-only — nothing is ever written there by the scaffold."""
+    present. Read-only — nothing is ever written there by the scaffold.
+    ``verb`` names the calling verb in the messages (CR-MDB-082 §S1.3
+    refusal 8: ``migrate``'s are ``init``'s with its own name)."""
     install_toml = home / INSTALL_TOML_NAME
     if not install_toml.is_file():
         raise ScaffoldError(
             f"no install.toml exists at {home}, so no hook scripts have "
-            "been deployed anywhere for init to wire; run the installer "
-            f"(`modelb-axi --modelb-home {home}`) first, then re-run init"
+            f"been deployed anywhere for {verb} to wire; run the installer "
+            f"(`modelb-axi --modelb-home {home}`) first, then re-run {verb}"
         )
     configured = load_install_toml(home).get("install", {}).get(
         "hooks_scripts_dir"
@@ -1594,14 +1707,15 @@ def _hook_scripts_root(home: Path) -> Path:
     if not configured:
         raise ScaffoldError(
             f"{home / 'install.toml'} does not record "
-            "[install].hooks_scripts_dir, so init cannot tell where the "
+            f"[install].hooks_scripts_dir, so {verb} cannot tell where the "
             "hook scripts were deployed; run `modelb-axi --reinstall` to "
-            "record it, then re-run init"
+            f"record it, then re-run {verb}"
         )
     return Path(str(configured)).expanduser()
 
 
-def _check_hook_scripts(scripts_root: Path, instances: list[dict]) -> None:
+def _check_hook_scripts(scripts_root: Path, instances: list[dict],
+                        verb: str = "init") -> None:
     """Every hook init would emit has its script as an executable file in
     the resolved store (CR-MDB-062 §S7).
 
@@ -1610,7 +1724,8 @@ def _check_hook_scripts(scripts_root: Path, instances: list[dict]) -> None:
     wiring whose command names a missing or non-executable script would
     fail closed on every tool call. Raises ONE :class:`ScaffoldError`
     naming each unusable script and ``modelb-axi --reinstall``, the run
-    that redeploys the store. Read-only."""
+    that redeploys the store. Read-only. ``verb`` names the calling verb in
+    the message (CR-MDB-082 §S1.3 refusal 8)."""
     unusable = []
     for instance in instances:
         command = instance["command"]
@@ -1620,9 +1735,9 @@ def _check_hook_scripts(scripts_root: Path, instances: list[dict]) -> None:
     if unusable:
         raise ScaffoldError(
             f"the hook-script store {scripts_root} lacks an executable "
-            f"script for {', '.join(unusable)}, which init would wire; run "
+            f"script for {', '.join(unusable)}, which {verb} would wire; run "
             "`modelb-axi --reinstall` to redeploy the hook scripts, then "
-            "re-run init"
+            f"re-run {verb}"
         )
 
 
@@ -1633,14 +1748,15 @@ def _render_hooks_readme(
     per-harness accounting — emitted files, wired hooks and notes —
     nothing silent. ``report`` carries an entry for every harness in
     ``harnesses``: :func:`run_init` validates the set against the roster
-    and resolves the scripts root before emission (CR-MDB-031 C5 F8)."""
+    and resolves the scripts root before emission (CR-MDB-031 C5 F8).
+    The first line is the hooks' ownership marker (CR-MDB-082 §S3.1)."""
     lines = [
         "# hooks — compiler report",
         "",
-        "Generated by `modelb-axi init` (CR-MDB-015 §S5): neutral-schema",
+        "Rendered by `modelb-axi init` and `modelb-axi migrate`: neutral-schema",
         "instances under `hooks/instances/*.toml`, compiled per installed",
-        "harness by the §S4 compiler. Regenerate by re-running the compiler —",
-        "never hand-edit the compiled wiring.",
+        "harness. Re-render with `modelb-axi migrate` — never hand-edit the",
+        "compiled wiring.",
         "",
         "## Neutral-schema instances (stack/mode-derived)",
         "",
@@ -1664,7 +1780,7 @@ def _render_hooks_readme(
         for note in entry["notes"]:
             lines.append(f"- {note}")
         lines.append("")
-    return "\n".join(lines)
+    return hooks.marked(_HOOKS_README, "\n".join(lines))
 
 
 def _agent_sources(home: Path) -> tuple[Path, Path]:
@@ -1786,16 +1902,16 @@ def _release_targets(value: str) -> list[str]:
 
 
 def _place_release_files(root: Path, texts: dict[str, str], force_managed: bool,
-                         report: dict) -> dict:
+                         report: dict, *, dry_run: bool = False) -> dict:
     """Write the pre-rendered release files under ``root`` by the ownership rules
     (``agents.place_owned`` classifying by :func:`workflows.ownership_state`, CR-MDB-068
     §S5/§S6); fills and returns ``report`` (``written`` / ``unchanged`` / ``skipped``
-    / ``unmanaged``)."""
+    / ``unmanaged``); with ``dry_run`` nothing is written (CR-MDB-082 §S2.2)."""
     for key in ("written", "unchanged", "skipped", "unmanaged"):
         report.setdefault(key, [])
     for rel, text in texts.items():
         agents.place_owned(root / rel, rel, text, force_managed, report,
-                           classify=workflows.ownership_state)
+                           classify=workflows.ownership_state, dry_run=dry_run)
     return report
 
 
@@ -1809,11 +1925,15 @@ def _managed_release_workflow(root: Path) -> bool:
     return workflows.ownership_state(text) != agents.NOT_OWNED
 
 
-def _ownership_warnings(skipped: list[str], unmanaged: list[str]) -> list[str]:
+def _ownership_warnings(skipped: list[str], unmanaged: list[str],
+                        stale: frozenset[str] = frozenset()) -> list[str]:
     """One warning per file the ownership rules left alone (CR-MDB-025 §S6): a hand-modified
-    one names ``--force-managed``; an unmanaged one says no flag overwrites it."""
+    one names ``--force-managed``, which deletes it when it is in ``stale`` (a hook file the
+    rendering no longer selects, CR-MDB-082 §S3.4) and overwrites it otherwise; an unmanaged
+    one says no flag overwrites it."""
     return ([f"skipping hand-modified managed file {rel} (marker hash mismatch; re-run with "
-             "--force-managed to overwrite)" for rel in skipped]
+             f"--force-managed to {'delete' if rel in stale else 'overwrite'})"
+             for rel in skipped]
             + [f"unmanaged: {rel} — no Model B marker; left untouched (no flag "
                "overwrites it)" for rel in unmanaged])
 
@@ -2440,24 +2560,111 @@ def _read_env_value(env_path: Path, key: str) -> str | None:
 def _set_env_value(env_path: Path, key: str, value: str) -> bool:
     """Set ``key=value`` in a registry file, replacing an existing ``key``
     line in place or appending one; atomic. Returns False (and writes
-    nothing) when the file already carries exactly that line."""
-    lines = env_path.read_text(encoding="utf-8").splitlines(keepends=True)
-    new_line = f"{key}={value}\n"
+    nothing) when the file already carries exactly that line. Read as bytes, with no
+    newline translation, so every other byte is kept (CR-MDB-082 §S5.3): a replaced
+    line keeps its own ending, and an appended one takes the file's
+    (:func:`_gitignore_eol`)."""
+    text = env_path.read_bytes().decode("utf-8")
+    lines = text.splitlines(keepends=True)
+    eol = _gitignore_eol(text)
     for idx, line in enumerate(lines):
         stripped = line.strip()
         if stripped.startswith("#") or "=" not in stripped:
             continue
         if stripped.partition("=")[0].strip() == key:
+            new_line = f"{key}={value}" + line[len(line.rstrip("\r\n")):]
             if line == new_line:
                 return False
             lines[idx] = new_line
             break
     else:
-        if lines and not lines[-1].endswith("\n"):
-            lines[-1] += "\n"
-        lines.append(new_line)
+        if lines and not lines[-1].endswith(("\n", "\r")):
+            lines[-1] += eol
+        lines.append(f"{key}={value}{eol}")
     atomic_write(env_path, "".join(lines).encode("utf-8"))
     return True
+
+
+def _prerender_agents_renders(home: Path, stacks: list[str], harnesses: list[str]) -> dict:
+    """Every render ``agents`` places, in memory before the first write — shared by
+    ``agents`` and ``migrate`` (CR-MDB-082 §S4.1): the agent definitions and the stack
+    skills and per-project bundles, with the sources and the recorded tool verdicts the
+    placing step needs. A render failure is a :class:`ScaffoldError`."""
+    sources = _agent_sources(home)
+    # CR-MDB-045 §S8: the agents match the installation's recorded
+    # lean-ctx verdict, read on every run (never probed).
+    tools, _unrecorded = read_tool_verdicts(load_install_toml(home), stacks)
+    # CR-MDB-045 §S8: rendered in memory before the first write.
+    agent_texts = _prerender_agents(stacks, harnesses, sources, tools)
+    # CR-MDB-085 §S1.4: the stack skills, rendered with the agents and
+    # before the first write — only where the agent definitions render.
+    # CR-MDB-120 §S2.1/§S2.3: the per-project bundles, by the same rule,
+    # placed with the stack skills and named in the same report.
+    skill_texts = ({**_prerender_stack_skills(stacks, sources)[0],
+                    **_prerender_project_bundles(stacks, sources)[0]}
+                   if _renders_agents(harnesses) else {})
+    return {"sources": sources, "tools": tools, "agent_texts": agent_texts,
+            "skill_texts": skill_texts}
+
+
+def _place_agents_renders(root: Path, stacks: list[str], harnesses: list[str],
+                          renders: dict, force_managed: bool, report: dict,
+                          *, dry_run: bool = False) -> None:
+    """Place :func:`_prerender_agents_renders`' renders under ``root`` by the ownership
+    rules, filling ``report`` — shared by ``agents`` and ``migrate`` (CR-MDB-082 §S4.1).
+    With ``dry_run`` every placer reports its plan and writes nothing (§S2.2)."""
+    templates_dir, stacks_dir = renders["sources"]
+    lean_ctx = renders["tools"].get("lean-ctx") == TOOL_PRESENT
+    agents.render_project(
+        root, stacks, harnesses, templates_dir, stacks_dir,
+        force_managed=force_managed, report=report,
+        lean_ctx=lean_ctx, rendered=renders["agent_texts"], dry_run=dry_run,
+    )
+    # CR-MDB-085 §S1.4: the stack skills, by the same rules; a re-render
+    # writes and never deletes.
+    stack_skills.place_skills(root, renders["skill_texts"], force_managed, report,
+                              dry_run=dry_run)
+    # CR-MDB-077 §S3: the permission policy, for a Pi project, as
+    # `init` places it; reported beside the agent files.
+    if "pi" in harnesses:
+        permission_policy.place_project_policy(
+            root, force_managed=force_managed, report=report, lean_ctx=lean_ctx,
+            dry_run=dry_run,
+        )
+    # CR-MDB-091 §S3: the project's lean-ctx config, as `init` places
+    # it, whatever the harnesses and the recorded lean-ctx verdict.
+    lean_ctx_config.place_project_config(
+        root, force_managed=force_managed, report=report, dry_run=dry_run,
+    )
+
+
+def _no_emitter_warnings(harnesses: list[str]) -> list[str]:
+    """The warning of a harness set with no agent emitter, shared by ``agents`` and
+    ``migrate``; empty when one renders."""
+    if _renders_agents(harnesses):
+        return []
+    return ["no installed harness has an agent emitter; nothing rendered "
+            f"(harnesses: {', '.join(harnesses)})"]
+
+
+def _pi_trust_fields(root: Path, harnesses: list[str], force_managed: bool,
+                     warnings: list[str], *, dry_run: bool = False) -> dict:
+    """The envelope's trust fields, shared by ``agents`` and ``migrate`` (CR-MDB-082
+    §S4.1); empty when Pi is not among the harnesses. With ``dry_run``,
+    ``trust_root``'s plan: ``planned``, the state before the write, no warning (§S2.3)."""
+    if "pi" not in harnesses:
+        return {}
+    # CR-MDB-095 §S2.6: the trust step, when Pi is among the harnesses; its
+    # outcome never changes `ok` or the exit code. Its warning is printed
+    # with the others by the caller.
+    return _trust_step(root, force_managed=force_managed,
+                       dry_run=dry_run, warnings=warnings, echo=False)
+
+
+def _no_definitions_warnings(report: dict) -> list[str]:
+    """One warning per stack that rendered no agent definition."""
+    return [f"stack {stack!r} has no agent definitions; none rendered"
+            for stack in report["no_definitions"]]
 
 
 def run_agents(args: argparse.Namespace, home: Path, project_root: Path | None = None) -> int:
@@ -2500,20 +2707,7 @@ def run_agents(args: argparse.Namespace, home: Path, project_root: Path | None =
                 )
             stacks = parse_stacks(recorded)
         harnesses, harness_source = resolve_harnesses(home, None)
-        templates_dir, stacks_dir = _agent_sources(home)
-        # CR-MDB-045 §S8: the agents match the installation's recorded
-        # lean-ctx verdict, read on every run (never probed).
-        tools, _unrecorded = read_tool_verdicts(load_install_toml(home), stacks)
-        # CR-MDB-045 §S8: rendered in memory before the first write.
-        agent_texts = _prerender_agents(stacks, harnesses, (templates_dir, stacks_dir), tools)
-        # CR-MDB-085 §S1.4: the stack skills, rendered with the agents and
-        # before the first write — only where the agent definitions render.
-        # CR-MDB-120 §S2.1/§S2.3: the per-project bundles, by the same rule,
-        # placed with the stack skills and named in the same report.
-        sources = (templates_dir, stacks_dir)
-        skill_texts = ({**_prerender_stack_skills(stacks, sources)[0],
-                        **_prerender_project_bundles(stacks, sources)[0]}
-                       if _renders_agents(harnesses) else {})
+        renders = _prerender_agents_renders(home, stacks, harnesses)
     except (ScaffoldError, UnknownHarnessError) as exc:
         print(f"modelb-axi: error: {exc}", file=sys.stderr)
         print(envelope("agents", False, warnings=[str(exc)], project=str(root)))
@@ -2523,26 +2717,7 @@ def run_agents(args: argparse.Namespace, home: Path, project_root: Path | None =
     print(f"  stacks: {', '.join(stacks)}", file=sys.stderr)
     report: dict = {}
     try:
-        agents.render_project(
-            root, stacks, harnesses, templates_dir, stacks_dir,
-            force_managed=force_managed, report=report,
-            lean_ctx=tools.get("lean-ctx") == TOOL_PRESENT, rendered=agent_texts,
-        )
-        # CR-MDB-085 §S1.4: the stack skills, by the same rules; a re-render
-        # writes and never deletes.
-        stack_skills.place_skills(root, skill_texts, force_managed, report)
-        # CR-MDB-077 §S3: the permission policy, for a Pi project, as
-        # `init` places it; reported beside the agent files.
-        if "pi" in harnesses:
-            permission_policy.place_project_policy(
-                root, force_managed=force_managed, report=report,
-                lean_ctx=tools.get("lean-ctx") == TOOL_PRESENT,
-            )
-        # CR-MDB-091 §S3: the project's lean-ctx config, as `init` places
-        # it, whatever the harnesses and the recorded lean-ctx verdict.
-        lean_ctx_config.place_project_config(
-            root, force_managed=force_managed, report=report,
-        )
+        _place_agents_renders(root, stacks, harnesses, renders, force_managed, report)
         if requested:
             _set_env_value(env_path, PROJECT_STACKS_KEY, ",".join(stacks))
         # CR-MDB-094 §S1.5/§S2: the managed block, after the renders, then
@@ -2556,22 +2731,10 @@ def run_agents(args: argparse.Namespace, home: Path, project_root: Path | None =
         ))
         return 3
 
-    warnings: list[str] = []
-    if not _renders_agents(harnesses):
-        warnings.append(
-            "no installed harness has an agent emitter; nothing rendered "
-            f"(harnesses: {', '.join(harnesses)})"
-        )
+    warnings = _no_emitter_warnings(harnesses)
     warnings += _ownership_warnings(report["skipped"], report["unmanaged"])
-    # CR-MDB-095 §S2.6: the trust step, when Pi is among the harnesses; its
-    # outcome never changes `ok` or the exit code. Its warning is printed
-    # with the others below.
-    trust_fields: dict = {}
-    if "pi" in harnesses:
-        trust_fields = _trust_step(root, force_managed=force_managed,
-                                   dry_run=False, warnings=warnings, echo=False)
-    for stack in report["no_definitions"]:
-        warnings.append(f"stack {stack!r} has no agent definitions; none rendered")
+    trust_fields = _pi_trust_fields(root, harnesses, force_managed, warnings)
+    warnings += _no_definitions_warnings(report)
     # CR-MDB-068 §S6: a new stack set does not re-render a managed release
     # workflow — say so, and name the verb that does.
     if requested and _managed_release_workflow(root):
@@ -2612,11 +2775,12 @@ def _git_output(root: Path, *args: str) -> str | None:
     return result.stdout if result.returncode == 0 else None
 
 
-def _refuse_linked_worktree(root: Path) -> None:
+def _refuse_linked_worktree(root: Path, verb: str = "agents") -> None:
     """Raise :class:`ScaffoldError` naming the main tree when ``root`` is in a linked
     worktree, where ``git rev-parse --git-dir`` differs from ``--git-common-dir``
     (CR-MDB-094 §S1.6): there the writes would replace the links with regular files or
-    write into the main tree through them."""
+    write into the main tree through them. The message names ``verb``, the verb to run
+    from the main tree (CR-MDB-082 §S1.3)."""
     out = _git_output(root, "rev-parse", "--path-format=absolute",
                       "--git-dir", "--git-common-dir")
     if out is None:
@@ -2626,7 +2790,7 @@ def _refuse_linked_worktree(root: Path) -> None:
         return
     main_tree = Path(dirs[1]).resolve().parent
     raise ScaffoldError(
-        f"{root} is a linked git worktree; run `modelb-axi agents` from the main tree, "
+        f"{root} is a linked git worktree; run `modelb-axi {verb}` from the main tree, "
         f"{main_tree}, whose renders the worktree reaches through its links"
     )
 
@@ -2643,10 +2807,17 @@ def _covered_by_block(rel: str, tracked) -> bool:
     return any(hit and path not in tracked for path, hit in covered.items())
 
 
-def _tracked_ignored(root: Path, tracked) -> list[str]:
+def _tracked_ignored(root: Path, tracked, *, planned: bool = False) -> list[str]:
     """Every tracked file under ``root`` that a block line covers, as git lists it
-    (CR-MDB-094 §S2.1); empty when ``root`` is not in a git repository."""
-    out = _git_output(root, "ls-files", "-ci", "--exclude-standard")
+    (CR-MDB-094 §S2.1); empty when ``root`` is not in a git repository. ``planned``
+    is a dry run whose block write is only planned (CR-MDB-082 §S2.2): git cannot see
+    the unwritten block, so every tracked file is listed and the block's own lines
+    decide. That plan is an approximation in one case: a ``!`` rule after the block
+    re-includes a path git would then not ignore, and the plan still lists it."""
+    if planned:
+        out = _git_output(root, "ls-files", "-c")
+    else:
+        out = _git_output(root, "ls-files", "-ci", "--exclude-standard")
     if out is None:
         return []
     return [rel for rel in out.splitlines() if _covered_by_block(rel, tracked)]
@@ -2677,7 +2848,8 @@ def _gitignore_advice(gitignore: dict, tracked_ignored: list[str]) -> list[str]:
         "untrack them on master and develop together: checking out a branch that still "
         "tracks a file overwrites the local copy, and switching back deletes it"
     )
-    lines.append("after such a loss, `modelb-axi agents` re-renders .pi and .lean-ctx.toml")
+    lines.append("after such a loss, `modelb-axi migrate` re-renders .pi, the hook wiring "
+                 "included, and .lean-ctx.toml")
     if any(rel.rsplit("/", 1)[-1] == ".env" for rel in tracked_ignored):
         lines.append("back up every .env named first: no verb recreates it")
     return lines
@@ -2789,6 +2961,502 @@ def run_release_workflow(args: argparse.Namespace, home: Path,
         targets=targets,
         force_managed=force_managed,
         **report,
+    ))
+    return 0
+
+
+# ------------------------------------------------------------------ migrate (CR-MDB-082) ----
+
+#: CR-MDB-082 §S4.3: the warning of a project recording no ``RELEASE_TARGETS``.
+_NO_RELEASE_TARGETS_WARNING = (
+    f".env records no {RELEASE_TARGETS_KEY}; the release workflow is not rendered: run "
+    "`modelb-axi release-workflow --release-targets <csv>` (or \"\" for no target) to render "
+    "and record it"
+)
+#: The file report's lists, each sorted in ``migrate``'s envelope (CR-MDB-082 §S1.4).
+_MIGRATE_FILE_LISTS = ("written", "unchanged", "skipped", "unmanaged", "adopted", "removed")
+
+
+#: The registry key ``migrate`` writes last: the Model B version that last rendered
+#: the project (CR-MDB-082 §S5).
+MODELB_VERSION_KEY = "MODELB_VERSION"
+#: The orchestrator key's retired name, renamed or dropped by ``migrate`` (CR-MDB-082 §S6.1).
+_RETIRED_ORCHESTRATOR_KEY = "ORCHESTRATOR_LABEL"
+#: Directories the sub-project walk never enters, besides any whose name starts with
+#: ``.`` (CR-MDB-082 §S6.1).
+_WALK_SKIPPED_DIRS = frozenset({"node_modules", "target"})
+#: The hook extension whose presence gives the hooks signal multi (CR-MDB-082 §S6.3).
+_WORKTREE_GUARD = "block-write-outside-worktree"
+_MODE_NOT_CONFIRMED = (
+    f"{ORCHESTRATION_MODE_KEY} not confirmed; re-run with --mode solo|multi:<N>")
+
+
+def _registry_entry(rel: str, key: str, action: str, *, from_: str | None = None,
+                    to: str | None = None, value: str | None = None) -> dict:
+    """One ``registry`` entry of ``migrate``'s envelope (CR-MDB-082 §S1.4): every entry
+    carries the one key set ``file, key, action, from, to, value``, in that order, with
+    None for a field its action does not use."""
+    return {"file": rel, "key": key, "action": action, "from": from_, "to": to,
+            "value": value}
+
+
+def _env_key(line: str) -> str | None:
+    """The key of one ``KEY=VALUE`` registry line, or None for a blank line, a
+    comment or a line with no ``=``."""
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#") or "=" not in stripped:
+        return None
+    return stripped.partition("=")[0].strip()
+
+
+def _env_line_value(line: str) -> str:
+    """The value of one ``KEY=VALUE`` line, read as :func:`_read_env_value` reads it."""
+    value = line.strip().partition("=")[2].strip()
+    if len(value) >= 2 and value[0] == value[-1] == '"':
+        value = value[1:-1]
+    return value
+
+
+def _env_value(lines: list[str], key: str) -> str | None:
+    """The value of the first ``key`` line of ``lines``, or None."""
+    return next((_env_line_value(line) for line in lines if _env_key(line) == key), None)
+
+
+def _read_env_lines(path: Path) -> list[str]:
+    """``path``'s lines with their endings, every byte kept. A file that is not UTF-8
+    is a :class:`ScaffoldError` in the pre-write refusal's form (CR-MDB-082 §S1.3):
+    ``cannot read <path>: not UTF-8``."""
+    try:
+        return path.read_bytes().decode("utf-8").splitlines(keepends=True)
+    except UnicodeDecodeError as exc:
+        raise ScaffoldError(f"cannot read {path}: not UTF-8") from exc
+
+
+def _sub_project_envs(root: Path) -> list[str]:
+    """The project-relative paths of the sub-project ``.env`` files (CR-MDB-082 §S6.1):
+    a ``.env`` below ``root`` recording ``PROJECT_TOKEN`` and not ``PROJECT_STACKS``,
+    found by a walk that never enters ``.git``, ``.worktrees``, ``node_modules``,
+    ``target``, a ``.``-named directory or a symlinked one (which may lead outside the
+    root), never descends into a directory below the root holding ``.git`` (a nested
+    repository or a submodule), and on each path stops at the first ``.env`` below the
+    root. Sorted."""
+    found: list[str] = []
+    for current, dirs, _files in os.walk(root):
+        here = Path(current)
+        keep = []
+        for name in sorted(dirs):
+            child = here / name
+            if name.startswith(".") or name in _WALK_SKIPPED_DIRS or child.is_symlink():
+                continue
+            if os.path.lexists(child / ".git"):
+                continue
+            env = child / ".env"
+            if env.is_file():
+                lines = _read_env_lines(env)
+                if _env_value(lines, "PROJECT_TOKEN") and not _env_value(lines, PROJECT_STACKS_KEY):
+                    found.append(env.relative_to(root).as_posix())
+                continue
+            keep.append(name)
+        dirs[:] = keep
+    return sorted(found)
+
+
+def _orchestrator_repair(rel: str, lines: list[str]) -> tuple[list[str], dict | None, str | None]:
+    """The orchestrator key's rename or drop in one ``.env`` (CR-MDB-082 §S6.1): an
+    ``ORCHESTRATOR_LABEL`` line with no ``WORKFLOW_ORCHESTRATOR`` is rewritten in
+    place with the same value text; beside one it is deleted, with a warning when the
+    values differ; with neither key, a warning and nothing derived. Returns the new
+    lines, the entry (or None) and the warning (or None)."""
+    old_at = [i for i, line in enumerate(lines) if _env_key(line) == _RETIRED_ORCHESTRATOR_KEY]
+    current = _env_value(lines, ORCHESTRATOR_KEY)
+    if not old_at:
+        if current is None:
+            return lines, None, (
+                f"{rel} records no {ORCHESTRATOR_KEY}; add it by hand (vidushi-<token> solo, "
+                "Mainline-<token> multi): bootstrap stops without it")
+        return lines, None, None
+    if current is None:
+        line = lines[old_at[0]]
+        lead = line[:len(line) - len(line.lstrip())]
+        renamed = lead + ORCHESTRATOR_KEY + line[line.index("="):]
+        out = [renamed if i == old_at[0] else text
+               for i, text in enumerate(lines) if i == old_at[0] or i not in old_at]
+        return out, _registry_entry(rel, ORCHESTRATOR_KEY, "renamed",
+                                    from_=_RETIRED_ORCHESTRATOR_KEY), None
+    old_value = _env_line_value(lines[old_at[0]])
+    warning = None
+    if old_value != current:
+        warning = (f"{rel} carried {_RETIRED_ORCHESTRATOR_KEY}={old_value} beside "
+                   f"{ORCHESTRATOR_KEY}={current}; kept {ORCHESTRATOR_KEY}")
+    out = [text for i, text in enumerate(lines) if i not in old_at]
+    return out, _registry_entry(rel, ORCHESTRATOR_KEY, "dropped",
+                                from_=_RETIRED_ORCHESTRATOR_KEY), warning
+
+
+def _with_mode_line(lines: list[str], mode: str) -> list[str]:
+    """``lines`` with ``ORCHESTRATION_MODE=<mode>`` directly before the
+    ``WORKFLOW_ORCHESTRATOR`` line, or appended when there is none (CR-MDB-082 §S6.3);
+    the line takes the file's ending (:func:`_gitignore_eol`)."""
+    eol = _gitignore_eol("".join(lines))
+    new_line = f"{ORCHESTRATION_MODE_KEY}={mode}{eol}"
+    at = next((i for i, line in enumerate(lines) if _env_key(line) == ORCHESTRATOR_KEY), None)
+    if at is not None:
+        return lines[:at] + [new_line] + lines[at:]
+    out = list(lines)
+    if out and not out[-1].endswith(("\n", "\r")):
+        out[-1] += eol
+    return out + [new_line]
+
+
+def _prefix_signal(orchestrator: str | None) -> str | None:
+    """The prefix signal (CR-MDB-082 §S6.3): ``vidushi-`` gives solo, ``Mainline-``
+    gives multi; any other value, or none, gives none."""
+    if orchestrator and orchestrator.startswith("vidushi-"):
+        return "solo"
+    if orchestrator and orchestrator.startswith("Mainline-"):
+        return "multi"
+    return None
+
+
+def _hooks_signal(root: Path) -> str | None:
+    """The hooks signal (CR-MDB-082 §S6.3): over the top-level ``.pi/extensions/<c>.ts``
+    with ``<c>`` in Model B's command set whose state is intact, hand-modified or
+    legacy, multi when the worktree guard is among them, solo when it is not; none
+    when there is no such file."""
+    ours = []
+    for command in sorted(_hook_command_set()):
+        rel = f"{_HOOK_EXTENSIONS_DIR}/{command}.ts"
+        path = root / rel
+        if path.is_symlink() or not path.is_file():
+            continue
+        state = hooks.ownership_state(rel, path.read_bytes().decode("utf-8", errors="replace"))
+        if state != agents.NOT_OWNED:
+            ours.append(command)
+    if not ours:
+        return None
+    return "multi" if _WORKTREE_GUARD in ours else "solo"
+
+
+def _signals_text(prefix: str | None, hooks_signal: str | None) -> str:
+    """``<signals>`` (CR-MDB-082 §S6.3): the signals that gave a value, prefix first,
+    joined by ``; ``, or ``no signal``."""
+    parts = []
+    if prefix == "solo":
+        parts.append(f"{ORCHESTRATOR_KEY} prefix vidushi- \u2192 solo")
+    elif prefix == "multi":
+        parts.append(f"{ORCHESTRATOR_KEY} prefix Mainline- \u2192 multi")
+    if hooks_signal == "multi":
+        parts.append(f"compiled hooks ({_WORKTREE_GUARD}.ts present) \u2192 multi")
+    elif hooks_signal == "solo":
+        parts.append(f"compiled hooks ({_WORKTREE_GUARD}.ts absent) \u2192 solo")
+    return "; ".join(parts) or "no signal"
+
+
+def _infer_mode(prefix: str | None, hooks_signal: str | None) -> str | None:
+    """The inference table (CR-MDB-082 §S6.3): ``solo``, ``multi``, ``unclear`` or None."""
+    given = {signal for signal in (prefix, hooks_signal) if signal is not None}
+    if not given:
+        return None
+    return given.pop() if len(given) == 1 else "unclear"
+
+
+def _check_mode_value(value: str, source: str) -> str:
+    """``value`` by the ``orchestration_mode`` rule, refused in ``_release_registry``'s
+    composed form, ``ORCHESTRATION_MODE (<source>): value <value!r> <message>``."""
+    try:
+        return _check_orchestration_mode(value)
+    except ValueError as exc:
+        raise ScaffoldError(
+            f"{ORCHESTRATION_MODE_KEY} ({source}): value {value!r} {exc}") from exc
+
+
+def _settle_mode(root: Path, recorded: str | None, orchestrator: str | None,
+                 mode_flag: str | None, prompts: dict) -> dict:
+    """The mode a ``migrate`` run uses, and its source (CR-MDB-082 §S6.3, refusal 7):
+    an invalid ``--mode`` refused first; a recorded mode validated, used, and never
+    changed by a differing ``--mode``; else ``--mode``, or the inference — written when
+    it is the clear ``solo``, confirmed or answered when the run is interactive, and
+    refused otherwise. ``prompts`` holds ``interactive``, ``confirm`` and ``ask``."""
+    flag = _check_mode_value(mode_flag, "--mode") if mode_flag is not None else None
+    if recorded is not None:
+        value = _check_mode_value(recorded, ".env")
+        if flag is not None and flag != value:
+            raise ScaffoldError(
+                f".env records {ORCHESTRATION_MODE_KEY}={value}; migrate does not change a "
+                "recorded mode")
+        return {"value": value, "source": "recorded"}
+    if flag is not None:
+        return {"value": flag, "source": "flag"}
+    prefix, hooks_signal = _prefix_signal(orchestrator), _hooks_signal(root)
+    inference = _infer_mode(prefix, hooks_signal)
+    signals = _signals_text(prefix, hooks_signal)
+    if not prompts["interactive"]:
+        if inference == "solo":
+            return {"value": "solo", "source": "inferred"}
+        if inference == "multi":
+            raise ScaffoldError(
+                f"{ORCHESTRATION_MODE_KEY} is not recorded and was inferred as multi from "
+                f"{signals}, which records no Track count; pass --mode multi:<N>")
+        raise ScaffoldError(
+            f"{ORCHESTRATION_MODE_KEY} is not recorded and cannot be inferred unambiguously "
+            f"({signals}); pass --mode solo|multi:<N>")
+    if inference == "solo":
+        if not prompts["confirm"](
+                f"{ORCHESTRATION_MODE_KEY} inferred as solo from {signals}; write it?", True):
+            raise ScaffoldError(_MODE_NOT_CONFIRMED)
+        return {"value": "solo", "source": "inferred"}
+    if inference == "multi":
+        answer = "multi:" + prompts["ask"](
+            f"{ORCHESTRATION_MODE_KEY} inferred as multi from {signals}; "
+            "how many Tracks (N)?", True)
+    else:
+        answer = prompts["ask"](
+            f"{ORCHESTRATION_MODE_KEY} is not recorded ({signals}); solo or multi:<N>?", True)
+    try:
+        value = _check_orchestration_mode(answer)
+    except ValueError as exc:
+        raise ScaffoldError(_MODE_NOT_CONFIRMED) from exc
+    return {"value": value, "source": "inferred"}
+
+
+def _plan_env_repairs(root: Path, mode_flag: str | None, prompts: dict) -> dict:
+    """The ``.env`` repairs of CR-MDB-082 §S6, in memory: the orchestrator key's rename
+    or drop in the root and every sub-project ``.env``, the settled mode (refusal 7)
+    and where it is written, and the board follow-ups of a root rename or drop. Writes
+    nothing. Returns ``mode``, ``texts`` (each changed file's new text, by relative
+    path), ``entries`` (renames and drops, then mode additions), ``warnings`` and
+    ``board_followups``."""
+    rels = [".env", *_sub_project_envs(root)]
+    lines = {rel: _read_env_lines(root / rel) for rel in rels}
+    renames, warnings, followups = [], [], []
+    for rel in rels:
+        lines[rel], entry, warning = _orchestrator_repair(rel, lines[rel])
+        if entry is not None:
+            renames.append(entry)
+        if warning is not None:
+            warnings.append(warning)
+    root_orchestrator = _env_value(lines[".env"], ORCHESTRATOR_KEY)
+    if renames and renames[0]["file"] == ".env":
+        followups = [
+            f'project-meta --set {ORCHESTRATOR_KEY}={root_orchestrator} '
+            f'--agent "${ORCHESTRATOR_KEY}"',
+            f'project-meta --unset {_RETIRED_ORCHESTRATOR_KEY} --agent "${ORCHESTRATOR_KEY}"',
+        ]
+    recorded = _env_value(lines[".env"], ORCHESTRATION_MODE_KEY)
+    mode = _settle_mode(root, recorded, root_orchestrator, mode_flag, prompts)
+    additions = []
+    for rel in rels:
+        if _env_value(lines[rel], ORCHESTRATION_MODE_KEY) is None:
+            lines[rel] = _with_mode_line(lines[rel], mode["value"])
+            additions.append(_registry_entry(rel, ORCHESTRATION_MODE_KEY, "added",
+                                             value=mode["value"]))
+    changed = {entry["file"] for entry in renames + additions}
+    return {"mode": mode, "texts": {rel: "".join(lines[rel]) for rel in rels if rel in changed},
+            "entries": renames + additions, "warnings": warnings,
+            "board_followups": followups}
+
+
+def _migrate_registry(root: Path, home: Path, mode_flag: str | None, prompts: dict) -> dict:
+    """Read and validate what ``migrate`` reads before it renders (CR-MDB-082 §S1.3,
+    refusals 1–9, in that order): the project's stacks, its canonical
+    ``RELEASE_TARGETS`` (``None`` when absent), the installed harness set, the settled
+    mode and the ``.env`` repairs (§S6, refusal 7), the mode's hook instances and the
+    hook-script store they run from (refusal 8, §S3.5), the recorded
+    ``MODELB_VERSION`` (§S5) and the ``.gitignore`` block's opt-out. Every value is
+    read from the files, never from the environment. Raises :class:`ScaffoldError` or
+    :class:`UnknownHarnessError`; an ``OSError`` while reading propagates."""
+    env_path = root / ".env"
+    _refuse_linked_worktree(root, "migrate")
+    if not env_path.is_file():
+        raise ScaffoldError(
+            f"no .env in {root}; run `modelb-axi migrate` from the root of a project "
+            "scaffolded by `modelb-axi init`; a fresh clone has no .env: recreate it by "
+            "hand, with the original's keys, then run migrate"
+        )
+    _read_env_lines(env_path)  # §S1.3: a root .env that is not UTF-8 is refused first
+    schema = load_schema(PROJECT_SCHEMA_PATH)
+    recorded = read_registry_value(root, schema, PROJECT_STACKS_KEY)
+    if not recorded:
+        raise ScaffoldError(
+            f"{env_path} records no {PROJECT_STACKS_KEY}, so Model B does not govern this "
+            "project; migrate cannot bring an ungoverned project in until a later Model B "
+            "release"
+        )
+    stacks = parse_stacks(recorded)
+    release_value = read_registry_value(root, schema, RELEASE_TARGETS_KEY)
+    if release_value is not None:
+        try:
+            release_value = _check_release_targets_csv(release_value)
+        except ValueError as exc:
+            raise ScaffoldError(
+                f"{RELEASE_TARGETS_KEY} (.env): value {release_value!r} {exc}") from exc
+    harnesses, harness_source = resolve_harnesses(home, None, verb="migrate")
+    # Refusal 7: the mode (§S6.3), settled before the store, whose instances depend on it.
+    repairs = _plan_env_repairs(root, mode_flag, prompts)
+    # Refusal 8: the hook-script store, against the mode's instances (§S3.5).
+    instances = _hook_instances(stacks, repairs["mode"]["value"])
+    scripts_root = _hook_scripts_root(home, "migrate")
+    _check_hook_scripts(scripts_root, instances, "migrate")
+    tracked_renders = read_gitignore_tracked(root)
+    return {"stacks": stacks, "release_targets": release_value, "harnesses": harnesses,
+            "harness_source": harness_source, "tracked_renders": tracked_renders,
+            "hook_instances": instances, "hook_scripts_root": scripts_root,
+            "repairs": repairs,
+            "from_version": read_registry_value(root, schema, MODELB_VERSION_KEY) or "unknown"}
+
+
+def _cannot_read(exc: OSError) -> str:
+    """The refusal of an ``OSError`` while reading, before the first write (CR-MDB-082
+    §S1.3): ``cannot read <path>: <strerror>``."""
+    if exc.filename is None:
+        return f"cannot read: {exc}"
+    return f"cannot read {exc.filename}: {exc.strerror}"
+
+
+def _sorted_report(report: dict) -> dict:
+    """``report`` with each file list sorted (CR-MDB-082 §S1.4)."""
+    return {key: sorted(value) if key in _MIGRATE_FILE_LISTS else value
+            for key, value in report.items()}
+
+
+def _write_modelb_version(root: Path, from_version: str, *, dry_run: bool = False) -> list[dict]:
+    """Write ``MODELB_VERSION=<__version__>`` to the root ``.env``, in place or appended
+    (CR-MDB-082 §S5.3), and return its ``registry`` entry; no entry, and no write, when
+    ``from_version`` is already the installed version. Equality, never an order (§S5.4).
+    With ``dry_run`` the entry is returned and nothing is written (§S2.2)."""
+    if from_version == __version__:
+        return []
+    if not dry_run:
+        _set_env_value(root / ".env", MODELB_VERSION_KEY, __version__)
+    return [_registry_entry(".env", MODELB_VERSION_KEY, "set", from_=from_version,
+                            to=__version__)]
+
+
+def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
+    """Entry for the ``migrate`` subcommand (CR-MDB-082 §S1): bring the governed project
+    in the current directory, or ``--target``, up to the installed Model B. Every read,
+    validation and render happens in memory before the first write; then the ``.env``
+    repairs (§S6), the renders ``agents`` makes (§S4.1), the hook wiring (§S3), the
+    release workflow when ``RELEASE_TARGETS`` is recorded (§S4.3), the ``.gitignore``
+    block, the trust step and ``MODELB_VERSION`` (§S5) are written, in that order.
+    ``confirm`` and ``ask`` are ``cli``'s prompt seams, called only when the run is
+    interactive (§S1.1). Offline: no Crucible client, and git only to read. Emits one
+    AXI envelope (verb ``migrate``); exit 2 on a refusal, 3 on an I/O error during the
+    writes."""
+    print("modelb-axi: migrate — bring the project up to the installed Model B",
+          file=sys.stderr)
+    target = getattr(args, "target", None)
+    root = Path(target).absolute() if target else Path.cwd()
+    force_managed = bool(getattr(args, "force_managed", False))
+    dry_run = bool(getattr(args, "dry_run", False))
+    # §S1.1/§S2.4: interactive means no --yes, no --dry-run, and stdin a TTY.
+    interactive = (not getattr(args, "yes", False) and not dry_run and sys.stdin.isatty())
+    prompts = {"interactive": interactive, "confirm": confirm, "ask": ask}
+    try:
+        try:
+            registry = _migrate_registry(root, home, getattr(args, "mode", None), prompts)
+            stacks, harnesses = registry["stacks"], registry["harnesses"]
+            renders = _prerender_agents_renders(home, stacks, harnesses)
+            release_texts = None
+            if registry["release_targets"] is not None:
+                targets = _release_targets(registry["release_targets"])
+                try:
+                    release_texts = workflows.render(stacks, targets, _workflow_sources(home))
+                except (OSError, ValueError) as exc:
+                    raise ScaffoldError(
+                        f"the release workflow cannot be rendered: {exc}") from exc
+            try:
+                hook_texts = _render_hook_files(
+                    registry["hook_instances"], harnesses, registry["hook_scripts_root"])
+            except ValueError as exc:  # refusal 10: a schema-invalid instance
+                raise ScaffoldError(str(exc)) from exc
+        except OSError as exc:
+            raise ScaffoldError(_cannot_read(exc)) from exc
+    except (ScaffoldError, UnknownHarnessError) as exc:
+        print(f"modelb-axi: error: {exc}", file=sys.stderr)
+        print(envelope("migrate", False, warnings=[str(exc)], project=str(root)))
+        return 2
+
+    print(f"  harnesses ({registry['harness_source']}): {', '.join(harnesses)}",
+          file=sys.stderr)
+    print(f"  stacks: {', '.join(stacks)}", file=sys.stderr)
+    tracked_renders = registry["tracked_renders"]
+    repairs = registry["repairs"]
+    from_version = registry["from_version"]
+    report: dict = {"adopted": [], "removed": []}
+    # §S1.4: the .env files written so far, so a failed write reports their repairs.
+    repaired: set[str] = set(repairs["texts"]) if dry_run else set()
+    try:
+        # CR-MDB-082 §S1.6: the .env repairs (§S6) come first; §S2: a dry run plans them.
+        if not dry_run:
+            for rel, text in repairs["texts"].items():
+                atomic_write(root / rel, text.encode("utf-8"))
+                repaired.add(rel)
+        _place_agents_renders(root, stacks, harnesses, renders, force_managed, report,
+                              dry_run=dry_run)
+        # CR-MDB-082 §S1.6: the hook wiring (§S3).
+        _place_hook_files(root, hook_texts, force_managed, report, dry_run=dry_run)
+        if release_texts is not None:
+            _place_release_files(root, release_texts, force_managed, report, dry_run=dry_run)
+        gitignore = apply_gitignore_block(root, tracked_renders, dry_run=dry_run)
+        tracked_ignored = _tracked_ignored(
+            root, tracked_renders, planned=dry_run and gitignore["action"] != "unchanged")
+    except (OSError, ScaffoldError) as exc:
+        print(f"modelb-axi: error: {exc}", file=sys.stderr)
+        print(envelope("migrate", False, warnings=[str(exc)], project=str(root),
+                       **_sorted_report(report),
+                       registry=[e for e in repairs["entries"] if e["file"] in repaired],
+                       board_followups=(repairs["board_followups"]
+                                        if ".env" in repaired else [])))
+        return 3
+
+    warnings = list(repairs["warnings"])
+    warnings += _no_emitter_warnings(harnesses)
+    stale = frozenset(rel for rel in report["skipped"]
+                      if rel not in hook_texts and _is_hook_file(rel))
+    warnings += _ownership_warnings(report["skipped"], report["unmanaged"], stale)
+    trust_fields = _pi_trust_fields(root, harnesses, force_managed, warnings,
+                                    dry_run=dry_run)
+    # CR-MDB-082 §S1.6: MODELB_VERSION (§S5) is written last, after the trust step.
+    entries = list(repairs["entries"])
+    try:
+        entries += _write_modelb_version(root, from_version, dry_run=dry_run)
+    except OSError as exc:
+        print(f"modelb-axi: error: {exc}", file=sys.stderr)
+        print(envelope("migrate", False, warnings=[str(exc)], project=str(root),
+                       **_sorted_report(report), registry=entries,
+                       board_followups=repairs["board_followups"]))
+        return 3
+    warnings += _no_definitions_warnings(report)
+    if release_texts is None:
+        warnings.append(_NO_RELEASE_TARGETS_WARNING)
+    for message in warnings:
+        print(f"modelb-axi: warning: {message}", file=sys.stderr)
+    for line in _gitignore_advice(gitignore, tracked_ignored):
+        print(f"modelb-axi: note: {line}", file=sys.stderr)
+    for command in repairs["board_followups"]:
+        print("modelb-axi: note: the board still mirrors the old orchestrator key; after "
+              f"bootstrap registers, run with the project's Crucible client: {command}",
+              file=sys.stderr)
+    print(envelope(
+        "migrate", True,
+        warnings=warnings,
+        project=str(root),
+        stacks=stacks,
+        harnesses=harnesses,
+        harness_source=registry["harness_source"],
+        force_managed=force_managed,
+        dry_run=dry_run,
+        from_version=from_version,
+        to_version=__version__,
+        mode=repairs["mode"],
+        **_sorted_report(report),
+        registry=entries,
+        release_workflow="rendered" if release_texts is not None else "no RELEASE_TARGETS",
+        **trust_fields,
+        gitignore=gitignore,
+        tracked_ignored=tracked_ignored,
+        board_followups=repairs["board_followups"],
     ))
     return 0
 

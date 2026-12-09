@@ -102,8 +102,8 @@ Read — in this order:
      from an earlier session. Bootstrap **stops** here, registering nothing, and names the fix in
      three cases:
      - **the `.env` lacks `WORKFLOW_ORCHESTRATOR`:** the project's `.env` must carry
-       `WORKFLOW_ORCHESTRATOR`: rename the old orchestrator key, or run a later Model B release's
-       migrate;
+       `WORKFLOW_ORCHESTRATOR`: rename the old orchestrator key, or run `modelb-axi migrate` at
+       the project root, which renames it;
      - **the `.env` holds it but the shell does not:** direnv has not loaded `.env`:
        `direnv allow`, or start the session again from the project;
      - **the role is Track N but the variable is not `track<N>-<PROJECT_TOKEN>`:** start the
@@ -118,20 +118,27 @@ Read — in this order:
      yet registered in Crucible: do the Setup section of the root project's `AGENTS.md` when
      it has one, and otherwise (a project scaffolded before the board held the queue) its
      README's setup tasks; never read the empty board `plans` then returns as idle.
+   - **Model B version** — `MODELB_VERSION` in the root `.env`: the Model B version that last
+     rendered the project. Compare it with the version `modelb-axi --version` prints. When the
+     key is absent or its value differs, tell the user to run `modelb-axi migrate` at the
+     project root, and continue. Say only that the versions differ: the check is equality,
+     never an order.
 3. **The root project's stack skills' orchestrator references** —
    `references/orchestration.md` in each `.agents/skills/<name>/` that has one, whatever the
    skill's name; open the ones relevant to what you are about to do. A project with none notes
    it and skips.
 
    Where the project has none but still has a `docs/memory/` and one of its stacks declares a
-   stack skill, tell the user to run `modelb-axi agents` at the project root to render its stack
+   stack skill, tell the user to run `modelb-axi migrate` at the project root to render its stack
    skills; a project none of whose stacks declares a stack skill (python, bun) is not pointed
    there. Nothing is read from `docs/memory/`.
 
 **Fallback** — a project with no `.env` registry, or a missing key other than
-`WORKFLOW_ORCHESTRATOR`: take the same value from the project's `AGENTS.md`; a value found in
-neither, ask the user once. `WORKFLOW_ORCHESTRATOR` has no fallback: its absence stops
-bootstrap, as above. A project with no stack-skill orchestration reference is noted and
+`WORKFLOW_ORCHESTRATOR` and `MODELB_VERSION`: take the same value from the project's
+`AGENTS.md`; a value found in neither, ask the user once. `WORKFLOW_ORCHESTRATOR` has no
+fallback: its absence stops bootstrap, as above. Nor has `MODELB_VERSION`: a missing one is
+never taken from `AGENTS.md` or asked for, because the version check names
+`modelb-axi migrate`. A project with no stack-skill orchestration reference is noted and
 skipped; otherwise nothing here is an error. `KNOWLEDGE_CATEGORY`
 follows it too: the project's `AGENTS.md` names the category, else the user is asked once.
 
@@ -271,6 +278,16 @@ minimum:
    `--cycle`. `register` is an upsert, so an existing row under that id is this session's own.
    The orchestrator stays registered for the whole session, and `/shutdown` unregisters it
    (`orchestration-common.md` § Session lifecycle).
+
+8. **Bring the board's orchestrator key up to date** — Mainline or Solo only, after it
+   registers. A Track skips this: its `$WORKFLOW_ORCHESTRATOR` is `track<N>-<PROJECT_TOKEN>`,
+   not the project's orchestrator. Read the board's project metadata with
+   `python3 <client> project-meta`, with no `--agent`. When the metadata still holds
+   `ORCHESTRATOR_LABEL`, the old orchestrator key the `.env` no longer records, run these two
+   commands with the same client, in this order, `<value>` being the root `.env`'s
+   `WORKFLOW_ORCHESTRATOR`:
+   - `python3 <client> project-meta --set WORKFLOW_ORCHESTRATOR=<value> --agent "$WORKFLOW_ORCHESTRATOR"`
+   - `python3 <client> project-meta --unset ORCHESTRATOR_LABEL --agent "$WORKFLOW_ORCHESTRATOR"`
 
 ---
 

@@ -58,6 +58,7 @@ from modelb_axi.scaffold import (
     reject_recorded_harnesses,
     run_agents,
     run_init,
+    run_migrate,
     run_release_check,
     run_release_workflow,
 )
@@ -168,6 +169,7 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_agents_parser(subparsers)
     _add_release_workflow_parser(subparsers)
     _add_release_check_parser(subparsers)
+    _add_migrate_parser(subparsers)
     return parser
 
 def _add_agents_parser(subparsers) -> None:
@@ -263,6 +265,57 @@ def _add_release_check_parser(subparsers) -> None:
     )
     # A global flag accepted after the subcommand too; SUPPRESS keeps a
     # pre-subcommand value from being clobbered by a subparser default.
+    cmd.add_argument(
+        "--modelb-home", metavar="DIR", default=argparse.SUPPRESS,
+        help="override $MODELB_HOME (default: ${XDG_DATA_HOME:-~/.local/share}/modelb)",
+    )
+
+
+def _add_migrate_parser(subparsers) -> None:
+    """The `migrate` subcommand — bring a governed project up to the installed
+    Model B (CR-MDB-082 §S1.1). No --stacks: the stacks are the project's
+    recorded PROJECT_STACKS (§S4.1)."""
+    cmd = subparsers.add_parser(
+        "migrate",
+        help="bring a governed project up to the installed Model B",
+        description=(
+            "Bring the project in the current directory, or --target, up to the "
+            "installed Model B: repair its .env files (the orchestrator key's "
+            "rename, and ORCHESTRATION_MODE where none is recorded); re-render its "
+            "agent definitions, stack skills, permission policy, lean-ctx project "
+            "config, hook wiring and release workflow from its .env; bring its "
+            ".gitignore block and Pi trust up to date; and record MODELB_VERSION "
+            "last. Files are owned by marker: a hand-modified file is skipped "
+            "unless --force-managed, a hook file with the old header is adopted, "
+            "and any other file without a marker is never written. Offline, and "
+            "it commits nothing."
+        ),
+    )
+    cmd.add_argument(
+        "--target", metavar="DIR", default=None,
+        help="the project's root (default: the current directory)",
+    )
+    cmd.add_argument(
+        "--mode", metavar="M", default=None,
+        help=("the orchestration mode to record when .env records none: solo or "
+              "multi:<N> (default: inferred; never changes a recorded mode)"),
+    )
+    cmd.add_argument(
+        "--dry-run", action="store_true",
+        help=("run every check and render and print the envelope a real run would, "
+              "writing nothing and never prompting"),
+    )
+    # Global flags accepted after the subcommand too; SUPPRESS keeps a
+    # pre-subcommand value from being clobbered by a subparser default.
+    cmd.add_argument(
+        "--yes", action="store_true", default=argparse.SUPPRESS,
+        help="non-interactive mode: accept all defaults, never read stdin",
+    )
+    cmd.add_argument(
+        "--force-managed", action="store_true", default=argparse.SUPPRESS,
+        help=("overwrite hand-modified rendered files, or delete a hand-modified hook "
+              "file no longer rendered (never an unmarked one)"),
+    )
     cmd.add_argument(
         "--modelb-home", metavar="DIR", default=argparse.SUPPRESS,
         help="override $MODELB_HOME (default: ${XDG_DATA_HOME:-~/.local/share}/modelb)",
@@ -395,6 +448,16 @@ def _confirm(prompt: str, interactive: bool) -> bool:
     print(f"{prompt} [Y/n] ", end="", file=sys.stderr, flush=True)
     answer = input().strip().lower()
     return answer in ("", "y", "yes")
+
+
+def _ask(prompt: str, interactive: bool) -> str:
+    """Open-question prompt seam (CR-MDB-082 \u00a7S1.1): writes ``<prompt> `` to
+    stderr, reads one line of stdin and returns it stripped. Never called when
+    the run is not interactive; called so, it reads nothing and returns ""."""
+    if not interactive:
+        return ""
+    print(f"{prompt} ", end="", file=sys.stderr, flush=True)
+    return sys.stdin.readline().strip()
 
 
 def _offer(prompt: str) -> bool:
@@ -908,6 +971,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_release_workflow(args, home)
     if getattr(args, "command", None) == "release-check":
         return run_release_check(args, home)
+    if getattr(args, "command", None) == "migrate":
+        return run_migrate(args, home, confirm=_confirm, ask=_ask)
     harnesses = parse_harnesses(args.harnesses)
     target_root = resolve_target_root(args.target_root)
     interactive = not args.yes and sys.stdin.isatty()

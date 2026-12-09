@@ -1,6 +1,10 @@
 # CR-MDB-082 — `migrate` brings a governed project up to the installed Model B
 
-**Status:** PENDING. This CR was filed as a seed on 2026-10-19, into release 1.0.0, wave 2. It was specified on
+**Status:** COMPLETED (plan 281, cycles 391–396; VERIFY 395 found F1–F4, S1–S2 and N1–N7, all fixed by the user's
+ruling in FIX cycle 396; editable-install run 5280 tests, 0 failed, 1 skip; pre-merge gate 5280 tests, 14,191 results,
+0 failed, 1 pending, on its second run after a first run's one `uv tool install` timeout under load; empty `HOME` 5280
+tests, 13 skips, the home left empty; clean runner 5216 tests, 0 failed, 28 skips; coverage 7731/8326, 92.9%; merge
+approved by the user 2026-12-09). This CR was filed as a seed on 2026-10-19, into release 1.0.0, wave 2. It was specified on
 2026-12-09 from the gap analysis and the user's rulings R1–R6 below.
 Pre-review: done 2026-12-09 at develop `eb99159` (verdict FOLD-FIRST). Its findings P1–P15 are folded into this
 spec, with the user's rulings R7 and R8 below. Its three triggers were:
@@ -188,7 +192,10 @@ rendered hook files, `hooks/README.md` and the skill and doc texts of §S7.
    - `mode`: `{"value": <mode>, "source": "recorded" | "inferred" | "flag"}`;
    - the file report `written`, `unchanged`, `skipped`, `unmanaged`, `adopted` and `removed`, each a sorted list of
      project-relative paths, plus `no_definitions`;
-   - `registry`: §S6's `.env` changes, in the order they are made;
+   - `registry`: §S5's and §S6's `.env` changes, in the order they are made. Every entry has the one key set
+     `{file, key, action, from, to, value}`, in that order, with `null` for a field its action does not use, so the
+     envelope's TOON encoder emits the array as one table (amended at GREEN, cycle 393). The entries below name
+     only the fields their action uses;
    - `release_workflow`: `"rendered"`, or `"no RELEASE_TARGETS"` (§S4.3);
    - the trust fields, `gitignore` and `tracked_ignored`, as `agents` reports them;
    - `board_followups`: §S6.2's commands, or `[]`.
@@ -431,7 +438,8 @@ rendered hook files, `hooks/README.md` and the skill and doc texts of §S7.
        `ORCHESTRATION_MODE is not recorded (<signals>); solo or multi:<N>?`, and the answer is checked by the rule.
      - A declined confirmation, or an answer the rule refuses, is a refusal: ``ORCHESTRATION_MODE not confirmed;
        re-run with --mode solo|multi:<N>``.
-   - **Under `--yes` or `--dry-run`, with no `--mode`:**
+   - **Whenever the run is not interactive (under `--yes` or `--dry-run`, or with stdin not a TTY), with no
+     `--mode`** (the non-TTY case read at RED, cycle 393):
      - the clear `solo` inference is written and reported;
      - a multi inference is refused (R8):
        ``ORCHESTRATION_MODE is not recorded and was inferred as multi from <signals>, which records no Track count;

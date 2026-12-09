@@ -188,13 +188,14 @@ def ownership_state(rel: str, text: str) -> str:
 
 
 def place_skills(
-    project_root: Path, rendered: dict[str, str], force_managed: bool, report: dict
+    project_root: Path, rendered: dict[str, str], force_managed: bool, report: dict,
+    *, dry_run: bool = False,
 ) -> dict:
     """Write the pre-rendered stack-skill files under ``project_root`` by the agent
     definitions' ownership rules (``agents.place_owned``): a missing file is written, an intact
     one rewritten, a hand-modified one skipped (unless ``force_managed``), an unmarked one never
     written; nothing is deleted. Fills and returns ``report`` (``written`` / ``unchanged`` /
-    ``skipped`` / ``unmanaged``)."""
+    ``skipped`` / ``unmanaged``). With ``dry_run`` nothing is written (CR-MDB-082 §S2.2)."""
     for key in ("written", "unchanged", "skipped", "unmanaged"):
         report.setdefault(key, [])
     for rel, text in rendered.items():
@@ -205,5 +206,6 @@ def place_skills(
             force_managed,
             report,
             classify=partial(ownership_state, rel),
+            dry_run=dry_run,
         )
     return report

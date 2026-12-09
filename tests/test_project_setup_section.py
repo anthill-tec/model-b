@@ -138,6 +138,11 @@ def _registration_tasks(body: str) -> list[str]:
 _KEY_NOT_MIRRORED = re.compile(
     r"\b(?:except|excluding|other than|but not|not|never|without)\b.{0,40}crucible_project_key"
     r"|crucible_project_key.{0,40}\b(?:is not|isn't|is never|not|never)\b")
+#: CR-MDB-082 §S5.5 (R7): the task leaves ``MODELB_VERSION`` out too, in words, beside
+#: ``CRUCIBLE_PROJECT_KEY``.
+_VERSION_NOT_MIRRORED = re.compile(
+    r"\b(?:except|excluding|other than|but not|not|never|without)\b.{0,80}modelb_version"
+    r"|modelb_version.{0,40}\b(?:is not|isn't|is never|not|never)\b")
 
 
 def project_meta_task_findings(body: str, *, label: str, multi: bool, project: str,
@@ -182,6 +187,10 @@ def project_meta_task_findings(body: str, *, label: str, multi: bool, project: s
     if (re.search(r"--set crucible_project_key", task)
             or not _KEY_NOT_MIRRORED.search(task)):
         out.append(f"the task does not leave CRUCIBLE_PROJECT_KEY unmirrored: {task!r}")
+    # MIGRATED at CR-MDB-082 (§S5.5, R7): MODELB_VERSION is left out of the mirror too.
+    if (re.search(r"--set modelb_version", task)
+            or not _VERSION_NOT_MIRRORED.search(task)):
+        out.append(f"the task does not leave MODELB_VERSION unmirrored: {task!r}")
     if not (re.search(r"\bre-?run\b", task)
             and re.search(r"\.env\b.{0,40}\bchang|\bchang\w*.{0,20}\.env\b", task)):
         out.append(f"the task is not re-run whenever .env changes: {task!r}")
@@ -903,11 +912,13 @@ class SetupDetectorsOnSyntheticTextTest(unittest.TestCase):
 
     #: CR-MDB-057 §S3's project-meta task, conforming. MIGRATED at CR-MDB-118 (§S1.2): it
     #: registers and writes under "$WORKFLOW_ORCHESTRATOR" (was the label ``vidushi-p``).
+    #: MIGRATED at CR-MDB-082 (§S5.5, R7): the exclusion names MODELB_VERSION too.
     REF = ORCHESTRATOR_REF
+    EXCEPT = ", except `CRUCIBLE_PROJECT_KEY` and `MODELB_VERSION`,"
     META_TASK = (
         f"- [ ] Once the key is filled, register the orchestrator (`register --agent {REF} "
-        "--role ORCHESTRATOR`), then mirror the root `.env`'s keys, except "
-        f"`CRUCIBLE_PROJECT_KEY`, with `project-meta --set KEY=VALUE … --agent {REF}`; "
+        f"--role ORCHESTRATOR`), then mirror the root `.env`'s keys{EXCEPT} "
+        f"with `project-meta --set KEY=VALUE … --agent {REF}`; "
         "re-run it whenever `.env` changes\n"
     )
 
@@ -947,7 +958,7 @@ class SetupDetectorsOnSyntheticTextTest(unittest.TestCase):
                 f"register the orchestrator (`register --agent {self.REF} --role ORCHESTRATOR`), "
                 "then ", "")), {}),
             ("registration after project-meta", self.with_meta(
-                "- [ ] Mirror the root `.env`'s keys, except `CRUCIBLE_PROJECT_KEY`, with "
+                f"- [ ] Mirror the root `.env`'s keys{self.EXCEPT} with "
                 f"`project-meta --set KEY=VALUE --agent {self.REF}` after `register --agent "
                 f"{self.REF} --role ORCHESTRATOR`; re-run it whenever `.env` changes\n"), {}),
             ("the write has no --agent", self.with_meta(meta.replace(
@@ -959,10 +970,16 @@ class SetupDetectorsOnSyntheticTextTest(unittest.TestCase):
             ("the retired key", self.with_meta(meta.replace(self.REF, '"$ORCHESTRATOR_LABEL"')),
              {}),
             ("the key mirrored", self.with_meta(meta.replace(
-                ", except `CRUCIBLE_PROJECT_KEY`,", " (`project-meta --set CRUCIBLE_PROJECT_KEY="
-                "x`)")), {}),
+                self.EXCEPT, ", except `MODELB_VERSION` (`project-meta --set "
+                "CRUCIBLE_PROJECT_KEY=x`)")), {}),
             ("the key not left out", self.with_meta(meta.replace(
-                ", except `CRUCIBLE_PROJECT_KEY`,", "")), {}),
+                self.EXCEPT, ", except `MODELB_VERSION`,")), {}),
+            # MIGRATED at CR-MDB-082 (§S5.5, R7): the version is left out as the key is.
+            ("the version mirrored", self.with_meta(meta.replace(
+                self.EXCEPT, ", except `CRUCIBLE_PROJECT_KEY` (`project-meta --set "
+                "MODELB_VERSION=x`)")), {}),
+            ("the version not left out", self.with_meta(meta.replace(
+                self.EXCEPT, ", except `CRUCIBLE_PROJECT_KEY`,")), {}),
             ("no re-run", self.with_meta(meta.replace("; re-run it whenever `.env` changes",
                                                       "")), {}),
             ("the overlay, not the root .env", self.with_meta(meta.replace(

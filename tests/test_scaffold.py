@@ -41,8 +41,18 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import modelb_axi
 from modelb_axi import requirements as _requirements
-from tests._helpers import GITIGNORE_BLOCK_PATHS, gitignore_block, repo_git
+from tests._helpers import (
+    CR_ID_PATTERN,
+    GITIGNORE_BLOCK_PATHS,
+    HOOKS_README_OPENING,
+    gitignore_block,
+    hook_instance_text,
+    hook_marker_line,
+    hooks_readme_accounting,
+    repo_git,
+)
 from tests._helpers import md_section as _md_section
 from tests._helpers import parse_env_file as _parse_env_file
 from tests._helpers import run_module as _run_module
@@ -443,6 +453,9 @@ class InitEmissionSoloRunTest(unittest.TestCase):
                 if "=" in ln and not ln.startswith("#")]
         self.assertEqual(keys.index("ORCHESTRATION_MODE") + 1, keys.index("WORKFLOW_ORCHESTRATOR"),
                          f"CR-MDB-100 §S4.1: placed before WORKFLOW_ORCHESTRATOR; keys={keys!r}")
+        # MIGRATED at CR-MDB-082 (§S5.2): the root .env ends with the installed version.
+        self.assertEqual((env.get("MODELB_VERSION"), keys[-1]),
+                         (modelb_axi.__version__, "MODELB_VERSION"), f"keys={keys!r}")
         env_local_path = self._target / ".env.local"
         self.assertTrue(
             env_local_path.is_file(),
@@ -992,6 +1005,58 @@ class HooksSeamMultiPythonEmissionTest(unittest.TestCase):
             "CR-MDB-100 §S2: the instance is compiled for pi like every other",
         )
 
+    # -- CR-MDB-082 §S3.1/AC3: init writes every hook file under its ownership marker --------
+
+    def _instances(self) -> list[dict]:
+        from modelb_axi import scaffold
+
+        return scaffold._hook_instances(["python"], "multi:2")
+
+    def _hook_files(self) -> dict:
+        """Every hook file init wrote, project-relative, with its text."""
+        found = {}
+        for pattern in (".pi/extensions/*.ts", "hooks/instances/*.toml", "hooks/README.md"):
+            for path in sorted(self._target.glob(pattern)):
+                found[path.relative_to(self._target).as_posix()] = path.read_text(
+                    encoding="utf-8")
+        return found
+
+    def test_every_hook_file_init_writes_opens_with_its_ownership_marker(self):
+        files = self._hook_files()
+        commands = [instance["command"] for instance in self._instances()]
+        self.assertEqual(
+            sorted(files),
+            sorted([f".pi/extensions/{c}.ts" for c in commands]
+                   + [f"hooks/instances/{c}.toml" for c in commands] + ["hooks/README.md"]),
+            f"init exit={self._result.returncode} stderr={self._result.stderr!r}")
+        for rel, text in files.items():
+            with self.subTest(file=rel):
+                self.assertEqual(text.split("\n", 1)[0], hook_marker_line(rel, text),
+                                 "CR-MDB-082 §S3.1: the first line is the marker over the rest")
+
+    def test_each_hook_instance_is_its_marker_the_schema_line_and_its_fields(self):
+        for instance in self._instances():
+            rel = f"hooks/instances/{instance['command']}.toml"
+            with self.subTest(file=rel):
+                self.assertEqual(self._instance_path(instance["command"]).read_text(
+                    encoding="utf-8"), hook_instance_text(instance),
+                    "CR-MDB-082 §S3.1: the former two header lines are dropped")
+
+    def test_hooks_readme_opens_with_the_rendered_by_lines_and_keeps_its_accounting(self):
+        text = (self._target / "hooks" / "README.md").read_text(encoding="utf-8")
+        self.assertEqual(text.split("\n")[1:7], list(HOOKS_README_OPENING),
+                         "CR-MDB-082 §S3.1: the README's opening lines, exactly")
+        self.assertIn("## Neutral-schema instances", text)
+        self.assertEqual(text[text.index("## Neutral-schema instances"):],
+                         hooks_readme_accounting(self._instances()),
+                         "CR-MDB-082 §S3.1: the accounting is unchanged but for the trust note")
+
+    def test_no_hook_file_names_a_cr_id(self):
+        for rel, text in self._hook_files().items():
+            with self.subTest(file=rel):
+                self.assertEqual(CR_ID_PATTERN.findall(text), [],
+                                 "CR-MDB-082 §S8.1/AC3: a hook file carries no CR id")
+
 
 class PiWorktreeCarryAndClosedGuardsTest(unittest.TestCase):
     """§S6 AC (CR-MDB-030) -- the scaffold's `.gitignore` stops ignoring
@@ -1414,6 +1479,8 @@ class MonorepoEmissionTest(unittest.TestCase):
             # CR-MDB-100 §S4.1: ORCHESTRATION_MODE is a root+sub key.
             self.assertEqual(sub_env_content.get("ORCHESTRATION_MODE"), "solo",
                              f"got {sub_env_content!r}")
+            # MIGRATED at CR-MDB-082 (§S5.2): MODELB_VERSION is root-scoped.
+            self.assertNotIn("MODELB_VERSION", sub_env_content)
 
 
 class NoCommitPolicyTest(unittest.TestCase):

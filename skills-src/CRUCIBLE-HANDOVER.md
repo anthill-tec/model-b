@@ -71,7 +71,7 @@ document remain Crucible-owned and keep evolving. That is a standing coupling:
 - **Coordination channel: Sandesh** (Mainline - Crucible ⟷ Mainline - ModelB).
   Crucible intimates client changes on the #1336 thread; Model B syncs the
   bundle content, republishes the artifact, and redeploys via `modelb-axi` (a
-  report bundle reaches a project when it re-renders with `modelb-axi agents`).
+  report bundle reaches a project when it re-renders with `modelb-axi migrate`).
 - Drift check at every wave boundary: bundle docs vs the live client
   `--help`/behavior for each stack.
 - **Pre-release ask (matter of principle, user 2026-07-28): before EVERY Model B

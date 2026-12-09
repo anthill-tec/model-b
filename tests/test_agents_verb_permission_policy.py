@@ -539,6 +539,11 @@ class AgentsVerbGitignoreBlockTest(_AgentsVerbPolicyCase):
                          f"stderr={result.stderr!r}")
         self.assertIn(str(self.project), " ".join(axi.get("warnings") or []),
                       "§S1.6: the refusal names the main tree to run it from")
+        # MIGRATED at CR-MDB-082 (§S1.3 item 1): `_refuse_linked_worktree` takes the verb's
+        # name, so agents' message is pinned whole and stays agents'.
+        self.assertEqual(axi.get("warnings"), [
+            f"{worktree} is a linked git worktree; run `modelb-axi agents` from the main tree, "
+            f"{self.project}, whose renders the worktree reaches through its links"])
         self.assertEqual(tree(worktree), before_wt, "§S1.6: nothing written in the worktree")
         self.assertEqual(tree(self.project), before_main, "§S1.6: nothing written in the main tree")
 

@@ -165,13 +165,13 @@ def ownership_state(text: str) -> str:
 
 def place_project_policy(
     project_root: Path, *, force_managed: bool = False, report: dict | None = None,
-    lean_ctx: bool = True,
+    lean_ctx: bool = True, dry_run: bool = False,
 ) -> dict:
     """Write the project policy under the §S6 ownership rules — for the
     lean-ctx tools, or, with ``lean_ctx`` false, for Pi's built-in shell
     (CR-MDB-045 §S8); returns (and fills, when given) ``report`` with
     ``written`` / ``unchanged`` / ``skipped`` / ``unmanaged`` project-relative
-    paths."""
+    paths. With ``dry_run`` nothing is written (CR-MDB-082 §S2.2)."""
     if report is None:
         report = {}
     for key in ("written", "unchanged", "skipped", "unmanaged"):
@@ -180,6 +180,6 @@ def place_project_policy(
     agents.place_owned(
         project_root / rel, rel, render_policy(project_root, lean_ctx=lean_ctx),
         force_managed, report,
-        classify=ownership_state,
+        classify=ownership_state, dry_run=dry_run,
     )
     return report
