@@ -1500,7 +1500,7 @@ installed with `uv tool install sol-pi-axi`) that writes only the project's conf
 
 **AMENDED 2026-12-09 (user rulings at CR-MDB-094's gap analysis; reverses CR-MDB-030 §S6's tracked `.pi/`):**
 - **The ignored set is the machine-specific renders:** `.pi`, `.lean-ctx.toml` and `.env` (`.env.local` was
-  already ignored). `init` and `agents` keep them in a marked managed block of the project's `.gitignore`. The
+  already ignored), with lean-ctx's `.lean-ctx/` cache (added at the pre-review). `init` and `agents` keep them in a marked managed block of the project's `.gitignore`. The
   stack skills under `.agents/skills/`, `crucible.toml` and the release workflow stay committed: the same on every
   machine, and carried by git to every clone and worktree.
 - **A worktree gets them by link.** Pi reads a project's extensions, settings, permission policy and
@@ -1511,7 +1511,14 @@ installed with `uv tool install sol-pi-axi`) that writes only the project's conf
   directory.
 - **A project that already tracks one is told, never changed:** `agents` names each tracked path the block now
   covers, with the `git rm -r --cached` command that untracks it, and never touches the git index.
-- **The opt-out is a registry key** listing the paths Model B leaves out of its block and its report.
+- **The opt-out lives in the committed block** (ruled at the pre-review, replacing a `.env` key, which would be
+  machine-local once `.env` is ignored): a `# tracked: <path>, …` marker line, seeded by `init --tracked-renders`,
+  names the paths Model B leaves out of its block and its report, the same on every clone.
+- **`.env` stays ignored** (ruled at the pre-review): a clone recreates it by hand until `migrate` (CR-MDB-082) can;
+  the untrack advice says to back `.env` up first and to untrack on `master` and `develop` together, since a
+  checkout of a branch that still tracks a file overwrites, then deletes, the local copy.
+- **The rendered policy allows reads of the main tree's linked files** (ruled at the pre-review): pi-permission-
+  system judges a path once resolved, so a native read through a worktree's link would otherwise ask.
 
 - **SoL-Pi's status is a Model B skill** (user 2026-11-08, relayed as SoL-Pi #1556): SoL-Pi registers no
   status command. A `sol-pi-status` skill reads SoL-Pi's installed surface (its home view) and reports to
