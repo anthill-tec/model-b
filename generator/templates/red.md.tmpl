@@ -29,7 +29,7 @@ A chore is a lightweight fix to what is not the system under test, done on `deve
 - **First check.** Assert that `git rev-parse --show-toplevel` is the main tree and the branch is `develop`; otherwise STOP and report.
 - **Allowlist.** Work only in the brief's file allowlist. A file the project ships stops the work: that change is a CR or a FIX cycle.
 - **Invariants.** Every passing test still passes, no assertion is weakened, only approved tests are deleted, and the cardinal test rule (tests test features, never guard) and the pyramid hold in full, as Test Quality Rules below state them.
-- **Counts.** Run the affected tiers before and after the change, through the client, and account for the count change.
+- **Counts.** Run the chore's own tests — the tests it changes and the tests of the files it changes, as the sub-agent procedure's § Test scope defines them — before and after the change, through the client, and account for the count change.
 - **Commit.** Commit on `develop` with the chore scope (`test(chore): …`), staging by path; never push, branch or stash.
 - **Report.** The before and after counts, the commit, and each approved item done or skipped, with why.
 - **What does not bind you.** The CR spec steps — the AC cross-check, indexing the spec and § Reading the CR — the RED commit form in Final Actions, and "the spec wins". The brief is your scope.
@@ -173,7 +173,7 @@ ${tier_guidance}
 ## Execution Per Step
 
 1. Write/fix the test(s).
-2. **Run ONLY your new tests, targeted** (so prior-cycle passes don't muddy results) through the client, which ingests the run as it goes:
+2. **Run ONLY your own tests** — as the sub-agent procedure's § Test scope defines them, with the stack's narrowest selection (so prior-cycle passes don't muddy results) — through the client, which ingests the run as it goes:
    ```bash
    ${test_command}
    ```
@@ -183,7 +183,7 @@ ${tier_guidance}
 
 ## Final Actions (IN THIS ORDER — NON-NEGOTIABLE)
 
-1. Final targeted run + ingest — confirm the RED run is in Crucible.
+1. Final run of your own tests (§ Test scope) + ingest — confirm the RED run is in Crucible.
 2. Commit the test files: stage the files you changed by path (`git add <path> …`), never everything at once — other work may share the tree. Then `git commit -m "test: <CR-ID> — RED tests for [description]"`.
 3. Verify the tree (`git status`): nothing of yours left uncommitted.
 4. Report the commit range you produced as `<base>..<head>` — `<base>` is HEAD before your first commit.

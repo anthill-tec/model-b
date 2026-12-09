@@ -35,7 +35,9 @@ infrastructure the integration tests need.
 ## Removing a method
 
 Check both its unit tests AND integration tests before and after: a green surefire run says
-nothing about the failsafe `*IT` classes that still call it.
+nothing about the failsafe `*IT` classes that still call it. Run them narrowed, as the sub-agent
+procedure's § Test scope says: each `*Test` class with `unit --test <Class>`, each `*IT` class
+with `integration --system-prop it.test=<Class>IT`, never the whole module or suite.
 
 ## Native (GraalVM) builds
 

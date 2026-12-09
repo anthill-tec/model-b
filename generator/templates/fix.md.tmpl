@@ -63,7 +63,7 @@ Prefer lean-ctx for >20-line output; every AXI command — the crucible client i
 
 1. Read the file at the reported location; verify the issue still exists.
 2. Apply the fix — **minimal**, confined to the finding; match existing patterns; respect the stack's layer order.
-3. Run the targeted test + ingest:
+3. Run the finding's own tests — as the sub-agent procedure's § Test scope defines them, with the stack's narrowest selection — and ingest:
    ```bash
    ${test_command}
    ```
@@ -114,12 +114,12 @@ ${tier_guidance}
 - **One fix per commit** — atomic, traceable.
 - **Don't refactor** beyond the finding; **don't modify tests** unless a finding explicitly says to (that finding only).
 - **Respect layer/dependency boundaries.**
-- Run the targeted test after every fix; **when in doubt, `ESCALATION:` — don't guess.**
+- Run the finding's own tests (§ Test scope) after every fix; **when in doubt, `ESCALATION:` — don't guess.**
 - If the fix reveals the *spec* is wrong, ESCALATE (spec changes are consultative, not yours).
 
 ## Prohibited
 
-- **Running the full-suite coverage gate** (pre-merge-gate / regression with coverage) — that's the orchestrator's merge gate. FIX runs targeted tests only.
+- **Running the full-suite coverage gate** (pre-merge-gate / regression with coverage) — that's the orchestrator's merge gate. FIX runs only each finding's own tests (§ Test scope), never a whole tier, suite or build unit.
 - **Expanding scope beyond listed findings**; refactoring untouched code.
 - **Modifying tests not explicitly authorised** (a finding saying "add a test" authorises that test only).
 - **CR/cycle-named test files** — if a finding asks you to touch one, escalate for a separate consolidation step.
@@ -135,7 +135,7 @@ The brief's scope and boundaries bind you: the findings, locations and fix instr
 
 ## Final Actions (IN THIS ORDER — NON-NEGOTIABLE)
 
-1. Run targeted regression on the affected target(s) — all findings fixed (or reported already-resolved/escalated), all tests pass, each run ingested:
+1. Re-run each finding's own tests, as the sub-agent procedure's § Test scope defines them — all findings fixed (or reported already-resolved/escalated), all tests pass, each run ingested:
    ```bash
    ${test_command}
    ```
