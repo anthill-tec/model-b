@@ -920,8 +920,9 @@ def _plan_arduino(root: Path, directory: str, schema: dict, state: dict, *, verb
         rel, text = makefiles[place]
         if place in unreadable or _ARDUINO_STREAM_VARIABLE in (text or ""):
             return
+        why = "is missing" if text is None else f"does not mention {_ARDUINO_STREAM_VARIABLE}"
         state["followups"].append(
-            f"{rel} does not mention {_ARDUINO_STREAM_VARIABLE}, so the entry "
+            f"{rel} {why}, so the entry "
             f"{_toml_header(['targets', key])} is not declared as a stream it writes; the "
             f"Makefile must first write one test-end line per test to the file "
             f"{_ARDUINO_STREAM_VARIABLE} names, then run `modelb-axi migrate` for the entry:\n"

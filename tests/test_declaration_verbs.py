@@ -1362,6 +1362,17 @@ class ArduinoAgentsUpgradeTest(_ArduinoCase):
         followups = self.assert_declaration(axi, written=["crucible.toml"], followups=1)
         self.assert_stream_followup(followups, NATIVE_KEY)
 
+    def test_an_older_entry_whose_place_has_no_makefile_gets_the_followup_naming_it_missing(self):
+        self.write("crucible.toml", self.base + OLDER_ARDUINO_ENTRY)
+        self.with_schema()
+        axi = self.agents_ok()
+        self.assertEqual(self.targets("crucible.toml"), {NATIVE_KEY: ARDUINO})
+        followups = self.assert_declaration(axi, written=["crucible.toml"], followups=1)
+        self.assert_stream_followup(followups, NATIVE_KEY)
+        self.assertTrue(followups[0].startswith(
+            f"tests/native/Makefile is missing, so the entry {NATIVE_HEADER} is not declared as "
+            f"a stream it writes; "), followups)
+
     def test_an_entry_already_right_is_left_byte_for_byte(self):
         self.write("tests/native/Makefile", STREAM_MAKEFILE)
         before = self.base + NATIVE_TABLE
