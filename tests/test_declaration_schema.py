@@ -309,7 +309,7 @@ class InstalledSchemaConformanceTest(unittest.TestCase):
         if not isinstance(path, str) or not Path(path).is_file():
             raise unittest.SkipTest(f"{CRUCIBLE_MANIFEST_SPELLING} names no installed "
                                     f"declaration_schema file")
-        cls.result = declaration.read_schema(Path.home())
+        cls.result = declaration.read_schema()
 
     def test_installed_schema_is_read(self):
         self.assertIsInstance(self.result["schema"], dict)
