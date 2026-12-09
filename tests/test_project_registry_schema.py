@@ -854,7 +854,11 @@ class ProjectSchemaCliAgreementTest(unittest.TestCase):
         # MIGRATED at CR-MDB-100 (§S4.3): the mode reaches a derive rule through the key
         # ORCHESTRATION_MODE, never as the init input `mode`.
         self.assertNotIn("mode", inputs)
-        self.assertEqual(sorted(inputs - dests), [], "§S1: an init input is an `init` dest")
+        # MIGRATED at CR-MDB-082 (§S5.1): `modelb_version` is an init input supplied as
+        # modelb_axi.__version__ by no flag, so it is exempt and is never an `init` dest.
+        self.assertNotIn("modelb_version", dests, "§S5.1: modelb_version is never a flag")
+        self.assertEqual(sorted(inputs - dests - {"modelb_version"}), [],
+                         "§S1: an init input is an `init` dest")
 
 
 # ------------------------------------------------------------------ ORCHESTRATION_MODE ----
