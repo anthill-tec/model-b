@@ -188,7 +188,10 @@ rendered hook files, `hooks/README.md` and the skill and doc texts of §S7.
    - `mode`: `{"value": <mode>, "source": "recorded" | "inferred" | "flag"}`;
    - the file report `written`, `unchanged`, `skipped`, `unmanaged`, `adopted` and `removed`, each a sorted list of
      project-relative paths, plus `no_definitions`;
-   - `registry`: §S6's `.env` changes, in the order they are made;
+   - `registry`: §S5's and §S6's `.env` changes, in the order they are made. Every entry has the one key set
+     `{file, key, action, from, to, value}`, in that order, with `null` for a field its action does not use, so the
+     envelope's TOON encoder emits the array as one table (amended at GREEN, cycle 393). The entries below name
+     only the fields their action uses;
    - `release_workflow`: `"rendered"`, or `"no RELEASE_TARGETS"` (§S4.3);
    - the trust fields, `gitignore` and `tracked_ignored`, as `agents` reports them;
    - `board_followups`: §S6.2's commands, or `[]`.
