@@ -137,7 +137,8 @@ Read — in this order:
 `WORKFLOW_ORCHESTRATOR` and `MODELB_VERSION`: take the same value from the project's
 `AGENTS.md`; a value found in neither, ask the user once. `WORKFLOW_ORCHESTRATOR` has no
 fallback: its absence stops bootstrap, as above. Nor has `MODELB_VERSION`: a missing one is
-never taken from `AGENTS.md` or asked for, because the version check names `modelb-axi migrate`. A project with no stack-skill orchestration reference is noted and
+never taken from `AGENTS.md` or asked for, because the version check names
+`modelb-axi migrate`. A project with no stack-skill orchestration reference is noted and
 skipped; otherwise nothing here is an error. `KNOWLEDGE_CATEGORY`
 follows it too: the project's `AGENTS.md` names the category, else the user is asked once.
 
