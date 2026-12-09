@@ -363,8 +363,9 @@ With `--target-root ~` it writes:
 It deploys no agent definitions and no per-project skill: each project renders its own.
 
 **After upgrading Model B,** re-run the installer with `--reinstall` first, then run
-`modelb-axi agents` from the root of each project (or the migrate step a later Model B release
-provides), so the project renders its own agent definitions and skills.
+`modelb-axi migrate` from the root of each project, so the project renders its own agent
+definitions, skills and hook wiring from the installed Model B. Add `--dry-run` first to see
+what it would change without writing anything.
 
 Without `--target-root` (and without `MODELB_TARGET_ROOT` set), every check still runs but no
 asset and no `install.toml` is written, and the outcome is `deploy_skipped`. That is not
@@ -480,7 +481,7 @@ loaded once the project is trusted, by `init`, `modelb-axi agents` or `/trust`.
 The installer reads your global policy only for the `no_mistakes_output` verdict, where
 no-mistakes runs with agent `pi`, and never writes it.
 
-**Updating an existing project's policy.** Run `modelb-axi agents` from the project's root to
+**Updating an existing project's policy.** Run `modelb-axi migrate` from the project's root to
 re-render its agent definitions and its policy, for example after upgrading Model B. A policy
 you have edited is left alone unless you pass `--force-managed`.
 
@@ -491,12 +492,13 @@ committed. A project can keep any of them committed with `init --tracked-renders
 its checkout. `worktree-flow.py start` links each one the main tree has into the new worktree
 (`.pi` to `../../.pi`), so the worktree reaches the main tree's hooks and policy through the
 link. A worktree started from a base whose
-`.gitignore` does not ignore them gets no links; run `modelb-axi agents` and commit
+`.gitignore` does not ignore them gets no links; run `modelb-axi migrate` and commit
 `.gitignore`.
 
 **A fresh clone.** A clone has none of these files. `modelb-axi agents` renders `.pi` and
 `.lean-ctx.toml` again; recreate each `.env` by hand, with the same keys as the original,
-until a migrate step can do it.
+until a migrate step can do it. Once the `.env` exists, `modelb-axi migrate` renders the hook
+wiring too.
 
 **lean-ctx's project config.** `init` also writes `.lean-ctx.toml`, lean-ctx's project config:
 the knowledge store's fact cap and automatic consolidation off. It needs no `lean-ctx trust`,

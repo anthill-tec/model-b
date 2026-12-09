@@ -34,6 +34,12 @@ SCAFFOLD (`modelb-axi init`, scaffold.run_init)
   -> per-project bundles + stack skills -> <project>/.agents/skills/
   -> git init (+ optional commit) -> axi.envelope("init", ok, ...) on stdout
   # Model B's own docs/changes/README.md is read-only history, frozen at CR-MDB-048's merge
+
+MIGRATE (`modelb-axi migrate`, scaffold.run_migrate) — a governed project to the installed Model B
+  read + validate .env (stacks, RELEASE_TARGETS, mode, hook-script store) -> every render in memory
+  -> .env repairs -> agents renders -> marked hook wiring -> release workflow -> .gitignore block
+  -> Pi trust -> MODELB_VERSION LAST -> axi.envelope("migrate", ok, ...) on stdout
+  # offline, no commit; --dry-run plans every write and writes nothing
 ```
 
 Key invariants:

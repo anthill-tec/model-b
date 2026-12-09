@@ -100,7 +100,7 @@ it. Mandatory, not a skim. In order:
    skill's name: standing rules this teardown obeys. A project with none notes it and skips.
 
    Where the project has none but still has a `docs/memory/` and one of its stacks declares a
-   stack skill, tell the user to run `modelb-axi agents` at the project root to render its stack
+   stack skill, tell the user to run `modelb-axi migrate` at the project root to render its stack
    skills; a project none of whose stacks declares a stack skill (python, bun) is not pointed
    there. Nothing is read from `docs/memory/`.
 
