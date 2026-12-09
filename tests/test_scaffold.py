@@ -1761,6 +1761,20 @@ class InitIntoAnExistingGitignoreTest(unittest.TestCase):
                          "§S1.4: each own line the file lacks, once, outside the block")
         self.assertEqual(text.splitlines().count(".env.local"), 1, "a line it has is not added")
 
+    def test_a_crlf_file_keeps_its_bytes_and_every_line_init_adds_ends_crlf(self):
+        original = b"# the project's own\r\nnode_modules/\r\n"
+        (self.target / ".gitignore").write_bytes(original)
+        result = _init_into(self.target, self.home)
+        self.assertEqual(result.returncode, 0, f"stderr={result.stderr!r}")
+        data = (self.target / ".gitignore").read_bytes()
+        self.assertTrue(data.startswith(original), f"§S1.3: kept byte for byte; {data!r}")
+        added = data[len(original):].decode("utf-8").splitlines(keepends=True)
+        self.assertTrue(added, "init adds its own lines and the block")
+        self.assertEqual([ln for ln in added if not ln.endswith("\r\n")], [],
+                         f"every line init adds takes the file's \\r\\n ending; {data!r}")
+        self.assertTrue(data.endswith(gitignore_block().replace("\n", "\r\n").encode()),
+                        f"the file ends with the block; {data!r}")
+
     def test_a_file_already_holding_the_block_gains_its_own_lines_before_the_block(self):
         head = "# the project's own\nnode_modules/\n\n"
         (self.target / ".gitignore").write_text(head + gitignore_block(), encoding="utf-8")

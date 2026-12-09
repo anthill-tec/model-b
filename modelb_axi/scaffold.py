@@ -2047,7 +2047,7 @@ def _emit_plan(
     # CR-MDB-094 §S1.4: an existing .gitignore is kept, init's own lines it
     # lacks appended, then the managed block (validated in run_init).
     gitignore_path = target / ".gitignore"
-    existing_gitignore = (gitignore_path.read_text(encoding="utf-8")
+    existing_gitignore = (_read_gitignore(gitignore_path)
                           if gitignore_path.is_file() else None)
     write(".gitignore", _render_gitignore(tracked_renders, existing_gitignore))
     # CR-MDB-057 §S2: one crucible.toml, at the root only — a monorepo
@@ -2218,7 +2218,7 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
         if getattr(args, "target", None):
             existing = Path(args.target).expanduser() / ".gitignore"
             if existing.is_file():
-                _with_gitignore_block(existing.read_text(encoding="utf-8"),
+                _with_gitignore_block(_read_gitignore(existing),
                                       tracked_renders, str(existing))
         # CR-MDB-045 §S2: the installation's recorded verdicts, read from
         # install.toml before any project value is rendered — never probed.
