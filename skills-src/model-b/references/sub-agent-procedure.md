@@ -46,8 +46,35 @@
 3. HARD STOP — Crucible must show a FAILING run before any passing run. Test+impl passing first try = TDD skipped = work worthless.
 4. Only now write production code.
 5. Run → GREEN. Ingest.
-6. STOP — do NOT run the full suite (that's the orchestrator's regression gate).
+6. STOP — run only your own tests, as § Test scope defines them; the full suite is the orchestrator's pre-merge gate.
 - **Refactor (inverted TDD):** refactor → tests go RED → ingest → update tests → GREEN → ingest — except in the red agent's refactor mode, inside a refactor cycle the user granted or in a chore, where every passing test still passes. Multiple cycles is normal; same ingest discipline.
+
+## Test scope (NON-NEGOTIABLE)
+The one statement of which tests a phase agent runs. Your agent definition, your stack file and the `crucible` skill point here rather than restate it.
+
+1. **Your own tests are:**
+   - the tests the cycle writes or changes;
+   - the tests that exercise or read a file you changed, found by searching the test tree for that file's path or module name. That includes the tests inside or beside the file: for example, a Rust `#[cfg(test)]` module, selected with `--filter 'test(/<module>::/)'`, or a `*.test.ts` file next to its source.
+2. **Each run selects them with the stack's narrowest selection:**
+
+   | Client | Selection |
+   |---|---|
+   | python | `test --tests` |
+   | bun | `test --tests` or `--name`; an integration-tier script narrows only through the `integration -- <args>` its script accepts |
+   | rust | `test --crate` with `--test` or `--filter`; `unit` and `integration` only with `--crate` (without it they run the whole workspace) |
+   | maven | `unit --test <Class>`; for an `*IT` class, `integration --system-prop it.test=<Class>IT` |
+   | arduino | `unit --tests` or `--name`; `integration` and `e2e` cannot narrow (a client gap) |
+
+   Where a client cannot narrow a run, your stack file names it as a client gap, and you run the narrowest selection there is. Crucible owns closing the gap.
+3. **Never wider:**
+   - never a whole tier, suite, crate, module or package;
+   - never with coverage;
+   - a compile, type or lint check over a build unit (`check`, `compile`, `clippy`) is not a test run and stays allowed.
+4. **Per role:**
+   - **RED, GREEN and FIX** run only their own tests. For FIX, that is per finding.
+   - **VERIFY, in branch verification,** runs the feature's tests: the tests the branch added or changed and the tests of the files the branch changed. It adds only the checks its criteria need, such as a sandboxed end-to-end run or the target build. It never runs the whole suite. Its spec pre-review runs nothing.
+5. **A suspected break outside your own tests** is reported as a finding or an escalation, never chased with a wider run.
+6. **The backstop:** the orchestrator's pre-merge gate is the only full run and the only coverage run, with the release's gates and CI.
 
 ## Long runs
 - A run longer than a minute or two gets a tool timeout longer than the run — a timeout that kills a run mid-flight loses its ingest.
