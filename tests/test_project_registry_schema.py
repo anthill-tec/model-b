@@ -49,6 +49,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
+import modelb_axi
 from modelb_axi import agents as _agents
 from modelb_axi import cli as _cli
 from modelb_axi import permission_policy as _permission_policy
@@ -78,11 +79,12 @@ SCHEMA_WHEEL_MEMBER = "modelb_axi/project_schema.toml"
 # MIGRATED at CR-MDB-118 (VERIFY F2, PRD D6 2026-12-06): no test asserts it as the exact key
 # set; each checks these keys present and the retired ORCHESTRATOR_LABEL absent.
 # MIGRATED at CR-MDB-100 (§S4.1, §S4.5): the ask key ORCHESTRATION_MODE joins them.
+# MIGRATED at CR-MDB-082 (§S5.1): the derived MODELB_VERSION joins them.
 SCHEMA_KEYS = frozenset({
     "PROJECT_NAME", "PROJECT_TOKEN", "PROJECT_ACRONYM", "ORCHESTRATION_MODE",
     "WORKFLOW_ORCHESTRATOR",
     "REPO_OWNER", "PROJECT_STACKS", "CRUCIBLE_PROJECT_KEY", "SANDESH_PROJECT",
-    "KNOWLEDGE_CATEGORY", "SANDESH_ADDRESS", "RELEASE_TARGETS",
+    "KNOWLEDGE_CATEGORY", "SANDESH_ADDRESS", "RELEASE_TARGETS", "MODELB_VERSION",
 })
 # MIGRATED at CR-MDB-068 C3 RED (§S8): SKILL_LISTED_KEYS (SCHEMA_KEYS minus RELEASE_TARGETS,
 # the C1 RED stopgap) is retired — the model-b skill's §4.1 list names every schema key.
@@ -290,7 +292,10 @@ def _golden_env(*, with_stacks: bool, mode: str = "solo") -> str:
     )
     # MIGRATED at CR-MDB-068 C1 RED (§S1): the root .env records RELEASE_TARGETS, empty without
     # --release-targets, right after PROJECT_STACKS; a sub-project's never (scope root).
-    return text + (f"PROJECT_STACKS={STACKS}\nRELEASE_TARGETS=\n" if with_stacks else "")
+    # MIGRATED at CR-MDB-082 (§S5.2): the root .env ends MODELB_VERSION=<__version__>; a
+    # sub-project's carries none.
+    return text + (f"PROJECT_STACKS={STACKS}\nRELEASE_TARGETS=\n"
+                   f"MODELB_VERSION={modelb_axi.__version__}\n" if with_stacks else "")
 
 
 #: Today's `.gitignore` description of `.env.local` — the one `.gitignore` line
@@ -952,6 +957,51 @@ class OrchestrationModeKeyTest(unittest.TestCase):
         with self.assertRaises(scaffold.ScaffoldError) as ctx:
             scaffold.load_schema(path)
         self.assertIn("derive input 'mode'", str(ctx.exception))
+
+
+class ModelbVersionKeyTest(unittest.TestCase):
+    """CR-MDB-082 §S5.1/§S5.2 (AC5): ``MODELB_VERSION`` is the schema's last row, derived at root
+    scope from the init input ``modelb_version`` (``modelb_axi.__version__``, never a flag), and
+    ``init`` ends the root ``.env`` with it; a sub-project's ``.env`` carries none. ``init``
+    runs in process, sandboxed."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="r082-version-"))
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.env = _sandbox_env(self.root)
+        self.home = Path(self.env["MODELB_HOME"])
+        write_install_toml(str(self.home), harnesses=("pi",))
+
+    def test_the_schema_derives_the_key_last_at_root_scope_from_the_init_input(self):
+        entries = scaffold.load_schema(SCHEMA_PATH)
+        self.assertEqual(entries[-1].get("name"), "MODELB_VERSION", "§S5.1: the last row")
+        entry = entries[-1]
+        self.assertEqual(
+            {k: entry.get(k) for k in ("required", "file", "scope", "source", "inputs",
+                                       "validate", "flag", "override")},
+            {"required": True, "file": ".env", "scope": "root", "source": "derive",
+             "inputs": ["modelb_version"], "validate": "non_empty", "flag": None,
+             "override": None},
+            f"§S5.1: never supplied by a flag; got {entry!r}")
+        self.assertIn("modelb_version", scaffold.DERIVE_INIT_INPUTS)
+        rule = scaffold.DERIVE_RULES.get(entry.get("rule"))
+        if rule is None:
+            self.fail(f"§S5.1: a named derive rule; got {entry.get('rule')!r}")
+        self.assertEqual(rule(modelb_axi.__version__), modelb_axi.__version__)
+
+    def test_init_ends_the_root_env_with_the_version_and_no_sub_project_carries_it(self):
+        target = self.root / "proj"
+        rc, axi, err = _run_init_in_process(self.env, self.home, target, repo_shape="monorepo:a")
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err[-600:]!r}")
+        root_env = (target / ".env").read_text(encoding="utf-8")
+        self.assertEqual(root_env.splitlines(keepends=True)[-1],
+                         f"MODELB_VERSION={modelb_axi.__version__}\n",
+                         f"§S5.2: the root .env ends with the version; .env={root_env!r}")
+        self.assertEqual(_key_lines(root_env, "MODELB_VERSION"),
+                         [f"MODELB_VERSION={modelb_axi.__version__}\n"], "exactly one line")
+        sub_env = (target / "a" / ".env").read_text(encoding="utf-8")
+        self.assertEqual(_key_lines(sub_env, "MODELB_VERSION"), [],
+                         f"§S5.2: a sub-project's .env never carries it; {sub_env!r}")
 
 
 # ------------------------------------------------------------------ §S2 byte-identity ----

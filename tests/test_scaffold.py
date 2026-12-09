@@ -41,6 +41,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import modelb_axi
 from modelb_axi import requirements as _requirements
 from tests._helpers import (
     CR_ID_PATTERN,
@@ -452,6 +453,9 @@ class InitEmissionSoloRunTest(unittest.TestCase):
                 if "=" in ln and not ln.startswith("#")]
         self.assertEqual(keys.index("ORCHESTRATION_MODE") + 1, keys.index("WORKFLOW_ORCHESTRATOR"),
                          f"CR-MDB-100 §S4.1: placed before WORKFLOW_ORCHESTRATOR; keys={keys!r}")
+        # MIGRATED at CR-MDB-082 (§S5.2): the root .env ends with the installed version.
+        self.assertEqual((env.get("MODELB_VERSION"), keys[-1]),
+                         (modelb_axi.__version__, "MODELB_VERSION"), f"keys={keys!r}")
         env_local_path = self._target / ".env.local"
         self.assertTrue(
             env_local_path.is_file(),
@@ -1475,6 +1479,8 @@ class MonorepoEmissionTest(unittest.TestCase):
             # CR-MDB-100 §S4.1: ORCHESTRATION_MODE is a root+sub key.
             self.assertEqual(sub_env_content.get("ORCHESTRATION_MODE"), "solo",
                              f"got {sub_env_content!r}")
+            # MIGRATED at CR-MDB-082 (§S5.2): MODELB_VERSION is root-scoped.
+            self.assertNotIn("MODELB_VERSION", sub_env_content)
 
 
 class NoCommitPolicyTest(unittest.TestCase):

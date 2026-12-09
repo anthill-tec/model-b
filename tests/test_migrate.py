@@ -2,8 +2,9 @@
 
 Contract: ``docs/changes/CR-MDB-082-migrate-updates-a-governed-project.md`` — §S1 (the verb, its
 refusals, its envelope, offline and no commit) and §S4 (the renders it shares with ``agents`` and
-``release-workflow``); AC1 and AC4; and §S3 (the hook wiring, marked and re-rendered), AC3. The
-version key and the registry repairs (§S5, §S6) and ``--dry-run`` (§S2) are not asserted here.
+``release-workflow``); AC1 and AC4; §S3 (the hook wiring, marked and re-rendered), AC3; and §S5,
+§S6 (the version key and the registry repairs), AC5 and AC6. ``--dry-run`` (§S2) is not asserted
+here.
 
 Class map:
 
@@ -47,15 +48,29 @@ Class map:
   below a subdirectory are left and unreported (§S3.4, AC3).
 - ``MigrateHookRefusalsTest`` — refusal 8 (the hook-script store, against the recorded mode) and
   the hook part of refusal 10, each exact and writing nothing, and 8 before 9 and 10 (§S1.3).
+- ``MigratePromptSeamTest`` — ``cli._ask`` writes ``<prompt> ``, reads one line, returns it
+  stripped (§S1.1).
+- ``MigrateModeUnderYesTest`` — each row of the inference table under ``--yes``: ``solo`` written,
+  a multi inference refused (R8), an unclear one or none refused, ``<signals>`` exact (§S6.3).
+- ``MigrateModeInteractiveTest`` — each row in an interactive run: its prompt through ``_confirm``
+  or ``_ask``, an answer written or refused; the hook states the hooks signal counts; ``--mode``
+  never prompts; a run that prompts and is refused at 8 writes nothing (§S1.3, §S6.3).
+- ``MigrateModeFlagTest`` — ``--mode`` wins over an inference; the rule's two refusals; a recorded
+  mode never changed; 6 before 7 before 8 (§S1.3, §S6.3).
+- ``MigrateModeCopyTest`` — the mode written to every sub-project ``.env`` that lacks it (§S6.3).
+- ``MigrateOrchestratorKeyTest`` — the rename, the drop, ``board_followups`` and its notes, the
+  neither-key warning, and §S8.1's aged project (§S6.1, §S6.2).
+- ``MigrateSubProjectWalkTest`` — the bounded walk: a sub-project counted, nothing else (§S6.1).
+- ``MigrateVersionKeyTest`` — ``MODELB_VERSION``, ``from_version`` and ``to_version`` (§S5.3).
 
 Isolation: the project is created by an in-process ``run_init`` (python, solo, no release target)
 in the sandbox of ``tests.test_project_setup_section``; every verb runs as ``python -m modelb_axi``
 in a subprocess with ``MODELB_HOME``, ``XDG_DATA_HOME``, ``HOME`` and ``PI_CODING_AGENT_DIR``
 pinned under the sandbox, and a logging ``git`` first on ``PATH``. The §S1/§S4 classes compare
 the file report with the hook wiring left out (:func:`without_hook_wiring`): the hook classes own
-those paths. The hook classes' projects record their mode (``ORCHESTRATION_MODE``), so no
-inference runs. The hook part of refusal 10 runs ``cli.main`` in process, so the instance set can
-be patched.
+those paths. The projects record their mode (``ORCHESTRATION_MODE``) unless a test removes it. The
+hook part of refusal 10 and the interactive runs call ``cli.main`` in process: the instance set
+can be patched, and stdin is a scripted TTY (:class:`TtyInput`), never a real terminal.
 
 Stdlib only.
 """
@@ -73,6 +88,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import modelb_axi
 from modelb_axi import cli, hooks, scaffold
 from tests import test_project_setup_section as _setup
 from tests._helpers import (
@@ -121,6 +137,14 @@ def without_hook_wiring(paths) -> list[str]:
     return kept
 
 
+class TtyInput(io.StringIO):
+    """Standard input that is a TTY and holds scripted answers: the interactive run of §S1.1,
+    driven without a real terminal."""
+
+    def isatty(self) -> bool:
+        return True
+
+
 def git_subcommand(argv: list[str]) -> str | None:
     """The subcommand of a ``git`` argv: the first argument that is not a global option or the
     value of one; ``None`` when there is none."""
@@ -164,6 +188,12 @@ class MigrateParserTest(unittest.TestCase):
         args = self.parse(VERB)
         self.assertEqual((args.command, args.yes, args.force_managed, args.modelb_home),
                          (VERB, False, False, None))
+
+    def test_mode_is_an_option_of_migrate_given_after_the_subcommand(self):
+        args = self.parse(VERB, "--mode", "multi:3")
+        self.assertEqual((args.command, getattr(args, "mode", None), args.modelb_home),
+                         (VERB, "multi:3", None),
+                         "§S1.1: --mode is migrate's own flag, never an abbreviated --modelb-home")
 
     def test_stacks_is_not_an_option_of_migrate(self):
         self.parse(VERB)  # the subcommand exists, so the refusal below is the flag's
@@ -231,6 +261,27 @@ class _MigrateCase(_setup._Case):
 
     def migrate(self, *args: str, **kwargs) -> tuple[int, dict, str]:
         return self.run_verb(VERB, *args, **kwargs)
+
+    def migrate_in_process(self, *args: str, stdin: str | None = None,
+                           target: Path | None = None) -> tuple[int, dict, str]:
+        """``cli.main(["migrate", "--target", <project>, *args])`` in this process, under the
+        sandbox's environment; ``(exit code, decoded axi, stderr)``. ``stdin`` given, standard
+        input is a TTY holding that text (the interactive run of §S1.1); otherwise it is an empty
+        stream that is no TTY. The stream is kept as ``self.stdin``, so a test can read what
+        the run left unread. A parser refusal is returned as its exit code."""
+        env = dict(GIT_ISOLATION_ENV)
+        env.update({"HOME": str(self.home), "MODELB_HOME": str(self.modelb_home),
+                    "XDG_DATA_HOME": str(self.xdg), AGENT_DIR_ENV: str(self.agent_dir),
+                    "PATH": f"{self.git_bin}{os.pathsep}{os.environ.get('PATH', '')}"})
+        self.stdin = TtyInput(stdin) if stdin is not None else io.StringIO("")
+        out, err = io.StringIO(), io.StringIO()
+        with (mock.patch.dict(os.environ, env), mock.patch.object(sys, "stdin", self.stdin),
+              contextlib.redirect_stdout(out), contextlib.redirect_stderr(err)):
+            try:
+                rc = cli.main([VERB, "--target", str(target or self.target), *args])
+            except SystemExit as exc:
+                rc = exc.code if isinstance(exc.code, int) else 2
+        return rc, decode_axi(out.getvalue()), err.getvalue()
 
     def migrate_ok(self, *args: str, **kwargs) -> dict:
         rc, axi, err = self.migrate(*args, **kwargs)
@@ -868,6 +919,13 @@ def envelope_strings(value):
             yield from envelope_strings(item)
 
 
+def store_unusable_message(store: Path, *commands: str) -> str:
+    """§S1.3 refusal 8 — the hook-script store ``store`` lacks a script for ``commands``."""
+    return (f"the hook-script store {store} lacks an executable script for "
+            f"{', '.join(commands)}, which migrate would wire; run `modelb-axi --reinstall` "
+            "to redeploy the hook scripts, then re-run migrate")
+
+
 def skip_warning(rel: str) -> str:
     return (f"skipping hand-modified managed file {rel} (marker hash mismatch; re-run with "
             "--force-managed to overwrite)")
@@ -1151,22 +1209,7 @@ class MigrateHookRefusalsTest(_RefusalCase):
                 "to record it, then re-run migrate")
 
     def unusable_message(self, *commands: str) -> str:
-        return (f"the hook-script store {self.store()} lacks an executable script for "
-                f"{', '.join(commands)}, which migrate would wire; run `modelb-axi --reinstall` "
-                "to redeploy the hook scripts, then re-run migrate")
-
-    def migrate_in_process(self, *args: str) -> tuple[int, dict, str]:
-        """``cli.main(["migrate", "--target", <project>, *args])`` in this process, under the
-        sandbox's environment; ``(exit code, decoded axi, stderr)``."""
-        env = dict(GIT_ISOLATION_ENV)
-        env.update({"HOME": str(self.home), "MODELB_HOME": str(self.modelb_home),
-                    "XDG_DATA_HOME": str(self.xdg), AGENT_DIR_ENV: str(self.agent_dir),
-                    "PATH": f"{self.git_bin}{os.pathsep}{os.environ.get('PATH', '')}"})
-        out, err = io.StringIO(), io.StringIO()
-        with (mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out),
-              contextlib.redirect_stderr(err)):
-            rc = cli.main([VERB, "--target", str(self.target), *args])
-        return rc, decode_axi(out.getvalue()), err.getvalue()
+        return store_unusable_message(self.store(), *commands)
 
     def test_8_an_install_toml_recording_no_hooks_scripts_dir(self):
         self.edit_install_toml(r"^hooks_scripts_dir = .*\n", "")
@@ -1214,6 +1257,659 @@ class MigrateHookRefusalsTest(_RefusalCase):
         self.assert_refused(rc, axi, err, message)
         self.assertEqual(self.state(), before, "§S1.3: a refusal writes nothing")
         patched.assert_any_call(["python"], "solo")
+
+
+# ------------------------------------------------------- the version and the registry repairs ----
+
+#: §S5 — the version ``migrate`` records: the installed package's, never a literal.
+VERSION = modelb_axi.__version__
+VERSION_KEY = "MODELB_VERSION"
+MODE_KEY = "ORCHESTRATION_MODE"
+ORCHESTRATOR_KEY = "WORKFLOW_ORCHESTRATOR"
+RETIRED_KEY = "ORCHESTRATOR_LABEL"
+SOLO_LABEL, MULTI_LABEL = _setup.SOLO_LABEL, _setup.MULTI_LABEL
+#: A ``WORKFLOW_ORCHESTRATOR`` with neither prefix: the prefix signal gives none (§S6.3).
+OTHER_LABEL = f"orchestrator-{_setup._verdicts.TOKEN}"
+MULTI, MONOREPO = _setup.MULTI, _setup.MONOREPO
+
+#: §S6.3 — the four forms of a signal in ``<signals>``, and the form when neither gives one.
+PREFIX_SOLO = "WORKFLOW_ORCHESTRATOR prefix vidushi- \u2192 solo"
+PREFIX_MULTI = "WORKFLOW_ORCHESTRATOR prefix Mainline- \u2192 multi"
+HOOKS_MULTI = "compiled hooks (block-write-outside-worktree.ts present) \u2192 multi"
+HOOKS_SOLO = "compiled hooks (block-write-outside-worktree.ts absent) \u2192 solo"
+NO_SIGNAL = "no signal"
+#: §S6.3 — a declined confirmation, or an answer the rule refuses.
+NOT_CONFIRMED = "ORCHESTRATION_MODE not confirmed; re-run with --mode solo|multi:<N>"
+#: What marks each of the three prompts on stderr, to count the prompts a run shows.
+PROMPT_MARKS = ("write it? [Y/n] ", "how many Tracks (N)? ", "solo or multi:<N>? ")
+
+
+def confirm_prompt(signals: str) -> str:
+    """§S6.3 — the ``solo`` inference's confirmation, as ``_confirm`` writes it."""
+    return f"ORCHESTRATION_MODE inferred as solo from {signals}; write it? [Y/n] "
+
+
+def count_prompt(signals: str) -> str:
+    """§S6.3 — a multi inference's question for N, as ``_ask`` writes it."""
+    return f"ORCHESTRATION_MODE inferred as multi from {signals}; how many Tracks (N)? "
+
+
+def open_prompt(signals: str) -> str:
+    """§S6.3 — an unclear inference's, or none's, open question, as ``_ask`` writes it."""
+    return f"ORCHESTRATION_MODE is not recorded ({signals}); solo or multi:<N>? "
+
+
+def multi_refusal(signals: str) -> str:
+    """§S6.3/R8 — a multi inference under ``--yes`` with no ``--mode``."""
+    return (f"ORCHESTRATION_MODE is not recorded and was inferred as multi from {signals}, "
+            "which records no Track count; pass --mode multi:<N>")
+
+
+def unclear_refusal(signals: str) -> str:
+    """§S6.3 — an unclear inference, or none, under ``--yes`` with no ``--mode``."""
+    return ("ORCHESTRATION_MODE is not recorded and cannot be inferred unambiguously "
+            f"({signals}); pass --mode solo|multi:<N>")
+
+
+def rule_refusal(source: str, value: str) -> str:
+    """§S6.3 — the ``orchestration_mode`` rule's failure in ``_release_registry``'s form."""
+    return f"ORCHESTRATION_MODE ({source}): value {value!r} must be solo or multi:<N>"
+
+
+def recorded_refusal(value: str) -> str:
+    """§S6.3 — a ``--mode`` that differs from the recorded mode."""
+    return f".env records ORCHESTRATION_MODE={value}; migrate does not change a recorded mode"
+
+
+def no_orchestrator_warning(rel: str) -> str:
+    """§S6.1 — neither orchestrator key in ``rel``."""
+    return (f"{rel} records no WORKFLOW_ORCHESTRATOR; add it by hand (vidushi-<token> solo, "
+            "Mainline-<token> multi): bootstrap stops without it")
+
+
+def both_keys_warning(rel: str, old: str, new: str) -> str:
+    """§S6.1 — both keys in ``rel``, with different values."""
+    return (f"{rel} carried ORCHESTRATOR_LABEL={old} beside WORKFLOW_ORCHESTRATOR={new}; "
+            "kept WORKFLOW_ORCHESTRATOR")
+
+
+def board_followups(value: str) -> list[str]:
+    """§S6.2 — the two ``project-meta`` commands, in order."""
+    return [f'project-meta --set WORKFLOW_ORCHESTRATOR={value} --agent "$WORKFLOW_ORCHESTRATOR"',
+            'project-meta --unset ORCHESTRATOR_LABEL --agent "$WORKFLOW_ORCHESTRATOR"']
+
+
+def followup_note(command: str) -> str:
+    """§S6.2 — the stderr line of one follow-up command."""
+    return ("modelb-axi: note: the board still mirrors the old orchestrator key; after bootstrap "
+            f"registers, run with the project's Crucible client: {command}\n")
+
+
+def renamed(rel: str) -> dict:
+    return {"file": rel, "key": ORCHESTRATOR_KEY, "action": "renamed", "from": RETIRED_KEY}
+
+
+def dropped(rel: str) -> dict:
+    return {"file": rel, "key": ORCHESTRATOR_KEY, "action": "dropped", "from": RETIRED_KEY}
+
+
+def mode_added(rel: str, value: str) -> dict:
+    return {"file": rel, "key": MODE_KEY, "action": "added", "value": value}
+
+
+def version_set(old: str) -> dict:
+    return {"file": ".env", "key": VERSION_KEY, "action": "set", "from": old, "to": VERSION}
+
+
+def env_with(text: str, key: str, value: str | None) -> str:
+    """``text`` with its ``key=`` line set to ``key=value`` in place, removed when ``value`` is
+    ``None``, or appended when there is none."""
+    out, done = [], False
+    for line in text.splitlines(keepends=True):
+        if line.startswith(key + "="):
+            if value is not None and not done:
+                out.append(f"{key}={value}\n")
+                done = True
+            continue
+        out.append(line)
+    if value is not None and not done:
+        out.append(f"{key}={value}\n")
+    return "".join(out)
+
+
+def with_mode_line(text: str, value: str) -> str:
+    """§S6.3 — ``text`` as ``migrate`` writes a mode into it: ``ORCHESTRATION_MODE=<value>``
+    directly before the ``WORKFLOW_ORCHESTRATOR`` line, or appended when there is none."""
+    lines = text.splitlines(keepends=True)
+    at = next((i for i, line in enumerate(lines) if line.startswith(ORCHESTRATOR_KEY + "=")),
+              len(lines))
+    return "".join(lines[:at] + [f"{MODE_KEY}={value}\n"] + lines[at:])
+
+
+class _RegistryCase(_HookCase):
+    """The migrate sandbox with readers and writers for any ``.env`` of the project, and the
+    aged projects of §S6.3's inference table. A project records a mode unless a test removes
+    it."""
+
+    def env_of(self, rel: str = ".env") -> str:
+        return (self.target / rel).read_text(encoding="utf-8")
+
+    def write_env(self, rel: str, text: str) -> None:
+        (self.target / rel).write_text(text, encoding="utf-8")
+
+    def set_key(self, rel: str, key: str, value: str | None) -> str:
+        """Set ``key`` in ``rel`` as :func:`env_with` does; return the new text."""
+        text = env_with(self.env_of(rel), key, value)
+        self.write_env(rel, text)
+        return text
+
+    def swap_line(self, rel: str, key: str, new_line: str) -> str:
+        """Replace ``rel``'s one ``key=`` line with ``new_line`` in place; return the new text."""
+        lines = self.env_of(rel).splitlines(keepends=True)
+        found = [i for i, line in enumerate(lines) if line.startswith(key + "=")]
+        if len(found) != 1:
+            raise RuntimeError(f"fixture: {rel} has {len(found)} {key} lines")
+        lines[found[0]] = new_line
+        self.write_env(rel, "".join(lines))
+        return "".join(lines)
+
+    def store(self) -> Path:
+        return self.modelb_home / ".agents" / "hooks" / "scripts"
+
+    def mode_project(self, prefix: str | None, hooks: str | None) -> str:
+        """A project recording no mode whose signals are ``prefix`` and ``hooks`` (each
+        ``"solo"``, ``"multi"`` or ``None``): ``init``'s output in the mode the hooks show, its
+        ``ORCHESTRATION_MODE`` line removed, its ``WORKFLOW_ORCHESTRATOR`` set to the prefix's
+        label, and, for no hooks signal, Model B's hook extensions deleted. Returns its
+        ``.env``."""
+        init_mode = MULTI if hooks == "multi" else "solo"
+        if init_mode != "solo":
+            self.init_project("multi-hooks", mode=init_mode)
+        self.set_key(".env", MODE_KEY, None)
+        label = {"solo": SOLO_LABEL, "multi": MULTI_LABEL, None: OTHER_LABEL}[prefix]
+        text = self.set_key(".env", ORCHESTRATOR_KEY, label)
+        if hooks is None:
+            for command in rendered_commands(["python"], init_mode):
+                (self.target / ".pi" / "extensions" / f"{command}.ts").unlink()
+        return text
+
+    def prompts_shown(self, err: str) -> int:
+        return sum(err.count(mark) for mark in PROMPT_MARKS)
+
+    def assert_no_prompt(self, err: str) -> None:
+        self.assertEqual(self.prompts_shown(err), 0,
+                         f"§S6.3: a run that is not interactive never prompts; stderr={err!r}")
+
+    def assert_mode_written(self, axi: dict, before: str, value: str, source: str) -> None:
+        self.assertEqual(axi.get("mode"), {"value": value, "source": source},
+                         "§S1.4: the envelope's mode")
+        self.assertEqual(axi.get("registry"), [mode_added(".env", value)],
+                         "§S6.3: the one entry of the mode written")
+        self.assertEqual(self.env_of(), with_mode_line(before, value),
+                         "§S6.3: the line goes directly before WORKFLOW_ORCHESTRATOR, and "
+                         "every other byte is kept")
+
+
+class MigratePromptSeamTest(unittest.TestCase):
+    """§S1.1 — ``cli._ask``, the new prompt seam: it writes ``<prompt> `` to stderr, reads one
+    line of stdin and returns it stripped."""
+
+    def test_ask_writes_the_prompt_reads_one_line_and_returns_it_stripped(self):
+        ask = getattr(cli, "_ask", None)
+        if ask is None:
+            self.fail("§S1.1: cli carries the _ask prompt seam")
+        stdin, err = TtyInput("  multi:2  \nunread\n"), io.StringIO()
+        with mock.patch.object(sys, "stdin", stdin), contextlib.redirect_stderr(err):
+            answer = ask("How many Tracks (N)?", True)
+        self.assertEqual(answer, "multi:2")
+        self.assertEqual(err.getvalue(), "How many Tracks (N)? ")
+        self.assertEqual(stdin.read(), "unread\n", "exactly one line is read")
+
+
+class MigrateModeUnderYesTest(_RegistryCase):
+    """§S6.3/AC6 — each row of the inference table under ``--yes`` with no ``--mode``: the clear
+    ``solo`` inference is written, source ``inferred``; a multi inference is refused (R8), and an
+    unclear one or none is refused, each with its exact ``<signals>``. Nothing prompts."""
+
+    def assert_written(self, prefix, hooks) -> None:
+        before = self.mode_project(prefix, hooks)
+        rc, axi, err = self.migrate("--yes")
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err!r}")
+        self.assert_mode_written(axi, before, "solo", "inferred")
+        self.assert_no_prompt(err)
+        written = self.state()
+        second = self.migrate_ok("--yes")
+        self.assertEqual((second.get("mode"), second.get("registry")),
+                         ({"value": "solo", "source": "recorded"}, []),
+                         "a second run finds the mode recorded")
+        self.assertEqual(self.state(), written, "a second run changes no byte")
+
+    def assert_refused_under_yes(self, prefix, hooks, message: str) -> None:
+        self.mode_project(prefix, hooks)
+        before = self.state()
+        rc, axi, err = self.migrate("--yes")
+        self.assert_refused(rc, axi, err, message)
+        self.assertEqual(self.state(), before, "§S1.3: a refusal writes nothing")
+        self.assert_no_prompt(err)
+
+    def test_prefix_solo_hooks_solo_writes_solo(self):
+        self.assert_written("solo", "solo")
+
+    def test_prefix_solo_no_hooks_writes_solo(self):
+        self.assert_written("solo", None)
+
+    def test_no_prefix_hooks_solo_writes_solo(self):
+        self.assert_written(None, "solo")
+
+    def test_prefix_multi_hooks_multi_is_refused_for_its_count(self):
+        self.assert_refused_under_yes("multi", "multi",
+                                      multi_refusal(f"{PREFIX_MULTI}; {HOOKS_MULTI}"))
+
+    def test_prefix_multi_no_hooks_is_refused_for_its_count(self):
+        self.assert_refused_under_yes("multi", None, multi_refusal(PREFIX_MULTI))
+
+    def test_no_prefix_hooks_multi_is_refused_for_its_count(self):
+        self.assert_refused_under_yes(None, "multi", multi_refusal(HOOKS_MULTI))
+
+    def test_prefix_solo_hooks_multi_is_refused_as_unclear(self):
+        self.assert_refused_under_yes("solo", "multi",
+                                      unclear_refusal(f"{PREFIX_SOLO}; {HOOKS_MULTI}"))
+
+    def test_prefix_multi_hooks_solo_is_refused_as_unclear(self):
+        self.assert_refused_under_yes("multi", "solo",
+                                      unclear_refusal(f"{PREFIX_MULTI}; {HOOKS_SOLO}"))
+
+    def test_no_signal_is_refused(self):
+        self.assert_refused_under_yes(None, None, unclear_refusal(NO_SIGNAL))
+
+    def test_the_prefix_signal_reads_the_renamed_orchestrator_key(self):
+        self.mode_project(None, None)
+        self.swap_line(".env", ORCHESTRATOR_KEY, f"{RETIRED_KEY}={MULTI_LABEL}\n")
+        self.assert_refused_writing_nothing(multi_refusal(PREFIX_MULTI), "--yes")
+
+
+class MigrateModeInteractiveTest(_RegistryCase):
+    """§S6.3/AC6 — each row of the inference table in an interactive run (stdin a TTY, no
+    ``--yes``, no ``--mode``): its exact prompt through ``_confirm`` or ``_ask``, shown once and
+    reading one line; an accepted answer written with source ``inferred``; a declined one, or an
+    answer the rule refuses, refused writing nothing. A multi mode is written only with the
+    count the user gave (R8)."""
+
+    def answer(self, answer: str, *args: str) -> tuple[int, dict, str]:
+        rc, axi, err = self.migrate_in_process(*args, stdin=answer + "\nunread\n")
+        self.assertEqual(self.stdin.read(), "unread\n",
+                         f"§S1.1: a prompt reads exactly one line; stderr={err!r}")
+        return rc, axi, err
+
+    def assert_prompted(self, err: str, prompt: str) -> None:
+        self.assertEqual((err.count(prompt), self.prompts_shown(err)), (1, 1),
+                         f"§S6.3: the one prompt is {prompt!r}; stderr={err!r}")
+
+    def assert_answer_written(self, prefix, hooks, prompt: str, answer: str, value: str):
+        before = self.mode_project(prefix, hooks)
+        rc, axi, err = self.answer(answer)
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err!r}")
+        self.assert_prompted(err, prompt)
+        self.assert_mode_written(axi, before, value, "inferred")
+
+    def assert_answer_refused(self, prefix, hooks, prompt: str, *answers: str) -> None:
+        self.mode_project(prefix, hooks)
+        before = self.state()
+        for answer in answers:
+            with self.subTest(answer=answer):
+                rc, axi, err = self.answer(answer)
+                self.assert_refused(rc, axi, err, NOT_CONFIRMED)
+                self.assert_prompted(err, prompt)
+                self.assertEqual(self.state(), before, "§S1.3: a refusal writes nothing")
+
+    def test_prefix_solo_hooks_solo_is_confirmed_with_enter(self):
+        self.assert_answer_written("solo", "solo", confirm_prompt(f"{PREFIX_SOLO}; {HOOKS_SOLO}"),
+                                   "", "solo")
+
+    def test_prefix_solo_no_hooks_declined_is_refused(self):
+        self.assert_answer_refused("solo", None, confirm_prompt(PREFIX_SOLO), "n")
+
+    def test_no_prefix_hooks_solo_is_confirmed_with_y(self):
+        self.assert_answer_written(None, "solo", confirm_prompt(HOOKS_SOLO), "y", "solo")
+
+    def test_prefix_multi_hooks_multi_asks_for_n_and_writes_the_count_given(self):
+        self.assert_answer_written("multi", "multi",
+                                   count_prompt(f"{PREFIX_MULTI}; {HOOKS_MULTI}"), "3", "multi:3")
+
+    def test_prefix_multi_no_hooks_without_a_valid_count_is_refused(self):
+        self.assert_answer_refused("multi", None, count_prompt(PREFIX_MULTI), "x", "")
+
+    def test_no_prefix_hooks_multi_asks_for_n_and_writes_the_count_given(self):
+        self.assert_answer_written(None, "multi", count_prompt(HOOKS_MULTI), "2", "multi:2")
+
+    def test_prefix_solo_hooks_multi_asks_the_open_question(self):
+        self.assert_answer_written("solo", "multi", open_prompt(f"{PREFIX_SOLO}; {HOOKS_MULTI}"),
+                                   "multi:4", "multi:4")
+
+    def test_prefix_multi_hooks_solo_with_an_answer_the_rule_refuses_is_refused(self):
+        self.assert_answer_refused("multi", "solo", open_prompt(f"{PREFIX_MULTI}; {HOOKS_SOLO}"),
+                                   "duo")
+
+    def test_no_signal_asks_the_open_question(self):
+        self.assert_answer_written(None, None, open_prompt(NO_SIGNAL), "solo", "solo")
+
+    def test_legacy_hook_extensions_give_the_hooks_signal(self):
+        self.mode_project(None, "solo")
+        self.age(hook_files(rendered_commands(["python"], "solo")))
+        rc, axi, err = self.answer("n")
+        self.assert_refused(rc, axi, err, NOT_CONFIRMED)
+        self.assert_prompted(err, confirm_prompt(HOOKS_SOLO))
+
+    def test_an_unmanaged_worktree_guard_is_no_part_of_the_hooks_signal(self):
+        self.mode_project(None, "multi")
+        self.plant(f".pi/extensions/{MULTI_ONLY[1]}.ts", "// the project's own\n")
+        rc, axi, err = self.answer("n")
+        self.assert_refused(rc, axi, err, NOT_CONFIRMED)
+        self.assert_prompted(err, confirm_prompt(HOOKS_SOLO))
+
+    def test_a_hand_modified_worktree_guard_is_part_of_the_hooks_signal(self):
+        self.mode_project(None, "multi")
+        rel = f".pi/extensions/{MULTI_ONLY[1]}.ts"
+        self.plant(rel, self.read(rel) + "// a hand edit\n")
+        rc, axi, err = self.answer("x")
+        self.assert_refused(rc, axi, err, NOT_CONFIRMED)
+        self.assert_prompted(err, count_prompt(HOOKS_MULTI))
+
+    def test_with_mode_nothing_prompts_and_the_flag_is_written(self):
+        before = self.mode_project("multi", "multi")
+        rc, axi, err = self.migrate_in_process("--mode", "multi:2", stdin="3\n")
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err!r}")
+        self.assertEqual(self.stdin.read(), "3\n", "§S6.3: --mode given, stdin is never read")
+        self.assert_no_prompt(err)
+        self.assert_mode_written(axi, before, "multi:2", "flag")
+
+    def test_a_run_that_prompts_and_is_then_refused_at_8_writes_nothing(self):
+        self.mode_project("solo", "solo")
+        (self.store() / "block-raw-git-flow").unlink()
+        before = self.state()
+        rc, axi, err = self.answer("")
+        self.assert_refused(rc, axi, err,
+                            store_unusable_message(self.store(), "block-raw-git-flow"))
+        self.assert_prompted(err, confirm_prompt(f"{PREFIX_SOLO}; {HOOKS_SOLO}"))
+        self.assertEqual(self.state(), before, "§S1.3: a refusal writes nothing")
+
+
+class MigrateModeFlagTest(_RegistryCase):
+    """§S6.3/AC6 — ``--mode``: it wins over any inference (source ``flag``); an invalid value is
+    refused by the rule first, whatever ``.env`` records; a recorded invalid value is refused by
+    the rule; a recorded mode is never changed. And refusal 7's place in §S1.3's order."""
+
+    def test_the_flag_gives_a_multi_inference_its_count(self):
+        before = self.mode_project("multi", "multi")
+        axi = self.migrate_ok("--yes", "--mode", "multi:3")
+        self.assert_mode_written(axi, before, "multi:3", "flag")
+
+    def test_the_flag_wins_over_a_clear_solo_inference(self):
+        before = self.mode_project("solo", "solo")
+        axi = self.migrate_ok("--yes", "--mode", "multi:2")
+        self.assert_mode_written(axi, before, "multi:2", "flag")
+
+    def test_an_invalid_flag_is_refused_first_whatever_env_records(self):
+        for recorded in ("solo", "trio"):
+            with self.subTest(recorded=recorded):
+                self.set_key(".env", MODE_KEY, recorded)
+                self.assert_refused_writing_nothing(rule_refusal("--mode", "duo"),
+                                                    "--yes", "--mode", "duo")
+
+    def test_an_invalid_recorded_mode_is_refused_by_the_rule(self):
+        self.set_key(".env", MODE_KEY, "trio")
+        self.assert_refused_writing_nothing(rule_refusal(".env", "trio"), "--yes")
+
+    def test_a_flag_that_differs_from_the_recorded_mode_is_refused(self):
+        self.assert_refused_writing_nothing(recorded_refusal("solo"), "--yes", "--mode", "multi:2")
+
+    def test_a_flag_equal_to_the_recorded_mode_is_accepted(self):
+        before = self.state()
+        axi = self.migrate_ok("--yes", "--mode", "solo")
+        self.assertEqual((axi.get("mode"), axi.get("registry")),
+                         ({"value": "solo", "source": "recorded"}, []))
+        self.assertEqual(self.state()["project"][".env"], before["project"][".env"])
+
+    def test_6_before_7_no_install_toml_and_no_signal(self):
+        self.mode_project(None, None)
+        self.install_toml().unlink()
+        self.assert_refused_writing_nothing(
+            f"no install.toml under {self.modelb_home} records the installed harness set; "
+            "migrate never guesses it \u2014 run the installer, which writes install.toml", "--yes")
+
+    def test_7_before_8_an_unclear_inference_and_a_missing_script(self):
+        self.mode_project("solo", "multi")
+        (self.store() / "block-raw-git-flow").unlink()
+        self.assert_refused_writing_nothing(unclear_refusal(f"{PREFIX_SOLO}; {HOOKS_MULTI}"),
+                                            "--yes")
+
+
+class MigrateModeCopyTest(_RegistryCase):
+    """§S6.3/AC6 — the mode is written to every sub-project ``.env`` that lacks it: the recorded
+    root value, or the root's written one; a sub-project's own value is neither validated nor
+    changed."""
+
+    def setUp(self):
+        super().setUp()
+        self.init_project("mono", repo_shape=MONOREPO)
+
+    def test_a_recorded_root_mode_is_copied_to_a_sub_project_that_lacks_it(self):
+        before_a = self.set_key("a/.env", MODE_KEY, None)
+        before_b = self.set_key("b/.env", MODE_KEY, "trio")
+        axi = self.migrate_ok()
+        self.assertEqual(axi.get("mode"), {"value": "solo", "source": "recorded"})
+        self.assertEqual(axi.get("registry"), [mode_added("a/.env", "solo")])
+        self.assertEqual(self.env_of("a/.env"), with_mode_line(before_a, "solo"))
+        self.assertEqual(self.env_of("b/.env"), before_b,
+                         "§S6.3: a sub-project's own value is neither validated nor changed")
+        written = self.state()
+        self.assertEqual(self.migrate_ok().get("registry"), [], "a second run adds nothing")
+        self.assertEqual(self.state(), written)
+
+    def test_an_inferred_mode_is_written_to_the_root_and_every_sub_project(self):
+        before = {rel: self.set_key(rel, MODE_KEY, None) for rel in (".env", "a/.env", "b/.env")}
+        axi = self.migrate_ok("--yes")
+        self.assertEqual(axi.get("mode"), {"value": "solo", "source": "inferred"})
+        self.assertEqual(sorted(axi.get("registry") or [], key=lambda e: e.get("file")),
+                         [mode_added(rel, "solo") for rel in sorted(before)])
+        for rel, text in before.items():
+            with self.subTest(env=rel):
+                self.assertEqual(self.env_of(rel), with_mode_line(text, "solo"))
+
+
+class MigrateOrchestratorKeyTest(_RegistryCase):
+    """§S6.1/§S6.2/AC6 — ``ORCHESTRATOR_LABEL`` renamed in place, or dropped beside
+    ``WORKFLOW_ORCHESTRATOR``; ``board_followups`` exact after a root rename or drop, with its
+    stderr notes; the warning when neither key is recorded. Run twice: the second run changes
+    nothing."""
+
+    def assert_followups(self, axi: dict, err: str, value: str) -> None:
+        commands = board_followups(value)
+        self.assertEqual(axi.get("board_followups"), commands, "§S6.2: the two commands")
+        for command in commands:
+            self.assertEqual(err.count(followup_note(command)), 1,
+                             f"§S6.2: one note per command; stderr={err!r}")
+
+    def assert_second_run_changes_nothing(self) -> None:
+        before = self.state()
+        rc, axi, err = self.migrate()
+        self.assertEqual((rc, axi.get("registry"), axi.get("board_followups")), (0, [], []),
+                         f"stderr={err!r}")
+        self.assertNotIn("modelb-axi: note: the board still mirrors", err)
+        self.assertEqual(self.state(), before, "a second run changes no byte")
+
+    def test_the_root_key_is_renamed_in_place(self):
+        original = self.env_of()
+        self.swap_line(".env", ORCHESTRATOR_KEY, f"{RETIRED_KEY}={SOLO_LABEL}\n")
+        rc, axi, err = self.migrate()
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err!r}")
+        self.assertEqual(axi.get("registry"), [renamed(".env")])
+        self.assertEqual(self.env_of(), original, "§S6.1: the value and every other byte kept")
+        self.assert_followups(axi, err, SOLO_LABEL)
+        self.assertEqual(axi.get("warnings"), [])
+        self.assert_second_run_changes_nothing()
+
+    def test_the_rename_keeps_the_value_text_and_every_other_byte(self):
+        aged = self.swap_line(".env", ORCHESTRATOR_KEY,
+                              f'{RETIRED_KEY}="{SOLO_LABEL}"\n')
+        aged = "# hand note\n\n" + aged
+        self.write_env(".env", aged)
+        self.migrate_ok()
+        self.assertEqual(self.env_of(),
+                         aged.replace(f"{RETIRED_KEY}=", f"{ORCHESTRATOR_KEY}="))
+
+    def test_both_keys_with_one_value_drop_the_old_line(self):
+        original = self.env_of()
+        self.set_key(".env", RETIRED_KEY, SOLO_LABEL)
+        rc, axi, err = self.migrate()
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err!r}")
+        self.assertEqual(axi.get("registry"), [dropped(".env")])
+        self.assertEqual(self.env_of(), original)
+        self.assertEqual(axi.get("warnings"), [], "equal values draw no warning")
+        self.assert_followups(axi, err, SOLO_LABEL)
+        self.assert_second_run_changes_nothing()
+
+    def test_both_keys_with_different_values_drop_the_old_line_and_warn(self):
+        original = self.env_of()
+        self.set_key(".env", RETIRED_KEY, "vidushi-old")
+        rc, axi, err = self.migrate()
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err!r}")
+        self.assertEqual(axi.get("registry"), [dropped(".env")])
+        self.assertEqual(self.env_of(), original)
+        warning = both_keys_warning(".env", "vidushi-old", SOLO_LABEL)
+        self.assertEqual(axi.get("warnings"), [warning])
+        self.assertIn(f"modelb-axi: warning: {warning}\n", err)
+        self.assert_followups(axi, err, SOLO_LABEL)
+
+    def test_neither_key_warns_and_derives_nothing(self):
+        aged = self.set_key(".env", ORCHESTRATOR_KEY, None)
+        rc, axi, err = self.migrate()
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err!r}")
+        self.assertEqual(axi.get("warnings"), [no_orchestrator_warning(".env")])
+        self.assertEqual((axi.get("registry"), axi.get("board_followups")), ([], []))
+        self.assertEqual(self.env_of(), aged, "§S6.1/R4: nothing is derived")
+
+    def test_an_aged_project_is_renamed_given_its_mode_and_its_version(self):
+        """§S8.1's aged project: ``ORCHESTRATOR_LABEL``, no mode, no version. The entries
+        come in the order they are made, the version last (§S1.6)."""
+        original = self.env_of()
+        self.set_key(".env", MODE_KEY, None)
+        self.set_key(".env", VERSION_KEY, None)
+        self.swap_line(".env", ORCHESTRATOR_KEY, f"{RETIRED_KEY}={SOLO_LABEL}\n")
+        rc, axi, err = self.migrate("--yes")
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err!r}")
+        self.assertEqual(axi.get("registry"),
+                         [renamed(".env"), mode_added(".env", "solo"), version_set("unknown")])
+        self.assertEqual(axi.get("mode"), {"value": "solo", "source": "inferred"})
+        self.assertEqual((axi.get("from_version"), axi.get("to_version")), ("unknown", VERSION))
+        self.assertEqual(self.env_of(), original, "the project's .env is init's again")
+        self.assert_followups(axi, err, SOLO_LABEL)
+        self.assert_second_run_changes_nothing()
+
+
+class MigrateSubProjectWalkTest(_RegistryCase):
+    """§S6.1/AC6 — the sub-project walk: a sub-project's rename adds no follow-up; a nested
+    repository's ``.env``, a nested governed project's, a ``.env`` below a sub-project's, one
+    under a skipped directory, and one recording no ``PROJECT_TOKEN`` are each untouched and
+    unreported."""
+
+    #: A ``.env`` the walk must not count: it would be renamed, and given the mode, if it did.
+    PLANTED = "PROJECT_TOKEN=planted\nORCHESTRATOR_LABEL=vidushi-planted\n"
+
+    def setUp(self):
+        super().setUp()
+        self.init_project("mono", repo_shape=MONOREPO)
+
+    def test_a_sub_projects_rename_adds_no_follow_up(self):
+        original = self.env_of("a/.env")
+        self.swap_line("a/.env", ORCHESTRATOR_KEY, f"{RETIRED_KEY}={SOLO_LABEL}\n")
+        rc, axi, err = self.migrate()
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err!r}")
+        self.assertEqual(axi.get("registry"), [renamed("a/.env")])
+        self.assertEqual(axi.get("board_followups"), [], "§S6.2: a sub-project's adds none")
+        self.assertNotIn("modelb-axi: note: the board still mirrors", err)
+        self.assertEqual(self.env_of("a/.env"), original)
+
+    def test_envs_the_walk_does_not_count_are_untouched_and_unreported(self):
+        nested_repo = self.target / "vendor" / "lib"
+        repo_git(self.root, "init", "-q", "--separate-git-dir", str(self.root / "lib.git"),
+                 str(nested_repo))
+        self.assertTrue((nested_repo / ".git").is_file(), "fixture: a .git file")
+        planted = {
+            "vendor/lib/.env": self.PLANTED,
+            "tools/inner/.env": "PROJECT_STACKS=python\n" + self.PLANTED,
+            "a/deep/.env": self.PLANTED,
+            "docs/.env": "OTHER=1\nORCHESTRATOR_LABEL=vidushi-planted\n",
+            "node_modules/pkg/.env": self.PLANTED,
+            "target/out/.env": self.PLANTED,
+            ".cache/x/.env": self.PLANTED,
+            ".worktrees/cr/.env": self.PLANTED,
+        }
+        for rel, text in planted.items():
+            self.plant(rel, text)
+        original_b = self.env_of("b/.env")
+        self.swap_line("b/.env", ORCHESTRATOR_KEY, f"{RETIRED_KEY}={SOLO_LABEL}\n")
+        rc, axi, err = self.migrate()
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err!r}")
+        self.assertEqual(axi.get("registry"), [renamed("b/.env")],
+                         "the walk reaches a sub-project and nothing else")
+        self.assertEqual(self.env_of("b/.env"), original_b)
+        for rel, text in planted.items():
+            with self.subTest(env=rel):
+                self.assertEqual(self.env_of(rel), text, "§S6.1: never written")
+                self.assertEqual([w for w in axi.get("warnings") or [] if rel in w], [],
+                                 "§S6.1: never reported")
+
+
+class MigrateVersionKeyTest(_RegistryCase):
+    """§S5.3/AC5 — ``MODELB_VERSION`` written last, in place or appended; ``from_version``
+    (``"unknown"`` when absent) and ``to_version``; equality, never an order; no entry, and no
+    write, when it is already the installed version."""
+
+    def test_an_up_to_date_project_reports_its_version_and_no_repair(self):
+        axi = self.migrate_ok()
+        self.assertEqual(
+            {k: axi.get(k) for k in ("from_version", "to_version", "mode", "registry",
+                                     "board_followups")},
+            {"from_version": VERSION, "to_version": VERSION,
+             "mode": {"value": "solo", "source": "recorded"}, "registry": [],
+             "board_followups": []})
+
+    def test_an_absent_version_is_appended_and_a_second_run_adds_nothing(self):
+        aged = self.set_key(".env", VERSION_KEY, None)
+        axi = self.migrate_ok()
+        self.assertEqual((axi.get("from_version"), axi.get("to_version")), ("unknown", VERSION))
+        self.assertEqual(axi.get("registry"), [version_set("unknown")])
+        self.assertEqual(self.env_of(), aged + f"{VERSION_KEY}={VERSION}\n")
+        written = self.state()
+        second = self.migrate_ok()
+        self.assertEqual((second.get("registry"), second.get("from_version")), ([], VERSION))
+        self.assertEqual(self.state(), written, "a second run changes no byte")
+
+    def test_a_recorded_version_that_differs_is_replaced_in_place_whatever_its_order(self):
+        for old in ("0.0.1", "99.0.0"):
+            with self.subTest(recorded=old):
+                aged = self.set_key(".env", VERSION_KEY, old)
+                axi = self.migrate_ok()
+                self.assertEqual((axi.get("from_version"), axi.get("to_version")), (old, VERSION))
+                self.assertEqual(axi.get("registry"), [version_set(old)])
+                self.assertEqual(self.env_of(),
+                                 aged.replace(f"{VERSION_KEY}={old}\n", f"{VERSION_KEY}={VERSION}\n"))
+
+    def test_the_version_entry_comes_after_the_repairs(self):
+        self.set_key(".env", VERSION_KEY, "0.0.1")
+        self.swap_line(".env", ORCHESTRATOR_KEY, f"{RETIRED_KEY}={SOLO_LABEL}\n")
+        axi = self.migrate_ok()
+        self.assertEqual(axi.get("registry"), [renamed(".env"), version_set("0.0.1")])
+
+    def test_a_run_that_fails_during_the_writes_leaves_the_recorded_version(self):
+        self.set_key(".env", VERSION_KEY, "0.0.1")
+        shutil.rmtree(self.target / ".github" / "workflows")
+        (self.target / ".github" / "workflows").write_text("not a directory\n", encoding="utf-8")
+        rc, axi, err = self.migrate()
+        self.assertEqual((rc, axi.get("ok")), (3, False), f"stderr={err!r}")
+        self.assertEqual([ln for ln in self.env_of().splitlines() if ln.startswith(VERSION_KEY)],
+                         [f"{VERSION_KEY}=0.0.1"], "§S1.6: the version is written last")
 
 
 if __name__ == "__main__":
