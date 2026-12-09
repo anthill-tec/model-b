@@ -1933,6 +1933,22 @@ class MigrateVersionKeyTest(_RegistryCase):
                 self.assertEqual(self.env_of(),
                                  aged.replace(f"{VERSION_KEY}={old}\n", f"{VERSION_KEY}={VERSION}\n"))
 
+    def test_a_crlf_env_keeps_its_bytes_through_the_rename_the_mode_and_the_version(self):
+        """§S5.3/§S6.1 — a ``\\r\\n`` root ``.env``: the rename and the version are replaced in
+        place, the mode line takes the file's ending, and every other byte is kept."""
+        self.set_key(".env", VERSION_KEY, "0.0.1")
+        self.set_key(".env", MODE_KEY, None)
+        aged = self.swap_line(".env", ORCHESTRATOR_KEY, f"{RETIRED_KEY}={SOLO_LABEL}\n")
+        (self.target / ".env").write_bytes(aged.replace("\n", "\r\n").encode("utf-8"))
+        axi = self.migrate_ok("--yes", "--mode", "solo")
+        self.assertEqual(axi.get("registry"),
+                         [renamed(".env"), mode_added(".env", "solo"), version_set("0.0.1")])
+        expected = with_mode_line(
+            aged.replace(f"{RETIRED_KEY}={SOLO_LABEL}\n", f"{ORCHESTRATOR_KEY}={SOLO_LABEL}\n"),
+            "solo").replace(f"{VERSION_KEY}=0.0.1\n", f"{VERSION_KEY}={VERSION}\n")
+        self.assertEqual((self.target / ".env").read_bytes(),
+                         expected.replace("\n", "\r\n").encode("utf-8"))
+
     def test_the_version_entry_comes_after_the_repairs(self):
         self.set_key(".env", VERSION_KEY, "0.0.1")
         self.swap_line(".env", ORCHESTRATOR_KEY, f"{RETIRED_KEY}={SOLO_LABEL}\n")

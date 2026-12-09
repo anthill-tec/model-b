@@ -2543,22 +2543,27 @@ def _read_env_value(env_path: Path, key: str) -> str | None:
 def _set_env_value(env_path: Path, key: str, value: str) -> bool:
     """Set ``key=value`` in a registry file, replacing an existing ``key``
     line in place or appending one; atomic. Returns False (and writes
-    nothing) when the file already carries exactly that line."""
-    lines = env_path.read_text(encoding="utf-8").splitlines(keepends=True)
-    new_line = f"{key}={value}\n"
+    nothing) when the file already carries exactly that line. Read as bytes, with no
+    newline translation, so every other byte is kept (CR-MDB-082 §S5.3): a replaced
+    line keeps its own ending, and an appended one takes the file's
+    (:func:`_gitignore_eol`)."""
+    text = env_path.read_bytes().decode("utf-8")
+    lines = text.splitlines(keepends=True)
+    eol = _gitignore_eol(text)
     for idx, line in enumerate(lines):
         stripped = line.strip()
         if stripped.startswith("#") or "=" not in stripped:
             continue
         if stripped.partition("=")[0].strip() == key:
+            new_line = f"{key}={value}" + line[len(line.rstrip("\r\n")):]
             if line == new_line:
                 return False
             lines[idx] = new_line
             break
     else:
-        if lines and not lines[-1].endswith("\n"):
-            lines[-1] += "\n"
-        lines.append(new_line)
+        if lines and not lines[-1].endswith(("\n", "\r")):
+            lines[-1] += eol
+        lines.append(f"{key}={value}{eol}")
     atomic_write(env_path, "".join(lines).encode("utf-8"))
     return True
 
@@ -3065,14 +3070,16 @@ def _orchestrator_repair(rel: str, lines: list[str]) -> tuple[list[str], dict | 
 
 def _with_mode_line(lines: list[str], mode: str) -> list[str]:
     """``lines`` with ``ORCHESTRATION_MODE=<mode>`` directly before the
-    ``WORKFLOW_ORCHESTRATOR`` line, or appended when there is none (CR-MDB-082 §S6.3)."""
-    new_line = f"{ORCHESTRATION_MODE_KEY}={mode}\n"
+    ``WORKFLOW_ORCHESTRATOR`` line, or appended when there is none (CR-MDB-082 §S6.3);
+    the line takes the file's ending (:func:`_gitignore_eol`)."""
+    eol = _gitignore_eol("".join(lines))
+    new_line = f"{ORCHESTRATION_MODE_KEY}={mode}{eol}"
     at = next((i for i, line in enumerate(lines) if _env_key(line) == ORCHESTRATOR_KEY), None)
     if at is not None:
         return lines[:at] + [new_line] + lines[at:]
     out = list(lines)
-    if out and not out[-1].endswith("\n"):
-        out[-1] += "\n"
+    if out and not out[-1].endswith(("\n", "\r")):
+        out[-1] += eol
     return out + [new_line]
 
 
