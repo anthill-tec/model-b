@@ -120,6 +120,8 @@ The board is the one the project's `crucible.toml` names, which `init` writes.
      them. The code is:
      - the first warning's `code` in the client's envelope;
      - else `"refused"` for an `ok: false` envelope without one, such as an unreachable board;
+     - else `"key-not-written"` for an `ok: true` envelope whose `envWritten` is neither `written` nor
+       `already-set`;
      - `"unreadable"` for output that does not decode;
      - `"timeout"` when the client does not finish.
    - `.env` stays as `project-create` left it.
@@ -187,6 +189,7 @@ The board is the one the project's `crucible.toml` names, which `init` writes.
   - output that does not decode gives one warning and `{error: "unreadable"}`;
   - a stub that exits without output does the same;
   - an `ok: false` envelope with no warnings (an unreachable board) gives `{error: "refused"}`;
+  - an `ok: true` envelope with `envWritten: not-asked` gives one warning and `{error: "key-not-written"}`;
   - a stub that outlives a patched timeout gives `{error: "timeout"}`;
   - `ok: false` with `envWritten: written`, where the stub also writes the key, gives a checked registration task,
     no `CRUCIBLE_PROJECT_KEY` row, and an unchecked `project-meta` task.

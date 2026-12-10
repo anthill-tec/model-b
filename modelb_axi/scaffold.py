@@ -2837,8 +2837,9 @@ def _register_project(argv: list[str], target: Path) -> dict:
         else:
             client_warnings = client_axi.get("warnings") or []
             first = client_warnings[0] if client_warnings else None
+            # §S2.2: an ok: true answer that did not write the key is not a refusal.
             code = (first.get("code") if isinstance(first, dict) and first.get("code")
-                    else "refused")
+                    else "key-not-written" if client_axi.get("ok") is True else "refused")
             error = client_axi.get("error")
             warning = f"project-create did not register the project ({code})"
             if error:

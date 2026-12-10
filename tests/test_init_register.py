@@ -145,6 +145,12 @@ REFUSED_AFTER_WRITE = client_envelope(
     envWritten="written", error=REFUSED_ERROR,
     help=["check the Crucible server is running or reachable", "project-create"])
 
+#: AC4: ``ok: true`` with an ``envWritten`` that is neither ``written`` nor ``already-set``.
+KEY_NOT_WRITTEN = client_envelope(
+    True, projectKey=KEY, created=True, source="token", name=NAME,
+    metadata={"PROJECT_TOKEN": TOKEN, "PROJECT_ACRONYM": ACRONYM}, envWritten="not-asked",
+    help=["project-meta --agent <id>"])
+
 
 def _env_pairs(path: Path) -> list[tuple[str, str]]:
     """``(key, value)`` of every ``KEY=VALUE`` line of a rendered ``.env``, in file order, a
@@ -555,6 +561,17 @@ class InitNotRegisteredTest(_RegisterSandbox):
         warnings = self.project_create_warnings(axi)
         self.assertEqual(len(warnings), 1, f"{axi.get('warnings')!r}")
         self.assertIn(REFUSED_ERROR, warnings[0])
+        self.assert_manual_tasks(axi)
+
+    def test_an_ok_answer_that_did_not_write_the_key_is_key_not_written(self):
+        self.set_stub(stdout=KEY_NOT_WRITTEN)
+        axi, _err = self.init_ok("--register")
+        self.assertEqual(axi.get("registration"),
+                         {"error": "key-not-written", "projectKey": KEY,
+                          "envWritten": "not-asked"})
+        warnings = self.project_create_warnings(axi)
+        self.assertEqual(len(warnings), 1, f"{axi.get('warnings')!r}")
+        self.assertIn("(key-not-written)", warnings[0])
         self.assert_manual_tasks(axi)
 
     def test_the_bound_is_sixty_seconds(self):
