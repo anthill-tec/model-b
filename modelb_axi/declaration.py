@@ -564,7 +564,7 @@ def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
         planned = {key: target_stacks.get(key, _TOML_TARGETS_STACK)
                    for key in toml_decl.get("targets", {})}
         python_table = _plan_python(root, schema, state, verb=verb, toml_data=toml_data,
-                                    planned=planned)
+                                    planned=planned, crucible_toml=crucible_toml)
         if python_table:
             toml_decl["python"] = python_table
     listed = "rust" in stacks or arduino_here or maven_here or python_here
@@ -1294,13 +1294,14 @@ def _framework_holder(schema: dict, stack: str, entry: object) -> str | None:
 
 
 def _plan_python(root: Path, schema: dict, state: dict, *, verb: str, toml_data: dict,
-                 planned: dict[str, str]) -> dict:
+                 planned: dict[str, str], crucible_toml: str | None) -> dict:
     """The ``[python]`` table for ``init`` and ``migrate`` (CR-MDB-112 §S1): ``runner =
     "pytest"`` for a pytest project with no ``runner`` yet, which is never changed once there, and
     the found suites proposed in one follow-up (§S2, R4). ``agents`` declares and proposes nothing,
     and checks the existing python entries and ``[python]`` against the schema (§S3.2).
     ``planned`` maps each ``[targets.*]`` key another stack's step declares in this run to that
-    stack."""
+    stack. ``crucible_toml`` is the root file's text: one that does not parse gets no suite
+    proposed, as the suites it may declare cannot be read."""
     part = _stack_part(schema, _PYTHON_STACK)
     if part is None:
         state["warnings"].append("the declaration schema has no python stack, so nothing python "
@@ -1322,6 +1323,8 @@ def _plan_python(root: Path, schema: dict, state: dict, *, verb: str, toml_data:
             state["warnings"].append("the declaration schema's python runner values do not "
                                      "include pytest, so no [python] runner was written")
     runner = current if current is not None else (_PYTEST if signal else "unittest")
+    if crucible_toml is not None and not parses(crucible_toml):
+        return declared
     _propose_python_suites(root, part, schema, state, runner=runner, toml_data=toml_data,
                            planned=planned, declared=current is not None)
     return declared

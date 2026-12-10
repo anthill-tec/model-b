@@ -2232,6 +2232,16 @@ class PythonMigrateTest(_PythonCase):
         self.assertEqual(self.python_warnings(axi, "does not parse"),
                          [UNPARSED_WARNING.format(file="crucible.toml")])
 
+    def test_found_suites_beside_a_crucible_toml_that_does_not_parse_are_not_proposed(self):
+        broken = '[targets."unit/shop"\nframework = "unittest"\n'
+        self.write("crucible.toml", broken)
+        self.write("tests/shop/unit/test_a.py", "")
+        axi = self.migrate_ok("--yes")
+        self.assertEqual((self.target / "crucible.toml").read_bytes(), broken.encode())
+        self.assert_declaration(axi, unchanged=["crucible.toml"])
+        self.assertEqual(self.python_warnings(axi, "crucible.toml", "python", "suite"),
+                         [UNPARSED_WARNING.format(file="crucible.toml")])
+
     def test_found_suites_are_proposed_without_asking_and_nothing_written(self):
         self.write("tests/shop/unit/test_a.py", "")
         axi = self.migrate_ok()
