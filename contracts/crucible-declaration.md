@@ -138,8 +138,8 @@ The constant goes once a released schema carries that default, and the writer th
   none.
 
 - **python** declares its default runner in the root `crucible.toml`'s `[python]` table, and its suites there as
-  `[targets."<tier>[/<label>]"]` entries. `[python] runner` takes one of the schema's values, `unittest` or
-  `pytest`; unset, it is `unittest`, and the client's `--runner` overrides it for a run. `init` and `migrate`
+  `[targets."<tier>[/<label>]"]` entries. `[python] runner` takes one of the schema's values, unittest or
+  pytest; unset, it is unittest, and the client's `--runner` overrides it for a run. `init` and `migrate`
   write `runner = "pytest"` when the project configures pytest and declares no `runner` yet. The signals are the
   files pytest 9 itself reads, at the project root: `pytest.toml`, `.pytest.toml`, `pytest.ini` or `.pytest.ini`;
   a `[tool.pytest]` table in `pyproject.toml`, native or with `ini_options`; a `[pytest]` section in `tox.ini`; a
