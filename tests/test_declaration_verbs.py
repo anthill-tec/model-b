@@ -2180,9 +2180,10 @@ class PythonMigrateTest(_PythonCase):
         found = self.declaration(axi)
         self.assertEqual((found["written"], found["unchanged"]), ([], ["crucible.toml"]),
                          f"§S3.3: a no lists the file unchanged; {found!r}")
-        # The interpreter follow-up of a runner left unwritten is left open by §S1.2: at most it.
-        self.assertLessEqual(len(found["followups"]), 2, found["followups"])
-        self.assert_one_naming(found["followups"], "crucible.toml", "modelb-axi migrate")
+        # §S1.2: no runner was written, so no interpreter follow-up.
+        self.assertEqual(found["followups"], [
+            "crucible.toml was left as it is, as answered; run `modelb-axi migrate` again to "
+            "write its test declaration"])
 
     def test_yes_writes_without_asking(self):
         self.write(*PYTEST_INI)
@@ -2206,16 +2207,25 @@ class PythonMigrateTest(_PythonCase):
         self.assertFalse((self.target / "crucible.toml").exists(), "§S3.1: none created")
         found = self.declaration(axi)
         self.assertEqual((found["written"], found["unchanged"]), ([], []), found)
-        # Whether the interpreter follow-up joins the missing-file one is left open by §S1.2.
-        self.assertLessEqual(len(found["followups"]), 2, found["followups"])
-        holding = [f for f in found["followups"] if python_table_in(f)]
-        self.assertEqual(len(holding), 1, f"§S3.1: one follow-up holds [python]; {found!r}")
-        self.assertIn("crucible.toml", holding[0])
-        self.assertEqual(python_table_in(holding[0]), PYTEST_RUNNER)
+        # §S1.2: no runner was written, so the missing-file follow-up stands alone.
+        self.assertEqual(found["followups"], [
+            "crucible.toml is missing, and this step creates none, so this declaration was not "
+            'written; add the file by hand, holding:\n[python]\nrunner = "pytest"\n'])
+        self.assertEqual(python_table_in(found["followups"][0]), PYTEST_RUNNER)
 
     def test_a_crucible_toml_that_does_not_parse_is_left_warned_once_and_listed_unchanged(self):
         broken = "[python\nrunner = \n"
         self.write("crucible.toml", broken)
+        axi = self.migrate_ok("--yes")
+        self.assertEqual((self.target / "crucible.toml").read_bytes(), broken.encode())
+        self.assert_declaration(axi, unchanged=["crucible.toml"])
+        self.assertEqual(self.python_warnings(axi, "does not parse"),
+                         [UNPARSED_WARNING.format(file="crucible.toml")])
+
+    def test_a_pytest_signal_beside_a_crucible_toml_that_does_not_parse_gives_no_followup(self):
+        broken = "[python\nrunner = \n"
+        self.write("crucible.toml", broken)
+        self.write(*PYTEST_INI)
         axi = self.migrate_ok("--yes")
         self.assertEqual((self.target / "crucible.toml").read_bytes(), broken.encode())
         self.assert_declaration(axi, unchanged=["crucible.toml"])

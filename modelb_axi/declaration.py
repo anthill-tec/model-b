@@ -82,6 +82,10 @@ _PYTEST_FILES = ("pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini", "co
                  "tests/conftest.py")
 _PYTEST_INI_SECTIONS = (("tox.ini", "pytest"), ("setup.cfg", "tool:pytest"))
 _TEST_FILE_NAMES = {"unittest": ("test_*.py",), "pytest": ("test_*.py", "*_test.py")}
+#: The follow-up of a ``[python] runner = "pytest"`` written (CR-MDB-112 §S1.2).
+_PYTEST_INTERPRETER_FOLLOWUP = (
+    'crucible.toml: [python] runner = "pytest" is declared, as the project configures pytest; '
+    "the interpreter the python client runs must import pytest, or every run is refused")
 
 #: Why a stack table's field holds the value it does, for the kept-value warning (§S2.3).
 _STACK_TABLE_FIELD_MEANING = {("bun", "package_dir"): "the directory holding package.json"}
@@ -484,9 +488,11 @@ def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
 
     ``crucible_toml`` is the text of the project's ``crucible.toml`` the step starts from (for
     ``init``, the one it is about to write), or ``None`` when there is none. Returns
-    ``{"declaration", "warnings", "texts", "crucible_toml"}``: the envelope's ``declaration``
-    key, the verb's warnings, ``{relative path: new text}`` for every other file to write, and
-    ``crucible.toml``'s new text (``None`` when the step leaves it as it is).
+    ``{"declaration", "warnings", "texts", "crucible_toml", "followups_if_written"}``: the
+    envelope's ``declaration`` key, the verb's warnings, ``{relative path: new text}`` for every
+    other file to write, ``crucible.toml``'s new text (``None`` when the step leaves it as it
+    is), and ``{relative path: [follow-up]}`` for the follow-ups among the declaration's that
+    hold only once that file is written (a caller leaving it unwritten drops them).
 
     ``init`` declares every recognised script and profile, and creates a standalone bun
     project's minimal ``package.json``; ``agents`` brings existing entries to the current shape
@@ -512,7 +518,8 @@ def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
     result = {"declaration": {"schema_version": read["version"], "written": state["written"],
                               "unchanged": state["unchanged"],
                               "followups": state["followups"]},
-              "warnings": state["warnings"], "texts": state["texts"], "crucible_toml": None}
+              "warnings": state["warnings"], "texts": state["texts"], "crucible_toml": None,
+              "followups_if_written": {}}
     schema = read["schema"]
     if schema is None:
         return result
@@ -551,6 +558,7 @@ def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
             toml_decl.setdefault("targets", {}).update(targets)
             target_stacks.update(dict.fromkeys(targets, _MAVEN_STACK))
     python_here = _PYTHON_STACK in stacks
+    python_at = len(state["followups"])
     if python_here:
         planned = {key: target_stacks.get(key, _TOML_TARGETS_STACK)
                    for key in toml_decl.get("targets", {})}
@@ -562,7 +570,19 @@ def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
     result["crucible_toml"] = _plan_root_file(crucible_toml, toml_decl, schema, state,
                                               target_stacks=target_stacks, listed=listed,
                                               bun_here="bun" in stacks)
+    _add_runner_followup(result, state, toml_decl, at=python_at)
     return result
+
+
+def _add_runner_followup(result: dict, state: dict, toml_decl: dict, *, at: int) -> None:
+    """The interpreter follow-up, at ``at`` among the follow-ups, only when the root file's new
+    text holds the ``[python] runner = "pytest"`` this step declared (CR-MDB-112 §S1.2); it
+    holds only once that file is written."""
+    text = result["crucible_toml"]
+    table = _parse_toml(text).get("python") if text is not None else None
+    if "python" in toml_decl and isinstance(table, dict) and table.get("runner") == _PYTEST:
+        state["followups"].insert(at, _PYTEST_INTERPRETER_FOLLOWUP)
+        result["followups_if_written"][_CRUCIBLE_TOML] = [_PYTEST_INTERPRETER_FOLLOWUP]
 
 
 def _plan_root_file(crucible_toml: str | None, toml_decl: dict, schema: dict, state: dict, *,
@@ -1296,10 +1316,6 @@ def _plan_python(root: Path, schema: dict, state: dict, *, verb: str, toml_data:
         values = _table(_table(_table(part, "stack_table"), "fields"), "runner").get("values")
         if isinstance(values, list) and _PYTEST in values:
             declared["runner"] = _PYTEST
-            state["followups"].append(
-                f'{_CRUCIBLE_TOML}: [python] runner = "pytest" is declared, as the project '
-                f"configures pytest; the interpreter the python client runs must import pytest, "
-                f"or every run is refused")
         else:
             state["warnings"].append("the declaration schema's python runner values do not "
                                      "include pytest, so no [python] runner was written")

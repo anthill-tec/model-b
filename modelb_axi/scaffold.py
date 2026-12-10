@@ -2676,7 +2676,8 @@ def _agents_declaration(root: Path, stacks: list[str]) -> dict:
 def _project_declaration(root: Path, stacks: list[str], verb: str) -> dict:
     """The test declaration step of ``agents`` or ``migrate`` over an existing project, every
     sub-project's files included (CR-MDB-099 §S3.5): ``warnings``, ``texts`` (``crucible.toml``
-    among them when it changes) and the envelope ``fields``. Writes nothing."""
+    among them when it changes), the envelope ``fields``, and ``followups_if_written``: the
+    follow-ups that hold only once their file is written. Writes nothing."""
     path = root / CRUCIBLE_TOML_NAME
     text = _read_project_text(path) if path.is_file() else None
     sub_projects = [Path(rel).parent.as_posix() for rel in _sub_project_envs(root)]
@@ -2688,14 +2689,16 @@ def _project_declaration(root: Path, stacks: list[str], verb: str) -> dict:
     if step["crucible_toml"] is not None:
         texts[CRUCIBLE_TOML_NAME] = step["crucible_toml"]
     return {"warnings": step["warnings"], "texts": texts,
-            "fields": {"declaration": step["declaration"]}}
+            "fields": {"declaration": step["declaration"]},
+            "followups_if_written": step["followups_if_written"]}
 
 
 def _migrate_declaration(root: Path, stacks: list[str], prompts: dict) -> dict:
     """``migrate``'s test declaration, rendered and asked about before the first write
     (CR-MDB-099 §S6.1–§S6.4). An interactive run shows each changed file's declaration on
     stderr and asks once per file; a "no" drops that file from ``texts``, lists it
-    ``unchanged`` and records a follow-up. Returns what :func:`_project_declaration` does."""
+    ``unchanged``, drops the follow-ups that hold only once it is written and records a
+    follow-up. Returns what :func:`_project_declaration` does."""
     if not any(stack in DECLARED_STACKS for stack in stacks):
         return {"warnings": [], "texts": {}, "fields": {}}
     declared = _project_declaration(root, stacks, "migrate")
@@ -2715,6 +2718,8 @@ def _migrate_declaration(root: Path, stacks: list[str], prompts: dict) -> dict:
         del declared["texts"][rel]
         found["written"].remove(rel)
         found["unchanged"].append(rel)
+        for followup in declared["followups_if_written"].get(rel, []):
+            found["followups"].remove(followup)
         found["followups"].append(
             f"{rel} was left as it is, as answered; run `modelb-axi migrate` again to write "
             "its test declaration")
