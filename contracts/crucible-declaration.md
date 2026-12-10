@@ -78,7 +78,8 @@ The constant goes once a released schema carries that default, and the writer th
   warning names the entry and its first fault. An existing entry is kept: the fields the writer intends are set in
   it, its other fields are kept, and a field given no value is removed.
 - **Another stack's entry** — one whose `framework` another stack reserves — is left as it is, with a warning naming
-  the key. Each stack checks its own entries: in `crucible.toml`, an entry with no framework is rust's, with two
+  the key, or for maven a follow-up under `init` and `migrate` and no message under `agents` (see maven below).
+  Each stack checks its own entries: in `crucible.toml`, an entry with no framework is rust's, with two
   exceptions. One whose key has arduino's `<place>/<target>` form while the stacks include arduino and the
   firmware is the project root is arduino's (see arduino below). One whose key is one of maven's six tiers while
   the stacks include java or quarkus but not rust is maven's (see maven below).
