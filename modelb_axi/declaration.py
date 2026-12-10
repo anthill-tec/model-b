@@ -541,7 +541,7 @@ def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
         return result
     if not toml_decl:
         if "rust" in stacks or arduino_here or maven_here:
-            if not _parses(crucible_toml):
+            if not parses(crucible_toml):
                 state["warnings"].append(_unparsed(_CRUCIBLE_TOML))
             state["unchanged"].append(_CRUCIBLE_TOML)
         return result
@@ -604,7 +604,8 @@ def _read_text(path: Path, rel: str, state: dict) -> str | None:
         return None
 
 
-def _parses(text: str) -> bool:
+def parses(text: str) -> bool:
+    """Whether ``text`` parses as TOML: the one test of a ``crucible.toml`` that does not."""
     try:
         tomllib.loads(text)
     except tomllib.TOMLDecodeError:
@@ -1043,7 +1044,7 @@ def _plan_firmware_file(root: Path, directory: str, schema: dict, state: dict, *
     targets = _plan_arduino(root, directory, schema, state, verb=verb,
                             toml_data=_parse_toml(text))
     if not targets:
-        if not _parses(text):
+        if not parses(text):
             state["warnings"].append(_unparsed(rel))
         state["unchanged"].append(rel)
         return

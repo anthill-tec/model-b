@@ -2635,7 +2635,7 @@ def _init_declaration(target: Path, stacks: list[str], sub_projects: list[str],
             existing, {"gate": {"skip": list(CRUCIBLE_GATE_SKIP)}}, {})
         warnings += kept["warnings"] + kept["followups"]
         text = kept["text"]
-        if not _toml_parses(existing):
+        if not test_declaration.parses(existing):
             unparsed = existing
     if not any(stack in DECLARED_STACKS for stack in stacks):
         return text, {"warnings": warnings, "texts": {}, "fields": {}}
@@ -2653,15 +2653,6 @@ def _init_declaration(target: Path, stacks: list[str], sub_projects: list[str],
     warnings += [warning for warning in step["warnings"] if warning not in warnings]
     return text, {"warnings": warnings, "texts": step["texts"],
                   "fields": {"declaration": found}}
-
-
-def _toml_parses(text: str) -> bool:
-    """Whether ``text`` parses as TOML."""
-    try:
-        tomllib.loads(text)
-    except tomllib.TOMLDecodeError:
-        return False
-    return True
 
 
 def _read_project_text(path: Path) -> str | None:
