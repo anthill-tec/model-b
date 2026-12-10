@@ -540,8 +540,11 @@ def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
                 f"was not written; add the file by hand, holding:\n{_toml_tables(toml_decl)}")
         return result
     if not toml_decl:
-        if "rust" in stacks or arduino_here or maven_here:
-            if not parses(crucible_toml):
+        # Bun reads the file only for its [bun] table, so it lists the file only when it does
+        # not parse: one warning, as for the stacks that declare their targets there.
+        unparsed = not parses(crucible_toml)
+        if "rust" in stacks or arduino_here or maven_here or ("bun" in stacks and unparsed):
+            if unparsed:
                 state["warnings"].append(_unparsed(_CRUCIBLE_TOML))
             state["unchanged"].append(_CRUCIBLE_TOML)
         return result

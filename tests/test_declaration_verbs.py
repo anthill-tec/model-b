@@ -746,6 +746,19 @@ class AgentsBunTest(_DeclarationSandbox):
         self.assertEqual(self.text("package.json"), before)
         self.assert_declaration(axi, unchanged=["package.json"])
 
+    def test_a_crucible_toml_that_does_not_parse_is_warned_once_left_and_listed_unchanged(self):
+        # §S3.4 / AC6: under agents as under init.
+        before = pkg({"scripts": {"test": "bun test"}})
+        broken = "[targets\nx = \n"
+        self.write("package.json", before)
+        self.write("crucible.toml", broken)
+        self.with_schema()
+        axi = self.agents_ok()
+        self.assertEqual((self.target / "crucible.toml").read_bytes(), broken.encode())
+        self.assert_declaration(axi, unchanged=["package.json", "crucible.toml"])
+        self.assertEqual([w for w in axi.get("warnings") or [] if "does not parse" in w],
+                         [UNPARSED_WARNING.format(file="crucible.toml")])
+
     def test_an_existing_vitest_entry_gets_its_config_wired(self):
         before = pkg({"scripts": {"test": "vitest run"},
                       "crucible": {"targets": {"test": {**VITEST, "test": True}}}})
