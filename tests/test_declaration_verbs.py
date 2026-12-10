@@ -34,6 +34,7 @@ from tests._helpers import (
     REPO_ROOT,
     declaration_schema_fixture,
     decode_axi,
+    proposed_toml,
     run_module,
     write_declaration_manifest,
     write_install_toml,
@@ -656,8 +657,9 @@ class InitKeepsCrucibleTomlTest(_DeclarationSandbox):
         self.init_ok("rust")
         self.assertEqual(self.text("crucible.toml"), existing + TARGETS_DEFAULT)
 
-    def test_python_init_keeps_the_file_reads_no_schema_and_has_no_declaration_key(self):
-        # §S1.8 / AC1: a manifest naming an absent schema would draw a warning if it were read.
+    def test_python_init_keeps_the_file_and_warns_once_of_the_absent_schema(self):
+        # CR-MDB-112 §S3.4 / AC6 (was §S1.8's no declaration key): python reads the schema, so a
+        # manifest naming an absent one draws its one warning, and the envelope carries it.
         crucible = self.home / ".crucible"
         crucible.mkdir(parents=True, exist_ok=True)
         (crucible / "crucible-clients.json").write_text(json.dumps({
@@ -667,8 +669,8 @@ class InitKeepsCrucibleTomlTest(_DeclarationSandbox):
         axi = self.init_ok("python")
         self.assertEqual(self.text("crucible.toml"),
                          self.EXISTING + 'skip = ["push", "pr", "ci"]\n')
-        self.assertNotIn("declaration", axi)
-        self.assertEqual([w for w in axi.get("warnings") or [] if "absent.json" in w], [])
+        self.assert_no_schema_declaration(axi)
+        self.assert_one_naming(axi.get("warnings") or [], "absent.json")
 
     def test_a_crucible_toml_that_does_not_parse_is_left_warned_once_and_listed_unchanged(self):
         # §S3.4 / AC6: the file is handed to the step as it is, never called missing.
@@ -1065,14 +1067,15 @@ class MigrateWriteErrorTest(_MigrateBunCase):
 
 
 class MigrateEnvelopeTest(_DeclarationSandbox):
-    """§S7 / §S1.8 / AC1, AC8 for ``migrate``: no ``declaration`` key without bun or rust;
-    with no schema, no declaration written, ``ok`` kept and the remediation warned."""
+    """§S7 / §S1.8 / AC1, AC8 for ``migrate``: a python project carries ``declaration`` too
+    (CR-MDB-112 §S3.4); with no schema, no declaration written, ``ok`` kept and the remediation
+    warned."""
 
-    def test_a_python_project_has_no_declaration_key_even_with_a_schema(self):
+    def test_a_python_project_carries_the_declaration_key_with_a_schema(self):
         self.scaffold_project("python")
         self.with_schema()
         axi = self.migrate_ok("--yes")
-        self.assertNotIn("declaration", axi, "§S1.8: no bun or rust, no declaration key")
+        self.assert_declaration(axi, unchanged=["crucible.toml"])
 
     def test_no_schema_leaves_the_file_keeps_ok_and_warns_with_the_remediation(self):
         self.scaffold_project("bun")
@@ -2017,6 +2020,376 @@ class MavenJavaEnvelopeTest(_MavenCase):
         self.assert_declared(axi, MAVEN_FOUR_TIERS, base=self.base)
 
 
+# =============================================== CR-MDB-112 the python declaration (§S3) ====
+
+#: The table CR-MDB-112 §S1.2 writes for a pytest project, parsed.
+PYTEST_RUNNER = {"python": {"runner": "pytest"}}
+#: One of R1's signals: pytest's own configuration file at the project root (§S1.1).
+PYTEST_INI = ("pytest.ini", "[pytest]\naddopts = -q\n")
+
+
+#: The proposed entries (CR-MDB-112 §S2.3) of a unittest project's ``tests/shop/<tier>`` suites.
+UNIT_SHOP = {"framework": "unittest", "start_dir": "tests/shop/unit"}
+INTEGRATION_SHOP = {"framework": "unittest", "start_dir": "tests/shop/integration"}
+
+
+def python_table_in(followup: str) -> dict:
+    """The ``[python]`` table a follow-up holds as TOML: its lines from the ``[python]`` header
+    alone on its line, while each is a header, a ``key = value`` line or blank, parsed (``{}``
+    when it holds none)."""
+    lines = [line.strip() for line in followup.splitlines()]
+    if "[python]" not in lines:
+        return {}
+    block = []
+    for line in lines[lines.index("[python]"):]:
+        if line and not (line.startswith("[") or " = " in line):
+            break
+        block.append(line)
+    return tomllib.loads("\n".join(block) + "\n")
+
+
+class _PythonCase(_DeclarationSandbox):
+    """The python declaration through the verbs (CR-MDB-112 §S3): the root ``crucible.toml``'s
+    ``[python] runner`` and the suites proposed for ``tests/<pkg>/<tier>``."""
+
+    def toml(self) -> dict:
+        return tomllib.loads(self.text("crucible.toml"))
+
+    def proposals(self, followups: list[str]) -> list[str]:
+        """The follow-ups proposing suites: those holding a ``[targets.<key>]`` block."""
+        return [followup for followup in followups if proposed_toml(followup)]
+
+    def assert_proposed(self, followups: list[str], targets: dict) -> None:
+        """Exactly one follow-up proposes suites, exactly ``targets``, naming the gate and e2e
+        (§S2.5)."""
+        proposing = self.proposals(followups)
+        self.assertEqual(len(proposing), 1, f"§S2.5: one proposal follow-up; {followups!r}")
+        self.assertEqual(tomllib.loads(proposed_toml(proposing[0])), {"targets": targets})
+        self.assertIn("gate", proposing[0])
+        self.assertIn("e2e", proposing[0])
+
+    def assert_runner_followup(self, followups: list[str]) -> None:
+        """Exactly one follow-up says the interpreter must import pytest (§S1.2)."""
+        self.assert_one_naming(followups, "pytest", "interpreter")
+
+    def python_warnings(self, axi: dict, *names: str) -> list[str]:
+        """The envelope's warnings naming any of ``names``."""
+        return [warning for warning in axi.get("warnings") or []
+                if any(name in warning for name in names)]
+
+
+class PythonInitTest(_PythonCase):
+    """CR-MDB-112 §S3.1 / AC1, AC2, AC6 through ``init``, stacks ``python``: a pytest signal
+    writes ``[python] runner = "pytest"`` into the root ``crucible.toml`` with the interpreter
+    follow-up; found suites are proposed in one follow-up and never written; beside ``quarkus``,
+    Maven's four bare tiers are written and python's labelled suites proposed. Standard input
+    fails the test when read."""
+
+    def test_a_pytest_signal_writes_the_pytest_runner_with_the_interpreter_followup(self):
+        self.write(*PYTEST_INI)
+        self.with_schema()
+        axi = self.init_ok("python")
+        self.assertTrue(self.text("crucible.toml").startswith(scaffold.CRUCIBLE_TOML_TEXT),
+                        self.text("crucible.toml"))
+        self.assertEqual(self.toml(),
+                         tomllib.loads(scaffold.CRUCIBLE_TOML_TEXT) | PYTEST_RUNNER)
+        followups = self.assert_declaration(axi, written=["crucible.toml"], followups=1)
+        self.assert_runner_followup(followups)
+        self.assertEqual(self.text("pytest.ini"), PYTEST_INI[1], "the signal is only read")
+        self.assertEqual(self.python_warnings(axi, "pytest", "python", "crucible.toml"), [])
+
+    def test_found_suites_get_one_proposal_followup_and_no_targets_written(self):
+        self.write("tests/shop/unit/test_a.py", "")
+        self.write("tests/shop/integration/test_b.py", "")
+        self.with_schema()
+        axi = self.init_ok("python")
+        self.assertEqual(self.text("crucible.toml"), scaffold.CRUCIBLE_TOML_TEXT,
+                         "R4: no suite is ever written, and no [python] for unittest")
+        followups = self.assert_declaration(axi, unchanged=["crucible.toml"], followups=1)
+        self.assert_proposed(followups, {
+            "unit/shop": UNIT_SHOP, "integration/shop": INTEGRATION_SHOP})
+        self.assertEqual(self.python_warnings(axi, "python", "crucible.toml", "suite"), [])
+
+    def test_beside_quarkus_maven_four_tiers_are_written_and_python_suites_proposed(self):
+        self.write("tests/shop/unit/test_a.py", "")
+        self.with_schema()
+        axi = self.init_ok("python,quarkus")
+        self.assertEqual(self.toml().get("targets"), MAVEN_FOUR_TIERS)
+        self.assertNotIn("python", self.toml())
+        followups = self.assert_declaration(axi, written=["crucible.toml"], followups=1)
+        self.assert_proposed(followups, {"unit/shop": UNIT_SHOP})
+
+    def test_a_crucible_toml_that_does_not_parse_is_left_warned_once_and_listed_unchanged(self):
+        broken = "[targets\nx = \n"
+        self.write("crucible.toml", broken)
+        self.with_schema()
+        axi = self.init_ok("python")
+        self.assertEqual((self.target / "crucible.toml").read_bytes(), broken.encode())
+        self.assert_declaration(axi, unchanged=["crucible.toml"])
+        self.assertEqual(self.python_warnings(axi, "does not parse"),
+                         [UNPARSED_WARNING.format(file="crucible.toml")])
+
+    def test_init_runs_no_agents_check_on_a_hand_written_python_entry(self):
+        # Reading: §S3.2's check is ``agents``'s; ``init`` runs §S1 and §S2 only (§S3.1).
+        existing = ('[gate]\nskip = ["push", "pr", "ci"]\n\n[python]\nrunner = "nose"\n\n'
+                    '[targets."unit/shop"]\nframework = "pytest"\n')
+        self.write("crucible.toml", existing)
+        self.with_schema()
+        axi = self.init_ok("python")
+        self.assertEqual(self.text("crucible.toml"), existing)
+        self.assert_declaration(axi, unchanged=["crucible.toml"])
+        self.assertEqual(self.python_warnings(axi, "unit/shop", "start_dir", "nose", "[python]"),
+                         [])
+
+
+class PythonMigrateTest(_PythonCase):
+    """CR-MDB-112 §S3.1, §S3.3 / AC5, AC6 through ``migrate``, stacks ``python``: it asks before
+    writing the runner into the existing ``crucible.toml`` (a "no" leaves it, listed
+    ``unchanged``), writes unasked under ``--yes``, writes nothing under ``--dry-run``, creates no
+    missing file (its follow-up holds ``[python]`` as TOML), leaves a file that does not parse,
+    and proposes found suites without asking or writing."""
+
+    def setUp(self):
+        super().setUp()
+        self.scaffold_project("python")
+        self.base = self.text("crucible.toml")
+        self.with_schema()
+
+    def assert_runner_written(self, axi: dict) -> None:
+        self.assertTrue(self.text("crucible.toml").startswith(self.base),
+                        self.text("crucible.toml"))
+        self.assertEqual(self.toml(), tomllib.loads(self.base) | PYTEST_RUNNER)
+        self.assert_runner_followup(
+            self.assert_declaration(axi, written=["crucible.toml"], followups=1))
+
+    def test_it_asks_before_writing_and_a_yes_writes_the_runner(self):
+        self.write(*PYTEST_INI)
+        prompts = _Prompts(self, ("crucible.toml",))
+        axi = self.migrate_ok(prompts=prompts)
+        self.assertEqual([q["file"] for q in prompts.questions], ["crucible.toml"])
+        self.assertEqual(prompts.questions[0]["tree"]["crucible.toml"], self.base.encode(),
+                         "§S3.3: the question comes before the write")
+        self.assert_runner_written(axi)
+
+    def test_a_no_leaves_the_file_and_lists_it_unchanged(self):
+        self.write(*PYTEST_INI)
+        prompts = _Prompts(self, ("crucible.toml",), {"crucible.toml": False})
+        axi = self.migrate_ok(prompts=prompts)
+        self.assertEqual([q["file"] for q in prompts.questions], ["crucible.toml"])
+        self.assertEqual(self.text("crucible.toml"), self.base)
+        found = self.declaration(axi)
+        self.assertEqual((found["written"], found["unchanged"]), ([], ["crucible.toml"]),
+                         f"§S3.3: a no lists the file unchanged; {found!r}")
+        # §S1.2: no runner was written, so no interpreter follow-up.
+        self.assertEqual(found["followups"], [
+            "crucible.toml was left as it is, as answered; run `modelb-axi migrate` again to "
+            "write its test declaration"])
+
+    def test_yes_writes_without_asking(self):
+        self.write(*PYTEST_INI)
+        axi = self.migrate_ok("--yes")
+        self.assertEqual(self.prompts.interactive_calls(), [], "§S3.1: --yes never asks")
+        self.assert_runner_written(axi)
+
+    def test_dry_run_writes_nothing_and_lists_the_planned_file(self):
+        self.write(*PYTEST_INI)
+        before = self.tree()
+        axi = self.migrate_ok("--dry-run")
+        self.assertEqual(self.prompts.interactive_calls(), [], "--dry-run never asks")
+        self.assertEqual(self.tree(), before, "§S3.3: --dry-run writes nothing")
+        self.assert_runner_followup(
+            self.assert_declaration(axi, written=["crucible.toml"], followups=1))
+
+    def test_a_missing_crucible_toml_is_not_created_and_gets_the_python_table_as_toml(self):
+        self.write(*PYTEST_INI)
+        (self.target / "crucible.toml").unlink()
+        axi = self.migrate_ok("--yes")
+        self.assertFalse((self.target / "crucible.toml").exists(), "§S3.1: none created")
+        found = self.declaration(axi)
+        self.assertEqual((found["written"], found["unchanged"]), ([], []), found)
+        # §S1.2: no runner was written, so the missing-file follow-up stands alone.
+        self.assertEqual(found["followups"], [
+            "crucible.toml is missing, and this step creates none, so this declaration was not "
+            'written; add the file by hand, holding:\n[python]\nrunner = "pytest"\n'])
+        self.assertEqual(python_table_in(found["followups"][0]), PYTEST_RUNNER)
+
+    def test_a_crucible_toml_that_does_not_parse_is_left_warned_once_and_listed_unchanged(self):
+        broken = "[python\nrunner = \n"
+        self.write("crucible.toml", broken)
+        axi = self.migrate_ok("--yes")
+        self.assertEqual((self.target / "crucible.toml").read_bytes(), broken.encode())
+        self.assert_declaration(axi, unchanged=["crucible.toml"])
+        self.assertEqual(self.python_warnings(axi, "does not parse"),
+                         [UNPARSED_WARNING.format(file="crucible.toml")])
+
+    def test_a_pytest_signal_beside_a_crucible_toml_that_does_not_parse_gives_no_followup(self):
+        broken = "[python\nrunner = \n"
+        self.write("crucible.toml", broken)
+        self.write(*PYTEST_INI)
+        axi = self.migrate_ok("--yes")
+        self.assertEqual((self.target / "crucible.toml").read_bytes(), broken.encode())
+        self.assert_declaration(axi, unchanged=["crucible.toml"])
+        self.assertEqual(self.python_warnings(axi, "does not parse"),
+                         [UNPARSED_WARNING.format(file="crucible.toml")])
+
+    def test_found_suites_beside_a_crucible_toml_that_does_not_parse_are_not_proposed(self):
+        broken = '[targets."unit/shop"\nframework = "unittest"\n'
+        self.write("crucible.toml", broken)
+        self.write("tests/shop/unit/test_a.py", "")
+        axi = self.migrate_ok("--yes")
+        self.assertEqual((self.target / "crucible.toml").read_bytes(), broken.encode())
+        self.assert_declaration(axi, unchanged=["crucible.toml"])
+        self.assertEqual(self.python_warnings(axi, "crucible.toml", "python", "suite"),
+                         [UNPARSED_WARNING.format(file="crucible.toml")])
+
+    def test_found_suites_are_proposed_without_asking_and_nothing_written(self):
+        self.write("tests/shop/unit/test_a.py", "")
+        axi = self.migrate_ok()
+        self.assertEqual(self.prompts.interactive_calls(), [], "nothing to write, nothing asked")
+        self.assertEqual(self.text("crucible.toml"), self.base)
+        followups = self.assert_declaration(axi, unchanged=["crucible.toml"], followups=1)
+        self.assert_proposed(followups, {"unit/shop": UNIT_SHOP})
+
+
+class PythonAgentsCheckTest(_PythonCase):
+    """CR-MDB-112 §S3.2 / AC4, AC6 through ``agents``, stacks ``python``: it writes and proposes
+    nothing, and checks each existing python entry (one whose ``framework`` is python's) and
+    ``[python] runner`` against the schema, one warning per fault naming the key or table and
+    what is wrong; another stack's entry is never checked as python's. Standard input fails the
+    test when read."""
+
+    def setUp(self):
+        super().setUp()
+        self.scaffold_project("python")
+        self.base = self.text("crucible.toml")
+        self.with_schema()
+
+    def agents_leaving(self, text: str) -> dict:
+        """``agents`` over ``crucible.toml`` holding ``text``: the file is left byte for byte,
+        listed ``unchanged``, with no follow-up; returns the envelope."""
+        self.write("crucible.toml", text)
+        axi = self.agents_ok()
+        self.assertEqual((self.target / "crucible.toml").read_bytes(), text.encode(),
+                         "§S3.2: agents writes nothing for python")
+        self.assert_declaration(axi, unchanged=["crucible.toml"])
+        return axi
+
+    def test_a_pytest_project_with_suites_gets_nothing_written_and_nothing_proposed(self):
+        self.write("conftest.py", "import pytest\n")
+        self.write("tests/shop/unit/test_a.py", "")
+        axi = self.agents_leaving(self.base)
+        self.assertEqual(self.python_warnings(axi, "python", "pytest", "crucible.toml"), [])
+
+    def test_a_valid_file_gives_no_warning(self):
+        self.write("tests/shop/unit/test_a.py", "")
+        axi = self.agents_leaving(
+            self.base + '\n[python]\nrunner = "pytest"\n\n[targets."unit/shop"]\n'
+            'framework = "pytest"\nstart_dir = "tests/shop/unit"\n\n'
+            '[targets.integration]\nframework = "unittest"\nstart_dir = "tests/integration"\n')
+        self.assertEqual(self.python_warnings(
+            axi, "python", "runner", "unit/shop", "integration", "start_dir", "crucible.toml"),
+            [])
+
+    def test_a_valid_entry_with_a_file_name_pattern_gives_no_warning(self):
+        axi = self.agents_leaving(
+            self.base + '\n[targets."unit/shop"]\nframework = "unittest"\n'
+            'start_dir = "tests/shop/unit"\npattern = "test_*.py"\n')
+        self.assertEqual(axi.get("warnings") or [], [])
+
+    def test_a_blank_pattern_gives_one_warning_naming_the_key_and_pattern(self):
+        axi = self.agents_leaving(
+            self.base + '\n[targets."unit/shop"]\nframework = "unittest"\n'
+            'start_dir = "tests/shop/unit"\npattern = " "\n')
+        self.assertEqual(axi.get("warnings") or [], [
+            'crucible.toml: python entry [targets."unit/shop"]: pattern " " does not match '
+            '<PATTERN>'])
+
+    def test_an_entry_without_start_dir_gives_one_warning_naming_the_key_and_start_dir(self):
+        axi = self.agents_leaving(
+            self.base + '\n[targets."unit/shop"]\nframework = "pytest"\n')
+        self.assert_one_naming(axi.get("warnings") or [], "unit/shop", "start_dir")
+        self.assertEqual(len(self.python_warnings(axi, "unit/shop")), 1)
+
+    def test_an_unusable_start_dir_gives_one_warning_naming_the_key_and_start_dir(self):
+        self.write("tests/shop/unit/test_a.py", "")
+        cases = {
+            "5": 'start_dir 5 is not a non-empty string',
+            '""': 'start_dir "" is not a non-empty string',
+            '"tests/shop/unit/test_a.py"':
+                'start_dir "tests/shop/unit/test_a.py" is not a directory',
+        }
+        for value, fault in cases.items():
+            with self.subTest(start_dir=value):
+                axi = self.agents_leaving(
+                    self.base + '\n[targets."unit/shop"]\nframework = "unittest"\n'
+                    f'start_dir = {value}\n')
+                self.assertEqual(axi.get("warnings") or [], [
+                    f'crucible.toml: python entry [targets."unit/shop"]: {fault}'])
+
+    def test_a_start_dir_not_yet_there_gives_no_warning(self):
+        axi = self.agents_leaving(
+            self.base + '\n[targets."unit/shop"]\nframework = "unittest"\n'
+            'start_dir = "tests/shop/unit"\n')
+        self.assertEqual(axi.get("warnings") or [], [])
+
+    def test_a_key_outside_the_python_tiers_or_with_an_empty_label_gives_one_warning(self):
+        cases = {
+            "regression": '\n[targets.regression]\nframework = "unittest"\nstart_dir = "tests"\n',
+            "unit/": '\n[targets."unit/"]\nframework = "unittest"\n'
+                     'start_dir = "tests/shop/unit"\n',
+        }
+        for key, entry in cases.items():
+            with self.subTest(key=key):
+                axi = self.agents_leaving(self.base + entry)
+                self.assertEqual(len(self.python_warnings(axi, key)), 1,
+                                 f"§S3.2: one warning naming {key}; {axi.get('warnings')!r}")
+
+    def test_an_unknown_runner_gives_one_warning_naming_the_python_table_and_runner(self):
+        axi = self.agents_leaving(self.base + '\n[python]\nrunner = "nose"\n')
+        self.assert_one_naming(axi.get("warnings") or [], "[python]", "runner")
+        self.assertEqual(len(self.python_warnings(axi, "runner")), 1)
+
+    def test_another_stacks_entries_are_never_checked_as_pythons(self):
+        # Maven's entry under a python tier, with no start_dir; rust's framework-less entry under
+        # a key outside python's tiers: either would fault, if checked as python's.
+        axi = self.agents_leaving(
+            self.base + '\n[targets.integration]\nframework = "surefire"\n'
+            'console = "surefire-console"\n\n[targets.regression]\n'
+            'stream = { codec = "nextest", path = "stdout" }\n')
+        self.assertEqual(self.python_warnings(axi, "integration", "regression", "start_dir"), [])
+
+
+class PythonSchemaStatesVerbsTest(_PythonCase):
+    """CR-MDB-112 §S1.3 / AC3, AC6 through each verb: with no schema at all, a ``python``
+    project's verb gives the remediation warning once, carries ``declaration``, declares nothing
+    and keeps ``ok``."""
+
+    def test_init_with_no_schema_warns_carries_declaration_and_keeps_ok(self):
+        self.write(*PYTEST_INI)
+        axi = self.init_ok("python")
+        self.assertEqual(self.text("crucible.toml"), scaffold.CRUCIBLE_TOML_TEXT)
+        self.assert_no_schema_declaration(axi)
+        self.assert_one_naming(axi.get("warnings") or [], NO_SCHEMA_REMEDIATION)
+
+    def test_agents_with_no_schema_warns_carries_declaration_and_keeps_ok(self):
+        self.scaffold_project("python")
+        before = self.text("crucible.toml") + '\n[python]\nrunner = "nose"\n'
+        self.write("crucible.toml", before)
+        axi = self.agents_ok()
+        self.assertEqual(self.text("crucible.toml"), before)
+        self.assert_no_schema_declaration(axi)
+        self.assert_one_naming(axi.get("warnings") or [], NO_SCHEMA_REMEDIATION)
+
+    def test_migrate_with_no_schema_warns_carries_declaration_and_keeps_ok(self):
+        self.scaffold_project("python")
+        self.write(*PYTEST_INI)
+        before = self.text("crucible.toml")
+        axi = self.migrate_ok("--yes")
+        self.assertEqual(self.text("crucible.toml"), before)
+        self.assert_no_schema_declaration(axi)
+        self.assert_one_naming(axi.get("warnings") or [], NO_SCHEMA_REMEDIATION)
+
+
 class AgentsHelpNamesTheOwnershipExceptionTest(unittest.TestCase):
     """§S4.3 (P11): the ``agents`` help says its declaration edits to the project's own
     ``package.json``, ``crucible.toml`` and ``vitest.config.*`` are the exception to the marker
@@ -2030,12 +2403,12 @@ class AgentsHelpNamesTheOwnershipExceptionTest(unittest.TestCase):
         "permission policy, and the project's lean-ctx project config\n"
         "(.lean-ctx.toml). Files are owned by marker: hand-modified files\n"
         "are skipped unless --force-managed; files without a marker are\n"
-        "never written. For a bun, rust, arduino, java or quarkus project\n"
-        "it also brings the test declaration up to the current shape. The\n"
-        "one exception to the marker rule is that declaration: its edits to\n"
-        "the project's own package.json, crucible.toml and vitest.config.*\n"
-        "touch only the declaration's keys and lines, and --force-managed\n"
-        "has no effect on them.")
+        "never written. For a bun, rust, arduino, java, quarkus or python\n"
+        "project it also brings the test declaration up to the current\n"
+        "shape. The one exception to the marker rule is that declaration:\n"
+        "its edits to the project's own package.json, crucible.toml and\n"
+        "vitest.config.* touch only the declaration's keys and lines, and\n"
+        "--force-managed has no effect on them.")
 
     def test_agents_help_prints_the_ownership_exception(self):
         result = run_module("agents", "--help", env_overrides={"COLUMNS": "80"})

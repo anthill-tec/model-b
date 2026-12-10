@@ -38,6 +38,14 @@ AC1), ``MavenTierDetectionTest`` (§S1.2, R1; AC1), ``MavenSchemaEntryTest`` (§
 ``MavenKeyOwnershipTest`` (§S1.4–§S1.5, R2; AC3) and ``MavenUpgradeTest`` (§S2.2 at the step;
 AC4).
 
+The python declaration (CR-MDB-112 §S1, §S2), for the stack ``python``: ``plan``'s ``crucible.toml``
+text (the ``[python] runner`` it writes), ``declaration`` and warnings, and the one follow-up that
+proposes the project's ``[targets."<tier>/<pkg>"]`` suites, never writing them (R4).
+``PythonRunnerSignalTest`` (§S1.1–§S1.2, R1; AC1), ``PythonRunnerLeftTest`` (§S1.2; AC1),
+``PythonRunnerReadFaultTest`` (§S1.1; AC1), ``PythonSchemaGapTest`` (§S1.3, §S2.3; AC3's step half),
+``PythonSuiteProposalTest`` (§S2.1–§S2.5, R2–R4; AC2) and ``PythonSuiteOwnershipTest`` (§S2.4,
+R3; AC2).
+
 Those build their own project tree and schema (``tests._helpers.declaration_schema_fixture``,
 ``write_declaration_manifest``) under a ``tempfile`` directory; none reads the real home.
 """
@@ -50,7 +58,11 @@ import unittest
 from pathlib import Path
 
 from modelb_axi import declaration
-from tests._helpers import declaration_schema_fixture, write_declaration_manifest
+from tests._helpers import (
+    declaration_schema_fixture,
+    proposed_toml,
+    write_declaration_manifest,
+)
 
 #: The stream form every non-bun-test bun entry declares (§S1.4).
 STREAM = {"codec": "crucible-events", "path": "env:CRUCIBLE_STREAM"}
@@ -1061,6 +1073,425 @@ class MavenUpgradeTest(_MavenProject):
         result = self.step(verb="migrate", text=GATE_TOML + "\n" + self.REFUSED)
         self.assertEqual(self.targets(result), FOUR_TIERS)
         self.assertEqual(self.followups(result), [])
+        self.assertEqual(result["warnings"], [])
+
+
+# -------------------------------------------------------- the python declaration (CR-MDB-112) ----
+
+#: The table §S1.2 writes for a pytest project, as the writer renders it.
+PYTEST_TABLE = '[python]\nrunner = "pytest"\n'
+
+#: §S1.1: each signal alone, as ``(file, content)`` at the project root.
+PYTEST_SIGNALS = {
+    "pytest.toml": ("pytest.toml", '[pytest]\nminversion = "9.0"\n'),
+    ".pytest.toml": (".pytest.toml", '[pytest]\nminversion = "9.0"\n'),
+    "pytest.ini": ("pytest.ini", "[pytest]\naddopts = -q\n"),
+    ".pytest.ini": (".pytest.ini", "[pytest]\naddopts = -q\n"),
+    "pyproject.toml [tool.pytest]": (
+        "pyproject.toml", '[project]\nname = "shop"\n\n[tool.pytest]\nminversion = "9.0"\n'),
+    "pyproject.toml [tool.pytest.ini_options]": (
+        "pyproject.toml", '[project]\nname = "shop"\n\n[tool.pytest.ini_options]\naddopts = "-q"\n'),
+    "tox.ini [pytest]": ("tox.ini", "[tox]\nenvlist = py314\n\n[pytest]\naddopts = -q\n"),
+    "setup.cfg [tool:pytest]": ("setup.cfg",
+                                "[metadata]\nname = shop\n\n[tool:pytest]\naddopts = -q\n"),
+    "a root conftest.py": ("conftest.py", "import pytest\n"),
+    "tests/conftest.py": ("tests/conftest.py", "import pytest\n"),
+}
+
+#: A ``pyproject.toml`` naming pytest only as a dependency (R1: no signal).
+PYTEST_DEPENDENCY_PYPROJECT = (
+    '[project]\nname = "shop"\ndependencies = ["requests"]\n\n'
+    '[project.optional-dependencies]\ntest = ["pytest>=9", "pytest-cov"]\n\n'
+    '[dependency-groups]\ndev = ["pytest"]\n\n'
+    '[tool.ruff]\nline-length = 100\n'
+)
+
+
+def suite(framework: str, start_dir: str) -> dict:
+    """A proposed python suite's entry (§S2.3)."""
+    return {"framework": framework, "start_dir": start_dir}
+
+
+class _PythonProject(_ArduinoProject):
+    """The same temporary project and home, the step run for the ``python`` stack unless a test
+    names others."""
+
+    def step(self, *, verb: str = "init", stacks=("python",), text: str | None = GATE_TOML,
+             **kwargs) -> dict:
+        return super().step(verb=verb, stacks=stacks, text=text, **kwargs)
+
+    def fresh_root(self) -> None:
+        """An empty project root again, for the next sub-test."""
+        shutil.rmtree(self.root)
+        self.root.mkdir()
+
+    def proposing(self, result: dict) -> list[str]:
+        """The follow-ups that propose suites: those holding a ``[targets.<key>]`` block."""
+        return [followup for followup in self.followups(result) if proposed_toml(followup)]
+
+    def proposal(self, result: dict) -> tuple[str, dict]:
+        """The one follow-up proposing suites (§S2.5), and the TOML it holds, parsed."""
+        proposing = self.proposing(result)
+        self.assertEqual(len(proposing), 1, self.followups(result))
+        return proposing[0], tomllib.loads(proposed_toml(proposing[0]))
+
+    def assert_runner_written(self, result: dict, text: str = GATE_TOML) -> None:
+        """``[python] runner = "pytest"`` written into ``text`` and nothing else changed, with
+        exactly one follow-up saying the interpreter must import pytest (§S1.2)."""
+        self.assertIsNotNone(result["crucible_toml"],
+                             f"the step wrote no runner: {result['declaration']}, "
+                             f"{result['warnings']}")
+        self.assertEqual(tomllib.loads(result["crucible_toml"]),
+                         tomllib.loads(text) | {"python": tomllib.loads(text).get("python", {})
+                                                | {"runner": "pytest"}})
+        self.assertEqual(result["declaration"]["written"], ["crucible.toml"])
+        runner_followups = [followup for followup in self.followups(result)
+                            if not proposed_toml(followup)]
+        self.assertEqual(len(runner_followups), 1, self.followups(result))
+        self.assertIn("pytest", runner_followups[0])
+        self.assertIn("interpreter", runner_followups[0])
+
+    def assert_nothing_python(self, result: dict) -> None:
+        """No ``[python]`` table and no suite written, and nothing proposed."""
+        self.assertIsNone(result["crucible_toml"])
+        self.assertEqual(result["declaration"]["written"], [])
+        self.assertEqual(self.followups(result), [])
+
+
+class PythonRunnerSignalTest(_PythonProject):
+    """§S1.1–§S1.2, R1 (AC1): each of pytest's own signals at the root, alone, makes ``init`` and
+    ``migrate`` write exactly ``[python]`` / ``runner = "pytest"`` with one follow-up about the
+    interpreter; a package's ``conftest.py`` and pytest named only as a dependency are no signal;
+    ``agents`` writes no runner."""
+
+    def test_each_signal_alone_makes_init_and_migrate_write_the_pytest_runner(self):
+        for verb in ("init", "migrate"):
+            for label, (rel, content) in PYTEST_SIGNALS.items():
+                with self.subTest(label, verb=verb):
+                    self.fresh_root()
+                    self.place(rel, content)
+                    result = self.step(verb=verb)
+                    self.assert_runner_written(result)
+                    self.assertTrue(result["crucible_toml"].startswith(GATE_TOML))
+                    self.assertIn(PYTEST_TABLE, result["crucible_toml"])
+                    self.assertEqual(len(self.followups(result)), 1, self.followups(result))
+                    self.assertEqual(result["warnings"], [])
+
+    def test_agents_writes_no_runner_whatever_the_signals(self):
+        for rel, content in PYTEST_SIGNALS.values():
+            if rel != "pyproject.toml":
+                self.place(rel, content)
+        self.place("pyproject.toml", PYTEST_SIGNALS["pyproject.toml [tool.pytest]"][1])
+        result = self.step(verb="agents")
+        self.assert_nothing_python(result)
+        self.assertEqual(result["declaration"]["unchanged"], ["crucible.toml"])
+        self.assertEqual(result["warnings"], [])
+
+    def test_a_packages_own_conftest_alone_is_no_signal(self):
+        self.place("tests/shop/conftest.py", "import pytest\n")
+        result = self.step()
+        self.assert_nothing_python(result)
+        self.assertEqual(result["declaration"]["unchanged"], ["crucible.toml"])
+        self.assertEqual(result["warnings"], [])
+
+    def test_pytest_named_only_as_a_dependency_is_no_signal(self):
+        self.place("pyproject.toml", PYTEST_DEPENDENCY_PYPROJECT)
+        result = self.step()
+        self.assert_nothing_python(result)
+        self.assertEqual(result["declaration"]["unchanged"], ["crucible.toml"])
+        self.assertEqual(result["warnings"], [])
+
+    def test_configuration_files_without_a_pytest_section_are_no_signal(self):
+        self.place("tox.ini", "[tox]\nenvlist = py314\n\n[testenv]\ncommands = pytest\n")
+        self.place("setup.cfg", "[metadata]\nname = shop\n\n[flake8]\nmax-line-length = 100\n")
+        self.place("tests/shop/unit/conftest.py", "import pytest\n")
+        result = self.step()
+        self.assert_nothing_python(result)
+        self.assertEqual(result["declaration"]["unchanged"], ["crucible.toml"])
+        self.assertEqual(result["warnings"], [])
+
+
+class PythonRunnerLeftTest(_PythonProject):
+    """§S1.2 (AC1): an existing ``runner`` is never changed, whatever its value, and gives no
+    message; an existing ``[python]`` table keeps its other keys when the runner is added."""
+
+    def test_an_existing_runner_is_left_byte_for_byte_with_no_message(self):
+        self.place("conftest.py", "import pytest\n")
+        for verb in ("init", "migrate"):
+            for value in ("unittest", "pytest", "nose"):
+                with self.subTest(verb=verb, runner=value):
+                    result = self.step(verb=verb,
+                                       text=GATE_TOML + f'\n[python]\nrunner = "{value}"\n')
+                    self.assert_nothing_python(result)
+                    self.assertEqual(result["declaration"]["unchanged"], ["crucible.toml"])
+                    self.assertEqual(result["warnings"], [])
+
+    def test_an_existing_runner_off_the_frameworks_is_named_when_suites_are_found(self):
+        self.place("tests/shop/unit/test_a.py", "")
+        result = self.step(text=GATE_TOML + '\n[python]\nrunner = "nose"\n')
+        self.assert_nothing_python(result)
+        self.assertEqual(result["warnings"], [
+            'crucible.toml: [python] runner "nose" is not one of ["unittest", "pytest"], so no '
+            "python suite was proposed"])
+
+    def test_an_existing_python_table_keeps_its_other_keys(self):
+        self.place("conftest.py", "import pytest\n")
+        kept = '[python]\n# the runner settings, kept as written\nlegacy = "kept"\n'
+        text = GATE_TOML + "\n" + kept
+        result = self.step(text=text)
+        self.assert_runner_written(result, text)
+        self.assertEqual(tomllib.loads(result["crucible_toml"])["python"],
+                         {"legacy": "kept", "runner": "pytest"})
+        self.assertTrue(result["crucible_toml"].startswith(text.rstrip("\n")))
+        self.assertEqual(result["warnings"], [])
+
+
+class PythonRunnerReadFaultTest(_PythonProject):
+    """§S1.1 (AC1): a configuration file that cannot be read, or does not parse, gives one warning
+    naming it and counts as no signal, though its text names pytest's section."""
+
+    UNPARSED = {
+        "pyproject.toml": '[project]\nname = "shop"\n\n[tool.pytest]\nminversion =\n',
+        "tox.ini": "addopts = -q\n[pytest]\naddopts = -q\n",
+        "setup.cfg": "name = shop\n[tool:pytest]\naddopts = -q\n",
+    }
+
+    def assert_warned_no_signal(self, result: dict, rel: str) -> None:
+        self.assert_nothing_python(result)
+        self.assertEqual(len(result["warnings"]), 1, result["warnings"])
+        self.assertIn(rel, result["warnings"][0])
+
+    def test_a_file_that_does_not_parse_is_warned_once_and_is_no_signal(self):
+        for rel, content in self.UNPARSED.items():
+            with self.subTest(rel):
+                self.fresh_root()
+                self.place(rel, content)
+                self.assert_warned_no_signal(self.step(), rel)
+
+    def test_a_pyproject_that_cannot_be_read_is_warned_once_and_is_no_signal(self):
+        self.place("pyproject.toml", b'[tool.pytest]\nminversion = "9.0"\n# \xff\xfe\n')
+        self.assert_warned_no_signal(self.step(), "pyproject.toml")
+
+    def test_an_existing_runner_reads_no_configuration_file_and_warns_of_none(self):
+        for verb in ("init", "migrate"):
+            for rel, content in self.UNPARSED.items():
+                with self.subTest(rel, verb=verb):
+                    self.fresh_root()
+                    self.place(rel, content)
+                    result = self.step(verb=verb,
+                                       text=GATE_TOML + '\n[python]\nrunner = "unittest"\n')
+                    self.assert_nothing_python(result)
+                    self.assertEqual(result["warnings"], [])
+
+    def test_another_signal_still_writes_the_runner_beside_the_warning(self):
+        self.place("pyproject.toml", self.UNPARSED["pyproject.toml"])
+        self.place("tests/conftest.py", "import pytest\n")
+        result = self.step()
+        self.assert_runner_written(result)
+        self.assertEqual(len(result["warnings"]), 1, result["warnings"])
+        self.assertIn("pyproject.toml", result["warnings"][0])
+
+
+class PythonSchemaGapTest(_PythonProject):
+    """§S1.3, §S2.3 (AC3's step half): the schema decides — with no python part the step warns once
+    and declares nothing python; without ``pytest`` among the runner's values it warns and writes
+    no runner; a framework the schema does not list is warned and nothing is proposed."""
+
+    def setUp(self):
+        super().setUp()
+        self.place("conftest.py", "import pytest\n")
+        self.place("tests/shop/unit/test_a.py", "")
+
+    def python_part(self) -> dict:
+        return self.schema["stacks"]["python"]
+
+    def test_a_schema_with_no_python_part_warns_once_and_declares_nothing_python(self):
+        del self.schema["stacks"]["python"]
+        result = self.step()
+        self.assert_nothing_python(result)
+        self.assertEqual(len(result["warnings"]), 1, result["warnings"])
+        self.assertIn("python", result["warnings"][0])
+
+    def test_a_runner_field_without_pytest_warns_and_writes_no_runner(self):
+        shutil.rmtree(self.root / "tests")
+        self.python_part()["stack_table"]["fields"]["runner"]["values"] = ["unittest"]
+        result = self.step()
+        self.assert_nothing_python(result)
+        self.assertEqual(len(result["warnings"]), 1, result["warnings"])
+        self.assertIn("pytest", result["warnings"][0])
+
+    def test_a_framework_field_without_the_runner_warns_and_proposes_nothing(self):
+        self.python_part()["entry"]["fields"]["framework"]["values"] = ["unittest"]
+        result = self.step()
+        self.assert_runner_written(result)
+        self.assertEqual(self.proposing(result), [])
+        self.assertEqual(len(self.followups(result)), 1, self.followups(result))
+        self.assertEqual(len(result["warnings"]), 1, result["warnings"])
+        self.assertIn("pytest", result["warnings"][0])
+
+
+class PythonSuiteProposalTest(_PythonProject):
+    """§S2.1–§S2.5, R2–R4 (AC2): each ``tests/<pkg>/<tier>`` directory holding, at any depth, a
+    test file of the runner's default names is proposed as ``[targets."<tier>/<pkg>"]`` with
+    ``framework`` and ``start_dir``, in exactly one follow-up that says the gate then runs only the
+    declared suites, leaving e2e out; no suite is ever written, and ``agents`` proposes nothing.
+    The framework is the existing runner, else pytest on a signal, else unittest."""
+
+    def test_a_unittest_project_gets_its_suites_proposed_and_nothing_written(self):
+        self.place("tests/shop/unit/test_a.py", "")
+        self.place("tests/shop/integration/test_b.py", "")
+        result = self.step()
+        self.assert_proposed_only(result, {
+            "unit/shop": suite("unittest", "tests/shop/unit"),
+            "integration/shop": suite("unittest", "tests/shop/integration")})
+        self.assertIsNone(result["crucible_toml"])
+        self.assertEqual(result["declaration"]["written"], [])
+        self.assertEqual(result["warnings"], [])
+
+    def assert_proposed_only(self, result: dict, targets: dict) -> None:
+        """Exactly one follow-up, proposing exactly ``targets``, naming the gate and e2e."""
+        self.assertEqual(len(self.followups(result)), 1, self.followups(result))
+        followup, proposed = self.proposal(result)
+        self.assertEqual(proposed, {"targets": targets})
+        self.assertIn("gate", followup)
+        self.assertIn("e2e", followup)
+
+    def test_a_pytest_project_proposes_pytest_suites_counting_its_test_suffix_files(self):
+        self.place("conftest.py", "import pytest\n")
+        self.place("tests/shop/unit/a_test.py", "")
+        result = self.step()
+        self.assert_runner_written(result)
+        self.assertNotIn("targets", tomllib.loads(result["crucible_toml"]))
+        self.assertEqual(len(self.followups(result)), 2, self.followups(result))
+        followup, proposed = self.proposal(result)
+        self.assertEqual(proposed, {"targets": {"unit/shop": suite("pytest", "tests/shop/unit")}})
+        self.assertIn("e2e", followup)
+        self.assertEqual(result["warnings"], [])
+
+    def test_an_existing_pytest_runner_sets_the_framework_without_a_signal(self):
+        self.place("tests/shop/unit/a_test.py", "")
+        result = self.step(text=GATE_TOML + "\n" + PYTEST_TABLE)
+        self.assert_proposed_only(result, {"unit/shop": suite("pytest", "tests/shop/unit")})
+        self.assertIsNone(result["crucible_toml"])
+        self.assertEqual(result["warnings"], [])
+
+    def test_an_existing_unittest_runner_outranks_a_signal(self):
+        self.place("conftest.py", "import pytest\n")
+        self.place("tests/shop/unit/a_test.py", "")
+        self.place("tests/shop/integration/test_b.py", "")
+        result = self.step(text=GATE_TOML + '\n[python]\nrunner = "unittest"\n')
+        self.assert_proposed_only(
+            result, {"integration/shop": suite("unittest", "tests/shop/integration")})
+        self.assertIsNone(result["crucible_toml"])
+        self.assertEqual(result["warnings"], [])
+
+    def test_a_unittest_project_does_not_count_test_suffix_files(self):
+        self.place("tests/shop/unit/a_test.py", "")
+        self.place("tests/shop/integration/test_b.py", "")
+        result = self.step()
+        self.assert_proposed_only(
+            result, {"integration/shop": suite("unittest", "tests/shop/integration")})
+        self.assertIsNone(result["crucible_toml"])
+        self.assertEqual(result["warnings"], [])
+
+    def test_only_tier_directories_holding_a_test_at_any_depth_are_proposed(self):
+        (self.root / "tests/shop/e2e").mkdir(parents=True)
+        self.place("tests/shop/bdd/notes.md", "# the bdd suite, to come\n")
+        self.place("tests/shop/bdd/test_steps.txt", "")
+        self.place("tests/shop/helpers/test_helpers.py", "")
+        self.place("tests/shop/regression/test_r.py", "")
+        self.place("tests/shop/unit/deep/test_a.py", "")
+        result = self.step()
+        self.assert_proposed_only(result, {"unit/shop": suite("unittest", "tests/shop/unit")})
+        self.assertEqual(result["warnings"], [])
+
+    def test_two_packages_give_one_entry_per_package_and_tier(self):
+        self.place("tests/shop/unit/test_a.py", "")
+        self.place("tests/cart/unit/test_c.py", "")
+        self.place("tests/cart/integration/test_d.py", "")
+        result = self.step()
+        self.assert_proposed_only(result, {
+            "unit/shop": suite("unittest", "tests/shop/unit"),
+            "unit/cart": suite("unittest", "tests/cart/unit"),
+            "integration/cart": suite("unittest", "tests/cart/integration")})
+        self.assertEqual(result["warnings"], [])
+
+    def test_a_flat_tests_directory_gets_no_followup(self):
+        self.place("tests/__init__.py", "")
+        self.place("tests/test_a.py", "")
+        result = self.step()
+        self.assert_nothing_python(result)
+        self.assertEqual(result["declaration"]["unchanged"], ["crucible.toml"])
+        self.assertEqual(result["warnings"], [])
+
+    def test_migrate_proposes_as_init_does(self):
+        self.place("tests/shop/unit/test_a.py", "")
+        result = self.step(verb="migrate")
+        self.assert_proposed_only(result, {"unit/shop": suite("unittest", "tests/shop/unit")})
+        self.assertIsNone(result["crucible_toml"])
+        self.assertEqual(result["warnings"], [])
+
+    def test_agents_proposes_nothing(self):
+        self.place("conftest.py", "import pytest\n")
+        self.place("tests/shop/unit/test_a.py", "")
+        self.place("tests/shop/integration/b_test.py", "")
+        result = self.step(verb="agents")
+        self.assert_nothing_python(result)
+        self.assertEqual(result["declaration"]["unchanged"], ["crucible.toml"])
+        self.assertEqual(result["warnings"], [])
+
+    def test_beside_quarkus_maven_writes_its_bare_tiers_and_python_suites_are_proposed(self):
+        self.place("tests/shop/unit/test_a.py", "")
+        self.place("tests/shop/integration/test_b.py", "")
+        result = self.step(stacks=("python", "quarkus"))
+        self.assertEqual(self.targets(result), FOUR_TIERS)
+        self.assertNotIn("python", tomllib.loads(result["crucible_toml"]))
+        self.assert_proposed_only(result, {
+            "unit/shop": suite("unittest", "tests/shop/unit"),
+            "integration/shop": suite("unittest", "tests/shop/integration")})
+        self.assertEqual(result["warnings"], [])
+
+
+class PythonSuiteOwnershipTest(_PythonProject):
+    """§S2.4, R3 (AC2): a found suite is proposed only when its key is absent and no existing
+    python entry has its ``start_dir``; an existing python entry is never changed; a key another
+    stack holds is not proposed, and the follow-up names it and the stack."""
+
+    def setUp(self):
+        super().setUp()
+        self.place("tests/shop/unit/test_a.py", "")
+        self.place("tests/shop/integration/test_b.py", "")
+
+    def assert_only_integration_proposed(self, result: dict) -> str:
+        self.assertIsNone(result["crucible_toml"])
+        self.assertEqual(len(self.followups(result)), 1, self.followups(result))
+        followup, proposed = self.proposal(result)
+        self.assertEqual(proposed, {"targets": {
+            "integration/shop": suite("unittest", "tests/shop/integration")}})
+        return followup
+
+    def test_an_existing_entry_under_the_key_stops_its_proposal_and_is_left(self):
+        for framework in ("unittest", "pytest"):
+            with self.subTest(framework=framework):
+                text = (GATE_TOML + '\n[targets."unit/shop"]\n'
+                        f'framework = "{framework}"\nstart_dir = "tests/shop/unit"\n')
+                result = self.step(text=text)
+                self.assert_only_integration_proposed(result)
+                self.assertEqual(result["warnings"], [])
+
+    def test_a_python_entry_with_the_same_start_dir_under_another_key_stops_its_proposal(self):
+        text = (GATE_TOML + '\n[targets."unit/main"]\n'
+                'framework = "unittest"\nstart_dir = "tests/shop/unit"\n')
+        result = self.step(text=text)
+        self.assert_only_integration_proposed(result)
+        self.assertEqual(result["warnings"], [])
+
+    def test_a_key_held_by_another_stack_is_not_proposed_and_the_followup_says_why(self):
+        text = (GATE_TOML + '\n[targets."unit/shop"]\n' + ARDUINO_FIELDS)
+        result = self.step(text=text)
+        followup = self.assert_only_integration_proposed(result)
+        self.assertIn("unit/shop", followup)
+        self.assertIn("arduino", followup)
         self.assertEqual(result["warnings"], [])
 
 

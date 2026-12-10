@@ -47,11 +47,13 @@ from tests._helpers import (
     CR_ID_PATTERN,
     GITIGNORE_BLOCK_PATHS,
     HOOKS_README_OPENING,
+    declaration_schema_fixture,
     gitignore_block,
     hook_instance_text,
     hook_marker_line,
     hooks_readme_accounting,
     repo_git,
+    write_declaration_manifest,
 )
 from tests._helpers import md_section as _md_section
 from tests._helpers import parse_env_file as _parse_env_file
@@ -154,10 +156,16 @@ class InitDryRunTest(unittest.TestCase):
     def setUp(self):
         self._tmp_home = tempfile.mkdtemp(prefix="modelb-axi-init-home-")
         self._tmp_target = tempfile.mkdtemp(prefix="modelb-axi-init-target-")
+        # CR-MDB-112 §S3.4: a python init reads the declaration schema from $HOME's Crucible
+        # manifest, so the run's HOME names the fixture schema -- never the installed one -- and
+        # no missing schema is warned.
+        self._user_home = tempfile.mkdtemp(prefix="modelb-axi-init-user-home-")
+        write_declaration_manifest(self._user_home, declaration_schema_fixture())
 
     def tearDown(self):
         shutil.rmtree(self._tmp_home, ignore_errors=True)
         shutil.rmtree(self._tmp_target, ignore_errors=True)
+        shutil.rmtree(self._user_home, ignore_errors=True)
 
     def _full_flags(self):
         return [
@@ -172,6 +180,7 @@ class InitDryRunTest(unittest.TestCase):
         _write_install_toml(self._tmp_home)
         result = _run_module(
             "--yes", *self._full_flags(), "--modelb-home", self._tmp_home,
+            env_overrides={"HOME": self._user_home},
         )
         self.assertEqual(
             result.returncode, 0,
@@ -207,6 +216,7 @@ class InitDryRunTest(unittest.TestCase):
         _write_install_toml(self._tmp_home)
         result = _run_module(
             "--yes", *self._full_flags(), "--modelb-home", self._tmp_home,
+            env_overrides={"HOME": self._user_home},
         )
         toon = _load_toon_codec()
         try:

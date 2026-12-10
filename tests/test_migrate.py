@@ -104,11 +104,13 @@ from tests._helpers import (
     HOOK_MARKER_TS,
     HOOKS_README_TRUST_NOTE,
     client_source,
+    declaration_schema_fixture,
     decode_axi,
     git_repo,
     hook_marker_line,
     logging_git,
     repo_git,
+    write_declaration_manifest,
     write_executable,
 )
 from tests.pi_capability_sandbox import AGENT_DIR_ENV, CRUCIBLE_MANIFEST_RELPATH
@@ -243,9 +245,14 @@ class _MigrateCase(_setup._Case):
         self.client = write_executable(
             clients, "python-crucible.py",
             client_source("python", self.client_log, "axi:\n  ok: true"))
+        # CR-MDB-112 §S3.4: a python project's migrate reads the declaration schema, so the
+        # manifest names the fixture schema too, and no missing schema is warned.
+        schema = declaration_schema_fixture()
+        schema_path = write_declaration_manifest(self.home, schema)
         (self.home / CRUCIBLE_MANIFEST_RELPATH).write_text(json.dumps({
             "version": "0.0.0-sandbox", "config": str(self.home / ".crucible" / "crucible.toml"),
             "clients": {"python": str(self.client)},
+            "declaration_schema": {"path": str(schema_path), "version": schema["version"]},
         }) + "\n", encoding="utf-8")
 
     # -- running a verb ----------------------------------------------------------------------

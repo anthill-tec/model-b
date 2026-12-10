@@ -191,12 +191,12 @@ def _add_agents_parser(subparsers) -> None:
             "permission policy, and the project's lean-ctx project config\n"
             "(.lean-ctx.toml). Files are owned by marker: hand-modified files\n"
             "are skipped unless --force-managed; files without a marker are\n"
-            "never written. For a bun, rust, arduino, java or quarkus project\n"
-            "it also brings the test declaration up to the current shape. The\n"
-            "one exception to the marker rule is that declaration: its edits to\n"
-            "the project's own package.json, crucible.toml and vitest.config.*\n"
-            "touch only the declaration's keys and lines, and --force-managed\n"
-            "has no effect on them."
+            "never written. For a bun, rust, arduino, java, quarkus or python\n"
+            "project it also brings the test declaration up to the current\n"
+            "shape. The one exception to the marker rule is that declaration:\n"
+            "its edits to the project's own package.json, crucible.toml and\n"
+            "vitest.config.* touch only the declaration's keys and lines, and\n"
+            "--force-managed has no effect on them."
         ),
     )
     agents_cmd.add_argument(
