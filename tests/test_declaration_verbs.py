@@ -1584,6 +1584,385 @@ class ArduinoStreamRuleTextTest(_ArduinoCase):
         self.assertEqual(self.collapsed(texts).count(STREAM_RULE), 1)
 
 
+# ================================================ CR-MDB-111 the maven declaration (§S2) ====
+
+#: The schema's maven entry (CR-MDB-111 §S1.3), as :func:`declaration_schema_fixture` models it.
+MAVEN = {"framework": "surefire", "console": "surefire-console"}
+#: R1: the tiers every Maven project gets, with or without a pom.
+MAVEN_FOUR_TIERS = {tier: MAVEN for tier in ("unit", "module", "integration", "regression")}
+#: R1: the four, and ``e2e`` and ``bdd`` for the pom's profiles of those ids.
+MAVEN_SIX_TIERS = MAVEN_FOUR_TIERS | {"e2e": MAVEN, "bdd": MAVEN}
+#: That entry's fields as the writer renders them inside its ``[targets.<tier>]`` table.
+MAVEN_FIELDS = 'framework = "surefire"\nconsole = "surefire-console"\n'
+#: §S2.3 / AC5: the existing missing-file follow-up, holding the four tiers as TOML.
+MAVEN_MISSING_FOLLOWUP = (
+    "crucible.toml is missing, and this step creates none, so this declaration was not "
+    "written; add the file by hand, holding:\n"
+    + "".join(f"[targets.{tier}]\n{MAVEN_FIELDS}"
+              for tier in ("unit", "module", "integration", "regression")))
+#: The root ``.env`` key naming the Maven directory (§S1.1).
+MAVEN_DIR_KEY = "CRUCIBLE_MAVEN_DIR"
+#: A ``pom.xml`` in the Maven POM namespace, its ``<profiles>`` holding ``{profiles}``.
+POM_TEMPLATE = ('<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<project xmlns="http://maven.apache.org/POM/4.0.0">\n'
+                "  <modelVersion>4.0.0</modelVersion>\n"
+                "  <artifactId>shop</artifactId>\n"
+                "  <profiles>\n{profiles}  </profiles>\n"
+                "</project>\n")
+PROFILE_TEMPLATE = "    <profile>\n      <id>{}</id>\n    </profile>\n"
+#: AC1: a Quarkus pom declaring the profiles ``e2e``, ``bdd`` and ``native``.
+QUARKUS_POM = POM_TEMPLATE.format(profiles="".join(
+    PROFILE_TEMPLATE.format(profile) for profile in ("e2e", "bdd", "native")))
+#: A pom declaring only ``native``: no profile a tier is named after.
+NATIVE_POM = POM_TEMPLATE.format(profiles=PROFILE_TEMPLATE.format("native"))
+#: A pom declaring only ``e2e``, and one declaring only ``bdd``: which pom was read shows.
+E2E_POM = POM_TEMPLATE.format(profiles=PROFILE_TEMPLATE.format("e2e"))
+BDD_POM = POM_TEMPLATE.format(profiles=PROFILE_TEMPLATE.format("bdd"))
+#: §S1.4 / AC3: an ``integration`` entry naming rust's framework.
+NEXTEST_INTEGRATION = '\n[targets.integration]\nframework = "nextest"\n'
+
+
+class _MavenCase(_DeclarationSandbox):
+    """The Maven declaration through the verbs (CR-MDB-111 §S2): the Maven directory the root
+    ``.env``'s ``CRUCIBLE_MAVEN_DIR`` names, its ``pom.xml`` and the root ``crucible.toml``."""
+
+    def set_maven_dir(self, value: str) -> None:
+        """The root ``.env``'s ``CRUCIBLE_MAVEN_DIR`` set to ``value`` exactly as written, any
+        earlier line for it replaced (§S1.1)."""
+        path = self.target / ".env"
+        lines = (path.read_text(encoding="utf-8").splitlines() if path.is_file() else [])
+        kept = [line for line in lines if not line.startswith(f"{MAVEN_DIR_KEY}=")]
+        path.write_text("\n".join(kept + [f"{MAVEN_DIR_KEY}={value}"]) + "\n", encoding="utf-8")
+
+    def targets(self) -> dict:
+        return tomllib.loads(self.text("crucible.toml")).get("targets", {})
+
+    def assert_declared(self, axi: dict, tiers: dict, *, base: str) -> None:
+        """``crucible.toml`` is ``base`` with exactly ``tiers`` added, listed in ``written``,
+        with no follow-up."""
+        self.assertTrue(self.text("crucible.toml").startswith(base), self.text("crucible.toml"))
+        self.assertEqual(self.targets(), tiers)
+        self.assert_declaration(axi, written=["crucible.toml"])
+
+
+class MavenInitTiersTest(_MavenCase):
+    """§S2.1, §S1.2 (R1) / AC1, AC3, AC6, AC7 through ``init``: the root ``crucible.toml`` gets
+    ``unit``, ``module``, ``integration`` and ``regression``, plus ``e2e`` and ``bdd`` for the
+    pom's profiles of those ids, for ``java`` as for ``quarkus``; ``--dry-run`` writes nothing; a
+    ``crucible.toml`` that does not parse is left. Standard input fails the test when read."""
+
+    def test_a_quarkus_pom_with_e2e_bdd_and_native_profiles_gets_exactly_the_six_tiers(self):
+        self.write("pom.xml", QUARKUS_POM)
+        self.with_schema()
+        axi = self.init_ok("quarkus")
+        self.assert_declared(axi, MAVEN_SIX_TIERS, base=scaffold.CRUCIBLE_TOML_TEXT)
+        self.assertEqual(self.text("pom.xml"), QUARKUS_POM, "the pom is only read")
+
+    def test_a_java_project_is_declared_like_a_quarkus_one(self):
+        self.write("pom.xml", QUARKUS_POM)
+        self.with_schema()
+        axi = self.init_ok("java")
+        self.assert_declared(axi, MAVEN_SIX_TIERS, base=scaffold.CRUCIBLE_TOML_TEXT)
+
+    def test_no_pom_or_a_pom_without_those_profiles_gets_exactly_the_four_tiers(self):
+        self.with_schema()
+        for pom_text in (None, NATIVE_POM):
+            with self.subTest(pom=pom_text):
+                shutil.rmtree(self.target, ignore_errors=True)
+                if pom_text is not None:
+                    self.write("pom.xml", pom_text)
+                axi = self.init_ok("quarkus")
+                self.assert_declared(axi, MAVEN_FOUR_TIERS, base=scaffold.CRUCIBLE_TOML_TEXT)
+
+    def test_a_pom_that_does_not_parse_or_cannot_be_read_warns_once_naming_it(self):
+        self.with_schema()
+        for case in ("does not parse", "a directory"):
+            with self.subTest(case):
+                shutil.rmtree(self.target, ignore_errors=True)
+                if case == "a directory":
+                    (self.target / "pom.xml").mkdir(parents=True)
+                else:
+                    self.write("pom.xml", "<project>\n  <profiles>\n")
+                axi = self.init_ok("quarkus")
+                self.assert_declared(axi, MAVEN_FOUR_TIERS, base=scaffold.CRUCIBLE_TOML_TEXT)
+                self.assert_one_naming(axi.get("warnings") or [], "pom.xml")
+
+    def test_stacks_bun_and_quarkus_write_the_bun_table_and_the_four_tiers_in_one_file(self):
+        self.with_schema()
+        self.write("web/package.json", pkg({"scripts": {"test": "bun test"}}))
+        axi = self.init_ok("bun,quarkus", repo_shape="monorepo:web,api")
+        text = self.text("crucible.toml")
+        self.assertTrue(text.startswith(scaffold.CRUCIBLE_TOML_TEXT), text)
+        data = tomllib.loads(text)
+        self.assertEqual((data.get("bun"), data.get("targets")),
+                         ({"package_dir": "web"}, MAVEN_FOUR_TIERS), text)
+        self.assertEqual(text.count("[bun]"), 1, text)
+        self.assert_declaration(axi, written=["crucible.toml", "web/package.json"])
+
+    def test_dry_run_writes_no_crucible_toml_and_lists_it(self):
+        self.write("pom.xml", QUARKUS_POM)
+        self.with_schema()
+        axi = self.init_ok("quarkus", dry_run=True)
+        self.assertFalse((self.target / "crucible.toml").exists(), "§S2.4: nothing written")
+        self.assert_declaration(axi, written=["crucible.toml"])
+
+    def test_a_crucible_toml_that_does_not_parse_is_warned_once_left_and_listed_unchanged(self):
+        broken = "[targets\nframework = \n"
+        self.write("crucible.toml", broken)
+        self.with_schema()
+        axi = self.init_ok("quarkus")
+        self.assertEqual(self.text("crucible.toml"), broken)
+        self.assert_declaration(axi, unchanged=["crucible.toml"])
+        self.assertEqual([w for w in axi.get("warnings") or [] if "does not parse" in w],
+                         [UNPARSED_WARNING.format(file="crucible.toml")])
+
+
+class MavenDirectoryVerbsTest(_MavenCase):
+    """§S1.1 / AC1 through the verbs: ``init`` and ``migrate`` read ``CRUCIBLE_MAVEN_DIR`` from
+    the root ``.env`` and read only that directory's ``pom.xml``; ``init`` reads the target's
+    ``.env`` as it was before ``init`` writes it, and carries a non-empty value over into the
+    ``.env`` it writes, after the registry keys, adding none where there was none; a refused
+    value gives one follow-up naming it, and only the four tiers are declared."""
+
+    def test_init_reads_the_targets_env_as_it_was_and_only_the_maven_directorys_pom(self):
+        self.write(".env", f"{MAVEN_DIR_KEY}=backend\n")
+        self.write("pom.xml", BDD_POM)
+        self.write("backend/pom.xml", E2E_POM)
+        self.with_schema()
+        axi = self.init_ok("quarkus")
+        self.assert_declared(axi, MAVEN_FOUR_TIERS | {"e2e": MAVEN},
+                             base=scaffold.CRUCIBLE_TOML_TEXT)
+
+    def test_init_carries_the_maven_directory_into_the_env_it_writes_after_the_registry(self):
+        self.write(".env", f"PROJECT_ACRONYM=OLD\n{MAVEN_DIR_KEY}=backend\n")
+        self.write("backend/pom.xml", E2E_POM)
+        self.with_schema()
+        self.init_ok("quarkus")
+        lines = self.text(".env").splitlines()
+        carried = [line for line in lines if MAVEN_DIR_KEY in line]
+        self.assertEqual(carried, [f"{MAVEN_DIR_KEY}=backend"], lines)
+        self.assertIn("PROJECT_ACRONYM=DCL", lines, "the registry is rewritten as before")
+        self.assertGreater(lines.index(carried[0]), lines.index("PROJECT_ACRONYM=DCL"), lines)
+
+    def test_init_adds_no_maven_directory_to_an_env_that_held_none_or_an_empty_one(self):
+        # A regression pin on §S1.1's "it never adds the variable": an init that wrote the key
+        # for every Maven project, or carried an empty value, fails it.
+        self.with_schema()
+        for before in ("PROJECT_ACRONYM=OLD\n", f"{MAVEN_DIR_KEY}=\n"):
+            with self.subTest(before=before):
+                shutil.rmtree(self.target, ignore_errors=True)
+                self.write(".env", before)
+                self.init_ok("quarkus")
+                self.assertNotIn(MAVEN_DIR_KEY, self.text(".env"))
+
+    def test_migrate_reads_the_maven_directory_from_the_root_env(self):
+        self.scaffold_project("quarkus")
+        base = self.text("crucible.toml")
+        self.set_maven_dir("backend")
+        self.write("pom.xml", BDD_POM)
+        self.write("backend/pom.xml", E2E_POM)
+        self.with_schema()
+        axi = self.migrate_ok("--yes")
+        self.assert_declared(axi, MAVEN_FOUR_TIERS | {"e2e": MAVEN}, base=base)
+
+    def test_each_refused_value_gives_one_followup_naming_it_and_only_the_four_tiers(self):
+        self.scaffold_project("quarkus")
+        base = self.text("crucible.toml")
+        # Every pom a wrong reading could reach declares both profiles, so reading one shows.
+        self.write("pom.xml", QUARKUS_POM)
+        self.write("backend/pom.xml", QUARKUS_POM)
+        outside = self.root / "backend"
+        outside.mkdir()
+        (outside / "pom.xml").write_text(QUARKUS_POM, encoding="utf-8")
+        self.with_schema()
+        cases = {
+            "an absolute value, though inside the root": str(self.target / "backend"),
+            "a value resolving outside the root": "../backend",
+            "a value naming no directory": "nowhere",
+            "a value in double quotes": '"backend"',
+        }
+        for label, value in cases.items():
+            with self.subTest(label, value=value):
+                self.write("crucible.toml", base)
+                self.set_maven_dir(value)
+                axi = self.migrate_ok("--yes")
+                self.assertEqual(self.targets(), MAVEN_FOUR_TIERS)
+                followups = self.assert_declaration(axi, written=["crucible.toml"], followups=1)
+                self.assertIn(MAVEN_DIR_KEY, followups[0])
+                self.assertIn(value.strip('"'), followups[0])
+
+    def test_init_refuses_a_quoted_value_with_one_followup_naming_it(self):
+        self.write(".env", f'{MAVEN_DIR_KEY}="backend"\n')
+        self.write("backend/pom.xml", QUARKUS_POM)
+        self.with_schema()
+        axi = self.init_ok("quarkus")
+        self.assertEqual(self.targets(), MAVEN_FOUR_TIERS)
+        followups = self.assert_declaration(axi, written=["crucible.toml"], followups=1)
+        self.assertIn(MAVEN_DIR_KEY, followups[0])
+        self.assertIn("backend", followups[0])
+
+
+class MavenAgentsTest(_MavenCase):
+    """§S2.2 / AC3, AC4, AC6 through ``agents``, stacks ``quarkus``: every existing Maven entry
+    is brought to exactly the schema's entry; an entry already right, and another stack's, are
+    left byte for byte with no message; no entry is added; nothing to change, or a file that
+    does not parse, lists ``crucible.toml`` in ``unchanged``. Standard input fails the test
+    when read, so ``agents`` never asks."""
+
+    def setUp(self):
+        super().setUp()
+        self.scaffold_project("quarkus")
+        self.base = self.text("crucible.toml")
+
+    def test_an_entry_with_refused_fields_and_no_console_becomes_exactly_the_schemas_entry(self):
+        self.write("crucible.toml", self.base
+                   + '\n[targets.regression]\nframework = "surefire"\njunit = "flag"\n'
+                   + 'stream = { codec = "nextest", path = "stdout" }\ncoverage = "jacoco"\n')
+        self.with_schema()
+        axi = self.agents_ok()
+        self.assert_declared(axi, {"regression": MAVEN}, base=self.base)
+
+    def test_an_entry_already_right_is_left_byte_for_byte_and_no_tier_is_added(self):
+        before = (self.base + '\n[targets.unit]\n# the fast tier\n' + MAVEN_FIELDS)
+        self.write("crucible.toml", before)
+        self.write("pom.xml", QUARKUS_POM)
+        self.with_schema()
+        axi = self.agents_ok()
+        self.assertEqual(self.text("crucible.toml"), before)
+        self.assert_declaration(axi, unchanged=["crucible.toml"])
+
+    def test_nothing_to_change_lists_crucible_toml_unchanged(self):
+        self.with_schema()
+        axi = self.agents_ok()
+        self.assertEqual(self.text("crucible.toml"), self.base)
+        self.assert_declaration(axi, unchanged=["crucible.toml"])
+
+    def test_another_stacks_tier_entry_is_left_with_no_message(self):
+        before = self.base + NEXTEST_INTEGRATION
+        self.write("crucible.toml", before)
+        self.with_schema()
+        axi = self.agents_ok()
+        self.assertEqual(self.text("crucible.toml"), before)
+        self.assert_declaration(axi, unchanged=["crucible.toml"])
+        self.assertEqual([w for w in axi.get("warnings") or [] if "integration" in w], [])
+
+    def test_without_rust_a_console_only_tier_entry_becomes_exactly_the_maven_entry(self):
+        self.write("crucible.toml", self.base + '\n[targets.unit]\nconsole = "surefire-console"\n')
+        self.with_schema()
+        axi = self.agents_ok()
+        self.assert_declared(axi, {"unit": MAVEN}, base=self.base)
+
+    def test_a_crucible_toml_that_does_not_parse_is_warned_once_and_left(self):
+        broken = "[targets\nframework = \n"
+        self.write("crucible.toml", broken)
+        self.with_schema()
+        axi = self.agents_ok()
+        self.assertEqual(self.text("crucible.toml"), broken)
+        self.assert_declaration(axi, unchanged=["crucible.toml"])
+        self.assertEqual([w for w in axi.get("warnings") or [] if "does not parse" in w],
+                         [UNPARSED_WARNING.format(file="crucible.toml")])
+
+
+class MavenMigrateTest(_MavenCase):
+    """§S2.3, §S2.4 / AC5, AC6 through ``migrate``, stacks ``quarkus``: it detects as ``init``
+    does, asks before editing the existing ``crucible.toml`` (a "no" leaves it, listed
+    ``unchanged``), writes unasked under ``--yes``, writes nothing under ``--dry-run`` and
+    creates no missing file, giving its entries as TOML."""
+
+    def setUp(self):
+        super().setUp()
+        self.scaffold_project("quarkus")
+        self.base = self.text("crucible.toml")
+        self.with_schema()
+
+    def test_it_asks_before_editing_and_a_yes_writes_the_four_tiers(self):
+        prompts = _Prompts(self, ("crucible.toml",))
+        axi = self.migrate_ok(prompts=prompts)
+        self.assertEqual([q["file"] for q in prompts.questions], ["crucible.toml"])
+        self.assertEqual(prompts.questions[0]["tree"]["crucible.toml"], self.base.encode(),
+                         "§S2.4: the question comes before the write")
+        self.assert_declared(axi, MAVEN_FOUR_TIERS, base=self.base)
+
+    def test_a_no_leaves_the_file_and_lists_it_unchanged(self):
+        prompts = _Prompts(self, ("crucible.toml",), {"crucible.toml": False})
+        axi = self.migrate_ok(prompts=prompts)
+        self.assertEqual([q["file"] for q in prompts.questions], ["crucible.toml"])
+        self.assertEqual(self.text("crucible.toml"), self.base)
+        followups = self.assert_declaration(axi, unchanged=["crucible.toml"], followups=1)
+        self.assert_one_naming(followups, "crucible.toml")
+
+    def test_yes_writes_without_asking(self):
+        self.write("pom.xml", QUARKUS_POM)
+        axi = self.migrate_ok("--yes")
+        self.assertEqual(self.prompts.interactive_calls(), [], "§S2.3: --yes never asks")
+        self.assert_declared(axi, MAVEN_SIX_TIERS, base=self.base)
+
+    def test_dry_run_writes_nothing_and_lists_the_planned_file(self):
+        before = self.tree()
+        axi = self.migrate_ok("--dry-run")
+        self.assertEqual(self.prompts.interactive_calls(), [], "--dry-run never asks")
+        self.assertEqual(self.tree(), before, "§S2.4: --dry-run writes nothing")
+        self.assert_declaration(axi, written=["crucible.toml"])
+
+    def test_a_missing_crucible_toml_is_not_created_and_gets_the_entries_as_toml(self):
+        (self.target / "crucible.toml").unlink()
+        axi = self.migrate_ok("--yes")
+        self.assertFalse((self.target / "crucible.toml").exists(), "§S2.3: none created")
+        self.assertEqual(self.assert_declaration(axi, followups=1), [MAVEN_MISSING_FOLLOWUP])
+
+
+class MavenSchemaStatesVerbsTest(_MavenCase):
+    """§S1.3 / AC2 through each verb: with no schema at all, a ``quarkus`` project's verb gives
+    the remediation warning once, carries ``declaration``, declares nothing and keeps ``ok``."""
+
+    def test_init_with_no_schema_warns_carries_declaration_and_keeps_ok(self):
+        axi = self.init_ok("quarkus")
+        self.assertEqual(self.text("crucible.toml"), scaffold.CRUCIBLE_TOML_TEXT)
+        self.assert_no_schema_declaration(axi)
+        self.assert_one_naming(axi.get("warnings") or [], NO_SCHEMA_REMEDIATION)
+
+    def test_agents_with_no_schema_warns_carries_declaration_and_keeps_ok(self):
+        self.scaffold_project("quarkus")
+        before = self.text("crucible.toml") + '\n[targets.unit]\njunit = "flag"\n'
+        self.write("crucible.toml", before)
+        axi = self.agents_ok()
+        self.assertEqual(self.text("crucible.toml"), before)
+        self.assert_no_schema_declaration(axi)
+        self.assert_one_naming(axi.get("warnings") or [], NO_SCHEMA_REMEDIATION)
+
+    def test_migrate_with_no_schema_warns_carries_declaration_and_keeps_ok(self):
+        self.scaffold_project("quarkus")
+        before = self.text("crucible.toml")
+        axi = self.migrate_ok("--yes")
+        self.assertEqual(self.text("crucible.toml"), before)
+        self.assert_no_schema_declaration(axi)
+        self.assert_one_naming(axi.get("warnings") or [], NO_SCHEMA_REMEDIATION)
+
+
+class MavenJavaEnvelopeTest(_MavenCase):
+    """§S2.5 / AC7 for ``java``: each verb's envelope carries ``declaration``, and ``agents``
+    and ``migrate`` treat a ``java`` project as a ``quarkus`` one."""
+
+    def setUp(self):
+        super().setUp()
+        self.scaffold_project("java")
+        self.base = self.text("crucible.toml")
+        self.with_schema()
+
+    def test_agents_carries_declaration_and_lists_crucible_toml_unchanged(self):
+        axi = self.agents_ok()
+        self.assert_declaration(axi, unchanged=["crucible.toml"])
+
+    def test_agents_upgrades_a_java_projects_entry(self):
+        self.write("crucible.toml", self.base + '\n[targets.unit]\nframework = "junit5"\n')
+        axi = self.agents_ok()
+        self.assert_declared(axi, {"unit": MAVEN}, base=self.base)
+
+    def test_migrate_declares_the_four_tiers(self):
+        axi = self.migrate_ok("--yes")
+        self.assert_declared(axi, MAVEN_FOUR_TIERS, base=self.base)
+
+
 class AgentsHelpNamesTheOwnershipExceptionTest(unittest.TestCase):
     """§S4.3 (P11): the ``agents`` help says its declaration edits to the project's own
     ``package.json``, ``crucible.toml`` and ``vitest.config.*`` are the exception to the marker
@@ -1597,7 +1976,7 @@ class AgentsHelpNamesTheOwnershipExceptionTest(unittest.TestCase):
         "permission policy, and the project's lean-ctx project config\n"
         "(.lean-ctx.toml). Files are owned by marker: hand-modified files\n"
         "are skipped unless --force-managed; files without a marker are\n"
-        "never written. For a bun, rust or arduino project it also brings the test\n"
+        "never written. For a bun, rust, arduino, java or quarkus project it also brings the test\n"
         "declaration up to the current shape. The one exception to the\n"
         "marker rule is that declaration: its edits to the project's own\n"
         "package.json, crucible.toml and vitest.config.* touch only the\n"
