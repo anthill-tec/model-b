@@ -2,7 +2,7 @@
 
 **Owner:** CRUCIBLE project (upstream tool provider).
 **Status:** CONSUMED — Model B's declaration writer (CR-MDB-099), `modelb_axi/declaration.py`, reads the schema
-Crucible installs and writes a bun, rust, arduino, java or quarkus project's test declaration through it. This document records the interface
+Crucible installs and writes a bun, rust, arduino, java, quarkus or python project's test declaration through it. This document records the interface
 the writer depends on; it never forks the schema. The schema is Crucible's: when this document and the installed
 schema disagree, the schema is right and this document is out of date.
 
@@ -23,7 +23,7 @@ cause and the remediation: install Crucible's released clients with Crucible's o
 
 ## The parts the writer reads
 
-For each of the four schema stacks it covers (bun, rust, arduino and maven, the last for a java or quarkus project),
+For each of the five schema stacks it covers (bun, rust, arduino, maven, for a java or quarkus project, and python),
 the writer reads, under `stacks.<stack>`:
 
 - `location`: the file and the table the declaration lives in;
@@ -34,7 +34,8 @@ the writer reads, under `stacks.<stack>`:
   `fields` where a field holds a table (bun's and rust's `stream`);
 - `entry.refused`, the fields an entry may not carry;
 - bun's `package.refused`, the package keys a bun project may no longer declare;
-- bun's `stack_table`, the `[bun]` table of `crucible.toml`, with its fields and its `shape`.
+- bun's `stack_table`, the `[bun]` table of `crucible.toml`, with its fields and its `shape`;
+- python's `entry.key.tiers` and `stack_table`, the `[python]` table of `crucible.toml`, with its `runner` field.
 
 It also reads the schema's top-level `reserved_frameworks`, the frameworks each stack owns, to tell another stack's
 entry from its own.
@@ -82,7 +83,8 @@ The constant goes once a released schema carries that default, and the writer th
   Each stack checks its own entries: in `crucible.toml`, an entry with no framework is rust's, with two
   exceptions. One whose key has arduino's `<place>/<target>` form while the stacks include arduino and the
   firmware is the project root is arduino's (see arduino below). One whose key is one of maven's six tiers while
-  the stacks include java or quarkus but not rust is maven's (see maven below).
+  the stacks include java or quarkus but not rust is maven's (see maven below). Python skips every entry with no
+  framework, as the schema's `frameworkless` rule says: a python entry always names its framework.
 - **`package.json`** is read as JSON and written back with the file's own indent (spaces or a tab), line ending and
   final newline, key order kept and non-ASCII text unescaped. Only `crucible.targets` and the refused package keys
   change; a new `crucible` goes last at the top level and a new `targets` last inside it. A file that is not valid
@@ -134,7 +136,32 @@ The constant goes once a released schema carries that default, and the writer th
   stays rust's, as the schema's skip rule says. `agents` brings every maven entry to the schema's shape and adds
   none.
 
-The python stack's declaration is not written by this writer, and its entries are never touched.
+- **python** declares its default runner in the root `crucible.toml`'s `[python]` table, and its suites there as
+  `[targets."<tier>[/<label>]"]` entries. `[python] runner` takes one of the schema's values, `unittest` or
+  `pytest`; unset, it is `unittest`, and the client's `--runner` overrides it for a run. `init` and `migrate`
+  write `runner = "pytest"` when the project configures pytest and declares no `runner` yet. The signals are the
+  files pytest 9 itself reads, at the project root: `pytest.toml`, `.pytest.toml`, `pytest.ini` or `.pytest.ini`;
+  a `[tool.pytest]` table in `pyproject.toml`, native or with `ini_options`; a `[pytest]` section in `tox.ini`; a
+  `[tool:pytest]` section in `setup.cfg`; and a `conftest.py` at the root or directly in `tests/`. Pytest named only
+  as a dependency is no signal, and a configuration file that cannot be read or does not parse gives one warning
+  and is no signal. Writing the runner gives one follow-up: the interpreter the python client runs must import
+  pytest, or every run is refused. A unittest project gets no `[python]` table, and an existing `runner` is never
+  changed, whatever its value.
+
+  Suites are proposed, never written. `init` and `migrate` look for each `tests/<pkg>/<tier>` directory, `<tier>`
+  one of the schema's python tiers, that holds a test file of the runner's default names at any depth, and give
+  one follow-up holding the entries to add by hand: the key `<tier>/<pkg>`, for example `unit/shop`, and the entry
+  `framework` (the runner) and `start_dir` (`tests/<pkg>/<tier>`). A suite whose key exists, or whose `start_dir`
+  an existing python entry has, is not proposed; a key another stack holds is named in the same follow-up. They
+  are proposed because declaring a suite changes what the pre-merge gate runs: once any suite is declared, the
+  gate runs only the declared suites, each alone, and leaves e2e out, so a suite written for the project could
+  silently drop tests or turn a passing gate red.
+
+  `agents` writes and proposes nothing for python. It checks each existing python entry, one whose `framework` is
+  one python reserves, and `[python] runner` against the schema: the key's tier is one of python's tiers and any
+  label after `/` is non-empty, the entry's fields, and the runner's value. Each fault gives one warning naming the
+  key or `[python]` and what is wrong. Another stack's entry, and an entry with no framework, is never checked as
+  python's.
 
 ## When the schema changes
 
