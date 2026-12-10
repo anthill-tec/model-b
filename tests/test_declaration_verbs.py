@@ -2006,12 +2006,12 @@ class AgentsHelpNamesTheOwnershipExceptionTest(unittest.TestCase):
         "permission policy, and the project's lean-ctx project config\n"
         "(.lean-ctx.toml). Files are owned by marker: hand-modified files\n"
         "are skipped unless --force-managed; files without a marker are\n"
-        "never written. For a bun, rust, arduino, java or quarkus project it also brings the test\n"
-        "declaration up to the current shape. The one exception to the\n"
-        "marker rule is that declaration: its edits to the project's own\n"
-        "package.json, crucible.toml and vitest.config.* touch only the\n"
-        "declaration's keys and lines, and --force-managed has no effect\n"
-        "on them.")
+        "never written. For a bun, rust, arduino, java or quarkus project\n"
+        "it also brings the test declaration up to the current shape. The\n"
+        "one exception to the marker rule is that declaration: its edits to\n"
+        "the project's own package.json, crucible.toml and vitest.config.*\n"
+        "touch only the declaration's keys and lines, and --force-managed\n"
+        "has no effect on them.")
 
     def test_agents_help_prints_the_ownership_exception(self):
         result = run_module("agents", "--help", env_overrides={"COLUMNS": "80"})
