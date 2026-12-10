@@ -670,6 +670,23 @@ class InitKeepsCrucibleTomlTest(_DeclarationSandbox):
         self.assertNotIn("declaration", axi)
         self.assertEqual([w for w in axi.get("warnings") or [] if "absent.json" in w], [])
 
+    def test_a_crucible_toml_that_does_not_parse_is_left_warned_once_and_listed_unchanged(self):
+        # §S3.4 / AC6: the file is handed to the step as it is, never called missing.
+        broken = "[targets\nx = \n"
+        self.with_schema()
+        cases = {"rust": [], "bun": ["package.json"]}
+        for stacks, written in cases.items():
+            with self.subTest(stacks=stacks):
+                shutil.rmtree(self.target, ignore_errors=True)
+                self.write("crucible.toml", broken)
+                axi = self.init_ok(stacks)
+                self.assertEqual((self.target / "crucible.toml").read_bytes(), broken.encode())
+                followups = self.assert_declaration(axi, written=written,
+                                                    unchanged=["crucible.toml"])
+                self.assertEqual([w for w in axi.get("warnings") or [] if "does not parse" in w],
+                                 [UNPARSED_WARNING.format(file="crucible.toml")])
+                self.assertEqual([f for f in followups if "is missing" in f], [])
+
 
 # ===================================================================== AC1 schema ====
 
