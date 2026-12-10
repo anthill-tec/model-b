@@ -2531,23 +2531,8 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
     for warning in declared["warnings"]:
         print(f"modelb-axi: warning: {warning}", file=sys.stderr)
 
-    # CR-MDB-106 §S1.3/§S1.4: the project-create call, built before the first write; with
-    # no client, one warning and no call, dry run included.
-    register_argv: list[str] | None = None
-    register_fields: dict = {}
-    if register:
-        client = _registration_client(stacks)
-        if client is None:
-            warning = ("--register: no Crucible client for --stacks "
-                       f"{','.join(stacks)} is listed with its file present, so "
-                       "project-create was not run; first: "
-                       f"{requirements.requirement('crucible')['remediation']}")
-            print(f"modelb-axi: warning: {warning}", file=sys.stderr)
-            plan_warnings.append(warning)
-        else:
-            register_argv = _project_create_argv(client, target, schema, registry)
-            if dry_run:
-                register_fields = {"registration": {"planned": register_argv}}
+    register_argv, register_fields = _plan_registration(
+        register, stacks, target, schema, registry, dry_run, plan_warnings)
     outcome: dict = {}
     key_present = False
 
@@ -2597,26 +2582,7 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
                 emitted=emitted,
             ))
             return 3
-        # CR-MDB-106 §S2: the outcome of the call; not registering is a warning.
-        if outcome:
-            register_fields = {"registration": outcome["registration"],
-                               "followups": outcome["followups"]}
-            for warning in outcome["warnings"]:
-                print(f"modelb-axi: warning: {warning}", file=sys.stderr)
-                plan_warnings.append(warning)
-            for followup in outcome["followups"]:
-                print(f"  follow-up (project-create): {followup}", file=sys.stderr)
-        # CR-MDB-106 §S3.2: the note only when the key is not in `.env` — a refusal that
-        # still wrote the key, or a key carried over without --register, counts as
-        # registered, as the checked key task does.
-        key_present = bool(outcome.get("key_done")) or bool(_project_key_value(target))
-        if not key_present:
-            print(
-                "  note: the project is not registered on the Crucible board — run "
-                "`modelb-axi init --register`, or `project-create … --write-env` with "
-                "the project's client; the step is recorded in AGENTS.md's Setup section",
-                file=sys.stderr,
-            )
+        key_present, register_fields = _report_registration(outcome, target, plan_warnings)
 
     # CR-MDB-037 §S3: a policy left alone under the ownership rules is
     # reported, in the wording `agents` uses for its own files.
@@ -2781,6 +2747,56 @@ def _project_create_argv(client: Path, target: Path, schema: list[dict],
             continue
         argv += ["--set", f"{key}={value}"]
     return argv
+
+
+def _plan_registration(register: bool, stacks: list[str], target: Path, schema: list[dict],
+                       registry: dict, dry_run: bool,
+                       plan_warnings: list[str]) -> tuple[list[str] | None, dict]:
+    """``init --register``'s ``project-create`` call, built before the first write, and the
+    envelope fields it gives: a dry run's ``registration`` ``{planned: <argv>}``. Without
+    ``--register``, no call and no fields. With no client, one warning (printed and appended
+    to ``plan_warnings``) and no call, dry run included (CR-MDB-106 §S1.1/§S1.3/§S1.4)."""
+    if not register:
+        return None, {}
+    client = _registration_client(stacks)
+    if client is None:
+        warning = ("--register: no Crucible client for --stacks "
+                   f"{','.join(stacks)} is listed with its file present, so "
+                   "project-create was not run; first: "
+                   f"{requirements.requirement('crucible')['remediation']}")
+        print(f"modelb-axi: warning: {warning}", file=sys.stderr)
+        plan_warnings.append(warning)
+        return None, {}
+    argv = _project_create_argv(client, target, schema, registry)
+    return argv, ({"registration": {"planned": argv}} if dry_run else {})
+
+
+def _report_registration(outcome: dict, target: Path,
+                         plan_warnings: list[str]) -> tuple[bool, dict]:
+    """Report a written run's registration: the call's warnings (printed and appended to
+    ``plan_warnings``) and follow-ups, and the stderr note when the project is not registered.
+    Returns whether the key is present — the call's ``key_done``, or the root ``.env`` holding
+    a key after the writes — and the envelope fields of the call's outcome (``{}`` when no call
+    ran). Not registering is a warning, never an error (CR-MDB-106 §S2, §S3.2)."""
+    fields: dict = {}
+    if outcome:
+        fields = {"registration": outcome["registration"], "followups": outcome["followups"]}
+        for warning in outcome["warnings"]:
+            print(f"modelb-axi: warning: {warning}", file=sys.stderr)
+            plan_warnings.append(warning)
+        for followup in outcome["followups"]:
+            print(f"  follow-up (project-create): {followup}", file=sys.stderr)
+    # §S3.2: a refusal that still wrote the key, or a key carried over without --register,
+    # counts as registered, as the checked key task does.
+    key_present = bool(outcome.get("key_done")) or bool(_project_key_value(target))
+    if not key_present:
+        print(
+            "  note: the project is not registered on the Crucible board — run "
+            "`modelb-axi init --register`, or `project-create … --write-env` with "
+            "the project's client; the step is recorded in AGENTS.md's Setup section",
+            file=sys.stderr,
+        )
+    return key_present, fields
 
 
 def _register_project(argv: list[str], target: Path) -> dict:
