@@ -1573,11 +1573,12 @@ DECLARATION_SCHEMA_VERSION = 13
 
 
 def declaration_schema_fixture(version: int = DECLARATION_SCHEMA_VERSION) -> dict:
-    """A fresh declaration schema, modelled on the bun, rust, arduino and maven parts of the one
-    Crucible 0.5.0 installs beside its clients (``crucible-declaration.schema.json``, version 13),
-    with its ``reserved_frameworks`` and ``writer`` (CR-MDB-099 §S9, CR-MDB-110 §S2.5, CR-MDB-111
-    §S1.3: every test builds its own schema; no test but the conformance checks reads the installed
-    file). Each call builds a new dict, so a test may cut or change parts of it."""
+    """A fresh declaration schema, modelled on the bun, rust, arduino, maven and python parts of
+    the one Crucible 0.5.0 installs beside its clients (``crucible-declaration.schema.json``,
+    version 13), with its ``reserved_frameworks`` and ``writer`` (CR-MDB-099 §S9, CR-MDB-110 §S2.5,
+    CR-MDB-111 §S1.3, CR-MDB-112 §S1.3: every test builds its own schema; no test but the
+    conformance checks reads the installed file). Each call builds a new dict, so a test may cut or
+    change parts of it."""
     stream_entry = {"codec": {"values": {"board-listed": "codecs.stream"}, "default": None,
                               "required": True},
                     "path": {"values": ["env:CRUCIBLE_STREAM"], "default": None, "required": True}}
@@ -1674,9 +1675,39 @@ def declaration_schema_fixture(version: int = DECLARATION_SCHEMA_VERSION) -> dic
                       "file_does_not_parse": "refused"},
         },
     }
+    python = {
+        "location": {"file": "crucible.toml", "table": "targets.<key>"},
+        "entry": {
+            "key": {"form": "tier[/label]",
+                    "tiers": ["unit", "module", "integration", "e2e", "bdd"],
+                    "label": "non-empty"},
+            "open": True,
+            "other_stacks": "skipped",
+            "frameworkless": "skipped",
+            "refused": [],
+            "fields": {
+                "framework": {"values": ["unittest", "pytest"], "default": None,
+                              "required": True},
+                "start_dir": {"values": {"path": {"is": "directory", "exists": "optional"}},
+                              "default": None, "required": True},
+                "pattern": {"values": {"pattern": ["<PATTERN>"]}, "default": None,
+                            "required": False},
+            },
+            "shape": {"targets_not_a_table": "undeclared", "entry_not_a_table": "skipped",
+                      "file_does_not_parse": "refused"},
+        },
+        "stack_table": {
+            "file": "crucible.toml",
+            "table": "python",
+            "fields": {"runner": {"values": ["unittest", "pytest"], "default": "unittest",
+                                  "required": False, "overridden_by": "--runner"}},
+            "shape": {"file_does_not_parse": "undeclared"},
+        },
+    }
     return {
         "version": version,
-        "stacks": {"bun": bun, "rust": rust, "arduino": arduino, "maven": maven},
+        "stacks": {"bun": bun, "rust": rust, "arduino": arduino, "maven": maven,
+                   "python": python},
         "reserved_frameworks": {
             "bun": ["bun-test", "vitest", "playwright", "playwright-bdd"],
             "rust": ["nextest"],
@@ -1714,3 +1745,27 @@ def write_declaration_manifest(home, schema: dict, *, version: int | None = None
     (crucible / "crucible-clients.json").write_text(json.dumps(manifest, indent=2) + "\n",
                                                     encoding="utf-8")
     return schema_path
+
+
+#: A ``[targets.<key>]`` header line, alone on its line (CR-MDB-112 §S2.5).
+_PROPOSED_HEADER = re.compile(r"^\[targets\.[^\[\]]+\]$")
+#: A line of a proposed TOML block: a table header or a ``key = value`` line.
+_PROPOSED_LINE = re.compile(r'^(?:\[[^\[\]]+\]|[A-Za-z0-9_"-]+ = .*)$')
+
+
+def proposed_toml(followup: str) -> str:
+    """The TOML block a declaration follow-up proposes (CR-MDB-112 §S2.5): its lines from the
+    first line that is a ``[targets.<key>]`` header alone, up to the first line that is neither a
+    table header, a ``key = value`` line nor blank, each stripped of its indent (``""`` when it
+    proposes none). Shared by the step's tests and the installed python client's conformance
+    check, which adds the block to a project's ``crucible.toml``."""
+    lines = [line.strip() for line in followup.splitlines()]
+    start = next((i for i, line in enumerate(lines) if _PROPOSED_HEADER.match(line)), None)
+    if start is None:
+        return ""
+    block = []
+    for line in lines[start:]:
+        if line and not _PROPOSED_LINE.match(line):
+            break
+        block.append(line)
+    return "\n".join(block).strip() + "\n"

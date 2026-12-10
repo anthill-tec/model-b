@@ -30,6 +30,12 @@ Class map:
   read (``_declared_entry``) and profile read (``_profile_ids``) on each entry the step writes for
   a ``quarkus`` project, in a separate interpreter; it skips, naming the manifest, when the
   manifest, its ``mvn`` entry, the client file or the schema is absent.
+- ``InstalledPythonClientConformanceTest`` — CR-MDB-112 AC8: the installed python client, found
+  through the manifest's ``python`` entry, reads the ``[python] runner`` the step writes with its
+  own runner reader, without the interpreter probe (``_declared_runner``), and accepts every suite
+  the step's follow-up proposes, once added to the file, with its own suite reader
+  (``_declared_suites``), in a separate interpreter; it skips, naming the manifest, when the
+  manifest, its ``python`` entry, the client file or the schema is absent.
 
 Isolation: every test but the conformance checks builds its schema and manifest under a
 ``tempfile`` home (``tests._helpers.declaration_schema_fixture``, ``write_declaration_manifest``).
@@ -50,6 +56,7 @@ from tests._helpers import (
     CRUCIBLE_MANIFEST_SPELLING,
     declaration_schema_fixture,
     installed_crucible_file,
+    proposed_toml,
     write_declaration_manifest,
 )
 
@@ -546,6 +553,96 @@ class InstalledMavenClientConformanceTest(unittest.TestCase):
                       'stream = { codec = "nextest", path = "stdout" }\ncoverage = "jacoco"\n')
         self.assertEqual(list(targets), ["regression"])
         self.assertEqual(answers["entries"]["regression"], {"fault": None, "declared": True})
+
+
+#: Executed by a SEPARATE interpreter (``-B``), never imported here. Loads the client named by
+#: argv[1] and prints, for the project at argv[2], the runner its own reader reads from the
+#: project's ``crucible.toml`` (never the interpreter probe) and the suites its own suite reader
+#: accepts (a refusal printed as its repr).
+_PYTHON_CLIENT_PROGRAM = (
+    "import importlib.util, json, sys\n"
+    "spec = importlib.util.spec_from_file_location('python_client_conformance', sys.argv[1])\n"
+    "client = importlib.util.module_from_spec(spec)\n"
+    "spec.loader.exec_module(client)\n"
+    "runner = client._declared_runner(sys.argv[2])[0]\n"
+    "try:\n"
+    "    suites = {suite.key: suite._asdict() for suite in client._declared_suites(sys.argv[2])}\n"
+    "except Exception as error:\n"
+    "    suites = repr(error)\n"
+    "sys.stdout.write(json.dumps({'runner': runner, 'suites': suites}))\n"
+)
+
+
+class InstalledPythonClientConformanceTest(unittest.TestCase):
+    """CR-MDB-112 AC8: the ``[python] runner`` the step writes is the one the installed python
+    client's own reader reads (``_declared_runner``, no interpreter probe), and every suite the
+    step's follow-up proposes, once added to ``crucible.toml`` with its start directory real and
+    holding a test, is accepted by the client's own suite reader (``_declared_suites``) with no
+    refusal. The client is found through ``~/.crucible/crucible-clients.json``'s ``python`` entry
+    and runs out of process; the schema is the installed one, copied into a temporary home."""
+
+    @classmethod
+    def setUpClass(cls):
+        client, reason = installed_crucible_file("python")
+        if client is None:
+            raise unittest.SkipTest(reason)
+        cls.client = client
+        manifest = Path.home() / ".crucible" / "crucible-clients.json"
+        read = declaration.read_schema()
+        if read["schema"] is None:
+            raise unittest.SkipTest(f"{CRUCIBLE_MANIFEST_SPELLING} names no installed "
+                                    f"declaration_schema file ({manifest})")
+        cls.schema = read["schema"]
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="mdb-python-conformance-")
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+        self.home = self.tmp / "home"
+        write_declaration_manifest(self.home, self.schema)
+        self.project = self.tmp / "proj"
+        for rel in ("tests/shop/unit/test_a.py", "tests/shop/integration/test_b.py"):
+            (self.project / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.project / rel).write_text("", encoding="utf-8")
+
+    def declared(self, start: str) -> tuple[dict, dict]:
+        """Run ``init`` on the project from ``start``; write the step's ``crucible.toml`` (or
+        ``start`` when it wrote none) with the proposed suites added; return the proposed targets
+        and the client's answers on that file."""
+        step = declaration.plan(self.project, ["python"], verb="init", crucible_toml=start,
+                                home=self.home)
+        blocks = [proposed_toml(followup) for followup in step["declaration"]["followups"]
+                  if proposed_toml(followup)]
+        self.assertEqual(len(blocks), 1, f"the step proposed no suites in one follow-up: "
+                                         f"{step['declaration']}, {step['warnings']}")
+        text = (step["crucible_toml"] or start) + "\n" + blocks[0]
+        (self.project / "crucible.toml").write_text(text, encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", _PYTHON_CLIENT_PROGRAM, str(self.client),
+             str(self.project)],
+            capture_output=True, text=True, timeout=60, cwd=self.tmp)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return tomllib.loads(blocks[0])["targets"], json.loads(result.stdout)
+
+    def expected_suites(self, framework: str) -> dict:
+        return {f"{tier}/shop": {"key": f"{tier}/shop", "tier": tier, "framework": framework,
+                                 "start_dir": f"tests/shop/{tier}", "pattern": None}
+                for tier in ("unit", "integration")}
+
+    def test_a_pytest_projects_runner_and_proposed_suites_are_the_clients_own(self):
+        (self.project / "conftest.py").write_text("import pytest\n", encoding="utf-8")
+        start = '[gate]\nskip = ["push", "pr", "ci"]\n'
+        targets, answers = self.declared(start)
+        self.assertEqual(set(targets), {"unit/shop", "integration/shop"})
+        self.assertEqual(answers["runner"], "pytest")
+        self.assertEqual(answers["suites"], self.expected_suites("pytest"))
+
+    def test_a_unittest_projects_proposed_suites_are_the_clients_own(self):
+        start = '[gate]\nskip = ["push", "pr", "ci"]\n'
+        targets, answers = self.declared(start)
+        self.assertEqual(set(targets), {"unit/shop", "integration/shop"})
+        self.assertIsNone(answers["runner"])
+        self.assertEqual(answers["suites"], self.expected_suites("unittest"))
 
 
 if __name__ == "__main__":
