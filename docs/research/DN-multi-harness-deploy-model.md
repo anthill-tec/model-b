@@ -1603,8 +1603,18 @@ declaration follows the tool it runs for each modality.
   entry in an old shape, which the client refuses today, is brought to the stream shape even when its Makefile
   does not write the stream, with the same follow-up; the Makefile condition governs only the entries the step adds.
 
-Shipped: CR-MDB-099 (2026-12-09). Pending: CR-MDB-110 (arduino), CR-MDB-111 (maven) and CR-MDB-112
-(python), release 1.0.0.
+**User rulings 2026-12-10 (CR-MDB-111's gap analysis, the maven declaration).**
+
+- **A Maven project declares the tiers it can run.** `init` and `migrate` declare unit, module, integration and
+  regression always, and e2e and bdd when the Maven directory's `pom.xml` declares a profile with that id: the
+  tiers the maven client can run on the project. A declared tier changes only the console the client captures.
+- **A framework-less tier entry is Maven's when rust is not a stack.** A rust project with a Maven back end is
+  rare; the usual pairing is a bun front end with a Maven back end. So, in a project whose stacks do not include
+  rust, an existing `[targets.<tier>]` entry with no `framework` is Maven's and is brought to the Maven shape;
+  with rust among the stacks it stays rust's, as the schema's skip rule says.
+
+Shipped: CR-MDB-099 (2026-12-09), CR-MDB-110 (arduino, 2026-12-10). Pending: CR-MDB-111 (maven) and
+CR-MDB-112 (python), release 1.0.0.
 
 ### D30 — Context optimisation: lean-ctx and SoL-Pi are used together, and every rule set and brief says how
 
