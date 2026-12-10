@@ -57,6 +57,7 @@ from modelb_axi import scaffold, workflows
 from modelb_axi.hooks import compile_wiring
 from tests._helpers import at_line, decode_axi, installed_crucible_file, md_section, parse_env_file
 from tests._helpers import gitignore_block, run_module, without_project_bundles, write_install_toml
+from tests._helpers import registration_route_findings
 from tests import test_agents_verb_permission_policy as _policy_pins
 
 # MIGRATED at CR-MDB-069 C1 RED (§S1): the shared isolated wheel build.
@@ -315,15 +316,6 @@ GOLDEN_GITIGNORE = (
     "test-reports/\n"
 )
 
-#: The project-key setup task as the queue README carried it before CR-MDB-043 §S2 moved the key
-#: to ``.env`` (kept: it names the form §S2 retired).
-GOLDEN_KEY_TASK = (
-    "- [ ] Register the project in Crucible and paste the key into `.env.local` "
-    "(`CRUCIBLE_PROJECT_KEY=`) — manual step (registrations are manual in "
-    "scaffold v1)"
-)
-
-
 def _golden_setup_tasks(today: str) -> list[str]:
     """The setup tasks the queue README carried as they stood at CR-MDB-048 (the key in ``.env``,
     CR-MDB-043 §S2), less the multi-mode Sandesh task, whose CR-MDB-047 form is pinned by
@@ -333,10 +325,13 @@ def _golden_setup_tasks(today: str) -> list[str]:
     README; its setup tasks — the dated scaffold line among them, so the scaffold date moves into
     ``AGENTS.md`` — are carried, as they stand, by the root ``AGENTS.md``'s ``## Setup``
     section. The README's title, header slots, table and Notes log are not scaffolded (the
-    header slots are pinned by ``tests.test_project_setup_section``)."""
+    header slots are pinned by ``tests.test_project_setup_section``).
+
+    MIGRATED PIN (CR-MDB-106 §S3.1, AC6; was ``GOLDEN_KEY_TASK``, the README's "paste the key …
+    manual step (registrations are manual in scaffold v1)" task): the key task's words change, so
+    it leaves the golden; the test asserts the routes it names instead."""
     return [
         f"- [x] Scaffold via `modelb-axi init` — {today}",
-        GOLDEN_KEY_TASK.replace("`.env.local`", "`.env`"),
         "- [ ] Confirm the remote owner matches `REPO_OWNER` in `.env` before "
         "the first wave-boundary gate",
     ]
@@ -345,6 +340,8 @@ def _golden_setup_tasks(today: str) -> list[str]:
 #: A line carrying one of the README's header slots (CR-MDB-048 §S2), wherever ``AGENTS.md`` puts it.
 HEADER_SLOT_LINE_RE = re.compile(r"Design contract|Evidence base|Ontology")
 #: The two Workflow-rules bullets CR-MDB-048 §S2 rewrites (they named the queue README).
+#: MIGRATED at CR-MDB-106 (§S3.5, AC6): no rendered Workflow rule opens with either, so the
+#: registration rule no longer says registrations are manual.
 RETIRED_RULE_PREFIXES = ("- Queue (`docs/changes/README.md`)", "- Registrations are manual")
 
 
@@ -1141,6 +1138,9 @@ class _Shared:
             self.assertEqual(len(tasks), 1, setup)
             self.assertIn("`.env`", tasks[0], "§S2: the setup task names `.env` for the key")
             self.assertNotIn(".env.local", tasks[0], "§S2: the key no longer goes to .env.local")
+            # MIGRATED at CR-MDB-106 (§S3.1, AC6; was the golden's "paste the key … manual step
+            # (registrations are manual in scaffold v1)" task): the key task names its routes.
+            self.assertEqual(registration_route_findings(tasks[0]), [], tasks[0])
             sandesh = [ln for ln in actual if f"Mainline - {DERIVED_SANDESH}" in ln]
             self.assertEqual(len(sandesh), 0 if self.MODE == "solo" else 1,
                              f"the Sandesh task in multi mode only; Setup={setup!r}")
@@ -1176,6 +1176,10 @@ class _Shared:
             self.assertEqual(
                 [ln for ln in kept_rules if not any(ln == seen for seen in remaining_rules)], [],
                 f"CR-MDB-048 §S2: today's other Workflow rules are kept, in order; got {a_rules!r}")
+            # MIGRATED at CR-MDB-106 (§S3.5, AC6): the retired bullets are gone from the rendered
+            # rules, the "Registrations are manual" one included.
+            self.assertEqual([ln for ln in a_rules.splitlines() if ln.startswith(RETIRED_RULE_PREFIXES)],
+                             [], f"CR-MDB-106 §S3.5: no retired Workflow rule; got {a_rules!r}")
             # MIGRATED at CR-MDB-046 C4 FIX (§S4): the Skill-freeze stack line no longer calls
             # the agents frozen; it keeps GOLDEN_STACK_LINE_PREFIX (the stack's own bullet since
             # CR-MDB-085 §S1.5, which drops its stack-skill clause), is pinned phrase-level by

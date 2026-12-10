@@ -1,5 +1,5 @@
 """``modelb-axi init --register``: the ``project-create`` call, its outcome and the key carry-over
-(CR-MDB-106 §S1, §S2; AC1–AC4, AC7).
+(CR-MDB-106 §S1, §S2; AC1–AC4, AC7), and the stderr note a not-registered run gives (§S3.2, AC5).
 
 Every ``init`` here runs in process (``cli.main``) inside a per-test sandbox: a temporary
 ``MODELB_HOME`` holding an ``install.toml``, a temporary ``HOME`` whose Crucible manifest
@@ -41,7 +41,9 @@ from tests._helpers import (
     installed_crucible_file,
     md_section,
     parse_env_file,
+    registration_route_findings,
     repo_git,
+    retired_registration_words,
     write_declaration_manifest,
     write_install_toml,
 )
@@ -576,6 +578,35 @@ class InitNotRegisteredTest(_RegisterSandbox):
         self.assertNotIn("CRUCIBLE_PROJECT_KEY",
                          [row.get("key") for row in axi.get("setup_required", [])],
                          "§S2.2: the row follows .env after the call")
+
+
+def _registration_notes(err: str) -> list[str]:
+    """The stderr lines naming ``init --register``, other than a ``setup required`` row."""
+    return [line for line in err.splitlines()
+            if "init --register" in line.replace("`", "") and "setup required" not in line]
+
+
+class RegistrationNoteTest(_RegisterSandbox):
+    """CR-MDB-106 §S3.2 (AC5): ``init``'s stderr note names the routes, ``init --register`` and
+    ``project-create … --write-env``, and is given only when the project is not registered."""
+
+    def setUp(self):
+        super().setUp()
+        self.write_manifest({"python": self.stub})
+
+    def test_a_failed_registration_gives_one_note_naming_the_routes(self):
+        self.set_stub(stdout=REFUSED, exit_code=1)
+        _axi, err = self.init_ok("--register")
+        notes = _registration_notes(err)
+        self.assertEqual(len(notes), 1, f"§S3.2: one registration note; stderr={err!r}")
+        self.assertEqual(registration_route_findings(notes[0]), [], notes[0])
+        self.assertEqual(retired_registration_words(err), [], f"stderr={err!r}")
+
+    def test_a_registered_project_gets_no_note(self):
+        _axi, err = self.init_ok("--register")
+        self.assertEqual(parse_env_file(self.target / ".env").get("CRUCIBLE_PROJECT_KEY"), KEY)
+        self.assertEqual(_registration_notes(err), [], f"§S3.2: no note; stderr={err!r}")
+        self.assertEqual(retired_registration_words(err), [], f"§S3.2: no note; stderr={err!r}")
 
 
 # --------------------------------------------------------------------------------------------

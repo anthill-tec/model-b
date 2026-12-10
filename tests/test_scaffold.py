@@ -107,6 +107,20 @@ class InitHelpFlagsTest(unittest.TestCase):
             f"{missing} from stdout={result.stdout!r}",
         )
 
+    def test_register_help_says_it_registers_the_project_on_the_crucible_board(self):
+        """CR-MDB-106 §S3.3 (AC5): ``--register``'s help is exactly the spec's text — it no
+        longer offers Sandesh registrations or manual-step notes (R1)."""
+        from modelb_axi.cli import _build_parser
+        sub = next(a for a in _build_parser()._actions  # stdlib argparse: the declared actions
+                   if isinstance(a, argparse._SubParsersAction))
+        register = [a for a in sub.choices["init"]._actions if "--register" in a.option_strings]
+        self.assertEqual(len(register), 1, "init declares one --register option")
+        self.assertEqual(
+            register[0].help,
+            "register the project on the Crucible board with its client's project-create "
+            "(default: the Setup section lists the step)",
+        )
+
 
 class ScaffoldModeEntryTest(unittest.TestCase):
     """§S2 AC -- with a valid install.toml present under $MODELB_HOME, a
