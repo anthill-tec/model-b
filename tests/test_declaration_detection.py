@@ -31,10 +31,18 @@ The arduino declaration (CR-MDB-110 §S1, §S2), asserted on the step's own outp
   §S2.2; AC2), ``ArduinoStreamRuleTest`` (§S2.3, R1; AC3), ``ArduinoReadAndSchemaGapTest``
   (§S2.4–§S2.5; AC4) and ``ArduinoBesideRustTest`` (§S2.6; AC5's writer half).
 
+The Maven declaration (CR-MDB-111 §S1), for the stacks ``java`` and ``quarkus``: ``plan``'s
+``crucible.toml`` text, ``declaration`` and warnings, with its ``maven_dir`` keyword carrying the
+root ``.env``'s ``CRUCIBLE_MAVEN_DIR`` value (``None`` when unset). ``MavenDirectoryTest`` (§S1.1;
+AC1), ``MavenTierDetectionTest`` (§S1.2, R1; AC1), ``MavenSchemaEntryTest`` (§S1.3; AC2),
+``MavenKeyOwnershipTest`` (§S1.4–§S1.5, R2; AC3) and ``MavenUpgradeTest`` (§S2.2 at the step;
+AC4).
+
 Those build their own project tree and schema (``tests._helpers.declaration_schema_fixture``,
 ``write_declaration_manifest``) under a ``tempfile`` directory; none reads the real home.
 """
 
+import re
 import shutil
 import tempfile
 import tomllib
@@ -635,6 +643,425 @@ class ArduinoBesideRustTest(_ArduinoProject):
         self.assertIsNone(result["crucible_toml"])
         self.assertEqual(len(self.followups(result)), 1, self.followups(result))
         self.assertIn(target_header("tests/native/junit"), self.followups(result)[0])
+
+
+# --------------------------------------------------------- the maven declaration (CR-MDB-111) ----
+
+#: The entry the installed schema's maven part names (§S1.3), as the fixture models it.
+MAVEN = {"framework": "surefire", "console": "surefire-console"}
+#: R1: the tiers every Maven project gets, with or without a pom.
+FOUR_TIERS = {tier: MAVEN for tier in ("unit", "module", "integration", "regression")}
+#: The entry rust's step declares (CR-MDB-099 §S3.7).
+NEXTEST = {"framework": "nextest"}
+
+#: A real Quarkus ``pom.xml``: the Maven POM namespace decorates every tag, and it declares the
+#: profiles ``e2e``, ``bdd`` and ``native`` (AC1).
+NAMESPACED_POM = """\
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>org.acme</groupId>
+  <artifactId>shop</artifactId>
+  <version>1.0.0-SNAPSHOT</version>
+  <properties>
+    <quarkus.platform.version>3.15.1</quarkus.platform.version>
+  </properties>
+  <build>
+    <plugins>
+      <plugin>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.5.0</version>
+      </plugin>
+    </plugins>
+  </build>
+  <profiles>
+    <profile>
+      <id>e2e</id>
+      <properties>
+        <skipITs>false</skipITs>
+      </properties>
+    </profile>
+    <profile>
+      <id>bdd</id>
+    </profile>
+    <profile>
+      <id>native</id>
+      <activation>
+        <property>
+          <name>native</name>
+        </property>
+      </activation>
+      <properties>
+        <quarkus.native.enabled>true</quarkus.native.enabled>
+      </properties>
+    </profile>
+  </profiles>
+</project>
+"""
+
+
+def pom(*profile_ids: str, extra: str = "") -> str:
+    """A plain ``pom.xml`` (no namespace) declaring a ``<profile>`` for each of ``profile_ids``,
+    with ``extra`` inside ``<project>``."""
+    profiles = "".join(f"    <profile>\n      <id>{profile}</id>\n    </profile>\n"
+                       for profile in profile_ids)
+    block = f"  <profiles>\n{profiles}  </profiles>\n" if profile_ids else ""
+    return ("<project>\n  <modelVersion>4.0.0</modelVersion>\n  <artifactId>shop</artifactId>\n"
+            f"{extra}{block}</project>\n")
+
+
+_TOML_LINE = re.compile(r'^(?:\[.*\]|[A-Za-z0-9_"-]+ = .*)$')
+
+
+def toml_in(followup: str) -> dict:
+    """The TOML a follow-up holds: its lines from the first ``[targets.`` header up to the first
+    line that is no header and no ``key = value`` line, parsed (``{}`` when it holds none)."""
+    lines = followup.splitlines()
+    start = next((i for i, line in enumerate(lines) if line.startswith("[targets.")), None)
+    if start is None:
+        return {}
+    block = []
+    for line in lines[start:]:
+        if not _TOML_LINE.match(line):
+            break
+        block.append(line)
+    return tomllib.loads("\n".join(block) + "\n")
+
+
+class _MavenProject(_ArduinoProject):
+    """The same temporary project and home, the step run for a Maven stack (``quarkus`` unless a
+    test names another). The root ``.env``'s ``CRUCIBLE_MAVEN_DIR`` value reaches the step as
+    ``plan``'s ``maven_dir`` keyword (``None`` when unset), as ``arduino_project_dir`` does for
+    arduino."""
+
+    def step(self, *, verb: str = "init", stacks=("quarkus",), text: str | None = GATE_TOML,
+             **kwargs) -> dict:
+        return super().step(verb=verb, stacks=stacks, text=text, **kwargs)
+
+    def assert_left(self, result: dict) -> None:
+        """The step leaves ``crucible.toml`` as it is, listed in ``unchanged``, with no message."""
+        self.assertIsNone(result["crucible_toml"])
+        self.assertEqual(result["declaration"]["unchanged"], ["crucible.toml"])
+        self.assertEqual(result["declaration"]["written"], [])
+        self.assertEqual(self.followups(result), [])
+        self.assertEqual(result["warnings"], [])
+
+
+class MavenDirectoryTest(_MavenProject):
+    """§S1.1 (AC1): the Maven directory is the one the root ``.env``'s ``CRUCIBLE_MAVEN_DIR``
+    names, relative to the root, else the root; a refused value gives exactly one follow-up
+    naming it, holding the ``e2e`` and ``bdd`` entries to add by hand, and no pom is read."""
+
+    def setUp(self):
+        super().setUp()
+        self.place("pom.xml", pom("bdd"))
+        self.place("backend/pom.xml", pom("e2e"))
+
+    def test_an_unset_or_empty_value_reads_the_roots_pom(self):
+        for value in (None, ""):
+            with self.subTest(value=value):
+                result = self.step(maven_dir=value)
+                self.assertEqual(self.targets(result), FOUR_TIERS | {"bdd": MAVEN})
+                self.assertEqual(self.followups(result), [])
+                self.assertEqual(result["warnings"], [])
+
+    def test_a_relative_value_reads_only_that_directorys_pom(self):
+        result = self.step(maven_dir="backend")
+        self.assertEqual(self.targets(result), FOUR_TIERS | {"e2e": MAVEN})
+        self.assertEqual(self.followups(result), [])
+        self.assertEqual(result["warnings"], [])
+
+    def test_each_refused_value_declares_only_the_four_tiers_and_gives_e2e_and_bdd_by_hand(self):
+        self.place("afile", "not a directory\n")
+        self.place('"backend"/pom.xml', pom("e2e", "bdd"))
+        outside = self.tmp / "elsewhere"
+        outside.mkdir()
+        (outside / "pom.xml").write_text(pom("e2e", "bdd"), encoding="utf-8")
+        cases = {
+            "an absolute value, though inside the root": str(self.root / "backend"),
+            "a value resolving outside the root": "../elsewhere",
+            "a value naming a missing directory": "nowhere",
+            "a value naming a file": "afile",
+            "a value in double quotes": '"backend"',
+        }
+        for label, value in cases.items():
+            with self.subTest(label, value=value):
+                result = self.step(maven_dir=value)
+                self.assertEqual(self.targets(result), FOUR_TIERS)
+                followups = self.followups(result)
+                self.assertEqual(len(followups), 1, followups)
+                self.assertIn("CRUCIBLE_MAVEN_DIR", followups[0])
+                self.assertIn(value.strip('"'), followups[0])
+                self.assertEqual(toml_in(followups[0]),
+                                 {"targets": {"e2e": MAVEN, "bdd": MAVEN}})
+                self.assertEqual(result["warnings"], [])
+
+
+class MavenTierDetectionTest(_MavenProject):
+    """§S1.2, R1 (AC1): ``unit``, ``module``, ``integration`` and ``regression`` always; ``e2e`` and
+    ``bdd`` only for a ``<profile>`` whose ``<id>`` is the tier, the pom parsed as XML whatever its
+    namespace; a pom that cannot be read or does not parse is warned once and adds nothing. Both
+    Maven stacks, ``java`` and ``quarkus``, run the step."""
+
+    def test_with_no_pom_each_maven_stack_gets_the_four_tiers(self):
+        for stacks in (("quarkus",), ("java",)):
+            with self.subTest(stacks=stacks):
+                result = self.step(stacks=stacks)
+                self.assertEqual(self.targets(result), FOUR_TIERS)
+                self.assertTrue(result["crucible_toml"].startswith(GATE_TOML),
+                                result["crucible_toml"])
+                self.assertEqual(result["declaration"]["written"], ["crucible.toml"])
+                self.assertEqual(self.followups(result), [])
+                self.assertEqual(result["warnings"], [])
+
+    def test_a_namespaced_pom_with_e2e_bdd_and_native_profiles_gives_exactly_six_tiers(self):
+        self.place("pom.xml", NAMESPACED_POM)
+        for stacks in (("quarkus",), ("java",)):
+            with self.subTest(stacks=stacks):
+                result = self.step(stacks=stacks)
+                self.assertEqual(self.targets(result),
+                                 FOUR_TIERS | {"e2e": MAVEN, "bdd": MAVEN})
+                self.assertEqual(result["warnings"], [])
+
+    def test_each_profile_adds_only_its_own_tier(self):
+        for profile in ("e2e", "bdd"):
+            with self.subTest(profile=profile):
+                self.place("pom.xml", pom(profile, "native"))
+                result = self.step()
+                self.assertEqual(self.targets(result), FOUR_TIERS | {profile: MAVEN})
+
+    def test_a_pom_without_those_profiles_gives_the_four_tiers(self):
+        cases = {
+            "no profiles": pom(),
+            "other profiles": pom("native", "dev"),
+            "the ids only in a comment": pom(extra="  <!-- <profiles><profile><id>e2e</id>"
+                                                   "</profile></profiles> -->\n"),
+            "the ids on what is not a profile": pom(
+                extra="  <repositories>\n    <repository>\n      <id>e2e</id>\n"
+                      "    </repository>\n  </repositories>\n  <modules>\n"
+                      "    <module>bdd</module>\n  </modules>\n"),
+        }
+        for label, text in cases.items():
+            with self.subTest(label):
+                self.place("pom.xml", text)
+                result = self.step()
+                self.assertEqual(self.targets(result), FOUR_TIERS)
+                self.assertEqual(result["warnings"], [])
+
+    def test_a_pom_that_does_not_parse_is_warned_once_and_adds_nothing(self):
+        self.place("pom.xml", "<project>\n  <profiles>\n    <profile><id>e2e</id>\n")
+        result = self.step()
+        self.assertEqual(self.targets(result), FOUR_TIERS)
+        self.assertEqual(len(result["warnings"]), 1, result["warnings"])
+        self.assertIn("pom.xml", result["warnings"][0])
+        self.assertEqual(self.followups(result), [])
+
+    def test_a_directory_named_pom_xml_is_warned_once_and_adds_nothing(self):
+        (self.root / "pom.xml").mkdir()
+        result = self.step()
+        self.assertEqual(self.targets(result), FOUR_TIERS)
+        self.assertEqual(len(result["warnings"]), 1, result["warnings"])
+        self.assertIn("pom.xml", result["warnings"][0])
+        self.assertEqual(self.followups(result), [])
+
+    def test_an_unparsable_pom_in_the_maven_directory_is_named_by_its_path(self):
+        self.place("backend/pom.xml", "<project><profiles>")
+        result = self.step(maven_dir="backend")
+        self.assertEqual(self.targets(result), FOUR_TIERS)
+        self.assertEqual(len(result["warnings"]), 1, result["warnings"])
+        self.assertIn("backend/pom.xml", result["warnings"][0])
+
+    def test_migrate_detects_as_init_does(self):
+        self.place("pom.xml", NAMESPACED_POM)
+        result = self.step(verb="migrate")
+        self.assertEqual(self.targets(result), FOUR_TIERS | {"e2e": MAVEN, "bdd": MAVEN})
+
+    def test_agents_adds_no_tier_and_lists_the_file_unchanged(self):
+        self.place("pom.xml", NAMESPACED_POM)
+        self.assert_left(self.step(verb="agents"))
+
+
+class MavenSchemaEntryTest(_MavenProject):
+    """§S1.3 (AC2): ``framework`` and ``console`` are each the one value the schema's maven part
+    lists; with no maven part, or a field that does not list exactly one value, one warning and
+    nothing Maven."""
+
+    def maven_fields(self) -> dict:
+        return self.schema["stacks"]["maven"]["entry"]["fields"]
+
+    def assert_nothing_maven(self, result: dict) -> None:
+        self.assertIsNone(result["crucible_toml"])
+        self.assertEqual(len(result["warnings"]), 1, result["warnings"])
+        self.assertIn("maven", result["warnings"][0])
+        self.assertEqual(self.followups(result), [])
+
+    def test_a_schema_with_no_maven_part_declares_nothing_maven(self):
+        del self.schema["stacks"]["maven"]
+        self.assert_nothing_maven(self.step())
+
+    def test_a_field_the_schema_does_not_list_exactly_once_declares_nothing_maven(self):
+        cases = {
+            "two consoles": lambda f: f["console"].update(
+                values=["surefire-console", "surefire-console-v2"]),
+            "two frameworks": lambda f: f["framework"].update(values=["surefire", "failsafe"]),
+            "a board-listed console": lambda f: f["console"].update(
+                values={"board-listed": "codecs.view"}),
+            "no console field": lambda f: f.pop("console"),
+        }
+        for label, cut in cases.items():
+            with self.subTest(label):
+                self.schema = declaration_schema_fixture()
+                cut(self.maven_fields())
+                self.assert_nothing_maven(self.step())
+
+    def test_a_different_single_console_is_the_one_written(self):
+        self.maven_fields()["console"]["values"] = ["surefire-console-v2"]
+        result = self.step()
+        entry = {"framework": "surefire", "console": "surefire-console-v2"}
+        self.assertEqual(self.targets(result),
+                         {tier: entry for tier in ("unit", "module", "integration", "regression")})
+        self.assertEqual(result["warnings"], [])
+
+
+class MavenKeyOwnershipTest(_MavenProject):
+    """§S1.4–§S1.5, R2 (AC3): a tier key holding another stack's entry, or one rust's step adds in
+    the same run, is left and never passed to the writer — ``init`` and ``migrate`` name the tier
+    and the stack in one follow-up, ``agents`` says nothing. A framework-less entry under a tier key
+    is Maven's without rust among the stacks and rust's with it; any other framework-less entry is
+    left. Every key Maven passes to the writer is mapped to maven beside arduino's keys."""
+
+    NEXTEST_INTEGRATION = '[targets.integration]\nframework = "nextest"\n'
+    CONSOLE_ONLY_UNIT = '[targets.unit]\nconsole = "surefire-console"\n'
+
+    def test_init_and_migrate_leave_another_stacks_tier_and_name_it_once(self):
+        text = GATE_TOML + "\n" + self.NEXTEST_INTEGRATION
+        for verb in ("init", "migrate"):
+            with self.subTest(verb=verb):
+                result = self.step(verb=verb, text=text)
+                self.assertEqual(self.targets(result), {"integration": NEXTEST, "unit": MAVEN,
+                                                        "module": MAVEN, "regression": MAVEN})
+                self.assertIn(self.NEXTEST_INTEGRATION, result["crucible_toml"])
+                followups = self.followups(result)
+                self.assertEqual(len(followups), 1, followups)
+                self.assertIn("integration", followups[0])
+                self.assertIn("rust", followups[0])
+                self.assertEqual(result["warnings"], [])
+
+    def test_the_followup_names_the_stack_whose_framework_holds_the_tier(self):
+        for framework, stack in (("pytest", "python"), ("bun-test", "bun"),
+                                 ("arduino-native", "arduino")):
+            with self.subTest(framework=framework):
+                held = f'[targets.unit]\nframework = "{framework}"\n'
+                result = self.step(text=GATE_TOML + "\n" + held)
+                self.assertEqual(self.targets(result)["unit"], {"framework": framework})
+                self.assertIn(held, result["crucible_toml"])
+                followups = self.followups(result)
+                self.assertEqual(len(followups), 1, followups)
+                self.assertIn("unit", followups[0])
+                self.assertIn(stack, followups[0])
+                self.assertEqual(result["warnings"], [])
+
+    def test_agents_leaves_another_stacks_tier_with_no_message(self):
+        self.assert_left(self.step(verb="agents", text=self.NEXTEST_INTEGRATION))
+
+    def test_without_rust_a_framework_less_tier_entry_becomes_the_maven_entry(self):
+        result = self.step(verb="agents", text=self.CONSOLE_ONLY_UNIT)
+        self.assertEqual(self.targets(result), {"unit": MAVEN})
+        self.assertEqual(result["declaration"]["written"], ["crucible.toml"])
+        self.assertEqual(self.followups(result), [])
+        self.assertEqual(result["warnings"], [])
+
+    def test_with_rust_a_framework_less_tier_entry_stays_rusts_under_agents(self):
+        # A regression pin (R2's rust half): it passes before Maven's step exists, and fails the
+        # moment Maven claims a framework-less tier key with rust among the stacks.
+        result = self.step(verb="agents", stacks=("rust", "quarkus"), text=self.CONSOLE_ONLY_UNIT)
+        self.assertEqual(result["crucible_toml"], '[targets.unit]\nframework = "nextest"\n')
+        self.assertEqual(self.followups(result), [])
+        self.assertEqual(result["warnings"], [])
+
+    def test_with_rust_init_leaves_that_tier_to_rust_names_it_and_adds_the_others(self):
+        result = self.step(stacks=("rust", "quarkus"),
+                           text=GATE_TOML + "\n" + self.CONSOLE_ONLY_UNIT)
+        self.assertEqual(self.targets(result), {"unit": NEXTEST, "default": NEXTEST,
+                                                "module": MAVEN, "integration": MAVEN,
+                                                "regression": MAVEN})
+        followups = self.followups(result)
+        self.assertEqual(len(followups), 1, followups)
+        self.assertIn("unit", followups[0])
+        self.assertIn("rust", followups[0])
+        self.assertEqual(result["warnings"], [])
+
+    def test_a_nextest_profile_named_like_a_tier_stays_rusts_under_init(self):
+        self.place(".config/nextest.toml", "[profile.integration]\n")
+        result = self.step(stacks=("rust", "quarkus"))
+        self.assertEqual(self.targets(result), {"default": NEXTEST, "integration": NEXTEST,
+                                                "unit": MAVEN, "module": MAVEN,
+                                                "regression": MAVEN})
+        followups = self.followups(result)
+        self.assertEqual(len(followups), 1, followups)
+        self.assertIn("integration", followups[0])
+        self.assertIn("rust", followups[0])
+        self.assertEqual(result["warnings"], [])
+
+    def test_a_framework_less_default_entry_is_left_byte_for_byte(self):
+        default = '[targets.default]\njunit = "flag"\n'
+        self.assertIsNone(self.step(verb="agents", text=default)["crucible_toml"])
+        result = self.step(text=GATE_TOML + "\n" + default)
+        self.assertEqual(self.targets(result), FOUR_TIERS | {"default": {"junit": "flag"}})
+        self.assertIn(default, result["crucible_toml"])
+        self.assertEqual(self.followups(result), [])
+        self.assertEqual(result["warnings"], [])
+
+    def test_with_the_firmware_at_the_root_agents_brings_both_stacks_entries_to_shape(self):
+        self.place("tests/native/Makefile", arduino_makefile("junit"))
+        text = ('[targets."tests/native/junit"]\njunit = "flag"\n\n'
+                '[targets.unit]\nframework = "surefire"\njunit = "flag"\n')
+        result = self.step(verb="agents", stacks=("arduino", "quarkus"), text=text)
+        self.assertEqual(self.targets(result), {"tests/native/junit": ARDUINO, "unit": MAVEN})
+        self.assertEqual(self.followups(result), [])
+        self.assertEqual(result["warnings"], [])
+
+    def test_with_the_firmware_at_the_root_init_declares_both_stacks_into_one_file(self):
+        self.place("tests/native/Makefile", arduino_makefile("junit"))
+        result = self.step(stacks=("arduino", "quarkus"))
+        self.assertEqual(self.targets(result), FOUR_TIERS | {"tests/native/junit": ARDUINO})
+        self.assertEqual(self.followups(result), [])
+        self.assertEqual(result["warnings"], [])
+
+
+class MavenUpgradeTest(_MavenProject):
+    """§S2.2 at the step (AC4): ``agents`` brings every Maven entry to the schema's entry — the
+    refused fields removed, a wrong or missing ``framework`` or ``console`` set — adds no entry,
+    and leaves an entry already right byte for byte; ``migrate`` upgrades as ``agents`` does."""
+
+    REFUSED = ('[targets.regression]\nframework = "surefire"\njunit = "flag"\n'
+               'stream = { codec = "nextest", path = "stdout" }\ncoverage = "jacoco"\n')
+
+    def test_agents_rewrites_an_entry_with_refused_fields_to_the_schemas_entry(self):
+        result = self.step(verb="agents", text=self.REFUSED)
+        self.assertEqual(self.targets(result), {"regression": MAVEN})
+        self.assertEqual(result["declaration"]["written"], ["crucible.toml"])
+        self.assertEqual(self.followups(result), [])
+        self.assertEqual(result["warnings"], [])
+
+    def test_agents_sets_a_wrong_framework_and_console(self):
+        result = self.step(verb="agents",
+                           text='[targets.unit]\nframework = "junit5"\nconsole = "plain"\n')
+        self.assertEqual(self.targets(result), {"unit": MAVEN})
+        self.assertEqual(result["warnings"], [])
+
+    def test_an_entry_already_right_is_left_byte_for_byte(self):
+        text = ('[targets.unit]\n# the fast tier\nframework = "surefire"\n'
+                'console = "surefire-console"\n')
+        self.assert_left(self.step(verb="agents", text=text))
+
+    def test_migrate_upgrades_as_agents_does_and_adds_the_missing_tiers(self):
+        result = self.step(verb="migrate", text=GATE_TOML + "\n" + self.REFUSED)
+        self.assertEqual(self.targets(result), FOUR_TIERS)
+        self.assertEqual(self.followups(result), [])
+        self.assertEqual(result["warnings"], [])
 
 
 if __name__ == "__main__":

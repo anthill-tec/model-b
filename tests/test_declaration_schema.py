@@ -25,6 +25,11 @@ Class map:
   (``_targets_fault``), key form (``_declared_key``) and rule reading (``_makefile_declares``) on
   each entry the step writes for an arduino project, in a separate interpreter; it skips, naming
   the manifest, when the manifest, its arduino entry, the client file or the schema is absent.
+- ``InstalledMavenClientConformanceTest`` — CR-MDB-111 AC10: the installed maven client, found
+  through the manifest's ``mvn`` entry, runs its own entry check (``_targets_fault``), declared-entry
+  read (``_declared_entry``) and profile read (``_profile_ids``) on each entry the step writes for
+  a ``quarkus`` project, in a separate interpreter; it skips, naming the manifest, when the
+  manifest, its ``mvn`` entry, the client file or the schema is absent.
 
 Isolation: every test but the conformance checks builds its schema and manifest under a
 ``tempfile`` home (``tests._helpers.declaration_schema_fixture``, ``write_declaration_manifest``).
@@ -445,6 +450,102 @@ class InstalledArduinoClientConformanceTest(unittest.TestCase):
         self.assertEqual(list(targets), ["tests/native/junit"])
         self.assertEqual(self.client_answers(targets)["tests/native/junit"],
                          {"fault": None, "key": "tests/native/junit", "declared": True})
+
+
+#: Executed by a SEPARATE interpreter (``-B``), never imported here. Loads the client named by
+#: argv[1]; for each ``{key: entry}`` on stdin prints the client's own entry fault and whether it
+#: reads the key as declared in the ``crucible.toml`` at argv[2] (a refusal printed as its repr),
+#: and the profile ids it reads from the pom at argv[3].
+_MAVEN_CLIENT_PROGRAM = (
+    "import importlib.util, json, sys\n"
+    "spec = importlib.util.spec_from_file_location('maven_client_conformance', sys.argv[1])\n"
+    "client = importlib.util.module_from_spec(spec)\n"
+    "spec.loader.exec_module(client)\n"
+    "answers = {}\n"
+    "for key, entry in json.loads(sys.stdin.read()).items():\n"
+    "    try:\n"
+    "        declared = client._declared_entry(sys.argv[2], key)\n"
+    "    except Exception as error:\n"
+    "        declared = repr(error)\n"
+    "    answers[key] = {'fault': client._targets_fault(entry), 'declared': declared}\n"
+    "sys.stdout.write(json.dumps({'entries': answers,\n"
+    "                             'profiles': sorted(client._profile_ids(sys.argv[3]))}))\n"
+)
+
+#: A Quarkus pom in the Maven POM namespace, declaring the profiles ``e2e``, ``bdd`` and ``native``.
+_MAVEN_POM = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<project xmlns="http://maven.apache.org/POM/4.0.0">\n'
+    "  <modelVersion>4.0.0</modelVersion>\n  <artifactId>shop</artifactId>\n  <profiles>\n"
+    "    <profile><id>e2e</id></profile>\n    <profile><id>bdd</id></profile>\n"
+    "    <profile><id>native</id></profile>\n  </profiles>\n</project>\n"
+)
+
+
+class InstalledMavenClientConformanceTest(unittest.TestCase):
+    """CR-MDB-111 AC10: every Maven entry the step writes — added by ``init`` for a ``quarkus``
+    project, upgraded by ``agents`` — passes the installed maven client's own check
+    (``_targets_fault``) and is read by it as declared (``_declared_entry``); the ``e2e`` and
+    ``bdd`` tiers the step declares are the client's own profile ids (``_profile_ids``). The
+    client is found through ``~/.crucible/crucible-clients.json``'s ``mvn`` entry and runs out of
+    process; the schema is the installed one, copied into a temporary home."""
+
+    @classmethod
+    def setUpClass(cls):
+        client, reason = installed_crucible_file("mvn")
+        if client is None:
+            raise unittest.SkipTest(reason)
+        cls.client = client
+        manifest = Path.home() / ".crucible" / "crucible-clients.json"
+        read = declaration.read_schema()
+        if read["schema"] is None:
+            raise unittest.SkipTest(f"{CRUCIBLE_MANIFEST_SPELLING} names no installed "
+                                    f"declaration_schema file ({manifest})")
+        cls.schema = read["schema"]
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="mdb-maven-conformance-")
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+        self.home = self.tmp / "home"
+        write_declaration_manifest(self.home, self.schema)
+        self.project = self.tmp / "proj"
+        self.project.mkdir()
+        (self.project / "pom.xml").write_text(_MAVEN_POM, encoding="utf-8")
+
+    def written(self, verb: str, text: str) -> tuple[dict, dict]:
+        """The targets the step writes, and the client's answers on the file it wrote."""
+        step = declaration.plan(self.project, ["quarkus"], verb=verb, crucible_toml=text,
+                                home=self.home)
+        self.assertIsNotNone(step["crucible_toml"],
+                             f"the step wrote no maven entry: {step['declaration']}, "
+                             f"{step['warnings']}")
+        path = self.project / "crucible.toml"
+        path.write_text(step["crucible_toml"], encoding="utf-8")
+        targets = tomllib.loads(step["crucible_toml"])["targets"]
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", _MAVEN_CLIENT_PROGRAM, str(self.client), str(path),
+             str(self.project / "pom.xml")],
+            input=json.dumps(targets), capture_output=True, text=True, timeout=60, cwd=self.tmp)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return targets, json.loads(result.stdout)
+
+    def test_every_entry_init_writes_passes_the_clients_own_check(self):
+        targets, answers = self.written("init", '[gate]\nskip = ["push", "pr", "ci"]\n')
+        expected = {"unit", "module", "integration", "e2e", "bdd", "regression"}
+        self.assertEqual(set(targets), expected)
+        self.assertEqual(set(targets) & {"e2e", "bdd"},
+                         set(answers["profiles"]) & {"e2e", "bdd"})
+        for key in sorted(expected):
+            with self.subTest(key=key):
+                self.assertEqual(answers["entries"][key], {"fault": None, "declared": True})
+
+    def test_an_entry_agents_upgrades_passes_the_clients_own_check(self):
+        targets, answers = self.written(
+            "agents", '[targets.regression]\nframework = "surefire"\njunit = "flag"\n'
+                      'stream = { codec = "nextest", path = "stdout" }\ncoverage = "jacoco"\n')
+        self.assertEqual(list(targets), ["regression"])
+        self.assertEqual(answers["entries"]["regression"], {"fault": None, "declared": True})
 
 
 if __name__ == "__main__":

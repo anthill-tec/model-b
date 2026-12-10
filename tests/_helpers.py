@@ -1573,11 +1573,11 @@ DECLARATION_SCHEMA_VERSION = 13
 
 
 def declaration_schema_fixture(version: int = DECLARATION_SCHEMA_VERSION) -> dict:
-    """A fresh declaration schema, modelled on the bun, rust and arduino parts of the one
+    """A fresh declaration schema, modelled on the bun, rust, arduino and maven parts of the one
     Crucible 0.5.0 installs beside its clients (``crucible-declaration.schema.json``, version 13),
-    with its ``reserved_frameworks`` and ``writer`` (CR-MDB-099 §S9, CR-MDB-110 §S2.5: every test
-    builds its own schema; no test but the conformance checks reads the installed file). Each call
-    builds a new dict, so a test may cut or change parts of it."""
+    with its ``reserved_frameworks`` and ``writer`` (CR-MDB-099 §S9, CR-MDB-110 §S2.5, CR-MDB-111
+    §S1.3: every test builds its own schema; no test but the conformance checks reads the installed
+    file). Each call builds a new dict, so a test may cut or change parts of it."""
     stream_entry = {"codec": {"values": {"board-listed": "codecs.stream"}, "default": None,
                               "required": True},
                     "path": {"values": ["env:CRUCIBLE_STREAM"], "default": None, "required": True}}
@@ -1659,9 +1659,24 @@ def declaration_schema_fixture(version: int = DECLARATION_SCHEMA_VERSION) -> dic
                       "file_does_not_parse": "refused"},
         },
     }
+    maven = {
+        "location": {"file": "crucible.toml", "table": "targets.<key>"},
+        "entry": {
+            "key": {"form": "tier"},
+            "open": True,
+            "other_stacks": "skipped",
+            "refused": ["junit", "stream", "coverage"],
+            "fields": {
+                "framework": {"values": ["surefire"], "default": None, "required": True},
+                "console": {"values": ["surefire-console"], "default": None, "required": True},
+            },
+            "shape": {"targets_not_a_table": "undeclared", "entry_not_a_table": "refused",
+                      "file_does_not_parse": "refused"},
+        },
+    }
     return {
         "version": version,
-        "stacks": {"bun": bun, "rust": rust, "arduino": arduino},
+        "stacks": {"bun": bun, "rust": rust, "arduino": arduino, "maven": maven},
         "reserved_frameworks": {
             "bun": ["bun-test", "vitest", "playwright", "playwright-bdd"],
             "rust": ["nextest"],
