@@ -18,11 +18,15 @@
   :func:`plan` detects its native test targets beside bun's and rust's (CR-MDB-110 §S1/§S2).
 - :func:`maven_directory` resolves a Maven project's directory, and :func:`plan` declares the
   ``java`` and ``quarkus`` stacks' tiers from its ``pom.xml`` (CR-MDB-111 §S1).
+- :func:`plan` writes a pytest project's ``[python] runner`` and proposes, never writes, its
+  ``tests/<pkg>/<tier>`` suites in one follow-up (CR-MDB-112 §S1/§S2).
 
 Nothing here writes a file, runs a process or opens a connection. Stdlib only (PRD D10).
 """
 
+import configparser
 import copy
+import fnmatch
 import json
 import posixpath
 import re
@@ -68,6 +72,16 @@ _MAVEN_TIERS = ("unit", "module", "integration", "e2e", "bdd", "regression")
 _MAVEN_PROFILE_TIERS = ("e2e", "bdd")
 #: The ``.env`` variable naming the Maven directory (CR-MDB-111 §S1.1).
 MAVEN_DIR_VARIABLE = "CRUCIBLE_MAVEN_DIR"
+
+#: The python stack; pytest's own configuration files at the project root, and the ``conftest.py``
+#: places, each a signal by its presence alone; and each runner's default test-file names
+#: (CR-MDB-112 §S1.1, §S2.1, R1/R2).
+_PYTHON_STACK = "python"
+_PYTEST = "pytest"
+_PYTEST_FILES = ("pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini", "conftest.py",
+                 "tests/conftest.py")
+_PYTEST_INI_SECTIONS = (("tox.ini", "pytest"), ("setup.cfg", "tool:pytest"))
+_TEST_FILE_NAMES = {"unittest": ("test_*.py",), "pytest": ("test_*.py", "*_test.py")}
 
 #: Why a stack table's field holds the value it does, for the kept-value warning (§S2.3).
 _STACK_TABLE_FIELD_MEANING = {("bun", "package_dir"): "the directory holding package.json"}
@@ -533,30 +547,50 @@ def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
         if targets:
             toml_decl.setdefault("targets", {}).update(targets)
             target_stacks.update(dict.fromkeys(targets, _MAVEN_STACK))
+    python_here = _PYTHON_STACK in stacks
+    if python_here:
+        planned = {key: target_stacks.get(key, _TOML_TARGETS_STACK)
+                   for key in toml_decl.get("targets", {})}
+        python_table = _plan_python(root, schema, state, verb=verb, toml_data=toml_data,
+                                    planned=planned)
+        if python_table:
+            toml_decl["python"] = python_table
+    listed = "rust" in stacks or arduino_here or maven_here or python_here
+    result["crucible_toml"] = _plan_root_file(crucible_toml, toml_decl, schema, state,
+                                              target_stacks=target_stacks, listed=listed,
+                                              bun_here="bun" in stacks)
+    return result
+
+
+def _plan_root_file(crucible_toml: str | None, toml_decl: dict, schema: dict, state: dict, *,
+                    target_stacks: dict[str, str], listed: bool, bun_here: bool) -> str | None:
+    """The root ``crucible.toml``'s new text, or ``None`` when the step leaves it as it is,
+    with the file listed in ``written`` or ``unchanged``. A missing file gets the declaration as
+    a follow-up; with nothing to declare, the file is listed unchanged for a stack that declares
+    there (``listed``), and for bun only when it does not parse."""
     if crucible_toml is None:
         if toml_decl:
             state["followups"].append(
                 f"{_CRUCIBLE_TOML} is missing, and this step creates none, so this declaration "
                 f"was not written; add the file by hand, holding:\n{_toml_tables(toml_decl)}")
-        return result
+        return None
     if not toml_decl:
         # Bun reads the file only for its [bun] table, so it lists the file only when it does
         # not parse: one warning, as for the stacks that declare their targets there.
         unparsed = not parses(crucible_toml)
-        if "rust" in stacks or arduino_here or maven_here or ("bun" in stacks and unparsed):
+        if listed or (bun_here and unparsed):
             if unparsed:
                 state["warnings"].append(_unparsed(_CRUCIBLE_TOML))
             state["unchanged"].append(_CRUCIBLE_TOML)
-        return result
+        return None
     written = write_crucible_toml(crucible_toml, toml_decl, schema, target_stacks=target_stacks)
     state["warnings"].extend(written["warnings"])
     state["followups"].extend(written["followups"])
     if written["text"] is not None and written["text"] != crucible_toml:
         state["written"].append(_CRUCIBLE_TOML)
-        result["crucible_toml"] = written["text"]
-    else:
-        state["unchanged"].append(_CRUCIBLE_TOML)
-    return result
+        return written["text"]
+    state["unchanged"].append(_CRUCIBLE_TOML)
+    return None
 
 
 def minimal_package_json(token: str) -> str:
@@ -1221,13 +1255,164 @@ def _tier_holder(schema: dict, tier: str, current: object, *, rust_here: bool,
         return None
     if "framework" not in current:
         return _TOML_TARGETS_STACK if rust_here else None
-    other = _other_framework(schema, _MAVEN_STACK, current)
+    return _framework_holder(schema, _MAVEN_STACK, current)
+
+
+def _framework_holder(schema: dict, stack: str, entry: object) -> str | None:
+    """The stack other than ``stack`` whose reserved framework ``entry`` names (``"another"``
+    when no stack's list names it), else ``None``."""
+    other = _other_framework(schema, stack, entry)
     if other is None:
         return None
     reserved = _table(schema, "reserved_frameworks")
-    return next((stack for stack, names in reserved.items()
-                 if stack != _MAVEN_STACK and isinstance(names, list) and other in names),
-                "another")
+    return next((name for name, names in reserved.items()
+                 if name != stack and isinstance(names, list) and other in names), "another")
+
+
+def _plan_python(root: Path, schema: dict, state: dict, *, verb: str, toml_data: dict,
+                 planned: dict[str, str]) -> dict:
+    """The ``[python]`` table for ``init`` and ``migrate`` (CR-MDB-112 §S1): ``runner =
+    "pytest"`` for a pytest project with no ``runner`` yet, which is never changed once there, and
+    the found suites proposed in one follow-up (§S2, R4). ``agents`` declares and proposes nothing.
+    ``planned`` maps each ``[targets.*]`` key another stack's step declares in this run to that
+    stack."""
+    part = _stack_part(schema, _PYTHON_STACK)
+    if part is None:
+        state["warnings"].append("the declaration schema has no python stack, so nothing python "
+                                 "was declared")
+        return {}
+    if verb not in _DETECTING_VERBS:
+        return {}
+    table = toml_data.get("python")
+    current = table.get("runner") if isinstance(table, dict) else None
+    signal = _pytest_signal(root, state)
+    declared: dict = {}
+    if current is None and signal:
+        values = _table(_table(_table(part, "stack_table"), "fields"), "runner").get("values")
+        if isinstance(values, list) and _PYTEST in values:
+            declared["runner"] = _PYTEST
+            state["followups"].append(
+                f'{_CRUCIBLE_TOML}: [python] runner = "pytest" is declared, as the project '
+                f"configures pytest; the interpreter the python client runs must import pytest, "
+                f"or every run is refused")
+        else:
+            state["warnings"].append("the declaration schema's python runner values do not "
+                                     "include pytest, so no [python] runner was written")
+    runner = current if current is not None else (_PYTEST if signal else "unittest")
+    _propose_python_suites(root, part, schema, state, runner=runner, toml_data=toml_data,
+                           planned=planned)
+    return declared
+
+
+def _pytest_signal(root: Path, state: dict) -> bool:
+    """Whether the project root holds pytest's own configuration or a ``conftest.py`` (R1). A
+    configuration file that cannot be read or does not parse is warned once and is no signal."""
+    signals = [(root / rel).is_file() for rel in _PYTEST_FILES]
+    text = _config_text(root, "pyproject.toml", state)
+    if text is not None:
+        try:
+            tool = tomllib.loads(text).get("tool")
+        except tomllib.TOMLDecodeError as error:
+            state["warnings"].append(_unread_config("pyproject.toml", f"does not parse ({error})"))
+        else:
+            signals.append(isinstance(tool, dict) and isinstance(tool.get("pytest"), dict))
+    for rel, section in _PYTEST_INI_SECTIONS:
+        text = _config_text(root, rel, state)
+        if text is None:
+            continue
+        parser = configparser.ConfigParser(interpolation=None, strict=False, allow_no_value=True)
+        try:
+            parser.read_string(text, source=rel)
+        except configparser.Error:
+            state["warnings"].append(_unread_config(rel, "does not parse"))
+        else:
+            signals.append(parser.has_section(section))
+    return any(signals)
+
+
+def _config_text(root: Path, rel: str, state: dict) -> str | None:
+    """A root configuration file's text, or ``None`` when it is absent or, warned, unreadable."""
+    path = root / rel
+    if not path.is_file():
+        return None
+    try:
+        return path.read_bytes().decode("utf-8-sig")
+    except (OSError, UnicodeDecodeError) as error:
+        state["warnings"].append(_unread_config(rel, f"cannot be read ({error})"))
+        return None
+
+
+def _unread_config(rel: str, fault: str) -> str:
+    return f"{rel} {fault}, so it was not looked in for pytest's configuration"
+
+
+def _propose_python_suites(root: Path, part: dict, schema: dict, state: dict, *, runner: object,
+                           toml_data: dict, planned: dict[str, str]) -> None:
+    """One follow-up proposing ``[targets."<tier>/<pkg>"]`` for each ``tests/<pkg>/<tier>`` the
+    project runs and does not declare (§S2, R2–R4); nothing is written. A suite whose key exists,
+    or whose ``start_dir`` an existing python entry has, is not proposed; a key another stack
+    holds is named, with the stack, in the same follow-up."""
+    entry = _table(part, "entry")
+    tiers = [tier for tier in _list(_table(entry, "key"), "tiers") if isinstance(tier, str)]
+    names = _TEST_FILE_NAMES.get(runner if isinstance(runner, str) else "",
+                                 _TEST_FILE_NAMES["unittest"])
+    found = _python_suites(root, tiers, names)
+    if not found:
+        return
+    frameworks = _table(_table(entry, "fields"), "framework").get("values")
+    if not isinstance(frameworks, list) or runner not in frameworks:
+        state["warnings"].append(f"the declaration schema's python framework values do not "
+                                 f"include the runner {_show(runner)}, so no python suite was "
+                                 f"proposed")
+        return
+    existing = toml_data.get("targets", {})
+    existing = existing if isinstance(existing, dict) else {}
+    taken = _python_start_dirs(schema, existing)
+    proposed: dict = {}
+    lines: list[str] = []
+    for key, start_dir in found:
+        current = existing.get(key, _MISSING)
+        holder = planned.get(key) or _framework_holder(schema, _PYTHON_STACK, current)
+        if holder is not None:
+            lines.append(f"{_CRUCIBLE_TOML}: {_toml_header(['targets', key])} holds the {holder} "
+                         f"stack's entry, so the suite {start_dir} was not proposed under it; a "
+                         f"key holds one stack's entry")
+        elif current is _MISSING and start_dir not in taken:
+            proposed[key] = {"framework": runner, "start_dir": start_dir}
+    if proposed:
+        lines.append(
+            f"{_CRUCIBLE_TOML}: these python suites are found and not declared. Once any suite is "
+            f"declared, the pre-merge gate runs only the declared suites, each alone, and leaves "
+            f"e2e out; to declare them, add to {_CRUCIBLE_TOML}:\n"
+            f"{_toml_tables({'targets': proposed})}")
+    if lines:
+        state["followups"].append("\n".join(lines).rstrip("\n"))
+
+
+def _python_start_dirs(schema: dict, existing: dict) -> set[str]:
+    """The ``start_dir`` of every existing python entry: one naming a framework no other stack
+    reserves (§S2.4)."""
+    return {posixpath.normpath(value["start_dir"]) for value in existing.values()
+            if isinstance(value, dict) and isinstance(value.get("framework"), str)
+            and isinstance(value.get("start_dir"), str)
+            and _other_framework(schema, _PYTHON_STACK, value) is None}
+
+
+def _python_suites(root: Path, tiers: list[str], names: tuple[str, ...]) -> list[tuple[str, str]]:
+    """``(key, start_dir)`` for each ``tests/<pkg>/<tier>`` holding, at any depth, a file of one
+    of ``names`` (§S2.1–§S2.2), packages in name order, tiers in the schema's order."""
+    tests = root / "tests"
+    if not tests.is_dir():
+        return []
+    found = []
+    for package in sorted(path for path in tests.iterdir() if path.is_dir()):
+        for tier in tiers:
+            directory = package / tier
+            if directory.is_dir() and any(
+                    path.is_file() and any(fnmatch.fnmatchcase(path.name, name) for name in names)
+                    for path in directory.rglob("*")):
+                found.append((f"{tier}/{package.name}", f"tests/{package.name}/{tier}"))
+    return found
 
 
 def _single_value(spec: dict) -> str | None:
