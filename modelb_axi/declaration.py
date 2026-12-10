@@ -88,6 +88,9 @@ _STACK_TABLE_FIELD_MEANING = {("bun", "package_dir"): "the directory holding pac
 
 _PLACEHOLDER = re.compile(r"(<[^<>]+>)")
 _VARIABLE_NAME = r"[A-Za-z_][A-Za-z0-9_]*"
+#: A placeholder standing for other than a variable name: ``<PATTERN>`` is a file-name glob,
+#: any text that is not blank, as the python client reads it.
+_PLACEHOLDER_FORMS = {"<PATTERN>": r"[\s\S]*\S[\s\S]*"}
 _BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
 _TOML_HEADER = re.compile(r"^\s*\[\[?\s*(?P<name>[^\[\]]+?)\s*\]\]?\s*(?:#.*)?$")
 _TOML_KEY_PART = re.compile(
@@ -1625,9 +1628,11 @@ def _value_fault(path: str, values: object, value: object, project: Path | None)
 
 
 def _pattern(template: str) -> re.Pattern:
-    """A ``pattern`` template as a regex: ``<NAME>`` stands for a variable name."""
+    """A ``pattern`` template as a regex: ``<NAME>`` stands for a variable name, and a
+    placeholder ``_PLACEHOLDER_FORMS`` names for its own form."""
     parts = _PLACEHOLDER.split(template)
-    return re.compile("".join(_VARIABLE_NAME if _PLACEHOLDER.fullmatch(part) else re.escape(part)
+    return re.compile("".join(_PLACEHOLDER_FORMS.get(part, _VARIABLE_NAME)
+                              if _PLACEHOLDER.fullmatch(part) else re.escape(part)
                               for part in parts))
 
 

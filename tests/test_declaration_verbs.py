@@ -2270,6 +2270,20 @@ class PythonAgentsCheckTest(_PythonCase):
             axi, "python", "runner", "unit/shop", "integration", "start_dir", "crucible.toml"),
             [])
 
+    def test_a_valid_entry_with_a_file_name_pattern_gives_no_warning(self):
+        axi = self.agents_leaving(
+            self.base + '\n[targets."unit/shop"]\nframework = "unittest"\n'
+            'start_dir = "tests/shop/unit"\npattern = "test_*.py"\n')
+        self.assertEqual(axi.get("warnings") or [], [])
+
+    def test_a_blank_pattern_gives_one_warning_naming_the_key_and_pattern(self):
+        axi = self.agents_leaving(
+            self.base + '\n[targets."unit/shop"]\nframework = "unittest"\n'
+            'start_dir = "tests/shop/unit"\npattern = " "\n')
+        self.assertEqual(axi.get("warnings") or [], [
+            'crucible.toml: python entry [targets."unit/shop"]: pattern " " does not match '
+            '<PATTERN>'])
+
     def test_an_entry_without_start_dir_gives_one_warning_naming_the_key_and_start_dir(self):
         axi = self.agents_leaving(
             self.base + '\n[targets."unit/shop"]\nframework = "pytest"\n')
