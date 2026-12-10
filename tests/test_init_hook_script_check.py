@@ -49,13 +49,15 @@ from tests import test_project_trust as _project_trust
 from tests._helpers import (
     HOOK_SCRIPTS_DIR,
     REPO_ROOT,
+    declaration_schema_fixture,
     decode_axi,
     deploy_hook_scripts,
     docstring_nodes,
     run_module,
+    write_declaration_manifest,
     write_install_toml,
 )
-from tests.pi_capability_sandbox import shared_home_without_crucible, with_agent_dir
+from tests.pi_capability_sandbox import with_agent_dir
 from tests.test_installer_assets import HOOK_SCRIPT_NAMES
 
 #: What a solo ``--stacks python`` init emits (CR-MDB-062 §S7): the two always-on hooks, the
@@ -87,6 +89,11 @@ class _InitCase(unittest.TestCase):
         self.target.mkdir()
         self.dry_target = self.root / "dry-target"
         self.dry_target.mkdir()
+        # CR-MDB-112 §S3.4: a python init reads the declaration schema too, so $HOME's Crucible
+        # manifest names the fixture schema -- never the installed one -- and no missing schema
+        # is warned.
+        self.user_home = self.root / "home"
+        write_declaration_manifest(self.user_home, declaration_schema_fixture())
 
     @property
     def store(self) -> Path:
@@ -106,9 +113,9 @@ class _InitCase(unittest.TestCase):
             "--modelb-home", str(self.home),
             "--no-commit", *extra,
             timeout=60,
-            # CR-MDB-099 §S9: a bun init reads the declaration schema from $HOME's Crucible
-            # manifest -- pinned to an empty home, never the installed schema.
-            env_overrides={"HOME": shared_home_without_crucible()},
+            # CR-MDB-099 §S9: init reads the declaration schema from $HOME's Crucible manifest
+            # -- pinned to the sandbox home, never the installed schema.
+            env_overrides={"HOME": str(self.user_home)},
         )
         return result, decode_axi(result.stdout)
 
