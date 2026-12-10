@@ -1065,10 +1065,13 @@ def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = 
                           meta_done: bool = False) -> str:
     """The root ``AGENTS.md``'s ``## Setup`` section (CR-MDB-048 §S2): the
     setup tasks the retired queue README carried, as they stood — the dated
-    scaffold line, the manual Crucible registration (registrations are
-    manual in scaffold v1), in multi mode the Sandesh task naming
+    scaffold line, the Crucible registration task naming its routes —
+    ``modelb-axi init --register`` for a new project, or ``project-create …
+    --write-env`` with the project's client (CR-MDB-106 §S3.1) — in multi
+    mode the Sandesh task naming
     the project's Sandesh id and Mainline address from ``SANDESH_PROJECT``
-    (CR-MDB-043 §S2, CR-MDB-047), and the ``REPO_OWNER`` check. Where
+    (CR-MDB-043 §S2, CR-MDB-047; bootstrap registers the address in every
+    session, CR-MDB-106 §S3.4), and the ``REPO_OWNER`` check. Where
     ``tools`` records Sandesh or Crucible absent, its setup task names the
     tool's remediation first (CR-MDB-045 §S5).
 
@@ -1119,9 +1122,9 @@ def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = 
     )
     registration_task = (
         f"- [ ] {_remediation_first(tools, 'crucible', 'Crucible')}"
-        "Register the project in Crucible and paste the key into "
-        "`.env` (`CRUCIBLE_PROJECT_KEY=`) — manual step "
-        "(registrations are manual in scaffold v1)\n"
+        "Register the project on the Crucible board, which writes its key into "
+        "`.env` (`CRUCIBLE_PROJECT_KEY=`): `modelb-axi init --register` for a new "
+        "project, or `project-create … --write-env` with the project's client\n"
     )
     if key_done:
         registration_task = _task_done(registration_task, today)
@@ -1137,7 +1140,7 @@ def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = 
         f"- [ ] {_remediation_first(tools, 'sandesh', 'Sandesh')}"
         f"Sandesh setup + register (`{sandesh_project}`, "
         f"`Mainline - {sandesh_project}`) — "
-        "manual step (registrations are manual in scaffold v1); "
+        "bootstrap registers the address in every session; "
         f"launch a Track with {_track_launch(token, sandesh_project)}\n"
         if mode != "solo" else ""
     )
@@ -1482,8 +1485,9 @@ def _render_agents_md(
         "- Run context (post-036): workflow cycle context is attached by "
         "the tooling at ingest time — never hand-export cycle identifiers "
         "into the environment or into this file.\n"
-        "- Registrations are manual in scaffold v1 — complete them from "
-        "the Setup section below.\n"
+        "- Register the project on the Crucible board with `modelb-axi init "
+        "--register`; a project scaffolded without it, or whose registration "
+        "failed, completes it from the Setup section below.\n"
         "\n"
         + _render_setup_section(mode, sandesh_project or "", tools, token, stacks,
                                 release_setup or (), no_commit=no_commit,
@@ -2600,10 +2604,13 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
                 plan_warnings.append(warning)
             for followup in outcome["followups"]:
                 print(f"  follow-up (project-create): {followup}", file=sys.stderr)
-        if not outcome.get("registered"):
+        # CR-MDB-106 §S3.2: the note only when the key is not in `.env` — a refusal that
+        # still wrote the key counts as registered, as the checked key task does.
+        if not outcome.get("key_done"):
             print(
-                "  note: registrations are manual in scaffold v1 — steps "
-                "recorded in AGENTS.md's Setup section",
+                "  note: the project is not registered on the Crucible board — run "
+                "`modelb-axi init --register`, or `project-create … --write-env` with "
+                "the project's client; the step is recorded in AGENTS.md's Setup section",
                 file=sys.stderr,
             )
 

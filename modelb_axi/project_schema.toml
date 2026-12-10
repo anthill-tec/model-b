@@ -120,7 +120,7 @@ required = true
 file = ".env"
 scope = "root"
 source = "capture"
-step = "the project is registered in Crucible (manual in scaffold v1; see the Setup section of AGENTS.md)"
+step = "the project is registered on the Crucible board: `modelb-axi init --register` for a new project, or `project-create … --write-env` with the project's client (see the Setup section of AGENTS.md)"
 validate = "no_whitespace"
 readers = ["Crucible stack clients (~/.crucible/clients/<stack>-crucible.py)", "worktree-flow.py", "model-b skill"]
 
