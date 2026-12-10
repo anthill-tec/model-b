@@ -1140,9 +1140,13 @@ def _plan_maven(root: Path, schema: dict, state: dict, *, verb: str, toml_data: 
                     f"key holds one stack's entry")
             continue
         if current is _MISSING or not isinstance(current, dict):
-            # A key that is not a table is passed on, so the writer names it.
+            # A key that is not a table is passed on, so the writer names it; agents passes
+            # nothing on, so it names the key itself, in the writer's words.
             if tier in wanted:
                 targets[tier] = dict(entry)
+            elif current is not _MISSING and not detecting:
+                state["warnings"].append(f"{_CRUCIBLE_TOML}: {_toml_header(['targets', tier])} "
+                                         "is not a table, so it was left as it is")
             continue
         changes: dict[str, object] = {name: None for name in refused if name in current}
         for name, value in entry.items():

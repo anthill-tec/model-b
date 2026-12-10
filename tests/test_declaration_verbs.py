@@ -1892,6 +1892,20 @@ class MavenAgentsTest(_MavenCase):
         self.assertEqual([w for w in axi.get("warnings") or [] if "does not parse" in w],
                          [UNPARSED_WARNING.format(file="crucible.toml")])
 
+    def test_a_tier_key_that_is_not_a_table_is_warned_once_and_left(self):
+        # The maven client refuses it; agents names it once, as migrate's writer does.
+        before = self.base + "\n[targets]\nunit = 3\n"
+        self.write("crucible.toml", before)
+        self.with_schema()
+        expected = ["crucible.toml: [targets.unit] is not a table, so it was left as it is"]
+        axi = self.agents_ok()
+        self.assertEqual(self.text("crucible.toml"), before)
+        self.assert_declaration(axi, unchanged=["crucible.toml"])
+        self.assertEqual([w for w in axi.get("warnings") or [] if "not a table" in w], expected)
+        axi = self.migrate_ok("--yes")
+        self.assertEqual(tomllib.loads(self.text("crucible.toml"))["targets"]["unit"], 3)
+        self.assertEqual([w for w in axi.get("warnings") or [] if "not a table" in w], expected)
+
 
 class MavenMigrateTest(_MavenCase):
     """§S2.3, §S2.4 / AC5, AC6 through ``migrate``, stacks ``quarkus``: it detects as ``init``
