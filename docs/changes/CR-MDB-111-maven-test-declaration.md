@@ -1,6 +1,9 @@
 # CR-MDB-111 — The declaration step writes a Maven project's test tiers
 
-**Status:** PENDING. Filed 2026-11-21 as a seed, by the user's ruling: it keeps CR-MDB-099's item 5a, under
+**Status:** COMPLETED (plan 285, cycles 409–412; VERIFY 411 approved with S1–S2 and N1–N5, all fixed by the user's
+ruling in FIX cycle 412; editable-install run and pre-merge gate 5579 tests, 14,592 results, 0 failed, 1 pending; empty
+`HOME` 5572 tests, 16 skips, the home left empty; clean runner 5508 tests, 0 failed, 31 skips; coverage 8877/9556,
+92.9%, no drop; merge approved by the user 2026-12-10). Filed 2026-11-21 as a seed, by the user's ruling: it keeps CR-MDB-099's item 5a, under
 which each stack's declaration gets one small CR when its Crucible release notes arrive. Those notes arrived with
 Crucible 0.4.0, #1622. Specified 2026-12-10 from the gap analysis and the user's rulings R1–R2, recorded in
 DN-multi-harness-deploy-model §D29.

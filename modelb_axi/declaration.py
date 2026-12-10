@@ -16,6 +16,8 @@
   ``None`` in the intended declaration removes that key. The callers write ``text`` atomically.
 - :func:`firmware_directory` resolves an arduino project's firmware directory, and
   :func:`plan` detects its native test targets beside bun's and rust's (CR-MDB-110 §S1/§S2).
+- :func:`maven_directory` resolves a Maven project's directory, and :func:`plan` declares the
+  ``java`` and ``quarkus`` stacks' tiers from its ``pom.xml`` (CR-MDB-111 §S1).
 
 Nothing here writes a file, runs a process or opens a connection. Stdlib only (PRD D10).
 """
@@ -26,6 +28,7 @@ import posixpath
 import re
 import shlex
 import tomllib
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from modelb_axi.capabilities import crucible_manifest_path
@@ -56,6 +59,15 @@ _ARDUINO_TIERS = ("unit", "module", "integration", "e2e", "bdd")
 _ARDUINO_STREAM_VARIABLE = "CRUCIBLE_STREAM"
 #: The ``.env`` variable naming the firmware directory (CR-MDB-110 §S1).
 ARDUINO_DIR_VARIABLE = "ARDUINO_CRUCIBLE_PROJECT_DIR"
+
+#: The schema's Maven part, the stacks it serves, the tiers every Maven project gets, and the
+#: ones it gets only for a pom profile of the same id (CR-MDB-111 §S1.2, R1).
+_MAVEN_STACK = "maven"
+_MAVEN_STACKS = ("java", "quarkus")
+_MAVEN_TIERS = ("unit", "module", "integration", "e2e", "bdd", "regression")
+_MAVEN_PROFILE_TIERS = ("e2e", "bdd")
+#: The ``.env`` variable naming the Maven directory (CR-MDB-111 §S1.1).
+MAVEN_DIR_VARIABLE = "CRUCIBLE_MAVEN_DIR"
 
 #: Why a stack table's field holds the value it does, for the kept-value warning (§S2.3).
 _STACK_TABLE_FIELD_MEANING = {("bun", "package_dir"): "the directory holding package.json"}
@@ -419,9 +431,36 @@ def firmware_directory(root: Path, value: str | None) -> dict:
     return {"directory": normalised, "followups": []}
 
 
+def maven_directory(root: Path, value: str | None) -> dict:
+    """``{"directory", "why"}``: the Maven directory the root ``.env``'s ``CRUCIBLE_MAVEN_DIR``
+    ``value`` names, relative to ``root`` (``""`` the root itself, for an unset or empty value),
+    normalised; or ``directory`` ``None`` with ``why`` the value names no usable one — an absolute
+    value, one outside the root, one naming no directory, or one in double quotes, which the maven
+    client reads as part of the path (CR-MDB-111 §S1.1)."""
+    if not value:
+        return {"directory": "", "why": None}
+    if len(value) >= 2 and value[0] == value[-1] == '"':
+        return {"directory": None, "why": "is in double quotes, which the maven client reads as "
+                                          "part of the path"}
+    if Path(value).is_absolute():
+        return {"directory": None, "why": "is an absolute path"}
+    normalised = posixpath.normpath(value)
+    if normalised == ".":
+        return {"directory": "", "why": None}
+    path = (root / normalised).resolve()
+    if not path.is_relative_to(root.resolve()):
+        return {"directory": None, "why": "resolves outside the project root"}
+    if not path.exists():
+        return {"directory": None, "why": "names no directory: it is missing"}
+    if not path.is_dir():
+        return {"directory": None, "why": "names a file, not a directory"}
+    return {"directory": normalised, "why": None}
+
+
 def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
          sub_projects: list[str] | tuple = (), token: str | None = None,
-         home: Path | None = None, arduino_project_dir: str | None = None) -> dict:
+         home: Path | None = None, arduino_project_dir: str | None = None,
+         maven_dir: str | None = None) -> dict:
     """The declaration step for ``verb`` (``init``, ``agents`` or ``migrate``) over the project at
     ``root``
     (§S3/§S4/§S5/§S7). It reads the schema, detects, validates and renders; it writes nothing.
@@ -443,7 +482,13 @@ def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
     whose test places are detected and whose ``[targets."<place>/<target>"]`` entries are
     declared and upgraded (CR-MDB-110 §S1/§S2). A firmware in a sub-project is declared in that
     directory's own ``crucible.toml``: edited when it exists (its new text among ``texts``, keyed
-    by its project-relative path), else given a follow-up holding the entries (§S3, R3)."""
+    by its project-relative path), else given a follow-up holding the entries (§S3, R3).
+
+    With ``"java"`` or ``"quarkus"`` among ``stacks``, ``maven_dir`` is the root ``.env``'s
+    ``CRUCIBLE_MAVEN_DIR`` value as written (``None`` when unset): its ``pom.xml``'s profiles add
+    the ``e2e`` and ``bdd`` tiers to the four every Maven project gets, each a ``[targets.<tier>]``
+    entry in the root ``crucible.toml``; a tier key another stack holds, or rust's step adds in the
+    same run, is left (CR-MDB-111 §S1, R1/R2)."""
     read = read_schema(home)
     state = {"written": [], "unchanged": [], "followups": [], "warnings": list(read["warnings"]),
              "texts": {}}
@@ -480,6 +525,14 @@ def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
         if targets:
             toml_decl.setdefault("targets", {}).update(targets)
             target_stacks = dict.fromkeys(targets, _ARDUINO_STACK)
+    maven_here = any(stack in stacks for stack in _MAVEN_STACKS)
+    if maven_here:
+        targets = _plan_maven(root, schema, state, verb=verb, toml_data=toml_data,
+                              maven_dir=maven_dir, rust_here="rust" in stacks,
+                              rust_keys=set(toml_decl.get("targets", {})) - set(target_stacks))
+        if targets:
+            toml_decl.setdefault("targets", {}).update(targets)
+            target_stacks.update(dict.fromkeys(targets, _MAVEN_STACK))
     if crucible_toml is None:
         if toml_decl:
             state["followups"].append(
@@ -487,8 +540,11 @@ def plan(root: Path, stacks: list[str], *, verb: str, crucible_toml: str | None,
                 f"was not written; add the file by hand, holding:\n{_toml_tables(toml_decl)}")
         return result
     if not toml_decl:
-        if "rust" in stacks or arduino_here:
-            if not _parses(crucible_toml):
+        # Bun reads the file only for its [bun] table, so it lists the file only when it does
+        # not parse: one warning, as for the stacks that declare their targets there.
+        unparsed = not parses(crucible_toml)
+        if "rust" in stacks or arduino_here or maven_here or ("bun" in stacks and unparsed):
+            if unparsed:
                 state["warnings"].append(_unparsed(_CRUCIBLE_TOML))
             state["unchanged"].append(_CRUCIBLE_TOML)
         return result
@@ -551,7 +607,8 @@ def _read_text(path: Path, rel: str, state: dict) -> str | None:
         return None
 
 
-def _parses(text: str) -> bool:
+def parses(text: str) -> bool:
+    """Whether ``text`` parses as TOML: the one test of a ``crucible.toml`` that does not."""
     try:
         tomllib.loads(text)
     except tomllib.TOMLDecodeError:
@@ -990,7 +1047,7 @@ def _plan_firmware_file(root: Path, directory: str, schema: dict, state: dict, *
     targets = _plan_arduino(root, directory, schema, state, verb=verb,
                             toml_data=_parse_toml(text))
     if not targets:
-        if not _parses(text):
+        if not parses(text):
             state["warnings"].append(_unparsed(rel))
         state["unchanged"].append(rel)
         return
@@ -1050,6 +1107,127 @@ def _arduino_entry(schema: dict) -> dict | None:
     if framework is None or codec is None or path is None:
         return None
     return {"framework": framework, "stream": {"codec": codec, "path": path}}
+
+
+def _plan_maven(root: Path, schema: dict, state: dict, *, verb: str, toml_data: dict,
+                maven_dir: str | None, rust_here: bool, rust_keys: set[str]) -> dict:
+    """The ``[targets.<tier>]`` declaration for the Maven stacks (CR-MDB-111 §S1): every existing
+    Maven entry brought to the schema's entry and, for ``init`` and ``migrate``, one entry per
+    tier the project can run (R1). A tier key holding another stack's entry, a framework-less one
+    with rust among the stacks (R2), or one rust's step adds in this run (``rust_keys``) is left;
+    a detecting verb names it in one follow-up (§S1.4–§S1.5)."""
+    entry = _maven_entry(schema)
+    if entry is None:
+        state["warnings"].append(
+            "the declaration schema's maven part does not name exactly one framework and one "
+            "console, so no maven entry was written")
+        return {}
+    refused = [name for name in _list(_table(_stack_part(schema, _MAVEN_STACK), "entry"),
+                                      "refused") if isinstance(name, str)]
+    detecting = verb in _DETECTING_VERBS
+    wanted = _maven_tiers(root, entry, state, maven_dir) if detecting else []
+    existing = toml_data.get("targets", {})
+    existing = existing if isinstance(existing, dict) else {}
+    targets: dict = {}
+    for tier in _MAVEN_TIERS:
+        current = existing.get(tier, _MISSING)
+        holder = _tier_holder(schema, tier, current, rust_here=rust_here, rust_keys=rust_keys)
+        if holder is not None:
+            if tier in wanted:
+                state["followups"].append(
+                    f"{_CRUCIBLE_TOML}: {_toml_header(['targets', tier])} holds the {holder} "
+                    f"stack's entry, so the Maven tier {tier} was not declared there; a tier "
+                    f"key holds one stack's entry")
+            continue
+        if current is _MISSING or not isinstance(current, dict):
+            # A key that is not a table is passed on, so the writer names it; agents passes
+            # nothing on, so it names the key itself, in the writer's words.
+            if tier in wanted:
+                targets[tier] = dict(entry)
+            elif current is not _MISSING and not detecting:
+                state["warnings"].append(f"{_CRUCIBLE_TOML}: {_toml_header(['targets', tier])} "
+                                         "is not a table, so it was left as it is")
+            continue
+        changes: dict[str, object] = {name: None for name in refused if name in current}
+        for name, value in entry.items():
+            if current.get(name, _MISSING) != value:
+                changes[name] = value
+        if changes:
+            targets[tier] = changes
+    return targets
+
+
+def _maven_entry(schema: dict) -> dict | None:
+    """The Maven entry the schema names — its one ``framework`` and ``console`` value — or
+    ``None`` when it has no maven part or either does not name exactly one value (CR-MDB-111
+    §S1.3)."""
+    fields = _table(_table(_stack_part(schema, _MAVEN_STACK), "entry"), "fields")
+    framework = _single_value(_table(fields, "framework"))
+    console = _single_value(_table(fields, "console"))
+    if framework is None or console is None:
+        return None
+    return {"framework": framework, "console": console}
+
+
+def _maven_tiers(root: Path, entry: dict, state: dict, value: str | None) -> list[str]:
+    """The tiers the project can run (R1): the four every Maven project gets, and ``e2e`` and
+    ``bdd`` for a profile of that id in the Maven directory's ``pom.xml``. A refused
+    ``CRUCIBLE_MAVEN_DIR`` reads no pom and gets one follow-up holding those two entries; a pom
+    that cannot be read or does not parse is warned and adds nothing (§S1.1–§S1.2)."""
+    tiers = [tier for tier in _MAVEN_TIERS if tier not in _MAVEN_PROFILE_TIERS]
+    resolved = maven_directory(root, value)
+    if resolved["directory"] is None:
+        by_hand = {"targets": dict.fromkeys(_MAVEN_PROFILE_TIERS, entry)}
+        state["followups"].append(
+            f"the root .env's {MAVEN_DIR_VARIABLE} {_show(value)} {resolved['why']}, so no "
+            f"pom.xml was read and the e2e and bdd tiers were not looked for; set it to the Maven "
+            f"directory, relative to the project root, or unset it when that is the project "
+            f"root, or add by hand each of these tiers the pom declares a profile for:\n"
+            f"{_toml_tables(by_hand)}")
+        return tiers
+    rel = _rel(resolved["directory"], "pom.xml")
+    path = root / rel
+    if not path.exists():
+        return tiers
+    try:
+        # pi-lens-ignore: opengrep:python.lang.security.use-defused-xml-parse.use-defused-xml-parse, Semgrep:python.lang.security.use-defused-xml-parse.use-defused-xml-parse — parses the project's own pom.xml; Model B is stdlib-only
+        pom = ET.parse(path).getroot()  # noqa: S314
+    except OSError as error:
+        state["warnings"].append(f"{rel} cannot be read ({error}), so the e2e and bdd tiers "
+                                 f"were not looked for")
+        return tiers
+    except ET.ParseError as error:
+        state["warnings"].append(f"{rel} does not parse ({error}), so the e2e and bdd tiers "
+                                 f"were not looked for")
+        return tiers
+
+    def local(tag: object) -> str:
+        return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+    profiles = {(child.text or "").strip()
+                for element in pom.iter() if local(element.tag) == "profile"
+                for child in element if local(child.tag) == "id"}
+    return tiers + [tier for tier in _MAVEN_PROFILE_TIERS if tier in profiles]
+
+
+def _tier_holder(schema: dict, tier: str, current: object, *, rust_here: bool,
+                 rust_keys: set[str]) -> str | None:
+    """The stack other than Maven holding the tier key, else ``None`` (CR-MDB-111 §S1.4–§S1.5,
+    R2): the one whose framework the entry names, rust for a framework-less entry with rust among
+    the stacks, and rust for a key rust's step adds in this run."""
+    if tier in rust_keys:
+        return _TOML_TARGETS_STACK
+    if current is _MISSING or not isinstance(current, dict):
+        return None
+    if "framework" not in current:
+        return _TOML_TARGETS_STACK if rust_here else None
+    other = _other_framework(schema, _MAVEN_STACK, current)
+    if other is None:
+        return None
+    reserved = _table(schema, "reserved_frameworks")
+    return next((stack for stack, names in reserved.items()
+                 if stack != _MAVEN_STACK and isinstance(names, list) and other in names),
+                "another")
 
 
 def _single_value(spec: dict) -> str | None:
