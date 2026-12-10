@@ -2606,7 +2606,8 @@ def _maven_dir_value(root: Path) -> str | None:
     if not env_path.is_file():
         return None
     try:
-        return _read_env_value(env_path, test_declaration.MAVEN_DIR_VARIABLE, keep_quotes=True)
+        return _read_env_value(env_path, test_declaration.MAVEN_DIR_VARIABLE, keep_quotes=True,
+                               last=True)
     except (OSError, UnicodeDecodeError):
         return None
 
@@ -2720,11 +2721,14 @@ def _migrate_declaration(root: Path, stacks: list[str], prompts: dict) -> dict:
     return declared
 
 
-def _read_env_value(env_path: Path, key: str, *, keep_quotes: bool = False) -> str | None:
+def _read_env_value(env_path: Path, key: str, *, keep_quotes: bool = False,
+                    last: bool = False) -> str | None:
     """The value of ``key`` in a ``KEY=VALUE`` registry file, or None. A
     double-quoted value (how :func:`_render_registry` writes one containing
     whitespace, CR-MDB-047 §S2) is returned without its quotes, unless
-    ``keep_quotes``."""
+    ``keep_quotes``. The first line naming ``key`` is read, or the last when
+    ``last`` (how a Crucible client reads its ``.env``)."""
+    found = None
     for line in env_path.read_text(encoding="utf-8").splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#") or "=" not in stripped:
@@ -2734,8 +2738,10 @@ def _read_env_value(env_path: Path, key: str, *, keep_quotes: bool = False) -> s
             value = value.strip()
             if not keep_quotes and len(value) >= 2 and value[0] == value[-1] == '"':
                 value = value[1:-1]
-            return value
-    return None
+            if not last:
+                return value
+            found = value
+    return found
 
 
 def _set_env_value(env_path: Path, key: str, value: str) -> bool:

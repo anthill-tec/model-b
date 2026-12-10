@@ -1763,6 +1763,16 @@ class MavenDirectoryVerbsTest(_MavenCase):
         self.assert_declared(axi, MAVEN_FOUR_TIERS | {"e2e": MAVEN},
                              base=scaffold.CRUCIBLE_TOML_TEXT)
 
+    def test_the_last_line_naming_the_maven_directory_is_the_one_read(self):
+        # As the maven client reads its .env: the first value names no directory, so reading
+        # it would give a follow-up and no e2e tier.
+        self.write(".env", f"{MAVEN_DIR_KEY}=nowhere\n{MAVEN_DIR_KEY}=backend\n")
+        self.write("backend/pom.xml", E2E_POM)
+        self.with_schema()
+        axi = self.init_ok("quarkus")
+        self.assert_declared(axi, MAVEN_FOUR_TIERS | {"e2e": MAVEN},
+                             base=scaffold.CRUCIBLE_TOML_TEXT)
+
     def test_init_carries_the_maven_directory_into_the_env_it_writes_after_the_registry(self):
         self.write(".env", f"PROJECT_ACRONYM=OLD\n{MAVEN_DIR_KEY}=backend\n")
         self.write("backend/pom.xml", E2E_POM)
