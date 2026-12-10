@@ -78,6 +78,7 @@ MAVEN_DIR_VARIABLE = "CRUCIBLE_MAVEN_DIR"
 #: (CR-MDB-112 §S1.1, §S2.1, R1/R2).
 _PYTHON_STACK = "python"
 _PYTEST = "pytest"
+_START_DIR = "start_dir"
 _PYTEST_FILES = ("pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini", "conftest.py",
                  "tests/conftest.py")
 _PYTEST_INI_SECTIONS = (("tox.ini", "pytest"), ("setup.cfg", "tool:pytest"))
@@ -1306,7 +1307,7 @@ def _plan_python(root: Path, schema: dict, state: dict, *, verb: str, toml_data:
                                  "was declared")
         return {}
     if verb not in _DETECTING_VERBS:
-        _check_python(schema, part, state, toml_data)
+        _check_python(root, schema, part, state, toml_data)
         return {}
     table = toml_data.get("python")
     current = table.get("runner") if isinstance(table, dict) else None
@@ -1325,10 +1326,11 @@ def _plan_python(root: Path, schema: dict, state: dict, *, verb: str, toml_data:
     return declared
 
 
-def _check_python(schema: dict, part: dict, state: dict, toml_data: dict) -> None:
+def _check_python(root: Path, schema: dict, part: dict, state: dict, toml_data: dict) -> None:
     """``agents``' check (CR-MDB-112 §S3.2): one warning per fault in each existing python entry,
     one whose ``framework`` is python's, and in ``[python]``; it writes nothing. Another stack's
-    entry, and a framework-less one, is never checked as python's."""
+    entry, and a framework-less one, is never checked as python's. ``start_dir`` is checked
+    against the project at ``root``."""
     entry_spec = _table(part, "entry")
     key_spec = _table(entry_spec, "key")
     tiers = [tier for tier in _list(key_spec, "tiers") if isinstance(tier, str)]
@@ -1346,7 +1348,7 @@ def _check_python(schema: dict, part: dict, state: dict, toml_data: dict) -> Non
                                      f"({', '.join(tiers)})")
         elif slash and not rest:
             state["warnings"].append(f"{label}: its label after / is empty")
-        fault = _fields_fault(fields, entry, "", None)
+        fault = _fields_fault(fields, entry, "", None) or _start_dir_fault(root, entry)
         if fault is not None:
             state["warnings"].append(f"{label}: {fault}")
     table = toml_data.get("python")
@@ -1354,6 +1356,20 @@ def _check_python(schema: dict, part: dict, state: dict, toml_data: dict) -> Non
         fault = _fields_fault(_table(_table(part, "stack_table"), "fields"), table, "", None)
         if fault is not None:
             state["warnings"].append(f"{_CRUCIBLE_TOML}: [python]: {fault}")
+
+
+def _start_dir_fault(root: Path, entry: dict) -> str | None:
+    """A python entry's ``start_dir`` as the python client reads it: a non-empty string naming
+    a directory, one that may not exist yet; an absent ``start_dir`` is the fields' check's."""
+    if _START_DIR not in entry:
+        return None
+    value = entry[_START_DIR]
+    if not (isinstance(value, str) and value):
+        return f"{_START_DIR} {_show(value)} is not a non-empty string"
+    path = root / value
+    if path.exists() and not path.is_dir():
+        return f"{_START_DIR} {_show(value)} is not a directory"
+    return None
 
 
 def _pytest_signal(root: Path, state: dict) -> bool:

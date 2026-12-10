@@ -2300,6 +2300,28 @@ class PythonAgentsCheckTest(_PythonCase):
         self.assert_one_naming(axi.get("warnings") or [], "unit/shop", "start_dir")
         self.assertEqual(len(self.python_warnings(axi, "unit/shop")), 1)
 
+    def test_an_unusable_start_dir_gives_one_warning_naming_the_key_and_start_dir(self):
+        self.write("tests/shop/unit/test_a.py", "")
+        cases = {
+            "5": 'start_dir 5 is not a non-empty string',
+            '""': 'start_dir "" is not a non-empty string',
+            '"tests/shop/unit/test_a.py"':
+                'start_dir "tests/shop/unit/test_a.py" is not a directory',
+        }
+        for value, fault in cases.items():
+            with self.subTest(start_dir=value):
+                axi = self.agents_leaving(
+                    self.base + '\n[targets."unit/shop"]\nframework = "unittest"\n'
+                    f'start_dir = {value}\n')
+                self.assertEqual(axi.get("warnings") or [], [
+                    f'crucible.toml: python entry [targets."unit/shop"]: {fault}'])
+
+    def test_a_start_dir_not_yet_there_gives_no_warning(self):
+        axi = self.agents_leaving(
+            self.base + '\n[targets."unit/shop"]\nframework = "unittest"\n'
+            'start_dir = "tests/shop/unit"\n')
+        self.assertEqual(axi.get("warnings") or [], [])
+
     def test_a_key_outside_the_python_tiers_or_with_an_empty_label_gives_one_warning(self):
         cases = {
             "regression": '\n[targets.regression]\nframework = "unittest"\nstart_dir = "tests"\n',
