@@ -1613,8 +1613,21 @@ declaration follows the tool it runs for each modality.
   rust, an existing `[targets.<tier>]` entry with no `framework` is Maven's and is brought to the Maven shape;
   with rust among the stacks it stays rust's, as the schema's skip rule says.
 
-Shipped: CR-MDB-099 (2026-12-09), CR-MDB-110 (arduino, 2026-12-10). Pending: CR-MDB-111 (maven) and
-CR-MDB-112 (python), release 1.0.0.
+**User rulings 2026-12-10 (CR-MDB-112's gap analysis, the python declaration; Crucible #1847).**
+
+- **The runner is declared from pytest's own configuration.** A `pytest.ini`, a pytest table or section in
+  `pyproject.toml`, `setup.cfg` or `tox.ini`, or a `conftest.py` makes the step write `[python] runner = "pytest"`;
+  pytest named only as a dependency does not. A unittest project gets no `[python]` line (unittest is the client's
+  default), and an existing runner is never changed.
+- **A suite is declared only when nothing is left out of the gate.** Following Crucible's advice (#1847), each
+  `tests/<pkg>/<tier>` directory that holds a test is declared, but only when no test file would fall outside the
+  declared suites: declaring any suite makes the gate run only the declared suites. Otherwise the step proposes the
+  entries in a follow-up.
+- **A python suite's key is always `<tier>/<pkg>`.** It never meets the bare tier keys Maven declares, and it
+  covers several packages.
+
+Shipped: CR-MDB-099 (2026-12-09), CR-MDB-110 (arduino) and CR-MDB-111 (maven), 2026-12-10. Pending: CR-MDB-112
+(python), release 1.0.0.
 
 ### D30 — Context optimisation: lean-ctx and SoL-Pi are used together, and every rule set and brief says how
 
