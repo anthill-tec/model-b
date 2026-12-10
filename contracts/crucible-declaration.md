@@ -46,8 +46,9 @@ A field's `values` is checked by its shape:
 
 - **a list:** the value is one of its items, a boolean never equal to a number;
 - **`pattern`:** a list of templates; the value matches one in full, where a `<NAME>` placeholder stands for a
-  variable name (a letter or underscore, then letters, digits and underscores). bun's `junit` takes `flag` or
-  `env:<VAR>`;
+  variable name (a letter or underscore, then letters, digits and underscores). The exception is python's `pattern`,
+  whose `<PATTERN>` stands for a file-name glob: any text that is not blank, as the python client reads it. bun's
+  `junit` takes `flag` or `env:<VAR>`;
 - **`path`** with `holds`: the value names a directory, relative to the project, that holds the file named
   (`package.json` for `[bun] package_dir`);
 - **`board-listed`:** the value is a non-empty string. The writer is offline, so it never reads the board's codec list.
