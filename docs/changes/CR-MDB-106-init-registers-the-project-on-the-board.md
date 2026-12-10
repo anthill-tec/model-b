@@ -75,7 +75,8 @@ The board is the one the project's `crucible.toml` names, which `init` writes.
    - **One registration, at the root.** `--project-dir` is the target. A monorepo's sub-project `.env` files get
      no key, because the schema scopes `CRUCIBLE_PROJECT_KEY` to the root (CR-MDB-043).
    - **Under `--dry-run`, nothing is called.**
-     - The envelope's `registration` is `{planned: [<argv>]}`, the exact argv §S1.4 would run.
+     - The envelope's `registration` is `{planned: <argv>}`, the exact argv §S1.4 would run, the whole argv as one
+       flat list.
      - §S1.3's no-client warning is still given.
 2. **Refused before the first write.** Under `--register`, `init` refuses as it does for any other flag error: exit 2,
    with nothing written. That applies when:
@@ -170,7 +171,8 @@ The board is the one the project's `crucible.toml` names, which `init` writes.
     `sys.executable`;
   - for a `quarkus` project the `mvn` entry is used;
   - a monorepo `init` runs the stub once, with `--project-dir <target>`;
-  - `--dry-run --register` runs nothing, and its envelope's `registration` is `{planned: [<that argv>]}`;
+  - `--dry-run --register` runs nothing, and its envelope's `registration` is `{planned: <that argv>}`, the whole
+    argv as one flat list;
   - `init --register --token my_proj`, or `--acronym Foo`, exits 2 with nothing written and nothing run.
 - **AC2 (§S1.3): no client.** With no manifest, no entry or no file, `init --register` keeps `ok: true` and exit 0,
   gives one warning with Crucible's remediation, and leaves the manual Setup tasks.
