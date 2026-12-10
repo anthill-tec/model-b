@@ -1,6 +1,10 @@
 # CR-MDB-112 — The declaration step writes a Python project's test runner and suites
 
-**Status:** PENDING. Filed 2026-11-21 as a seed, by the user's ruling keeping CR-MDB-099's item 5a: each stack's
+**Status:** COMPLETED (plan 286, cycles 413–416; VERIFY 415 FIX_REQUIRED on F1, fixed with S1–S2 and N2–N5 by the
+user's ruling in FIX cycle 416, which also took two close-out fixes: the contract's runner names as plain words, and one
+scaffold test's HOME given a declaration schema; editable-install run and pre-merge gate 5637 tests, 14,685 results,
+0 failed, 1 pending; empty `HOME` 5628 tests, 17 skips, the home left empty; clean runner 5564 tests, 0 failed, 32
+skips; coverage 9040/9723, 93.0%, no drop; merge approved by the user 2026-12-11). Filed 2026-11-21 as a seed, by the user's ruling keeping CR-MDB-099's item 5a: each stack's
 declaration gets one small CR when its Crucible release notes arrive, and they arrived with Crucible 0.4.0 (#1622).
 Specified 2026-12-10 from the gap analysis, Crucible's answer #1847 and the user's rulings R1–R3, all recorded in
 DN-multi-harness-deploy-model §D29.
