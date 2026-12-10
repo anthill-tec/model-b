@@ -1322,7 +1322,7 @@ def _plan_python(root: Path, schema: dict, state: dict, *, verb: str, toml_data:
                                      "include pytest, so no [python] runner was written")
     runner = current if current is not None else (_PYTEST if signal else "unittest")
     _propose_python_suites(root, part, schema, state, runner=runner, toml_data=toml_data,
-                           planned=planned)
+                           planned=planned, declared=current is not None)
     return declared
 
 
@@ -1415,11 +1415,12 @@ def _unread_config(rel: str, fault: str) -> str:
 
 
 def _propose_python_suites(root: Path, part: dict, schema: dict, state: dict, *, runner: object,
-                           toml_data: dict, planned: dict[str, str]) -> None:
+                           toml_data: dict, planned: dict[str, str], declared: bool) -> None:
     """One follow-up proposing ``[targets."<tier>/<pkg>"]`` for each ``tests/<pkg>/<tier>`` the
     project runs and does not declare (§S2, R2–R4); nothing is written. A suite whose key exists,
     or whose ``start_dir`` an existing python entry has, is not proposed; a key another stack
-    holds is named, with the stack, in the same follow-up."""
+    holds is named, with the stack, in the same follow-up. ``declared``: ``runner`` is the
+    project's own ``[python] runner``, named in the warning when it is no python framework."""
     entry = _table(part, "entry")
     tiers = [tier for tier in _list(_table(entry, "key"), "tiers") if isinstance(tier, str)]
     names = _TEST_FILE_NAMES.get(runner if isinstance(runner, str) else "",
@@ -1428,10 +1429,9 @@ def _propose_python_suites(root: Path, part: dict, schema: dict, state: dict, *,
     if not found:
         return
     frameworks = _table(_table(entry, "fields"), "framework").get("values")
-    if not isinstance(frameworks, list) or runner not in frameworks:
-        state["warnings"].append(f"the declaration schema's python framework values do not "
-                                 f"include the runner {_show(runner)}, so no python suite was "
-                                 f"proposed")
+    fault = _runner_framework_fault(frameworks, runner, declared=declared)
+    if fault is not None:
+        state["warnings"].append(f"{fault}, so no python suite was proposed")
         return
     existing = toml_data.get("targets", {})
     existing = existing if isinstance(existing, dict) else {}
@@ -1455,6 +1455,18 @@ def _propose_python_suites(root: Path, part: dict, schema: dict, state: dict, *,
             f"{_toml_tables({'targets': proposed})}")
     if lines:
         state["followups"].append("\n".join(lines).rstrip("\n"))
+
+
+def _runner_framework_fault(frameworks: object, runner: object, *, declared: bool) -> str | None:
+    """Why ``runner`` cannot be a proposed suite's ``framework``, or ``None``: the project's own
+    ``[python] runner`` is named when it is off the schema's list (``declared``), else the
+    schema, whose list lacks the runner found (§S2.3)."""
+    if isinstance(frameworks, list) and runner in frameworks:
+        return None
+    if declared and isinstance(frameworks, list):
+        return f"{_CRUCIBLE_TOML}: [python] runner {_show(runner)} is not one of {_show(frameworks)}"
+    return (f"the declaration schema's python framework values do not include the runner "
+            f"{_show(runner)}")
 
 
 def _python_start_dirs(schema: dict, existing: dict) -> set[str]:

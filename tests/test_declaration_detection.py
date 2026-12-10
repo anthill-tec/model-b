@@ -1226,6 +1226,14 @@ class PythonRunnerLeftTest(_PythonProject):
                     self.assertEqual(result["declaration"]["unchanged"], ["crucible.toml"])
                     self.assertEqual(result["warnings"], [])
 
+    def test_an_existing_runner_off_the_frameworks_is_named_when_suites_are_found(self):
+        self.place("tests/shop/unit/test_a.py", "")
+        result = self.step(text=GATE_TOML + '\n[python]\nrunner = "nose"\n')
+        self.assert_nothing_python(result)
+        self.assertEqual(result["warnings"], [
+            'crucible.toml: [python] runner "nose" is not one of ["unittest", "pytest"], so no '
+            "python suite was proposed"])
+
     def test_an_existing_python_table_keeps_its_other_keys(self):
         self.place("conftest.py", "import pytest\n")
         kept = '[python]\n# the runner settings, kept as written\nlegacy = "kept"\n'
