@@ -2582,8 +2582,8 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
 
 
 #: The stacks whose test declaration the step writes (CR-MDB-099 §S1.8, CR-MDB-110 §S3,
-#: CR-MDB-111 §S2).
-DECLARED_STACKS = ("bun", "rust", "arduino", "java", "quarkus")
+#: CR-MDB-111 §S2, CR-MDB-112 §S3).
+DECLARED_STACKS = ("bun", "rust", "arduino", "java", "quarkus", "python")
 
 
 def _firmware_dir_value(root: Path) -> str | None:
@@ -2619,7 +2619,7 @@ def _init_declaration(target: Path, stacks: list[str], sub_projects: list[str],
     an existing one keeps its tables and comments, ``[gate]`` ``skip`` added only when missing
     (AC3); ``None`` leaves a file that does not parse as it is. The dict carries the step's
     ``warnings``, its ``texts`` to write and the envelope ``fields`` (a ``declaration`` key only
-    for bun, rust, arduino, java or quarkus, §S1.8). The firmware and Maven directories come
+    for bun, rust, arduino, java, quarkus or python, §S1.8). The firmware and Maven directories come
     from the target's ``.env`` as it is before ``init`` writes it (CR-MDB-110 §S1.1,
     CR-MDB-111 §S1.1). A file that does not parse is handed to the step as it is, so the step
     lists it ``unchanged`` with the one warning rather than calling it missing."""

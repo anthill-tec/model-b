@@ -1273,7 +1273,8 @@ def _plan_python(root: Path, schema: dict, state: dict, *, verb: str, toml_data:
                  planned: dict[str, str]) -> dict:
     """The ``[python]`` table for ``init`` and ``migrate`` (CR-MDB-112 §S1): ``runner =
     "pytest"`` for a pytest project with no ``runner`` yet, which is never changed once there, and
-    the found suites proposed in one follow-up (§S2, R4). ``agents`` declares and proposes nothing.
+    the found suites proposed in one follow-up (§S2, R4). ``agents`` declares and proposes nothing,
+    and checks the existing python entries and ``[python]`` against the schema (§S3.2).
     ``planned`` maps each ``[targets.*]`` key another stack's step declares in this run to that
     stack."""
     part = _stack_part(schema, _PYTHON_STACK)
@@ -1282,6 +1283,7 @@ def _plan_python(root: Path, schema: dict, state: dict, *, verb: str, toml_data:
                                  "was declared")
         return {}
     if verb not in _DETECTING_VERBS:
+        _check_python(schema, part, state, toml_data)
         return {}
     table = toml_data.get("python")
     current = table.get("runner") if isinstance(table, dict) else None
@@ -1302,6 +1304,37 @@ def _plan_python(root: Path, schema: dict, state: dict, *, verb: str, toml_data:
     _propose_python_suites(root, part, schema, state, runner=runner, toml_data=toml_data,
                            planned=planned)
     return declared
+
+
+def _check_python(schema: dict, part: dict, state: dict, toml_data: dict) -> None:
+    """``agents``' check (CR-MDB-112 §S3.2): one warning per fault in each existing python entry,
+    one whose ``framework`` is python's, and in ``[python]``; it writes nothing. Another stack's
+    entry, and a framework-less one, is never checked as python's."""
+    entry_spec = _table(part, "entry")
+    key_spec = _table(entry_spec, "key")
+    tiers = [tier for tier in _list(key_spec, "tiers") if isinstance(tier, str)]
+    fields = _table(entry_spec, "fields")
+    frameworks = _table(schema, "reserved_frameworks").get(_PYTHON_STACK)
+    frameworks = frameworks if isinstance(frameworks, list) else []
+    targets = toml_data.get("targets")
+    for key, entry in (targets.items() if isinstance(targets, dict) else ()):
+        if not (isinstance(entry, dict) and _one_of(entry.get("framework", _MISSING), frameworks)):
+            continue
+        label = f'{_CRUCIBLE_TOML}: python entry {_toml_header(["targets", key])}'
+        tier, slash, rest = key.partition("/")
+        if tiers and tier not in tiers:
+            state["warnings"].append(f"{label}: its tier {tier} is not one of python's tiers "
+                                     f"({', '.join(tiers)})")
+        elif slash and not rest:
+            state["warnings"].append(f"{label}: its label after / is empty")
+        fault = _fields_fault(fields, entry, "", None)
+        if fault is not None:
+            state["warnings"].append(f"{label}: {fault}")
+    table = toml_data.get("python")
+    if isinstance(table, dict):
+        fault = _fields_fault(_table(_table(part, "stack_table"), "fields"), table, "", None)
+        if fault is not None:
+            state["warnings"].append(f"{_CRUCIBLE_TOML}: [python]: {fault}")
 
 
 def _pytest_signal(root: Path, state: dict) -> bool:
