@@ -1625,6 +1625,12 @@ declaration follows the tool it runs for each modality.
   entries in a follow-up.
 - **A python suite's key is always `<tier>/<pkg>`.** It never meets the bare tier keys Maven declares, and it
   covers several packages.
+- **Python suites are proposed, never written** (the user's ruling on CR-MDB-112's pre-review, amending the suite
+  ruling above). A declared suite changes what the gate runs. The pre-review found that writing suites can silently
+  drop tests or turn a passing gate red: the gate never runs e2e, pytest's own collection settings decide what it
+  collects, unittest discovery needs `__init__.py`, and relative imports break in a suite run alone. So `init` and
+  `migrate` give one follow-up proposing the `tests/<pkg>/<tier>` suites they find, and the project adds them by
+  hand.
 
 Shipped: CR-MDB-099 (2026-12-09), CR-MDB-110 (arduino) and CR-MDB-111 (maven), 2026-12-10. Pending: CR-MDB-112
 (python), release 1.0.0.

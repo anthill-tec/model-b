@@ -4,13 +4,15 @@
 declaration gets one small CR when its Crucible release notes arrive, and they arrived with Crucible 0.4.0 (#1622).
 Specified 2026-12-10 from the gap analysis, Crucible's answer #1847 and the user's rulings R1–R3, all recorded in
 DN-multi-harness-deploy-model §D29.
-Pre-review: due. The CR touches a contract (`contracts/crucible-declaration.md`) and another project's surface,
-since Crucible's python client reads what it writes; and its gap analysis needed the user's rulings.
+Pre-review: ran (CR-MDB-112-SPEC-REVIEW, FOLD-FIRST, P1–P10). The user ruled R4 on P1, which makes the suites a
+proposal; P2, P6 and P8–P10 are folded; P3–P5 and P7 lapse under R4. The CR touches a contract
+(`contracts/crucible-declaration.md`) and another project's surface, since Crucible's python client reads what it
+writes, and its gap analysis needed the user's rulings.
 
 **Type:** feature (`init`, `agents`, `migrate`; stack data)
 **Priority:** P2 — release 1.0.0, wave 2 (the board is authoritative: read `queue`).
-**Points:** 5, re-scored at gap analysis from 3, for suite detection, the check for tests left out and the three
-verbs' wiring.
+**Points:** 5, re-scored at gap analysis from 3. The added work is runner detection, the suite proposal, the `agents`
+check and the three verbs' wiring.
 **Depends on:** CR-MDB-099, CR-MDB-110 and CR-MDB-111 (all merged).
 **Labels:** scaffold, migrate, crucible, stacks, python
 
@@ -45,78 +47,91 @@ bare tier keys (`unit`, …) in the same `[targets]` table.
 
 ## Rulings (user, 2026-12-10)
 
-- **R1 — the runner.** A project counts as a pytest project when one of these holds:
-  - it has a `pytest.ini`;
-  - it has a `[tool.pytest.ini_options]` table in `pyproject.toml`, a `[tool:pytest]` section in `setup.cfg`, or a
-    `[pytest]` section in `tox.ini`;
-  - it has a `conftest.py` at the root or under `tests/`.
+- **R1 — the runner.** A project is a pytest project when it has pytest's own configuration at its root, or a
+  `conftest.py`. Then the step writes `[python] runner = "pytest"`.
+  - Pytest named only as a dependency does not count.
+  - A unittest project gets no `[python]` line, because unittest is the client's default.
+  - An existing `runner` is never changed.
+- **R2 — the suites (amended by R4).** The suites the step finds are `tests/<pkg>/<tier>` directories that hold a
+  test.
+- **R3 — the keys.** A python suite's key is always `<tier>/<pkg>`, for example `unit/shop`. It never meets Maven's
+  bare tier keys, and it covers several packages.
+- **R4 — the suites are proposed, never written** (the user's ruling on the pre-review's P1). A declared suite
+  changes what the gate runs, and the pre-review found that writing suites can silently drop tests or turn a passing
+  gate red:
+  - the gate never runs e2e;
+  - pytest's own collection settings decide what it collects;
+  - unittest discovery needs `__init__.py`;
+  - relative imports break when a suite runs on its own.
 
-  Then the step writes `[python] runner = "pytest"`. Pytest named only as a dependency does not count. A unittest
-  project gets no `[python]` line, because unittest is the client's default. An existing `runner` is never changed.
-- **R2 — the suites.** Each `tests/<pkg>/<tier>` directory that holds a test is declared, but only when no test file
-  would be left out of the gate by declaring it. Otherwise the step gives a follow-up proposing the entries.
-- **R3 — the keys.** A python suite's key is always `<tier>/<pkg>` (e.g. `unit/shop`). It never meets Maven's bare
-  tier keys, and it covers several packages.
+  So `init` and `migrate` write no suite. When they find one, they give one follow-up proposing the entries, and
+  the project adds them by hand.
 
 ## Scope
 
 ### §S1 — The runner (R1)
 
-1. **The signals.** The pytest signals are exactly those R1 lists, read from the project root.
-   - A configuration file that cannot be read, or does not parse, gives one warning naming it, and counts as no
-     signal.
-   - A `pyproject.toml` read only for this purpose follows the same rule.
+1. **The signals.** These count, at the project root:
+   - one of the files `pytest.toml`, `.pytest.toml`, `pytest.ini` or `.pytest.ini`;
+   - in `pyproject.toml`, a `[tool.pytest]` table, native or with `ini_options`;
+   - in `tox.ini`, a `[pytest]` section;
+   - in `setup.cfg`, a `[tool:pytest]` section;
+   - a `conftest.py` at the root, or directly in `tests/`.
+
+   This is the list pytest 9 itself reads. A configuration file that cannot be read, or does not parse, gives one
+   warning naming it, and counts as no signal.
 2. **What is written.**
-   - With a signal and no existing `[python] runner`, `init` and `migrate` write `runner = "pytest"` in
-     `[python]`. They create the table if it is missing, and keep its other keys.
+   - With a signal and no existing `[python] runner`, `init` and `migrate` write `runner = "pytest"` in `[python]`,
+     creating the table if it is missing and keeping its other keys.
+   - Writing it also gives one follow-up: the project's interpreter must import pytest, or the client refuses every
+     run.
    - An existing `runner` is never changed, whatever its value, and gives no message.
    - With no signal, nothing is written.
 3. **The value comes from the schema.** `pytest` must be among `stacks.python.stack_table.fields.runner.values`.
-   If the schema has no python part, the step gives a warning and declares nothing python.
+   If the schema has no python part, the step warns and declares nothing python.
 
-### §S2 — The suites (R2, R3)
+### §S2 — The suite proposal (R2–R4)
 
-1. **The runner the suites use** is the existing `runner` when the file declares one, else `pytest` when §S1 found a
-   signal, else `unittest`. Its default test-file names are:
+1. **The runner the suites use** is the existing `runner` when the file declares one; else `pytest` when §S1 found a
+   signal; else `unittest`. Its default test-file names are:
    - for unittest, `test_*.py`;
    - for pytest, `test_*.py` or `*_test.py`.
 2. **Detection.** A candidate is each directory `tests/<pkg>/<tier>`, where `<pkg>` is a directory directly under
-   `tests/` and `<tier>` is one of the schema's python tiers. A candidate is detected when it holds, at any depth, a
-   file matching the runner's default names.
-3. **The entry.**
-   - The key is `<tier>/<pkg>` (R3), and the entry is `framework = <the runner>` and
-     `start_dir = "tests/<pkg>/<tier>"`.
-   - `pattern` is not written, so the runner's own is used.
-   - The step takes the framework value from the schema's `framework` values. A runner value the schema does not
-     list gives a warning, and no suites are declared.
-4. **Tests left out (R2).** A test file is left out when it matches the runner's default names, lies in the
-   whole-suite discovery's reach, and is in no declared or detected suite's `start_dir`. The reach is:
-   - for unittest, the tree under `tests/`;
-   - for pytest, the whole project tree. Hidden directories, `.venv`, `venv`, `node_modules`, `build`, `dist`,
-     `target` and `site-packages` are not walked.
-
-   When any test file is left out, no suite is added. Instead there is one follow-up that:
-   - names how many files would be left out, and up to three of them;
-   - holds the detected entries as TOML, to add by hand once those tests sit in tier directories.
-5. **What is added.** A detected suite is added only when its key is absent and no existing python entry already has
-   its `start_dir`.
-   - A key that holds another stack's entry is left, with one follow-up naming the key and the stack.
+   `tests/` and `<tier>` one of the schema's python tiers. A candidate is found when it holds, at any depth, a file
+   matching the runner's default names.
+3. **The proposed entry.**
+   - The key is `<tier>/<pkg>` (R3).
+   - The entry is `framework = <the runner>` and `start_dir = "tests/<pkg>/<tier>"`.
+   - `framework` is checked against the schema's `framework` values. A runner the schema does not list gives a
+     warning, and nothing is proposed.
+4. **What is proposed.** A found suite is proposed when its key is absent and no existing python entry has its
+   `start_dir`.
+   - A key held by another stack is not proposed, and the follow-up says why.
    - An existing python entry is never changed.
+5. **The follow-up.** Under `init` and `migrate`, when at least one suite is proposed, there is exactly one
+   follow-up. It holds the proposed entries as TOML, and says that declaring a suite makes the gate run only the
+   declared suites, leaving e2e out.
+   - A project where nothing is found, for example a flat `tests/test_*.py`, gets no follow-up.
+   - `agents` proposes nothing.
+   - No suite is ever written.
 
 ### §S3 — The three verbs
 
-1. **`init` and `migrate`** run §S1 and §S2 into the root `crucible.toml`.
+1. **`init` and `migrate`** run §S1 and §S2 against the root `crucible.toml`.
    - `migrate` writes only an existing file. A missing one gets the existing missing-file follow-up holding the
-     declaration as TOML.
+     `[python]` table as TOML.
    - `migrate` asks before writing unless `--yes`, as for the other stacks.
-2. **`agents`** adds nothing, and has no old shape to upgrade.
-   - It checks each existing python entry (by its framework) and `[python] runner` against the schema.
-   - It gives one warning per fault, naming the key or table and the field.
-   - It writes nothing.
+2. **`agents`** writes nothing for python. It checks each existing python entry (an entry whose `framework` is
+   python's) and `[python] runner` against the schema:
+   - the key's tier is among the schema's python tiers, and any label is non-empty;
+   - the fields;
+   - the runner's value.
+
+   It gives one warning per fault, naming the key or table and what is wrong.
 3. **The write discipline** is CR-MDB-099's:
    - every read, check and question comes before the first write;
    - `--dry-run` writes nothing, and lists the planned file in `written`;
-   - a refusal or a "no" leaves the file;
+   - a refusal or a "no" leaves the file as it was;
    - a `crucible.toml` that does not parse gives one warning naming it, and is listed in `unchanged`;
    - a run with nothing to change lists the file in `unchanged`.
 4. **The envelope** carries `declaration` when the stacks include `python`.
@@ -126,65 +141,68 @@ bare tier keys (`unit`, …) in the same `[targets]` table.
 
 `contracts/crucible-declaration.md`:
 
-- gains a python paragraph covering the `[python] runner` table and R1's signals, the suite entries, R2's
-  left-out rule and R3's keys;
+- gains a python paragraph covering the `[python] runner` table, R1's signals, R4's suite proposal and R3's keys;
 - drops python from its "not written by this writer" line;
 - notes that python skips framework-less entries.
 
 ## Acceptance criteria
 
 - **AC1 (§S1, R1): the runner.**
-  - Each of the six signals alone makes `init` write exactly `[python]` / `runner = "pytest"`.
-  - A project whose only pytest mention is a dependency in `pyproject.toml` gets no `[python]` table.
+  - Each of these alone makes `init` write exactly `[python]` / `runner = "pytest"`, with one follow-up about the
+    interpreter:
+    - `pytest.toml`, `.pytest.toml`, `pytest.ini`, `.pytest.ini`;
+    - `pyproject.toml` with `[tool.pytest]`, or with `[tool.pytest.ini_options]`;
+    - `tox.ini [pytest]`, `setup.cfg [tool:pytest]`;
+    - a root `conftest.py`, or `tests/conftest.py`.
+  - `tests/shop/conftest.py` alone counts as no signal.
+  - A `pyproject.toml` that mentions pytest only as a dependency gives no `[python]` table.
   - An existing `runner = "unittest"` with a `conftest.py` present is left byte for byte, with no message.
   - A `pyproject.toml` that does not parse gives one warning naming it.
   - An existing `[python]` table with another key keeps that key.
-- **AC2 (§S2.2–§S2.3, R3): the suites.**
-  - A unittest project with `tests/shop/unit/test_a.py` and `tests/shop/integration/test_b.py` gets exactly two
-    entries:
-    - `[targets."unit/shop"]`, with `framework = "unittest"` and `start_dir = "tests/shop/unit"`;
-    - `[targets."integration/shop"]`, likewise.
-  - A pytest project (`conftest.py`) with `tests/shop/unit/a_test.py` gets `framework = "pytest"`.
-  - An empty `tests/shop/e2e` gets no entry.
-  - Two packages give one entry per package and tier.
-- **AC3 (§S2.4, R2): tests left out.**
-  - A unittest project that also has `tests/test_misc.py` gets no suites, and one follow-up naming one left-out
-    file and holding the two entries.
-  - The same file at the project root (outside `tests/`) does not block a unittest project, but does block a
-    pytest one.
-  - A test file under `.venv` or `node_modules` blocks neither.
-- **AC4 (§S2.5): existing entries.**
-  - An existing `[targets."unit/shop"]` is left byte for byte.
-  - An existing python entry with `start_dir = "tests/shop/unit"` under another key stops `unit/shop` being added.
-  - A key holding Maven's entry is left, with one follow-up naming it and maven.
-  - With stacks `python,quarkus`, `init` writes Maven's four bare tiers and python's labelled suites in one file.
-- **AC5 (§S1.3, §S2.3): the schema decides.**
+- **AC2 (§S2.2–§S2.5, R3, R4): the proposal.**
+  - A unittest project with `tests/shop/unit/test_a.py` and `tests/shop/integration/test_b.py` gets no `[targets]`
+    written. It gets exactly one follow-up holding `[targets."unit/shop"]` and `[targets."integration/shop"]`, each
+    with `framework = "unittest"` and its `start_dir`.
+  - A pytest project (`conftest.py`) with `tests/shop/unit/a_test.py` is proposed `framework = "pytest"`.
+  - An empty `tests/shop/e2e` is not proposed.
+  - Two packages give one proposed entry per package and tier.
+  - A flat `tests/test_a.py` project gets no follow-up.
+  - An existing `[targets."unit/shop"]`, or a python entry with `start_dir = "tests/shop/unit"`, stops `unit/shop`
+    being proposed.
+  - With stacks `python,quarkus`, `init` writes Maven's four bare tiers, and proposes python's labelled suites.
+  - `agents` proposes nothing.
+- **AC3 (§S1.3, §S2.3): the schema decides.**
   - With no python part in the schema, the step gives one warning and declares nothing python.
   - With no schema at all, the verb gives the remediation warning, carries `declaration`, and keeps `ok`.
-- **AC6 (§S3.2): `agents`.**
+- **AC4 (§S3.2): `agents`.**
   - It writes nothing for python.
   - An entry with `framework = "pytest"` and no `start_dir` gives one warning naming the key and `start_dir`.
+  - A `[targets.regression]` with `framework = "unittest"`, or a `[targets."unit/"]`, gives one warning naming the
+    key.
   - `runner = "nose"` gives one warning naming `[python]` and `runner`.
   - A valid file gives no warning, and is listed in `unchanged`.
-- **AC7 (§S3.1, §S3.3): `migrate` and the write discipline.**
-  - `migrate` asks, a "no" leaves the file unchanged, and `--yes` writes without asking.
-  - A missing `crucible.toml` is not created, and gets the follow-up holding the declaration as TOML.
+- **AC5 (§S3.1, §S3.3): `migrate` and the write discipline.**
+  - `migrate` asks; a "no" leaves the file unchanged; `--yes` writes without asking.
+  - A missing `crucible.toml` is not created, and gets the follow-up holding `[python]` as TOML.
   - `--dry-run` writes nothing, and lists the file in `written`.
   - A `crucible.toml` that does not parse gives one warning, and is listed in `unchanged`.
   - `init` and `agents` never read stdin.
-- **AC8 (§S3.4–§S3.5): the envelope and the help.**
+- **AC6 (§S3.4–§S3.5): the envelope and the help.**
   - Each verb's envelope carries `declaration` for a python project.
   - `agents --help` names python in its declaration sentence.
-- **AC9 (§S4, reviewed): the contract.** The python paragraph matches the installed schema's python part and R1–R3.
-- **AC10 (conformance): Crucible's own check.**
+- **AC7 (§S4, reviewed): the contract.** The python paragraph matches the installed schema's python part and R1–R4.
+- **AC8 (conformance): Crucible's own check.**
   - A test loads the installed python client through `~/.crucible/crucible-clients.json` (its `python` entry).
-  - For a project the step declared, the client's own suite reader accepts every written entry with no refusal,
-    and its runner resolution reads the written `runner`.
+  - Its runner reader, without the interpreter probe (`_declared_runner`, or `_resolve_runner` with
+    `probe=False`), reads the written `runner`.
+  - Its suite reader (`_declared_suites`) accepts every entry the follow-up proposes, once they are added to the
+    file, with no refusal.
   - The test skips, naming the manifest, when the manifest, its entry or the file is absent.
 
 ## Non-goals
 
-- The bootstrap's check that a pytest-declaring project's interpreter has pytest. Bootstrap step 0.7 leaves it to a
-  later release.
-- `pattern`, which is never written; suite directories outside `tests/<pkg>/<tier>`; python in sub-projects.
-- Tier verbs reading the entries, which is Crucible's CR-CRU-299.
+- Writing suites (R4).
+- Bootstrap's check that a pytest-declaring project's interpreter has pytest. Bootstrap step 0.7 leaves it to a
+  later release; §S1.2's follow-up says it at the moment of writing.
+- `pattern`, suite directories outside `tests/<pkg>/<tier>`, and python in sub-projects.
+- Tier verbs reading the entries (Crucible's CR-CRU-299).
