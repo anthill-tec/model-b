@@ -1311,9 +1311,10 @@ def _plan_python(root: Path, schema: dict, state: dict, *, verb: str, toml_data:
         return {}
     table = toml_data.get("python")
     current = table.get("runner") if isinstance(table, dict) else None
-    signal = _pytest_signal(root, state)
+    # §S1.2: an existing runner is never changed, so its project's signal is not looked for.
+    signal = current is None and _pytest_signal(root, state)
     declared: dict = {}
-    if current is None and signal:
+    if signal:
         values = _table(_table(_table(part, "stack_table"), "fields"), "runner").get("values")
         if isinstance(values, list) and _PYTEST in values:
             declared["runner"] = _PYTEST

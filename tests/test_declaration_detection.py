@@ -1272,6 +1272,17 @@ class PythonRunnerReadFaultTest(_PythonProject):
         self.place("pyproject.toml", b'[tool.pytest]\nminversion = "9.0"\n# \xff\xfe\n')
         self.assert_warned_no_signal(self.step(), "pyproject.toml")
 
+    def test_an_existing_runner_reads_no_configuration_file_and_warns_of_none(self):
+        for verb in ("init", "migrate"):
+            for rel, content in self.UNPARSED.items():
+                with self.subTest(rel, verb=verb):
+                    self.fresh_root()
+                    self.place(rel, content)
+                    result = self.step(verb=verb,
+                                       text=GATE_TOML + '\n[python]\nrunner = "unittest"\n')
+                    self.assert_nothing_python(result)
+                    self.assertEqual(result["warnings"], [])
+
     def test_another_signal_still_writes_the_runner_beside_the_warning(self):
         self.place("pyproject.toml", self.UNPARSED["pyproject.toml"])
         self.place("tests/conftest.py", "import pytest\n")
