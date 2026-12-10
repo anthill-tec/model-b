@@ -484,10 +484,18 @@ class InitRegisteredTest(_RegisterSandbox):
     def test_a_rerun_without_register_keeps_the_key(self):
         self.target.mkdir()
         (self.target / ".env").write_text(f"CRUCIBLE_PROJECT_KEY={KEY}\n", encoding="utf-8")
-        self.init_ok()
+        axi, err = self.init_ok()
         self.assertEqual(self.calls(), [], "without --register nothing is run")
         self.assertEqual(parse_env_file(self.target / ".env").get("CRUCIBLE_PROJECT_KEY"), KEY,
                          "§S2.3: the key is carried over with or without --register")
+        self.assertEqual(_registration_notes(err), [],
+                         f"§S3.2: a carried key gives no note; stderr={err!r}")
+        self.assertNotIn("CRUCIBLE_PROJECT_KEY",
+                         [row.get("key") for row in axi.get("setup_required", [])],
+                         "§S2.3: the key row follows .env after the writes")
+        registration, meta = self.setup_tasks(repo_git(self.target, "show", "HEAD:AGENTS.md"))
+        self.assert_checked_and_dated(registration, "committed registration")
+        self.assert_unchecked(meta, "committed project-meta")
 
 
 def parse_env_file_text(text: str | None) -> dict:

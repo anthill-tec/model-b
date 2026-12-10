@@ -2269,7 +2269,8 @@ def _emit_plan(
                                  no_commit=no_commit, key_done=key_done,
                                  meta_done=meta_done)
 
-    write("AGENTS.md", agents_md())
+    # CR-MDB-106 §S2.3: a key the root .env carries is registered; its task is done.
+    write("AGENTS.md", agents_md(bool(_project_key_value(target))))
 
     # §S3.7 hooks seam — filled by CR-MDB-015 §S5: stack/mode-derived
     # neutral-schema instances + compiled wiring for the installed harness
@@ -2548,6 +2549,7 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
             if dry_run:
                 register_fields = {"registration": {"planned": register_argv}}
     outcome: dict = {}
+    key_present = False
 
     emitted: list[str] = []
     ownership: dict = {"skipped": [], "unmanaged": []}
@@ -2605,8 +2607,10 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
             for followup in outcome["followups"]:
                 print(f"  follow-up (project-create): {followup}", file=sys.stderr)
         # CR-MDB-106 §S3.2: the note only when the key is not in `.env` — a refusal that
-        # still wrote the key counts as registered, as the checked key task does.
-        if not outcome.get("key_done"):
+        # still wrote the key, or a key carried over without --register, counts as
+        # registered, as the checked key task does.
+        key_present = bool(outcome.get("key_done")) or bool(_project_key_value(target))
+        if not key_present:
             print(
                 "  note: the project is not registered on the Crucible board — run "
                 "`modelb-axi init --register`, or `project-create … --write-env` with "
@@ -2633,8 +2637,8 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
     # project key) is reported, dry run or not — it is a setup step, not
     # a warning.
     setup_required = _setup_required(schema, registry)
-    if outcome.get("key_done"):
-        # CR-MDB-106 §S2: the key row follows .env after the call.
+    if key_present:
+        # CR-MDB-106 §S2: the key row follows .env after the writes and the call.
         setup_required = [row for row in setup_required if row["key"] != PROJECT_KEY_KEY]
     for row in setup_required:
         print(f"  setup required: {row['key']} in {row['file']} is {row['note']}",
