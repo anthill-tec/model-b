@@ -214,7 +214,7 @@ Worktrees apply when `ORCHESTRATION_MODE` in the project's `.env` is `multi:<N>`
 - The commit's scope is `chore` (`test(chore): …`, `docs(chore): …`, `chore(…): …`), with no CR id, except a docs chore on a CR's own spec, which names that CR.
 - The affected tests run through the project's Crucible client.
 - develop is pushed; where the project's CI runs on a develop push, it is pushed once no CI run is in progress, and the run is watched.
-- **A red CI after a chore** is repaired at once: by a follow-up chore, or by a CR the user approves when the repair touches what the project ships. develop is never left red, and is fixed forward whatever turned it red: a test-only break is a chore, a production break a new CR. Nothing merges while develop is red. In a public project, the latest develop run is read at bootstrap and before each merge, through `gh-axi`: `gh run list --workflow release.yml --branch develop --limit 1 --json conclusion`.
+- **A red CI after a chore** is repaired at once: by a follow-up chore, or by a CR the user approves when the repair touches what the project ships. develop is never left red, and is fixed forward whatever turned it red: a test-only break is a chore, a production break a new CR. Nothing merges while develop is red. In a public project, the latest develop run is read at bootstrap and before each merge, through `gh-axi`: `gh-axi run list --workflow release.yml --branch develop --limit 1`.
 - A chore has no plan, cycle, RED, GREEN, VERIFY, spec or `cr-close`, and it never enters the queue.
 
 **When and where a chore runs.**
