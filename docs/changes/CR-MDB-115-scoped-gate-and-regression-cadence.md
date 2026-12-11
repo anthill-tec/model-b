@@ -1,6 +1,9 @@
 # CR-MDB-115 — Project visibility, develop CI for a public project, fix-forward, and when a project starts scoping
 
-**Status:** PENDING. Filed 2026-11-27 as a seed, by the user's rulings on Crucible's request #1704, corrected by #1706;
+**Status:** COMPLETED (plan 290, cycles 430–434; VERIFY 433 approved; S1 done by the orchestrator in Model B's local
+`.env`, S2, S3 and N1–N5 fixed by the user's ruling in FIX cycle 434; editable-install run and pre-merge gate 5787 tests,
+16,381 results, 0 failed, 1 pending; empty `HOME` 5777 tests, 18 skips, the home left empty; clean runner 5713 tests, 0
+failed, 33 skips; coverage 9270/9961, 93.1%; merge approved by the user 2026-12-11). Filed 2026-11-27 as a seed, by the user's rulings on Crucible's request #1704, corrected by #1706;
 rescoped 2026-12-06 on Crucible's #1839 §6 and §8. Specified 2026-12-11 from the gap analysis and the user's rulings
 R1–R4. Pre-review: ran (CR-MDB-115-SPEC-REVIEW, FOLD-FIRST, P1–P15, all folded 2026-12-11). It was due because the CR
 changes the rendered workflow every public project runs and its gap analysis needed the user's rulings.
