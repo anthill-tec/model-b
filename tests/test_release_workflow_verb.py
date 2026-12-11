@@ -26,7 +26,9 @@ Class map:
   value; an invalid recorded value. Exit 3 on an I/O error.
 - ``ReleaseWorkflowVisibilityTest`` — CR-MDB-115 §S2/AC4: ``--visibility`` records the value in
   ``.env`` (after the files are placed) and re-renders; without it, the recorded value, else
-  ``private``; the envelope's ``visibility: {value, source}``; an invalid flag value refused.
+  (MIGRATED at CR-MDB-115 cycle 2, §S2) a value settled as §S1 does — ``gh`` for a GitHub origin,
+  else ``private`` — and recorded; the envelope's ``visibility: {value, source}``; an invalid
+  flag value refused. The settling runs use ``tests._helpers.gh_sandbox_bin``'s ``PATH``.
 - ``AgentsStacksWarnsOfTheReleaseWorkflowTest`` — ``modelb-axi agents --stacks`` warns, once,
   naming ``.github/workflows/release.yml`` and ``modelb-axi release-workflow``, when a managed
   ``release.yml`` exists, and leaves it byte for byte; no warning without ``--stacks``, without a
@@ -52,6 +54,7 @@ import argparse
 import ast
 import contextlib
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -62,7 +65,19 @@ from unittest import mock
 
 from modelb_axi import cli, scaffold
 from tests import test_project_setup_section as _setup
-from tests._helpers import decode_axi
+from tests._helpers import (
+    GH_NOT_FOUND,
+    GH_VISIBILITY_ARGV,
+    GH_VISIBILITY_CALL,
+    GIT_ISOLATION_ENV,
+    VISIBILITY_DEFAULT_WARNING,
+    VISIBILITY_ORIGIN,
+    decode_axi,
+    gh_sandbox_bin,
+    gh_visibility_answer,
+    logged_lines,
+    repo_git,
+)
 from tests.pi_capability_sandbox import AGENT_DIR_ENV
 from tests.test_workflow_render import (
     RELEASE_YML,
@@ -532,6 +547,43 @@ class ReleaseWorkflowVisibilityTest(_VerbCase):
     """CR-MDB-115 §S2/AC4 — ``--visibility`` records a value and re-renders; without it the
     recorded value is rendered, else ``private``; the envelope carries ``visibility``."""
 
+    def setUp(self):
+        super().setUp()
+        # CR-MDB-115 §S1: the gh sandbox (tests._helpers.gh_sandbox_bin) for the runs that may
+        # settle a value: a one-directory PATH, so a real gh is unreachable.
+        self.stub = self.root / "gh-stub"
+        self.stub.mkdir()
+        self.gh_log = self.stub / "gh.log"
+        self.gh_fixture = self.stub / "gh.json"
+        self.bin = gh_sandbox_bin(self.stub / "bin", gh_log=self.gh_log,
+                                  gh_fixture=self.gh_fixture)
+
+    def answer_with(self, reply: dict) -> None:
+        self.gh_fixture.write_text(json.dumps({"*": reply}), encoding="utf-8")
+
+    def sandboxed(self, *args: str) -> tuple[int, dict, str]:
+        """The verb from the project with ``PATH`` the gh sandbox's one directory."""
+        self.gh_log.unlink(missing_ok=True)
+        env = dict(os.environ)
+        existing = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = str(REPO_ROOT) + (os.pathsep + existing if existing else "")
+        env.update(GIT_ISOLATION_ENV)
+        env.update({"HOME": str(self.home), "MODELB_HOME": str(self.modelb_home),
+                    "XDG_DATA_HOME": str(self.xdg), AGENT_DIR_ENV: str(self.agent_dir),
+                    "PATH": str(self.bin)})
+        result = subprocess.run(
+            [sys.executable, "-m", "modelb_axi", "--modelb-home", str(self.modelb_home), VERB,
+             *args],
+            cwd=str(self.target), env=env, capture_output=True, text=True, timeout=120,
+            stdin=subprocess.DEVNULL)
+        return result.returncode, decode_axi(result.stdout), result.stderr
+
+    def sandboxed_ok(self, *args: str) -> dict:
+        rc, axi, err = self.sandboxed(*args)
+        self.assertEqual((rc, axi.get("verb"), axi.get("ok")), (0, VERB, True),
+                         f"§S6: the verb succeeds; stderr={err!r}")
+        return axi
+
     def other_lines(self) -> list[str]:
         return [ln for ln in self.env_text().splitlines()
                 if not ln.startswith(VISIBILITY_KEY + "=")]
@@ -573,12 +625,59 @@ class ReleaseWorkflowVisibilityTest(_VerbCase):
         self.assertEqual(axi.get("written"), [], "init's private render is unchanged")
         self.assert_files(["python"], [], "private")
 
-    def test_without_the_flag_or_a_recorded_value_private_is_rendered(self):
+    # MIGRATED at CR-MDB-115 (§S2, cycle 2): with nothing recorded the verb settles a value as §S1
+    # does and records it (was: private, source default, and nothing written); no origin here,
+    # so the settled value is the default, with no gh run (the sandbox PATH proves it).
+    def test_without_the_flag_or_a_recorded_value_private_is_settled_and_recorded(self):
         self.set_env_key(VISIBILITY_KEY, None)
         self.drop_github()
-        axi = self.verb_ok()
+        before = self.other_lines()
+        axi = self.sandboxed_ok()
         self.assertEqual(axi.get("visibility"), {"value": "private", "source": "default"})
         self.assert_files(["python"], [], "private")
+        self.assertEqual(self.key_lines(VISIBILITY_KEY), [f"{VISIBILITY_KEY}=private\n"],
+                         "§S2: the settled value is recorded")
+        self.assertEqual(self.other_lines(), before, "§S2: no other .env line changes")
+        self.assertEqual(logged_lines(self.gh_log), [], "§S1: no GitHub origin, no gh")
+
+    def test_without_the_flag_or_a_recorded_value_gh_settles_it_and_it_is_recorded(self):
+        self.set_env_key(VISIBILITY_KEY, None)
+        repo_git(self.target, "remote", "add", "origin", VISIBILITY_ORIGIN)
+        for answer, value in (("PUBLIC", "public"), ("PRIVATE", "private"),
+                              ("INTERNAL", "private")):
+            with self.subTest(gh=answer):
+                self.set_env_key(VISIBILITY_KEY, None)
+                self.answer_with(gh_visibility_answer(answer))
+                axi = self.sandboxed_ok()
+                self.assertEqual(logged_lines(self.gh_log), [GH_VISIBILITY_ARGV],
+                                 "§S1: one `gh repo view <owner>/<repo> --json visibility`")
+                self.assertEqual(axi.get("visibility"), {"value": value, "source": "gh"})
+                self.assertEqual(self.key_lines(VISIBILITY_KEY), [f"{VISIBILITY_KEY}={value}\n"],
+                                 "§S2: the verb records the value whenever it settles one")
+                self.assert_files(["python"], [], value)
+
+    def test_a_gh_failure_settles_and_records_private_by_default_with_a_warning(self):
+        self.set_env_key(VISIBILITY_KEY, None)
+        repo_git(self.target, "remote", "add", "origin", VISIBILITY_ORIGIN)
+        self.answer_with(GH_NOT_FOUND)
+        rc, axi, err = self.sandboxed()
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err!r}")
+        self.assertEqual(axi.get("visibility"), {"value": "private", "source": "default"})
+        self.assertEqual(self.key_lines(VISIBILITY_KEY), [f"{VISIBILITY_KEY}=private\n"])
+        message = f"{VISIBILITY_DEFAULT_WARNING}{GH_VISIBILITY_CALL} exited 1"
+        self.assertEqual([w for w in axi.get("warnings") or []
+                          if w.startswith(VISIBILITY_DEFAULT_WARNING)], [message],
+                         "§S1: one warning naming the reason")
+        self.assertIn(f"modelb-axi: warning: {message}\n", err)
+
+    def test_a_recorded_value_runs_no_gh_even_with_a_github_origin(self):
+        repo_git(self.target, "remote", "add", "origin", VISIBILITY_ORIGIN)
+        self.set_env_key(VISIBILITY_KEY, "private")
+        self.answer_with(gh_visibility_answer("PUBLIC"))
+        axi = self.sandboxed_ok()
+        self.assertEqual(axi.get("visibility"), {"value": "private", "source": "recorded"})
+        self.assertEqual(logged_lines(self.gh_log), [], "§S2: the recorded value is used")
+        self.assertEqual(self.key_lines(VISIBILITY_KEY), [f"{VISIBILITY_KEY}=private\n"])
 
     def test_an_invalid_flag_value_is_refused_and_keeps_the_recorded_render(self):
         # The verb takes the flag (public is recorded and rendered), then refuses any other value.

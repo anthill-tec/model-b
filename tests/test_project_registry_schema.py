@@ -58,6 +58,7 @@ from modelb_axi.hooks import compile_wiring
 from tests._helpers import at_line, decode_axi, installed_crucible_file, md_section, parse_env_file
 from tests._helpers import gitignore_block, run_module, without_project_bundles, write_install_toml
 from tests._helpers import registration_route_findings
+from tests._helpers import GIT_ISOLATION_ENV, gh_sandbox_bin
 from tests import test_agents_verb_permission_policy as _policy_pins
 
 # MIGRATED at CR-MDB-069 C1 RED (§S1): the shared isolated wheel build.
@@ -86,6 +87,8 @@ SCHEMA_KEYS = frozenset({
     "WORKFLOW_ORCHESTRATOR",
     "REPO_OWNER", "PROJECT_STACKS", "CRUCIBLE_PROJECT_KEY", "SANDESH_PROJECT",
     "KNOWLEDGE_CATEGORY", "SANDESH_ADDRESS", "RELEASE_TARGETS", "MODELB_VERSION",
+    # MIGRATED at CR-MDB-115 (§S1): the optional ask key PROJECT_VISIBILITY joins them.
+    "PROJECT_VISIBILITY",
 })
 # MIGRATED at CR-MDB-068 C3 RED (§S8): SKILL_LISTED_KEYS (SCHEMA_KEYS minus RELEASE_TARGETS,
 # the C1 RED stopgap) is retired — the model-b skill's §4.1 list names every schema key.
@@ -113,6 +116,8 @@ ASK_FLAGS = {
     "PROJECT_STACKS": "--stacks",
     # MIGRATED at CR-MDB-068 C1 RED (§S1): the optional ask key RELEASE_TARGETS.
     "RELEASE_TARGETS": "--release-targets",
+    # MIGRATED at CR-MDB-115 (§S1): the optional ask key PROJECT_VISIBILITY, by `--visibility`.
+    "PROJECT_VISIBILITY": "--visibility",
 }
 
 #: `init` flags that set no registry key (plan inputs, run switches, globals).
@@ -295,7 +300,10 @@ def _golden_env(*, with_stacks: bool, mode: str = "solo") -> str:
     # --release-targets, right after PROJECT_STACKS; a sub-project's never (scope root).
     # MIGRATED at CR-MDB-082 (§S5.2): the root .env ends MODELB_VERSION=<__version__>; a
     # sub-project's carries none.
-    return text + (f"PROJECT_STACKS={STACKS}\nRELEASE_TARGETS=\n"
+    # MIGRATED at CR-MDB-115 (§S1): the root .env records PROJECT_VISIBILITY right after
+    # RELEASE_TARGETS — private, as init with no origin and no --visibility settles it; a
+    # sub-project's never (scope root).
+    return text + (f"PROJECT_STACKS={STACKS}\nRELEASE_TARGETS=\nPROJECT_VISIBILITY=private\n"
                    f"MODELB_VERSION={modelb_axi.__version__}\n" if with_stacks else "")
 
 
@@ -969,6 +977,103 @@ class OrchestrationModeKeyTest(unittest.TestCase):
         with self.assertRaises(scaffold.ScaffoldError) as ctx:
             scaffold.load_schema(path)
         self.assertIn("derive input 'mode'", str(ctx.exception))
+
+
+# ------------------------------------------------------------------ PROJECT_VISIBILITY ----
+
+#: CR-MDB-115 §S1: the registry key recording the project's visibility.
+VISIBILITY_KEY = "PROJECT_VISIBILITY"
+#: CR-MDB-115 §S1: the one message the ``visibility`` validate rule raises (in the
+#: ``orchestration_mode`` rule's form, "must be solo or multi:<N>").
+VISIBILITY_RULE_MESSAGE = "must be public or private"
+
+
+class ProjectVisibilityKeyTest(unittest.TestCase):
+    """CR-MDB-115 §S1 (AC1): ``PROJECT_VISIBILITY`` is the optional ask key after
+    ``RELEASE_TARGETS`` (``.env``, root scope, ``--visibility``), checked by the validate rule
+    ``visibility``, which accepts ``public`` and ``private`` and refuses any other value; ``init``'s
+    root ``.env`` carries it after ``RELEASE_TARGETS``, a sub-project's never. ``init`` runs in
+    process, sandboxed, its ``PATH`` the gh sandbox's one directory (no origin: no ``gh`` runs)."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="r115-visibility-"))
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.env = _sandbox_env(self.root)
+        self.home = Path(self.env["MODELB_HOME"])
+        write_install_toml(str(self.home), harnesses=("pi",))
+        self.gh_log = self.root / "gh.log"
+        self.bin = gh_sandbox_bin(self.root / "bin", gh_log=self.gh_log,
+                                  gh_fixture=self.root / "gh.json")
+
+    def init(self, target: Path, **fields):
+        with mock.patch.dict(os.environ, {"PATH": str(self.bin), **GIT_ISOLATION_ENV}):
+            return _run_init_in_process(self.env, self.home, target, **fields)
+
+    def test_the_schema_asks_the_key_by_visibility_in_the_root_env_after_release_targets(self):
+        by_name = {e["name"]: e for e in scaffold.load_schema(SCHEMA_PATH)}
+        entry = by_name.get(VISIBILITY_KEY, {})
+        self.assertEqual(
+            {k: entry.get(k) for k in ("required", "file", "scope", "source", "flag",
+                                       "validate")},
+            {"required": False, "file": ".env", "scope": "root", "source": "ask",
+             "flag": "--visibility", "validate": "visibility"},
+            f"CR-MDB-115 §S1; got {entry!r}")
+        names = [e["name"] for e in scaffold.load_schema(SCHEMA_PATH)]
+        self.assertEqual(names.index("RELEASE_TARGETS") + 1, names.index(VISIBILITY_KEY),
+                         f"§S1: placed after RELEASE_TARGETS; order={names!r}")
+
+    def test_the_visibility_rule_accepts_public_and_private(self):
+        rule = scaffold.VALIDATE_RULES.get("visibility")
+        if rule is None:
+            self.fail("§S1: VALIDATE_RULES carries `visibility`")
+        for good in ("public", "private"):
+            with self.subTest(value=good):
+                self.assertEqual(rule(good), good)
+
+    def test_the_visibility_rule_refuses_any_other_value(self):
+        rule = scaffold.VALIDATE_RULES.get("visibility")
+        if rule is None:
+            self.fail("§S1: VALIDATE_RULES carries `visibility`")
+        for bad in ("internal", "PUBLIC", "Private", "", " public", "private ", "pub"):
+            with self.subTest(value=bad):
+                with self.assertRaises(ValueError) as ctx:
+                    rule(bad)
+                self.assertEqual(str(ctx.exception), VISIBILITY_RULE_MESSAGE)
+
+    def test_init_records_the_key_after_release_targets_in_the_root_env_only(self):
+        target = self.root / "proj"
+        rc, axi, err = self.init(target, repo_shape="monorepo:a")
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err[-600:]!r}")
+        text = (target / ".env").read_text(encoding="utf-8")
+        self.assertEqual(_key_lines(text, VISIBILITY_KEY), [f"{VISIBILITY_KEY}=private\n"],
+                         f"§S2: no origin, no flag: private; .env={text!r}")
+        self.assertEqual(_line_before(text, VISIBILITY_KEY), "RELEASE_TARGETS=",
+                         f"§S1/AC1: after RELEASE_TARGETS; .env={text!r}")
+        sub = (target / "a" / ".env").read_text(encoding="utf-8")
+        self.assertEqual(_key_lines(sub, VISIBILITY_KEY), [],
+                         f"§S1: scope root, so a sub-project's .env never carries it; {sub!r}")
+        self.assertFalse(self.gh_log.exists(), "§S1: no origin, so no gh runs")
+
+    def test_init_records_the_flags_value(self):
+        for value in ("public", "private"):
+            with self.subTest(visibility=value):
+                target = self.root / f"proj-{value}"
+                rc, axi, err = self.init(target, visibility=value)
+                self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err[-600:]!r}")
+                text = (target / ".env").read_text(encoding="utf-8")
+                self.assertEqual(_key_lines(text, VISIBILITY_KEY), [f"{VISIBILITY_KEY}={value}\n"])
+                self.assertEqual(_line_before(text, VISIBILITY_KEY), "RELEASE_TARGETS=")
+
+    def test_a_bad_flag_fails_through_the_rule_before_any_write(self):
+        target = self.root / "bad-visibility"
+        rc, axi, err = self.init(target, visibility="internal")
+        self.assertEqual((rc, axi.get("ok")), (2, False), f"stderr={err[-600:]!r}")
+        self.assertEqual(
+            axi.get("warnings"),
+            [f"{VISIBILITY_KEY} (--visibility): value 'internal' {VISIBILITY_RULE_MESSAGE}"],
+            "§S1: the key's validate rule, named by its key and flag")
+        self.assertFalse(target.exists(), "§S1: refused before any write")
+        self.assertFalse(self.gh_log.exists(), "§S1: the flag wins, so no gh runs")
 
 
 class ModelbVersionKeyTest(unittest.TestCase):

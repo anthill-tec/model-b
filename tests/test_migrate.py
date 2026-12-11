@@ -34,7 +34,13 @@ Class map:
   report so far (§S1.4).
 - ``MigrateStaysOfflineTest`` — the recording stub client in the sandbox ``~/.crucible/`` is never
   invoked, and the recording ``git`` wrapper on ``PATH`` logs only ``rev-parse`` and ``ls-files``
-  (§S1.5, §S8.1).
+  (§S1.5, §S8.1). MIGRATED at CR-MDB-115 (§S2): so while ``PROJECT_VISIBILITY`` is recorded or
+  ``--visibility`` given; with neither, the one more command is ``git remote get-url origin``.
+- ``WithVisibilityLineProofTest`` / ``MigrateVisibilityTest`` — CR-MDB-115 §S1/§S2 (AC3): a missing
+  ``PROJECT_VISIBILITY`` settled (flag, ``gh``, default) and written to the root ``.env`` only,
+  after ``RELEASE_TARGETS`` or appended; the envelope's ``visibility`` and ``registry`` entry; a
+  recorded key kept and a differing flag refused; no ``gh`` and no ``git remote`` when recorded or
+  flagged; ``--dry-run`` writes nothing. Runs with ``tests._helpers.gh_sandbox_bin``'s ``PATH``.
 - ``MigrateHookAdoptionTest`` — every legacy-headed hook file is rewritten as ``init`` writes it
   and reported ``adopted``, never ``written``; a missing ``block-raw-git-flow`` is written; a
   second run reports each ``unchanged``; no hook file, stderr line or envelope string carries a
@@ -100,14 +106,22 @@ from modelb_axi import cli, hooks, project_trust, scaffold
 from tests import test_project_setup_section as _setup
 from tests._helpers import (
     CR_ID_PATTERN,
+    GH_NOT_FOUND,
+    GH_VISIBILITY_ARGV,
+    GH_VISIBILITY_CALL,
     GIT_ISOLATION_ENV,
     HOOK_MARKER_TS,
     HOOKS_README_TRUST_NOTE,
+    VISIBILITY_DEFAULT_WARNING,
+    VISIBILITY_ORIGIN,
     client_source,
     declaration_schema_fixture,
     decode_axi,
+    gh_sandbox_bin,
+    gh_visibility_answer,
     git_repo,
     hook_marker_line,
+    logged_lines,
     logging_git,
     repo_git,
     write_declaration_manifest,
@@ -864,11 +878,37 @@ class MigrateStaysOfflineTest(_MigrateCase):
                          [{"key": "python", "argv": ["--version"]}],
                          "fixture proof: the stub records a call when invoked")
 
+    # MIGRATED at CR-MDB-115 (§S2): migrate is offline unless PROJECT_VISIBILITY is absent and
+    # --visibility is not given; this run records the key first (was: whatever init recorded).
     def test_git_runs_only_rev_parse_and_ls_files(self):
+        self.set_env_key(VISIBILITY_KEY, "private")
         self.delete(AGENT_FILE)
         self.migrate_ok()
         self.assertEqual(set(self.git_subcommands()), READ_ONLY_GIT,
                          "§S1.5: git rev-parse and git ls-files only, as agents runs them")
+        self.assertEqual(repo_git(self.target, "rev-list", "--all", "--count"), "0",
+                         "§S1.5: migrate never commits")
+
+    def test_with_the_visibility_flag_an_absent_key_keeps_it_offline(self):
+        """CR-MDB-115 §S2: the flag settles the key, so no origin is read."""
+        self.set_env_key(VISIBILITY_KEY, None)
+        self.migrate_ok("--visibility", "public")
+        self.assertEqual(set(self.git_subcommands()), READ_ONLY_GIT,
+                         "§S2: the flag given, git rev-parse and git ls-files only")
+
+    def test_an_absent_key_without_the_flag_reads_the_origin_and_nothing_more(self):
+        """CR-MDB-115 §S2: the one exception — the origin is read (``git remote get-url
+        origin``), and still nothing is written by git or committed."""
+        self.set_env_key(VISIBILITY_KEY, None)
+        self.migrate_ok()
+        self.assertEqual(set(self.git_subcommands()), READ_ONLY_GIT | {"remote"},
+                         "§S2: the origin read beside agents' two read-only commands")
+        remotes = [argv[argv.index("remote"):] for argv in
+                   (json.loads(line)["argv"]
+                    for line in self.git_log.read_text(encoding="utf-8").splitlines())
+                   if git_subcommand(argv) == "remote"]
+        self.assertEqual(remotes, [["remote", "get-url", "origin"]],
+                         "§S2: one `git remote get-url origin`, a read")
         self.assertEqual(repo_git(self.target, "rev-list", "--all", "--count"), "0",
                          "§S1.5: migrate never commits")
 
@@ -2243,6 +2283,225 @@ class MigrateDryRunNeverPromptsTest(_DryRunCase):
     def test_a_mode_flag_is_reported_with_source_flag(self):
         self.mode_project("multi", "multi")
         self.assert_dry_mode(*self.dry_in_process("--mode", "multi:2"), "multi:2", "flag")
+
+
+# ------------------------------------------------------------------ the visibility key ----
+
+#: CR-MDB-115 §S1 — the registry key recording the project's visibility.
+VISIBILITY_KEY = "PROJECT_VISIBILITY"
+
+
+def visibility_added(value: str) -> dict:
+    """CR-MDB-115 §S2 — the ``registry`` entry of a visibility written to the root ``.env``, in
+    the shape of every other entry (``from`` and ``to`` null, as an added mode's)."""
+    return {"file": ".env", "key": VISIBILITY_KEY, "action": "added", "from": None, "to": None,
+            "value": value}
+
+
+def visibility_refusal(value: str) -> str:
+    """CR-MDB-115 §S2 — a ``--visibility`` that differs from the recorded value, refused as a
+    recorded mode is (:func:`recorded_refusal`)."""
+    return f".env records {VISIBILITY_KEY}={value}; migrate does not change a recorded visibility"
+
+
+def with_visibility_line(text: str, value: str) -> str:
+    """CR-MDB-115 §S2 — ``text`` as ``migrate`` writes a visibility into it: the line directly
+    after the ``RELEASE_TARGETS`` line, or appended when there is none."""
+    lines = text.splitlines(keepends=True)
+    at = next((i + 1 for i, line in enumerate(lines) if line.startswith("RELEASE_TARGETS=")),
+              len(lines))
+    return "".join(lines[:at] + [f"{VISIBILITY_KEY}={value}\n"] + lines[at:])
+
+
+class WithVisibilityLineProofTest(unittest.TestCase):
+    """The expected-text helper, proved on samples: the line goes directly after
+    ``RELEASE_TARGETS``, else at the end, and no other byte moves."""
+
+    def test_the_line_goes_directly_after_release_targets(self):
+        self.assertEqual(with_visibility_line("A=1\nRELEASE_TARGETS=\nB=2\n", "public"),
+                         "A=1\nRELEASE_TARGETS=\nPROJECT_VISIBILITY=public\nB=2\n")
+
+    def test_without_release_targets_the_line_is_appended(self):
+        self.assertEqual(with_visibility_line("A=1\nB=2\n", "private"),
+                         "A=1\nB=2\nPROJECT_VISIBILITY=private\n")
+
+
+class MigrateVisibilityTest(_RegistryCase):
+    """CR-MDB-115 §S1/§S2 (AC3) — a missing ``PROJECT_VISIBILITY`` is settled (the flag, then
+    ``gh``, then ``private``) and written to the root ``.env`` only, after ``RELEASE_TARGETS`` or
+    appended; the envelope's ``visibility: {value, source}`` and ``registry`` entry; a recorded
+    key never changed and a differing flag refused; no ``gh`` and no ``git remote`` when the key
+    is recorded or the flag given; ``--dry-run`` writes nothing. Every run's ``PATH`` is the gh
+    sandbox's one directory (a logging ``git``, ``python3``, the ``gh`` stub): the real ``gh`` is
+    unreachable."""
+
+    def setUp(self):
+        super().setUp()
+        self.stub = self.root / "gh-stub"
+        self.stub.mkdir()
+        self.gh_log = self.stub / "gh.log"
+        self.gh_fixture = self.stub / "gh.json"
+        self.sandbox_git_log = self.stub / "git.log"
+        self.bin = gh_sandbox_bin(self.stub / "bin", gh_log=self.gh_log,
+                                  gh_fixture=self.gh_fixture, git_log=self.sandbox_git_log)
+        self.answer_with(gh_visibility_answer("PUBLIC"))
+
+    def answer_with(self, reply: dict) -> None:
+        self.gh_fixture.write_text(json.dumps({"*": reply}), encoding="utf-8")
+
+    def add_origin(self, url: str = VISIBILITY_ORIGIN) -> None:
+        repo_git(self.target, "remote", "add", "origin", url)
+
+    def migrate_sandboxed(self, *args: str) -> tuple[int, dict, str]:
+        """``python -m modelb_axi migrate <args>`` from the project, ``PATH`` the sandbox's."""
+        self.gh_log.unlink(missing_ok=True)
+        self.sandbox_git_log.unlink(missing_ok=True)
+        env = dict(os.environ)
+        existing = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = str(REPO_ROOT) + (os.pathsep + existing if existing else "")
+        env.update(GIT_ISOLATION_ENV)
+        env.update({"HOME": str(self.home), "MODELB_HOME": str(self.modelb_home),
+                    "XDG_DATA_HOME": str(self.xdg), AGENT_DIR_ENV: str(self.agent_dir),
+                    "PATH": str(self.bin)})
+        result = subprocess.run(
+            [sys.executable, "-m", "modelb_axi", VERB, *args], cwd=str(self.target), env=env,
+            capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+        return result.returncode, decode_axi(result.stdout), result.stderr
+
+    def migrated(self, *args: str) -> dict:
+        rc, axi, err = self.migrate_sandboxed(*args)
+        self.assertEqual((rc, axi.get("verb"), axi.get("ok")), (0, VERB, True),
+                         f"the run succeeds; stderr={err!r}")
+        return axi
+
+    def git_remote_calls(self) -> list:
+        return [entry["argv"] for entry in logged_lines(self.sandbox_git_log)
+                if git_subcommand(entry["argv"]) == "remote"]
+
+    def absent(self) -> str:
+        """The project with no ``PROJECT_VISIBILITY``; returns its root ``.env``."""
+        return self.set_key(".env", VISIBILITY_KEY, None)
+
+    def assert_written(self, axi: dict, before: str, value: str, source: str) -> None:
+        self.assertEqual(axi.get("visibility"), {"value": value, "source": source},
+                         "§S2: the envelope's visibility")
+        self.assertEqual(axi.get("registry"), [visibility_added(value)],
+                         "§S2: the one entry of the key written")
+        self.assertEqual(self.env_of(), with_visibility_line(before, value),
+                         "§S2: the line goes directly after RELEASE_TARGETS, every other byte kept")
+
+    def test_a_missing_key_is_settled_through_gh_and_written_after_release_targets(self):
+        self.add_origin()
+        for answer, value in (("PUBLIC", "public"), ("PRIVATE", "private"),
+                              ("INTERNAL", "private")):
+            with self.subTest(gh=answer):
+                before = self.absent()
+                self.answer_with(gh_visibility_answer(answer))
+                axi = self.migrated()
+                self.assertEqual(logged_lines(self.gh_log), [GH_VISIBILITY_ARGV],
+                                 "§S1: one `gh repo view <owner>/<repo> --json visibility`")
+                self.assert_written(axi, before, value, "gh")
+                self.assertEqual(self.git_remote_calls(), [["remote", "get-url", "origin"]])
+
+    def test_a_gh_failure_writes_private_by_default_and_warns(self):
+        self.add_origin()
+        before = self.absent()
+        self.answer_with(GH_NOT_FOUND)
+        rc, axi, err = self.migrate_sandboxed()
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err!r}")
+        self.assert_written(axi, before, "private", "default")
+        message = f"{VISIBILITY_DEFAULT_WARNING}{GH_VISIBILITY_CALL} exited 1"
+        self.assertEqual([w for w in axi.get("warnings") or []
+                          if w.startswith(VISIBILITY_DEFAULT_WARNING)], [message],
+                         "§S1: one warning naming the reason")
+        self.assertIn(f"modelb-axi: warning: {message}\n", err)
+
+    def test_no_origin_writes_private_by_default_and_runs_no_gh(self):
+        before = self.absent()
+        axi = self.migrated()
+        self.assertEqual(logged_lines(self.gh_log), [], "§S1: no GitHub origin, no gh")
+        self.assert_written(axi, before, "private", "default")
+
+    def test_without_release_targets_the_line_is_appended(self):
+        self.add_origin()
+        self.set_key(".env", "RELEASE_TARGETS", None)
+        before = self.absent()
+        axi = self.migrated()
+        self.assert_written(axi, before, "public", "gh")
+        self.assertTrue(self.env_of().endswith(f"{VISIBILITY_KEY}=public\n"),
+                        "§S2: appended when there is no RELEASE_TARGETS line")
+
+    def test_the_key_is_written_to_the_root_env_only(self):
+        self.init_project("mono", repo_shape=MONOREPO)
+        subs = {rel: self.env_of(rel) for rel in ("a/.env", "b/.env")}
+        before = self.absent()
+        axi = self.migrated()
+        self.assert_written(axi, before, "private", "default")
+        for rel, text in subs.items():
+            with self.subTest(env=rel):
+                self.assertEqual(self.env_of(rel), text, "§S2: a sub-project's .env is untouched")
+
+    def test_the_flag_settles_a_missing_key_with_no_gh_and_no_git_remote(self):
+        self.add_origin()
+        before = self.absent()
+        axi = self.migrated("--visibility", "public")
+        self.assert_written(axi, before, "public", "flag")
+        self.assertEqual((logged_lines(self.gh_log), self.git_remote_calls()), ([], []),
+                         "§S2: the flag given, no gh and no git remote run")
+
+    def test_a_recorded_key_is_kept_with_no_gh_and_no_git_remote(self):
+        self.add_origin()
+        for value in ("public", "private"):
+            with self.subTest(recorded=value):
+                self.set_key(".env", VISIBILITY_KEY, value)
+                before = self.state()
+                axi = self.migrated()
+                self.assertEqual((axi.get("visibility"), axi.get("registry")),
+                                 ({"value": value, "source": "recorded"}, []))
+                self.assertEqual(self.state()["project"][".env"], before["project"][".env"],
+                                 "§S2: a recorded key is never changed")
+                self.assertEqual((logged_lines(self.gh_log), self.git_remote_calls()), ([], []),
+                                 "§S2: the key recorded, no gh and no git remote run")
+
+    def test_a_flag_equal_to_the_recorded_key_is_accepted(self):
+        self.set_key(".env", VISIBILITY_KEY, "private")
+        before = self.env_of()
+        axi = self.migrated("--visibility", "private")
+        self.assertEqual((axi.get("visibility"), axi.get("registry")),
+                         ({"value": "private", "source": "recorded"}, []))
+        self.assertEqual(self.env_of(), before)
+
+    def test_a_flag_that_differs_from_the_recorded_key_is_refused(self):
+        self.add_origin()
+        self.set_key(".env", VISIBILITY_KEY, "private")
+        before = self.state()
+        rc, axi, err = self.migrate_sandboxed("--visibility", "public")
+        self.assert_refused(rc, axi, err, visibility_refusal("private"))
+        self.assertEqual(self.state(), before, "§S2: a refusal writes nothing")
+        self.assertEqual((logged_lines(self.gh_log), self.git_remote_calls()), ([], []))
+
+    def test_an_invalid_flag_is_refused_writing_nothing(self):
+        before_env = self.absent()
+        before = self.state()
+        rc, axi, err = self.migrate_sandboxed("--visibility", "internal")
+        self.assertEqual((rc, axi.get("verb"), axi.get("ok")), (2, VERB, False),
+                         f"§S1: only public or private; stderr={err!r}")
+        warnings = axi.get("warnings") or []
+        self.assertEqual(len(warnings), 1, f"one refusal; {warnings!r}")
+        self.assertTrue(warnings[0].startswith(f"{VISIBILITY_KEY} (--visibility): value 'internal' "),
+                        f"§S1: the visibility rule's refusal, named by key and flag; {warnings!r}")
+        self.assertEqual(self.state(), before)
+        self.assertEqual(self.env_of(), before_env)
+
+    def test_a_dry_run_settles_and_reports_and_writes_nothing(self):
+        self.add_origin()
+        self.absent()
+        before = self.state()
+        axi = self.migrated("--dry-run")
+        self.assertEqual((axi.get("dry_run"), axi.get("visibility"), axi.get("registry")),
+                         (True, {"value": "public", "source": "gh"}, [visibility_added("public")]),
+                         "§S2: the value settled and the entry reported, not written")
+        self.assertEqual(self.state(), before, "§S2: --dry-run writes nothing")
 
 
 if __name__ == "__main__":

@@ -26,6 +26,11 @@ Class map:
   ``testpypi`` environments and the trusted publishers; ``npm``: the ``npm`` environment, the
   ``NPM_TOKEN`` secret and the trusted publisher. Nothing else but, at most, one ``RELEASE_PAT``
   task.
+- ``InitSettlesVisibilityTest`` — CR-MDB-115 §S1/§S2 (AC2): ``init`` settles ``PROJECT_VISIBILITY``
+  from ``--visibility`` (no ``gh``), else ``gh repo view <owner>/<repo> --json visibility`` for a
+  GitHub origin (an SSH alias resolved), else ``private`` with a warning naming the reason;
+  records it, renders the workflow by it and prints ``  visibility (<source>): <value>`` on
+  stderr. Every run's ``PATH`` is ``tests._helpers.gh_sandbox_bin``'s one directory.
 - ``InitForceManagedHelpTest`` — ``init --force-managed``'s help names the release workflow files
   beside the permission policy.
 
@@ -49,15 +54,34 @@ CR-MDB-114 (VERIFY N1): the task also names ``$GITHUB_PATH``, as §S4 does.
 Stdlib only.
 """
 
+import json
 import re
 import shutil
+import subprocess
 import unittest
 
 from modelb_axi import agents, scaffold
 from tests import test_project_setup_section as _setup
+from tests._helpers import (
+    GH_NOT_FOUND,
+    GH_VISIBILITY_ARGV,
+    GH_VISIBILITY_CALL,
+    GIT_ISOLATION_ENV,
+    VISIBILITY_DEFAULT_WARNING,
+    VISIBILITY_ORIGIN,
+    gh_answer,
+    gh_sandbox_bin,
+    gh_visibility_answer,
+    git_repo,
+    logged_lines,
+    repo_git,
+    ssh_stub_source,
+    write_executable,
+)
 from tests.test_release_workflow_verb import cli_subparser
 from tests.test_workflow_render import (
     MARKER_PREFIX,
+    RELEASE_YML,
     RENDERED_FILES,
     SOURCE,
     render_files,
@@ -363,6 +387,195 @@ class InitReleaseSetupTasksTest(_ReleaseInitCase):
                         sub_text = self.text(f"{sub}/AGENTS.md")
                         self.assertEqual([t for t in tasks if t in sub_text], [],
                                          f"§S5: no release task in {sub}/AGENTS.md")
+
+
+# ------------------------------------------------------------------ the settled visibility ----
+
+#: CR-MDB-115 §S1 -- the registry key, and the SSH host alias an aliased origin names.
+VISIBILITY_KEY = "PROJECT_VISIBILITY"
+VISIBILITY_ALIAS = "github.com-work"
+
+
+def visibility_line(source: str, value: str) -> str:
+    """CR-MDB-115 §S1 -- the stderr line on which ``init`` prints the settled value and its
+    source (in the form of its ``  harnesses (<source>): <list>`` line)."""
+    return f"  visibility ({source}): {value}\n"
+
+
+class InitSettlesVisibilityTest(_ReleaseInitCase):
+    """CR-MDB-115 §S1/§S2 (AC2) -- ``init`` settles ``PROJECT_VISIBILITY`` before it validates:
+    ``--visibility`` (no ``gh``), else ``gh repo view <owner>/<repo> --json visibility`` for a
+    GitHub origin (``PUBLIC`` -> public; ``PRIVATE``, ``INTERNAL`` -> private), else ``private``
+    with a warning naming the reason; it records the value, renders the release workflow by it,
+    and prints the value and its source on stderr. Every run's ``PATH`` is the gh sandbox's one
+    directory (``tests._helpers.gh_sandbox_bin``): the real ``gh`` is unreachable."""
+
+    def setUp(self):
+        super().setUp()
+        self.stub = self.root / "gh-stub"
+        self.stub.mkdir()
+        self.gh_log = self.stub / "gh.log"
+        self.gh_fixture = self.stub / "gh.json"
+        self.ssh_log = self.stub / "ssh.log"
+        self.bin = gh_sandbox_bin(self.stub / "bin", gh_log=self.gh_log,
+                                  gh_fixture=self.gh_fixture)
+
+    def answer_with(self, reply: dict) -> None:
+        self.gh_fixture.write_text(json.dumps({"*": reply}), encoding="utf-8")
+
+    def with_origin(self, url: str) -> None:
+        """The target, before ``init``: a git repository whose ``origin`` is ``url``."""
+        git_repo(self.target)
+        repo_git(self.target, "remote", "add", "origin", url)
+
+    def settle(self, **fields) -> tuple[dict, str]:
+        """``init`` into :attr:`target` with the sandbox ``PATH``; it succeeds."""
+        rc, axi, err = self.run_init(self.target, env={"PATH": str(self.bin),
+                                                       **GIT_ISOLATION_ENV}, **fields)
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"init must succeed; stderr={err!r}")
+        return axi, err
+
+    def assert_settled(self, err: str, value: str, source: str) -> None:
+        """The value recorded once in the root ``.env``, the workflow rendered by it, and the
+        stderr line naming it and its source."""
+        env_lines = [ln for ln in self.text(".env").splitlines(keepends=True)
+                     if ln.startswith(VISIBILITY_KEY + "=")]
+        self.assertEqual(env_lines, [f"{VISIBILITY_KEY}={value}\n"], "§S2: init records the value")
+        expected = render_files(["python"], [], scaffold._workflow_sources(self.modelb_home),
+                                visibility=value)[RELEASE_YML]
+        self.assertEqual(self.text(RELEASE_YML), expected,
+                         f"§S2: init renders the release workflow by {value}")
+        self.assertIn(visibility_line(source, value), err,
+                      "§S1: init prints the settled value with its source on stderr")
+        self.assertEqual(err.count("  visibility ("), 1, f"one visibility line; stderr={err!r}")
+
+    def default_warnings(self, axi: dict, err: str) -> list[str]:
+        """The defaulted-visibility warnings, each in the envelope and on stderr."""
+        found = [w for w in axi.get("warnings") or [] if w.startswith(VISIBILITY_DEFAULT_WARNING)]
+        for warning in found:
+            self.assertIn(f"modelb-axi: warning: {warning}\n", err,
+                          "§S1: the warning is printed on stderr too")
+        return found
+
+    def test_fixture_proof_the_sandbox_gh_is_the_stub_and_logs_its_argv(self):
+        self.assertEqual(shutil.which("gh", path=str(self.bin)), str(self.bin / "gh"),
+                         "fixture: the only gh on the run's PATH is the stub")
+        self.answer_with(gh_visibility_answer("PUBLIC"))
+        result = subprocess.run([str(self.bin / "gh"), *GH_VISIBILITY_ARGV], capture_output=True,
+                                text=True, timeout=30, stdin=subprocess.DEVNULL)
+        self.assertEqual((result.returncode, json.loads(result.stdout)),
+                         (0, {"visibility": "PUBLIC"}), "fixture: gh's answer, as GitHub CLI prints it")
+        self.assertEqual(logged_lines(self.gh_log), [GH_VISIBILITY_ARGV],
+                         "fixture: a call is logged when the stub is invoked")
+
+    def test_public_settles_public_through_gh(self):
+        self.with_origin(VISIBILITY_ORIGIN)
+        self.answer_with(gh_visibility_answer("PUBLIC"))
+        axi, err = self.settle()
+        self.assertEqual(logged_lines(self.gh_log), [GH_VISIBILITY_ARGV],
+                         "§S1: one `gh repo view <owner>/<repo> --json visibility`")
+        self.assert_settled(err, "public", "gh")
+        self.assertEqual(self.default_warnings(axi, err), [])
+
+    def test_private_and_internal_settle_private_through_gh(self):
+        for answer in ("PRIVATE", "INTERNAL"):
+            with self.subTest(gh=answer):
+                self.target = self.root / f"proj-{answer.lower()}"
+                self.gh_log.unlink(missing_ok=True)
+                self.with_origin(VISIBILITY_ORIGIN)
+                self.answer_with(gh_visibility_answer(answer))
+                axi, err = self.settle()
+                self.assertEqual(logged_lines(self.gh_log), [GH_VISIBILITY_ARGV])
+                self.assert_settled(err, "private", "gh")
+                self.assertEqual(self.default_warnings(axi, err), [],
+                                 "§S1: an answer gh gave is no default")
+
+    def test_a_gh_failure_settles_private_by_default_with_a_warning_naming_the_reason(self):
+        self.with_origin(VISIBILITY_ORIGIN)
+        self.answer_with(GH_NOT_FOUND)
+        axi, err = self.settle()
+        self.assertEqual(logged_lines(self.gh_log), [GH_VISIBILITY_ARGV])
+        self.assert_settled(err, "private", "default")
+        self.assertEqual(self.default_warnings(axi, err),
+                         [f"{VISIBILITY_DEFAULT_WARNING}{GH_VISIBILITY_CALL} exited 1"],
+                         "§S1: one warning, naming the command and its exit status")
+
+    def test_any_other_answer_settles_private_by_default_with_a_warning(self):
+        replies = {"unparseable": gh_answer("<html>Service Unavailable</html>\n"),
+                   "another value": gh_visibility_answer("SECRET"),
+                   "no visibility": gh_answer('{"name": "widget"}\n')}
+        for case, reply in replies.items():
+            with self.subTest(answer=case):
+                self.target = self.root / f"proj-{case.replace(' ', '-')}"
+                self.gh_log.unlink(missing_ok=True)
+                self.with_origin(VISIBILITY_ORIGIN)
+                self.answer_with(reply)
+                axi, err = self.settle()
+                self.assertEqual(logged_lines(self.gh_log), [GH_VISIBILITY_ARGV])
+                self.assert_settled(err, "private", "default")
+                warnings = self.default_warnings(axi, err)
+                self.assertEqual(len(warnings), 1, f"§S1: one warning; {warnings!r}")
+                self.assertIn(GH_VISIBILITY_CALL, warnings[0], "§S1: it names the command")
+
+    def test_no_gh_on_path_settles_private_by_default_with_a_warning(self):
+        (self.bin / "gh").unlink()
+        self.with_origin(VISIBILITY_ORIGIN)
+        axi, err = self.settle()
+        self.assert_settled(err, "private", "default")
+        warnings = self.default_warnings(axi, err)
+        self.assertEqual(len(warnings), 1, f"§S1: one warning; {warnings!r}")
+        self.assertIn("gh is not on PATH", warnings[0], "§S1: the warning names the reason")
+
+    def test_no_origin_settles_private_by_default_and_runs_no_gh(self):
+        self.answer_with(gh_visibility_answer("PUBLIC"))
+        for case in ("no repository yet", "a repository without an origin"):
+            with self.subTest(target=case):
+                self.target = self.root / f"proj-{case.replace(' ', '-')}"
+                if case != "no repository yet":
+                    git_repo(self.target)
+                _axi, err = self.settle()
+                self.assertEqual(logged_lines(self.gh_log), [],
+                                 "§S1: gh is not run when there is no GitHub origin")
+                self.assert_settled(err, "private", "default")
+
+    def test_another_host_settles_private_by_default_and_runs_no_gh(self):
+        self.with_origin("https://gitlab.com/acme/widget.git")
+        self.answer_with(gh_visibility_answer("PUBLIC"))
+        _axi, err = self.settle()
+        self.assertEqual(logged_lines(self.gh_log), [], "§S1: no GitHub origin, no gh")
+        self.assert_settled(err, "private", "default")
+
+    def test_an_ssh_host_alias_is_resolved_and_gh_names_the_repository(self):
+        write_executable(self.bin, "ssh", ssh_stub_source(self.ssh_log, "github.com"))
+        self.with_origin(f"git@{VISIBILITY_ALIAS}:acme/widget.git")
+        self.answer_with(gh_visibility_answer("PUBLIC"))
+        _axi, err = self.settle()
+        self.assertEqual(logged_lines(self.ssh_log), [["-G", "--", VISIBILITY_ALIAS]],
+                         "§S1: the alias is resolved through `ssh -G`, as _origin_repository does")
+        self.assertEqual(logged_lines(self.gh_log), [GH_VISIBILITY_ARGV])
+        self.assert_settled(err, "public", "gh")
+
+    def test_the_flag_wins_and_runs_no_gh(self):
+        self.answer_with(gh_visibility_answer("PRIVATE"))
+        for value in ("public", "private"):
+            with self.subTest(visibility=value):
+                self.target = self.root / f"proj-flag-{value}"
+                self.with_origin(VISIBILITY_ORIGIN)
+                axi, err = self.settle(visibility=value)
+                self.assertEqual(logged_lines(self.gh_log), [],
+                                 "§S1: the flag is first: gh never runs")
+                self.assert_settled(err, value, "flag")
+                self.assertEqual(self.default_warnings(axi, err), [])
+
+    def test_a_dry_run_settles_and_prints_the_value_and_writes_nothing(self):
+        self.with_origin(VISIBILITY_ORIGIN)
+        self.answer_with(gh_visibility_answer("PUBLIC"))
+        rc, axi, err = self.run_init(self.target, env={"PATH": str(self.bin), **GIT_ISOLATION_ENV},
+                                     dry_run=True)
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err!r}")
+        self.assertIn(visibility_line("gh", "public"), err,
+                      "§S1: the value is settled before validation, dry run included")
+        self.assertFalse((self.target / ".env").exists(), "a dry run writes nothing")
 
 
 class InitForceManagedHelpTest(unittest.TestCase):

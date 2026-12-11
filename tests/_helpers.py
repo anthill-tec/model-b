@@ -652,6 +652,132 @@ def logging_git(real_git: str, log: Path) -> str:
     )
 
 
+# ------------------------------------------------------------------ the gh sandbox ----
+# Lifted from ``tests.test_release_check`` at CR-MDB-115 (its acceptance criteria: "every `gh`
+# test runs in test_release_check's sandbox, lifted into tests/_helpers.py if a second module
+# needs it"). A run's whole ``PATH`` is ONE directory holding a ``git`` and a ``python3`` shim,
+# an argv-logging ``gh`` stub and, when a test installs it, an ``ssh`` stub -- so a real ``gh``
+# is unreachable.
+
+#: What ``ssh`` prints on stderr with its stdin closed (CR-MDB-104, measured at gap analysis).
+PSEUDO_TERMINAL = "Pseudo-terminal will not be allocated because stdin is not a terminal.\r\n"
+#: ``ssh_stub_source``'s two failure shapes.
+SSH_FAILS, SSH_NO_HOSTNAME = "fails", "no-hostname"
+
+
+def gh_answer(stdout: str = "", stderr: str = "", status: int = 0) -> dict:
+    """An answer of the ``gh`` stub: stdout, stderr and the exit status."""
+    return {"stdout": stdout, "stderr": stderr, "exit": status}
+
+
+#: The ``gh`` stub's answer to an argument its fixture does not name.
+GH_NOT_FOUND = gh_answer(stderr="gh: Not Found (HTTP 404)\n", status=1)
+
+#: CR-MDB-115 §S1 -- the GitHub origin a visibility fixture records, the argv (without ``gh``)
+#: the settle step runs for it, and that command as a warning names it.
+VISIBILITY_ORIGIN = "https://github.com/acme/widget.git"
+GH_VISIBILITY_ARGV = ["repo", "view", "acme/widget", "--json", "visibility"]
+GH_VISIBILITY_CALL = "`gh repo view acme/widget --json visibility`"
+#: CR-MDB-115 §S1 -- the warning a value settled by default carries: this prefix, then the reason.
+VISIBILITY_DEFAULT_WARNING = "PROJECT_VISIBILITY is private by default: "
+
+
+def gh_visibility_answer(visibility: str) -> dict:
+    """``gh repo view <owner>/<repo> --json visibility``'s answer for ``visibility`` (``PUBLIC``,
+    ``PRIVATE``, ``INTERNAL``), as GitHub CLI prints it."""
+    return gh_answer(json.dumps({"visibility": visibility}) + "\n")
+
+
+def gh_stub_source(log: Path, fixture: Path) -> str:
+    """A ``gh`` that appends its argv (JSON) to ``log`` and answers from ``fixture`` (its last
+    argument -> answer; ``*`` the default; else :data:`GH_NOT_FOUND`)."""
+    return "\n".join((
+        f"#!{sys.executable}",
+        "import json",
+        "import sys",
+        f"with open({str(log)!r}, 'a', encoding='utf-8') as handle:",
+        "    handle.write(json.dumps(sys.argv[1:]) + '\\n')",
+        f"with open({str(fixture)!r}, encoding='utf-8') as handle:",
+        "    answers = json.load(handle)",
+        "path = sys.argv[-1] if len(sys.argv) > 1 else ''",
+        f"reply = answers.get(path, answers.get('*', {GH_NOT_FOUND!r}))",
+        "sys.stdout.write(reply['stdout'])",
+        "sys.stderr.write(reply['stderr'])",
+        "sys.exit(reply['exit'])",
+        "",
+    ))
+
+
+def ssh_stub_source(log: Path, answer_with: str) -> str:
+    """An ``ssh`` that appends its argv (JSON) to ``log`` and answers as ``ssh -G <host>`` does,
+    on stdout: a ``host`` line naming its last argument, ``user git``, ``hostname <answer_with>``
+    and ``port 22``, with the pseudo-terminal note on stderr, exit 0. :data:`SSH_NO_HOSTNAME`
+    leaves the ``hostname`` line off stdout and puts ``hostname github.com`` on stderr instead,
+    so only a stdout reader is right. :data:`SSH_FAILS` exits 255 with a configuration error on
+    stderr, after a ``hostname github.com`` line on stdout, so only a reader of the exit status is
+    right."""
+    if answer_with == SSH_FAILS:
+        stdout, stderr, status = (
+            "hostname github.com\n",
+            "/home/u/.ssh/config: line 3: Bad configuration option: matchy\n"
+            "/home/u/.ssh/config: terminating, 1 bad configuration options\n", 255)
+    elif answer_with == SSH_NO_HOSTNAME:
+        stdout, stderr, status = ("user git\nport 22\n",
+                                  PSEUDO_TERMINAL + "hostname github.com\n", 0)
+    else:
+        stdout, stderr, status = (f"user git\nhostname {answer_with}\nport 22\n",
+                                  PSEUDO_TERMINAL, 0)
+    return "\n".join((
+        f"#!{sys.executable}",
+        "import json",
+        "import sys",
+        f"with open({str(log)!r}, 'a', encoding='utf-8') as handle:",
+        "    handle.write(json.dumps(sys.argv[1:]) + '\\n')",
+        f"if {status} == 0:",
+        "    sys.stdout.write('host ' + sys.argv[-1] + '\\n')",
+        f"sys.stdout.write({stdout!r})",
+        f"sys.stderr.write({stderr!r})",
+        f"sys.exit({status})",
+        "",
+    ))
+
+
+def exec_wrapper(real: str) -> str:
+    """A shim replacing itself with the host's ``real`` program."""
+    return f"#!/bin/sh\nexec {shlex.quote(real)} \"$@\"\n"
+
+
+def logged_lines(log: Path) -> list:
+    """Every JSON line a logging stub appended to ``log``, decoded; empty when it never ran."""
+    log = Path(log)
+    if not log.is_file():
+        return []
+    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+
+
+def gh_sandbox_bin(bin_dir, *, gh_log: Path, gh_fixture: Path, gh: bool = True,
+                   git_log: Path | None = None) -> Path:
+    """Build ``bin_dir`` as a run's whole ``PATH`` and return it: a ``git`` shim (the host's git,
+    through :func:`logging_git` when ``git_log`` is given), a ``python3`` shim, and -- unless
+    ``gh`` is false -- the :func:`gh_stub_source` stub logging to ``gh_log`` and answering from
+    ``gh_fixture`` (written ``{}`` when absent). No ``ssh``: :func:`ssh_stub_source` is installed
+    by a test that needs it."""
+    bin_dir = Path(bin_dir)
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    real_git = shutil.which("git")
+    if real_git is None:
+        raise RuntimeError("fixture: git is not on the host PATH")
+    real_git = str(Path(real_git).resolve())
+    write_executable(bin_dir, "git", logging_git(real_git, git_log) if git_log is not None
+                     else exec_wrapper(real_git))
+    write_executable(bin_dir, "python3", exec_wrapper(sys.executable))
+    if gh:
+        if not Path(gh_fixture).is_file():
+            Path(gh_fixture).write_text("{}", encoding="utf-8")
+        write_executable(bin_dir, "gh", gh_stub_source(gh_log, gh_fixture))
+    return bin_dir
+
+
 def run_tool(script: str, *args, bin_dir, cwd, timeout: int = 60,
              env=None) -> subprocess.CompletedProcess:
     """Run ``scripts/<script>`` with ``args`` on the test's own interpreter, in ``cwd`` (a temp
