@@ -23,6 +23,9 @@ Class map:
 - ``SetupReadersTest`` — ``init``'s stderr note after a write, ``setup_required``'s note and
   ``project_schema.toml``'s ``readers``/``step`` entries that named the queue README name the
   Setup section; ``setup_required`` keeps its shape and keys.
+- ``RegistrationWordsTest`` — CR-MDB-106 §S3 (AC5): the registration task names
+  ``modelb-axi init --register`` and ``project-create … --write-env`` with no "manual in scaffold
+  v1" and no pasted key; the multi-mode Sandesh task names bootstrap as registering the address.
 - ``SetupDetectorsOnSyntheticTextTest`` — each phrase-level detector below proven on synthetic
   text, both ways.
 - ``EmitPlanLayoutTest`` — ``_emit_plan`` keeps no double blank line where its ``label`` was
@@ -58,7 +61,14 @@ from modelb_axi import requirements as requirements_data
 from modelb_axi import scaffold
 from modelb_axi.requirements import REQUIREMENTS
 from tests import test_init_tool_verdicts as _verdicts
-from tests._helpers import GIT_FLOW_ID, git_flow_calls, md_section, requirement_row
+from tests._helpers import (
+    GIT_FLOW_ID,
+    git_flow_calls,
+    md_section,
+    registration_route_findings,
+    requirement_row,
+    retired_registration_words,
+)
 from tests.test_board_holds_the_queue import norm_units, units, units_with
 from tests.test_bootstrap_shutdown_registry import normalise
 
@@ -297,16 +307,23 @@ def header_line_findings(text: str) -> list[str]:
 
 def workflow_rules_findings(rules: str) -> list[str]:
     """What the Workflow rules section ``rules`` lacks (CR-MDB-048 §S2): the Crucible board holds
-    the queue and the execution state; ``docs/changes/`` holds the specs; the manual
-    registrations point to the Setup section; and no README is named."""
+    the queue and the execution state; ``docs/changes/`` holds the specs; the registration rule
+    points to the Setup section; and no README is named.
+
+    MIGRATED at CR-MDB-106 (§S3.5, AC5/AC6; was "the manual registrations point to the Setup
+    section"): the registration rule names ``init --register`` and the Setup section in one
+    bullet, and no rule says registrations are manual in scaffold v1."""
     out: list[str] = []
     if not units_with(rules, r"\bcrucible\b", r"\bboard\b", r"\bqueue\b",
                            r"\bexecution state\b"):
         out.append("no rule says the Crucible board holds the queue and the execution state")
     if not units_with(rules, r"docs/changes/?", r"\bspecs?\b"):
         out.append("no rule says docs/changes/ holds the specs")
-    if not units_with(rules, r"\bregistrations?\b", SETUP_SECTION_RE.pattern):
-        out.append("no rule points the manual registrations to the Setup section")
+    if not units_with(rules, r"(?<![\w-])init --register(?![\w-])", SETUP_SECTION_RE.pattern):
+        out.append("no rule names `init --register` and the Setup section")
+    retired = [u for u in norm_units(rules) if retired_registration_words(u)]
+    if retired:
+        out.append(f"a rule still says registrations are manual: {retired[0]!r}")
     named = units_with(rules, r"\breadme\b")
     if named:
         out.append(f"a rule names a README: {named[0]!r}")
@@ -834,12 +851,21 @@ class SetupReadersTest(_Case):
     """AC — ``init``'s stderr note, ``setup_required``'s note and ``project_schema.toml`` name the
     Setup section, not the README; ``setup_required`` keeps its shape and keys."""
 
-    def test_the_stderr_note_after_a_write_names_the_setup_section(self):
+    def test_the_stderr_note_after_a_write_names_the_routes_and_the_setup_section(self):
+        # MIGRATED at CR-MDB-106 (§S3.2, AC5/AC6; was
+        # test_the_stderr_note_after_a_write_names_the_setup_section, which counted the
+        # "registrations are manual" note): not registered, init gives one note naming
+        # `init --register` and `project-create … --write-env`, AGENTS.md and its Setup section;
+        # no stderr line says registrations are manual in scaffold v1.
         _axi, err = self.init_ok()
-        notes = [ln for ln in err.splitlines() if re.search(r"(?i)registrations are manual", ln)]
-        self.assertEqual(len(notes), 1, f"one manual-registration note; stderr={err!r}")
+        notes = [ln for ln in err.splitlines()
+                 if re.search(r"(?<![\w-])init --register(?![\w-])", normalise(ln))
+                 and "setup required" not in ln]
+        self.assertEqual(len(notes), 1, f"one registration note; stderr={err!r}")
+        self.assertEqual(registration_route_findings(notes[0]), [], notes[0])
         self.assertIn("AGENTS.md", notes[0])
         self.assertRegex(normalise(notes[0]), SETUP_SECTION_RE)
+        self.assertEqual(retired_registration_words(err), [], f"stderr={err!r}")
         self.assertNotRegex(err, r"docs/changes/README|(?i:queue README)", "stderr names no README")
 
     def test_setup_required_keeps_its_shape_and_its_note_names_the_setup_section(self):
@@ -858,6 +884,8 @@ class SetupReadersTest(_Case):
                     self.assertIn(word, note, f"the note names {word!r}: {note!r}")
                 self.assertRegex(normalise(note), SETUP_SECTION_RE)
                 self.assertNotIn("README", note)
+                # CR-MDB-106 §S3.2 (AC5): the note, fed by the schema's step, names the routes.
+                self.assertEqual(registration_route_findings(note), [], note)
                 lines = [ln for ln in err.splitlines() if "setup required" in ln]
                 self.assertEqual(len(lines), 1, err)
                 self.assertRegex(normalise(lines[0]), SETUP_SECTION_RE)
@@ -878,6 +906,48 @@ class SetupReadersTest(_Case):
                     self.assertNotRegex(text, r"(?i)\breadme\b")
 
 
+# ------------------------------------------------------------------ registration words ----
+
+def sandesh_task_findings(task: str) -> list[str]:
+    """What the multi-mode Sandesh task ``task`` lacks of CR-MDB-106 §S3.4 (R1): it names
+    bootstrap as registering the address, and calls nothing a manual step."""
+    flat = normalise(task)
+    out: list[str] = []
+    if not re.search(r"\bbootstrap\b.{0,40}\bregisters?\b.{0,40}\baddress\b", flat):
+        out.append(f"the Sandesh task does not name bootstrap as registering the address: {task!r}")
+    if re.search(r"\bmanual\b", flat):
+        out.append(f"the Sandesh task still calls its registration manual: {task!r}")
+    return out
+
+
+class RegistrationWordsTest(_Case):
+    """CR-MDB-106 §S3 (AC5): without ``--register``, the Setup section's registration task names
+    ``modelb-axi init --register`` and ``project-create … --write-env``, and no Setup task says
+    "manual in scaffold v1" or pastes a key; in multi mode the Sandesh task names bootstrap as
+    registering the address."""
+
+    def setup_of(self, **fields) -> str:
+        self.init_ok(**fields)
+        return setup_body(self.text("AGENTS.md"))
+
+    def test_the_registration_task_names_init_register_and_project_create(self):
+        for mode, crucible in (("solo", "detected"), (MULTI, "detected"), ("solo", "absent")):
+            with self.subTest(mode=mode, crucible=crucible):
+                self.target = self.root / f"proj-{mode.replace(':', '')}-{crucible}"
+                self.install_with(crucible=crucible)
+                body = self.setup_of(mode=mode)
+                tasks = _registration_tasks(body)
+                self.assertEqual(len(tasks), 1, body)
+                self.assertEqual(registration_route_findings(tasks[0]), [], tasks[0])
+                self.assertEqual(retired_registration_words(body), [], body)
+
+    def test_the_multi_sandesh_task_names_bootstrap_as_registering_the_address(self):
+        body = self.setup_of(mode=MULTI)
+        tasks = units_with(body, re.escape(f"mainline - {PROJECT.lower()}"))
+        self.assertEqual(len(tasks), 1, body)
+        self.assertEqual(sandesh_task_findings(tasks[0]), [], tasks[0])
+
+
 # ------------------------------------------------------------------ detectors, proven ----
 
 class SetupDetectorsOnSyntheticTextTest(unittest.TestCase):
@@ -893,8 +963,11 @@ class SetupDetectorsOnSyntheticTextTest(unittest.TestCase):
     )
     GOOD_SOLO = (
         "- [x] Scaffold via `modelb-axi init` — 2026-10-02\n"
-        "- [ ] Register the project in Crucible and paste the key into `.env` "
-        "(`CRUCIBLE_PROJECT_KEY=`) — manual step\n"
+        # MIGRATED at CR-MDB-106 (§S3.1; was "Register the project in Crucible and paste the key
+        # into `.env` (`CRUCIBLE_PROJECT_KEY=`) — manual step"): the task names its two routes.
+        "- [ ] Register the project on the Crucible board, which writes its key into `.env` "
+        "(`CRUCIBLE_PROJECT_KEY=`): `modelb-axi init --register` for a new project, or "
+        "`project-create … --write-env` with the project's client\n"
         + DIRENV_TASK +
         "- [ ] Confirm the remote owner matches `REPO_OWNER` in `.env`\n"
     )
@@ -903,7 +976,9 @@ class SetupDetectorsOnSyntheticTextTest(unittest.TestCase):
     #: DIRENV_TASK.
     TRACK_LAUNCH = '`env WORKFLOW_ORCHESTRATOR=track<N>-p SANDESH_ADDRESS="Track <N> - P" pi`'
     SANDESH_TASK = (
-        "- [ ] Sandesh setup + register (`P`, `Mainline - P`) — launch a Track with "
+        # MIGRATED at CR-MDB-106 (§S3.4): bootstrap registers the address.
+        "- [ ] Sandesh setup + register (`P`, `Mainline - P`) — bootstrap registers the address "
+        "in every session; launch a Track with "
         + TRACK_LAUNCH + "\n"
     )
 
@@ -937,7 +1012,7 @@ class SetupDetectorsOnSyntheticTextTest(unittest.TestCase):
     def test_the_registration_detector_still_finds_one_task_beside_the_project_meta_task(self):
         self.assertEqual(self.findings(self.with_meta(), multi=False), [])
         self.assertEqual(self.findings(self.with_meta(multi=True), multi=True), [])
-        merged = self.GOOD_SOLO.replace("manual step", "manual step; then " + self.META_TASK[6:])
+        merged = self.GOOD_SOLO.replace("client\n", "client; then " + self.META_TASK[6:])
         self.assertTrue(self.findings(merged, multi=False),
                         "a registration task merged into the project-meta task is not one")
 
@@ -1044,13 +1119,50 @@ class SetupDetectorsOnSyntheticTextTest(unittest.TestCase):
         self.assertTrue(self.findings(self.GOOD_SOLO, multi=False, crucible_absent=True),
                         "absent Crucible without its remediation")
         self.assertTrue(self.findings(first, multi=False), "a present Crucible's remediation")
-        late = self.GOOD_SOLO.replace("manual step", f"manual step; first: {self.CRU}")
+        late = self.GOOD_SOLO.replace("client\n", f"client; first: {self.CRU}\n")
         self.assertTrue(self.findings(late, multi=False, crucible_absent=True), "remediation last")
         san = self.SANDESH_TASK.replace("Sandesh setup", f"Sandesh is absent — first: {self.SAN}. "
                                         "Then: Sandesh setup")
         self.assertEqual(self.findings(self.GOOD_SOLO + san, multi=True, sandesh_absent=True), [])
         self.assertTrue(self.findings(self.GOOD_SOLO + self.SANDESH_TASK, multi=True,
                                       sandesh_absent=True))
+
+    def test_registration_route_findings_both_ways(self):
+        """CR-MDB-106 §S3: the conforming registration task passes; each missing route and each
+        retired word bites, and the old task bites on all four."""
+        task = self.GOOD_SOLO.splitlines()[1]
+        self.assertEqual(registration_route_findings(task), [])
+        for why, bad in (
+            ("no init --register", task.replace("`modelb-axi init --register` for a new project, "
+                                                 "or ", "")),
+            ("init without --register", task.replace("init --register", "init")),
+            ("no project-create", task.replace("project-create", "project-meta")),
+            ("no --write-env", task.replace(" --write-env", "")),
+            ("manual in scaffold v1", task + " (registrations are manual in scaffold v1)"),
+            ("pasting a key", task + "; or paste the key"),
+        ):
+            with self.subTest(why=why):
+                self.assertNotEqual(bad, task)
+                self.assertEqual(len(registration_route_findings(bad)), 1, bad)
+        old = ("- [ ] Register the project in Crucible and paste the key into `.env` "
+               "(`CRUCIBLE_PROJECT_KEY=`) — manual step (registrations are manual in scaffold v1)")
+        self.assertEqual(len(registration_route_findings(old)), 4, old)
+
+    def test_sandesh_task_findings_both_ways(self):
+        """CR-MDB-106 §S3.4: bootstrap named as registering the address passes; its absence and
+        the old manual step each bite."""
+        self.assertEqual(sandesh_task_findings(self.SANDESH_TASK), [])
+        no_bootstrap = self.SANDESH_TASK.replace("bootstrap registers the address in every "
+                                                 "session; ", "")
+        manual = self.SANDESH_TASK.replace("in every session;", "in every session; manual step "
+                                           "(registrations are manual in scaffold v1);")
+        old = no_bootstrap.replace("— ", "— manual step (registrations are manual in scaffold "
+                                         "v1); ")
+        for why, bad, count in (("no bootstrap", no_bootstrap, 1), ("manual", manual, 1),
+                                ("the old task", old, 2)):
+            with self.subTest(why=why):
+                self.assertNotEqual(bad, self.SANDESH_TASK)
+                self.assertEqual(len(sandesh_task_findings(bad)), count, bad)
 
     def test_setup_heading_count_ignores_fenced_code_and_counts_each_heading(self):
         self.assertEqual(setup_heading_count("## Setup\n- x\n"), 1)
@@ -1073,13 +1185,20 @@ class SetupDetectorsOnSyntheticTextTest(unittest.TestCase):
                 self.assertTrue(header_line_findings(bad), bad)
 
     def test_workflow_rules_both_ways(self):
+        # MIGRATED at CR-MDB-106 (§S3.5; was "- Registrations are manual — complete them from the
+        # Setup section."): the registration rule names `init --register` and the Setup section;
+        # the retired words bite.
         good = ("- The Crucible board holds the queue and the execution state; `docs/changes/` "
                 "holds the specs.\n"
-                "- Registrations are manual — complete them from the Setup section.\n")
+                "- Register the project with `modelb-axi init --register`; otherwise complete it "
+                "from the Setup section.\n")
         self.assertEqual(workflow_rules_findings(good), [])
         for bad in (good.replace("and the execution state", ""),
                     good.replace("holds the specs", "holds the work"),
                     good.replace("from the Setup section", "in the queue README"),
+                    good.replace("with `modelb-axi init --register`", "by hand"),
+                    good + "- Registrations are manual in scaffold v1 — complete them from the "
+                           "Setup section.\n",
                     good + "- Queue (`docs/changes/README.md`) holds STRUCTURE only.\n"):
             with self.subTest(bad=bad[-50:]):
                 self.assertTrue(workflow_rules_findings(bad), bad)

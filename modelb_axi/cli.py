@@ -404,7 +404,8 @@ def _add_init_parser(subparsers) -> None:
     )
     init.add_argument(
         "--register", action="store_true",
-        help="perform Crucible/Sandesh registrations (default: emit manual-step notes)",
+        help=("register the project on the Crucible board with its client's project-create "
+              "(default: the Setup section lists the step)"),
     )
     # Global flags accepted after the subcommand too; SUPPRESS keeps a
     # pre-subcommand value from being clobbered by a subparser default.

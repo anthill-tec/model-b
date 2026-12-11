@@ -1092,6 +1092,43 @@ def carries_retired_register_flag(line):
     return RETIRED_REGISTER_FLAG in RUST_SNAPSHOT_PHASE_RE.sub("", line)
 
 
+# ------------------------------------------------------------------ registration routes ----
+
+#: CR-MDB-106 §S3.1/§S3.2: the routes the words of a not-registered project name — ``init
+#: --register`` for a new project, ``project-create … --write-env`` with the project's client —
+#: as ``(label, regex over the flattened text)``.
+REGISTRATION_ROUTES = (
+    ("`init --register`", r"(?<![\w-])init --register(?![\w-])"),
+    ("`project-create … --write-env`",
+     r"(?<![\w-])project-create(?![\w-]).*\s--write-env(?![\w-])"),
+)
+#: CR-MDB-106 §S3: the registration words retired — "manual in scaffold v1" and pasting a key.
+RETIRED_REGISTRATION_WORDS = (
+    ("manual in scaffold v1", r"\bmanual in scaffold v1\b"),
+    ("pasting a key", r"\bpast(?:e|es|ed|ing)\b"),
+)
+
+
+def _flattened(text: str) -> str:
+    """``text`` without backticks, its whitespace collapsed, lower-cased."""
+    return re.sub(r"\s+", " ", text.replace("`", "")).strip().lower()
+
+
+def retired_registration_words(text: str) -> list[str]:
+    """The retired registration words ``text`` still says (CR-MDB-106 §S3)."""
+    flat = _flattened(text)
+    return [f"still says {label}" for label, rx in RETIRED_REGISTRATION_WORDS
+            if re.search(rx, flat)]
+
+
+def registration_route_findings(text: str) -> list[str]:
+    """What ``text`` — a registration task, note or step — lacks of CR-MDB-106 §S3's words: each
+    route it does not name, then each retired word it still says."""
+    flat = _flattened(text)
+    return ([f"does not name {label}" for label, rx in REGISTRATION_ROUTES
+             if not re.search(rx, flat)] + retired_registration_words(text))
+
+
 
 def at_line(path: str, line: int) -> str:
     """``path``, a colon, then ``line`` — the location form a checker reports a finding under.

@@ -1,6 +1,9 @@
 # CR-MDB-106 — `init --register` registers the project on the board
 
-**Status:** PENDING. Filed 2026-11-13 as a seed, by the user's ruling answering Crucible #1611.
+**Status:** COMPLETED (plan 287, cycles 417–420; VERIFY 419 approved with S1 and N1–N6, of which S1, N1–N3 and N5–N6
+were fixed by the user's ruling in FIX cycle 420; editable-install run and pre-merge gate 5667 tests, 14,726 results, 0
+failed, 1 pending; empty `HOME` 5657 tests, 18 skips, the home left empty; clean runner 5593 tests, 0 failed, 33 skips;
+coverage 9152/9838, 93.0%, no drop; merge approved by the user 2026-12-11). Filed 2026-11-13 as a seed, by the user's ruling answering Crucible #1611.
 Specified 2026-12-11 from the gap analysis and the user's ruling R1, recorded in PRD D3.1.
 Pre-review: ran (CR-MDB-106-SPEC-REVIEW, FOLD-FIRST, P1–P14, all folded 2026-12-11). The CR builds on another
 project's surface, Crucible's `project-create`, and its gap analysis needed the user's ruling.
@@ -75,7 +78,8 @@ The board is the one the project's `crucible.toml` names, which `init` writes.
    - **One registration, at the root.** `--project-dir` is the target. A monorepo's sub-project `.env` files get
      no key, because the schema scopes `CRUCIBLE_PROJECT_KEY` to the root (CR-MDB-043).
    - **Under `--dry-run`, nothing is called.**
-     - The envelope's `registration` is `{planned: [<argv>]}`, the exact argv §S1.4 would run.
+     - The envelope's `registration` is `{planned: <argv>}`, the exact argv §S1.4 would run, the whole argv as one
+       flat list.
      - §S1.3's no-client warning is still given.
 2. **Refused before the first write.** Under `--register`, `init` refuses as it does for any other flag error: exit 2,
    with nothing written. That applies when:
@@ -120,6 +124,8 @@ The board is the one the project's `crucible.toml` names, which `init` writes.
      them. The code is:
      - the first warning's `code` in the client's envelope;
      - else `"refused"` for an `ok: false` envelope without one, such as an unreachable board;
+     - else `"key-not-written"` for an `ok: true` envelope whose `envWritten` is neither `written` nor
+       `already-set`;
      - `"unreadable"` for output that does not decode;
      - `"timeout"` when the client does not finish.
    - `.env` stays as `project-create` left it.
@@ -168,7 +174,8 @@ The board is the one the project's `crucible.toml` names, which `init` writes.
     `sys.executable`;
   - for a `quarkus` project the `mvn` entry is used;
   - a monorepo `init` runs the stub once, with `--project-dir <target>`;
-  - `--dry-run --register` runs nothing, and its envelope's `registration` is `{planned: [<that argv>]}`;
+  - `--dry-run --register` runs nothing, and its envelope's `registration` is `{planned: <that argv>}`, the whole
+    argv as one flat list;
   - `init --register --token my_proj`, or `--acronym Foo`, exits 2 with nothing written and nothing run.
 - **AC2 (§S1.3): no client.** With no manifest, no entry or no file, `init --register` keeps `ok: true` and exit 0,
   gives one warning with Crucible's remediation, and leaves the manual Setup tasks.
@@ -187,6 +194,7 @@ The board is the one the project's `crucible.toml` names, which `init` writes.
   - output that does not decode gives one warning and `{error: "unreadable"}`;
   - a stub that exits without output does the same;
   - an `ok: false` envelope with no warnings (an unreachable board) gives `{error: "refused"}`;
+  - an `ok: true` envelope with `envWritten: not-asked` gives one warning and `{error: "key-not-written"}`;
   - a stub that outlives a patched timeout gives `{error: "timeout"}`;
   - `ok: false` with `envWritten: written`, where the stub also writes the key, gives a checked registration task,
     no `CRUCIBLE_PROJECT_KEY` row, and an unchecked `project-meta` task.

@@ -51,6 +51,7 @@ from modelb_axi import (
     project_trust,
     requirements,
     stack_skills,
+    toon,
     workflows,
 )
 from modelb_axi import declaration as test_declaration
@@ -59,7 +60,9 @@ from modelb_axi.axi import envelope
 from modelb_axi.capabilities import (
     ABSENT,
     DETECTED,
+    load_crucible_clients,
     no_mistakes_runs_with_pi,
+    probe_crucible_client,
     probe_global_policy,
     resolve_agent_dir,
 )
@@ -414,6 +417,10 @@ RELEASE_FILES: tuple[str, ...] = (
 )
 #: The registry key naming where a release publishes (CR-MDB-068 §S1).
 RELEASE_TARGETS_KEY = "RELEASE_TARGETS"
+
+#: The registry key holding the project's board key, empty until the project is
+#: registered (CR-MDB-043 §S2; CR-MDB-106 §S2).
+PROJECT_KEY_KEY = "CRUCIBLE_PROJECT_KEY"
 
 
 #: The registry key naming the session's orchestrator, which every
@@ -805,7 +812,8 @@ def _setup_required(schema: list[dict], registry: dict) -> list[dict]:
 
 
 def _render_env(schema: list[dict], registry: dict, *, sub: bool = False,
-                firmware_dir: str | None = None, maven_dir: str | None = None) -> str:
+                firmware_dir: str | None = None, maven_dir: str | None = None,
+                project_key: str | None = None) -> str:
     """The GITIGNORED, machine-local ``.env`` registry (§S3.1; CR-MDB-094
     §S1.1): the schema's ``.env`` keys in schema order, root or sub-project
     scope (CR-MDB-043 §S2). A non-empty ``firmware_dir`` — the
@@ -814,7 +822,11 @@ def _render_env(schema: list[dict], registry: dict, *, sub: bool = False,
     where it was not (CR-MDB-110 §S1.1). A non-empty ``maven_dir`` — the
     ``CRUCIBLE_MAVEN_DIR`` value it holds, exactly as written — is carried over
     after that, as written, so a value the step refuses stays refused
-    (CR-MDB-111 §S1.1)."""
+    (CR-MDB-111 §S1.1). A non-empty ``project_key`` — the ``CRUCIBLE_PROJECT_KEY``
+    value it holds — is carried over in the key's own registry line, so a later
+    ``project-create`` finds the project by it (CR-MDB-106 §S2.3)."""
+    if project_key:
+        registry = {**registry, PROJECT_KEY_KEY: project_key}
     carried = (f"{test_declaration.ARDUINO_DIR_VARIABLE}={_quoted_env_value(firmware_dir)}\n"
                if firmware_dir else "")
     if maven_dir:
@@ -1049,13 +1061,17 @@ def _remediation_first(tools: dict, rid: str, label: str) -> str:
 def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = None,
                           token: str = "", stacks: tuple[str, ...] | list[str] = (),
                           release_setup: tuple[str, ...] | list[str] = (),
-                          no_commit: bool = False) -> str:
+                          no_commit: bool = False, key_done: bool = False,
+                          meta_done: bool = False) -> str:
     """The root ``AGENTS.md``'s ``## Setup`` section (CR-MDB-048 §S2): the
     setup tasks the retired queue README carried, as they stood — the dated
-    scaffold line, the manual Crucible registration (registrations are
-    manual in scaffold v1), in multi mode the Sandesh task naming
+    scaffold line, the Crucible registration task naming its routes —
+    ``modelb-axi init --register`` for a new project, or ``project-create …
+    --write-env`` with the project's client (CR-MDB-106 §S3.1) — in multi
+    mode the Sandesh task naming
     the project's Sandesh id and Mainline address from ``SANDESH_PROJECT``
-    (CR-MDB-043 §S2, CR-MDB-047), and the ``REPO_OWNER`` check. Where
+    (CR-MDB-043 §S2, CR-MDB-047; bootstrap registers the address in every
+    session, CR-MDB-106 §S3.4), and the ``REPO_OWNER`` check. Where
     ``tools`` records Sandesh or Crucible absent, its setup task names the
     tool's remediation first (CR-MDB-045 §S5).
 
@@ -1087,7 +1103,12 @@ def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = 
 
     CR-MDB-084 §S4.1: when ``stacks`` include ``arduino``, the arduino client's
     keys task (:data:`ARDUINO_KEYS_TASK`), directly after the direnv task; no
-    arduino stack, no task."""
+    arduino stack, no task.
+
+    CR-MDB-106 §S2.1/§S2.2: ``key_done`` renders the registration task done and
+    dated (the root ``.env`` holds the project key after ``project-create``), and
+    ``meta_done`` the ``project-meta`` task (``project-create`` registered the
+    project, its orchestrator and its metadata)."""
     today = datetime.date.today().isoformat()
     tools = tools or {}
     orchestrator = f'"${ORCHESTRATOR_KEY}"'
@@ -1099,6 +1120,16 @@ def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = 
         f"`project-meta --set KEY=VALUE … --agent {orchestrator}`; re-run it whenever "
         "`.env` changes\n"
     )
+    registration_task = (
+        f"- [ ] {_remediation_first(tools, 'crucible', 'Crucible')}"
+        "Register the project on the Crucible board, which writes its key into "
+        "`.env` (`CRUCIBLE_PROJECT_KEY=`): `modelb-axi init --register` for a new "
+        "project, or `project-create … --write-env` with the project's client\n"
+    )
+    if key_done:
+        registration_task = _task_done(registration_task, today)
+    if meta_done:
+        project_meta_task = _task_done(project_meta_task, today)
     direnv_task = (
         "- [ ] Install direnv and its shell hook (`direnv hook fish | source`, or "
         '`eval "$(direnv hook bash)"`), then run `direnv allow` in each '
@@ -1109,7 +1140,7 @@ def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = 
         f"- [ ] {_remediation_first(tools, 'sandesh', 'Sandesh')}"
         f"Sandesh setup + register (`{sandesh_project}`, "
         f"`Mainline - {sandesh_project}`) — "
-        "manual step (registrations are manual in scaffold v1); "
+        "bootstrap registers the address in every session; "
         f"launch a Track with {_track_launch(token, sandesh_project)}\n"
         if mode != "solo" else ""
     )
@@ -1128,10 +1159,7 @@ def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = 
         "Pre-wave tasks — not a wave; a wave is a grouping of CRs.\n"
         "\n"
         f"- [x] Scaffold via `modelb-axi init` — {today}\n"
-        f"- [ ] {_remediation_first(tools, 'crucible', 'Crucible')}"
-        "Register the project in Crucible and paste the key into "
-        "`.env` (`CRUCIBLE_PROJECT_KEY=`) — manual step "
-        "(registrations are manual in scaffold v1)\n"
+        f"{registration_task}"
         f"{project_meta_task}"
         f"{direnv_task}"
         f"{ARDUINO_KEYS_TASK if 'arduino' in stacks else ''}"
@@ -1142,6 +1170,12 @@ def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = 
         "- [ ] Confirm the remote owner matches `REPO_OWNER` in `.env` "
         "before the first wave-boundary gate\n"
     )
+
+
+def _task_done(task: str, today: str) -> str:
+    """An unchecked Setup task line rendered done: ``- [x]``, its words kept, dated
+    ``today`` (CR-MDB-106 §S2.1)."""
+    return f"- [x] {task.removeprefix('- [ ] ').rstrip(chr(10))} — {today}\n"
 
 
 #: The arduino client's keys task (CR-MDB-084 §S4.1; DN-multi-harness-deploy-model
@@ -1380,6 +1414,8 @@ def _render_agents_md(
     stack_skill_names: dict[str, list[str]] | None = None,
     bundle_names: dict[str, list[str]] | None = None,
     no_commit: bool = False,
+    key_done: bool = False,
+    meta_done: bool = False,
 ) -> str:
     """Project ``AGENTS.md`` override (§S3.3/§S3.8): identity from the
     registry, the design-reference lines (the retired queue README's
@@ -1397,7 +1433,9 @@ def _render_agents_md(
     one; a stack without one names no stack skill.
 
     CR-MDB-120 §S2.4: a stack's line also names the per-project bundles
-    ``bundle_names`` (stack -> its rendered bundles) gives it."""
+    ``bundle_names`` (stack -> its rendered bundles) gives it.
+
+    CR-MDB-106 §S2: ``key_done``/``meta_done`` pass to the Setup section."""
     orchestrator = _workflow_orchestrator(mode, token)
     sandesh_line = (
         f"- Sandesh project: `{sandesh_project}` (`SANDESH_PROJECT`; addresses "
@@ -1447,11 +1485,13 @@ def _render_agents_md(
         "- Run context (post-036): workflow cycle context is attached by "
         "the tooling at ingest time — never hand-export cycle identifiers "
         "into the environment or into this file.\n"
-        "- Registrations are manual in scaffold v1 — complete them from "
-        "the Setup section below.\n"
+        "- Register the project on the Crucible board with `modelb-axi init "
+        "--register`; a project scaffolded without it, or whose registration "
+        "failed, completes it from the Setup section below.\n"
         "\n"
         + _render_setup_section(mode, sandesh_project or "", tools, token, stacks,
-                                release_setup or (), no_commit=no_commit)
+                                release_setup or (), no_commit=no_commit,
+                                key_done=key_done, meta_done=meta_done)
         + "\n"
         f"## Skill freeze (derived from --stacks: {', '.join(stacks)})\n"
         f"{stack_lines}\n"
@@ -2093,6 +2133,8 @@ def _emit_plan(
     tracked_renders: tuple[str, ...] | list[str] = (),
     crucible_toml_text: str | None = CRUCIBLE_TOML_TEXT,
     declaration_texts: dict[str, str] | None = None,
+    register_argv: list[str] | None = None,
+    registration: dict | None = None,
 ) -> list[str]:
     """Perform the real §S3/§S4 emission under ``target``; returns the
     emitted file paths (relative to ``target``). Of them, the initial
@@ -2142,7 +2184,12 @@ def _emit_plan(
 
     ``crucible_toml_text`` is the ``crucible.toml`` :func:`run_init` rendered in validation
     (``None`` leaves an existing file that does not parse as it is), and ``declaration_texts``
-    the test declaration's other files, keyed by project-relative path (CR-MDB-099 §S4.1)."""
+    the test declaration's other files, keyed by project-relative path (CR-MDB-099 §S4.1).
+
+    ``register_argv``, when given, is the ``project-create`` call :func:`run_init` built in
+    validation: it runs after every file is written and before the initial commit, and
+    ``AGENTS.md`` is rendered again for its outcome, which the caller-owned ``registration``
+    receives (:func:`_register_project`; CR-MDB-106 §S1.1/§S2.4)."""
     if emitted is None:
         emitted = []
     tools = tools or {}
@@ -2187,7 +2234,8 @@ def _emit_plan(
 
     # §S3.1 registry + §S3.5 .gitignore.
     write(".env", _render_env(schema, registry, firmware_dir=_firmware_dir_value(target),
-                              maven_dir=_maven_dir_value(target)))
+                              maven_dir=_maven_dir_value(target),
+                              project_key=_project_key_value(target)))
     write_envrc(".envrc")
     write(".env.local", _render_env_local(schema, registry))
     # CR-MDB-094 §S1.4: an existing .gitignore is kept, init's own lines it
@@ -2213,14 +2261,16 @@ def _emit_plan(
     write("docs/research/.gitkeep", "")
 
     # §S3.3 AGENTS.md (Pi reads it natively — no anchor file).
-    write(
-        "AGENTS.md",
-        _render_agents_md(name, token, acronym, mode, owner, stacks, harnesses,
-                          knowledge_category, registry.get("SANDESH_PROJECT"),
-                          tool_states, tools, release_setup,
-                          stack_skill_names=skill_names, bundle_names=bundle_names,
-                          no_commit=no_commit),
-    )
+    def agents_md(key_done: bool = False, meta_done: bool = False) -> str:
+        return _render_agents_md(name, token, acronym, mode, owner, stacks, harnesses,
+                                 knowledge_category, registry.get("SANDESH_PROJECT"),
+                                 tool_states, tools, release_setup,
+                                 stack_skill_names=skill_names, bundle_names=bundle_names,
+                                 no_commit=no_commit, key_done=key_done,
+                                 meta_done=meta_done)
+
+    # CR-MDB-106 §S2.3: a key the root .env carries is registered; its task is done.
+    write("AGENTS.md", agents_md(bool(_project_key_value(target))))
 
     # §S3.7 hooks seam — filled by CR-MDB-015 §S5: stack/mode-derived
     # neutral-schema instances + compiled wiring for the installed harness
@@ -2312,6 +2362,16 @@ def _emit_plan(
         write(f"{sub}/AGENTS.md",
               _render_sub_agents_md(name, sub, token, acronym, knowledge_category))
 
+    # CR-MDB-106 §S1.1/§S2.4: the registration, after every file and before the
+    # initial commit; AGENTS.md is rendered again for its outcome (listed once).
+    if register_argv is not None:
+        outcome = _register_project(register_argv, target)
+        if outcome["key_done"]:
+            atomic_write(target / "AGENTS.md",
+                         agents_md(True, outcome["registered"]).encode("utf-8"))
+        if registration is not None:
+            registration.update(outcome)
+
     # §S3.5 git + §S4 one-commit policy.
     _git(target, "init", "-b", "master")
     if no_commit:
@@ -2336,16 +2396,8 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
     """Entry for the ``init`` subcommand. Returns the process exit code."""
     dry_run = bool(getattr(args, "dry_run", False))
     print("modelb-axi: init — scaffold flow", file=sys.stderr)
+    register = bool(getattr(args, "register", False))
     try:
-        # Honest no-op (VERIFY F1): --register parses (surface stable)
-        # but live registration ships in a later version — fail fast
-        # BEFORE any emission rather than silently doing nothing.
-        if getattr(args, "register", False):
-            raise ScaffoldError(
-                "--register: live registration is not implemented in "
-                "scaffold v1 — run without --register and perform the "
-                "manual registration steps the scaffold emits"
-            )
         harnesses, harness_source = resolve_harnesses(
             home, getattr(args, "harnesses", None),
         )
@@ -2380,6 +2432,9 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
         # CR-MDB-043 §S2: derive + validate every registry value BEFORE
         # any write (and before --dry-run reports them).
         registry = resolve_registry(schema, vars(args))
+        # CR-MDB-106 §S1.2: values project-create cannot take are refused here.
+        if register:
+            _check_register_values(registry)
     except (ScaffoldError, UnknownHarnessError) as exc:
         print(f"modelb-axi: error: {exc}", file=sys.stderr)
         print(envelope("init", False, warnings=[str(exc)], dry_run=dry_run))
@@ -2476,6 +2531,11 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
     for warning in declared["warnings"]:
         print(f"modelb-axi: warning: {warning}", file=sys.stderr)
 
+    register_argv, register_fields = _plan_registration(
+        register, stacks, target, schema, registry, dry_run, plan_warnings)
+    outcome: dict = {}
+    key_present = False
+
     emitted: list[str] = []
     ownership: dict = {"skipped": [], "unmanaged": []}
     if not dry_run:
@@ -2510,6 +2570,8 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
                 tracked_renders=tracked_renders,
                 crucible_toml_text=crucible_toml_text,
                 declaration_texts=declared["texts"],
+                register_argv=register_argv,
+                registration=outcome,
             )
         except (ScaffoldError, OSError) as exc:
             # CR-MDB-033 §S4: a mid-emission failure may leave a partial
@@ -2520,11 +2582,7 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
                 emitted=emitted,
             ))
             return 3
-        print(
-            "  note: registrations are manual in scaffold v1 — steps "
-            "recorded in AGENTS.md's Setup section",
-            file=sys.stderr,
-        )
+        key_present, register_fields = _report_registration(outcome, target, plan_warnings)
 
     # CR-MDB-037 §S3: a policy left alone under the ownership rules is
     # reported, in the wording `agents` uses for its own files.
@@ -2545,6 +2603,9 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
     # project key) is reported, dry run or not — it is a setup step, not
     # a warning.
     setup_required = _setup_required(schema, registry)
+    if key_present:
+        # CR-MDB-106 §S2: the key row follows .env after the writes and the call.
+        setup_required = [row for row in setup_required if row["key"] != PROJECT_KEY_KEY]
     for row in setup_required:
         print(f"  setup required: {row['key']} in {row['file']} is {row['note']}",
               file=sys.stderr)
@@ -2566,7 +2627,7 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
             harnesses=harnesses,
             harness_source=harness_source,
             no_commit=bool(getattr(args, "no_commit", False)),
-            register=bool(getattr(args, "register", False)),
+            register=register,
             planned=plan,
             registry=registry,
             tools=tools,
@@ -2576,6 +2637,7 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
             unmanaged=ownership["unmanaged"],
             **trust_fields,
             **declared["fields"],
+            **register_fields,
         )
     )
     return 0
@@ -2610,6 +2672,186 @@ def _maven_dir_value(root: Path) -> str | None:
                                last=True)
     except (OSError, UnicodeDecodeError):
         return None
+
+
+def _project_key_value(root: Path) -> str | None:
+    """The root ``.env``'s ``CRUCIBLE_PROJECT_KEY`` value, ``None`` when the file or the key
+    is absent or the file cannot be read as UTF-8 (CR-MDB-106 §S2.3)."""
+    env_path = root / ".env"
+    if not env_path.is_file():
+        return None
+    try:
+        return _read_env_value(env_path, PROJECT_KEY_KEY)
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+#: The bound, in seconds, on ``init --register``'s ``project-create`` call, read at call time
+#: (CR-MDB-106 §S1.4).
+PROJECT_CREATE_TIMEOUT = 60
+
+#: The token and acronym ``project-create`` takes — the client's own rules, checked under
+#: ``--register`` before the first write (CR-MDB-106 §S1.2).
+_REGISTER_TOKEN_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
+_REGISTER_ACRONYM_RE = re.compile(r"[A-Z][A-Z0-9]*")
+
+#: The registry keys never passed to ``project-create`` as a ``--set``: the key it writes,
+#: the installed version, and the two it takes as flags (CR-MDB-106 §S1.4).
+_REGISTER_LEFT_OUT = (PROJECT_KEY_KEY, "MODELB_VERSION", "PROJECT_TOKEN", "PROJECT_ACRONYM")
+
+#: The ``envWritten`` values of a registered project (CR-MDB-106 §S2.1).
+_REGISTERED_ENV_WRITTEN = ("written", "already-set")
+
+
+def _check_register_values(registry: dict) -> None:
+    """Refuse, under ``--register``, a token or acronym ``project-create`` cannot take, so no
+    scaffold is left that can never be registered (CR-MDB-106 §S1.2)."""
+    for key, flag, pattern in (("PROJECT_TOKEN", "--token", _REGISTER_TOKEN_RE),
+                               ("PROJECT_ACRONYM", "--acronym", _REGISTER_ACRONYM_RE)):
+        value = registry.get(key, "")
+        if not pattern.fullmatch(value):
+            raise ScaffoldError(
+                f"--register: {key} ({flag}) {value!r} does not match "
+                f"^{pattern.pattern}$, which project-create requires")
+
+
+def _registration_client(stacks: list[str]) -> Path | None:
+    """The Crucible client ``init --register`` runs: the first of ``stacks`` whose entry the
+    installed manifest lists with the file present (java and quarkus share ``mvn``); ``None``
+    when there is none (CR-MDB-106 §S1.3)."""
+    verdict, clients = load_crucible_clients()
+    if verdict != DETECTED:
+        return None
+    for stack in stacks:
+        key = requirements.STACK_CLIENT_KEYS.get(stack)
+        if key and probe_crucible_client(stack, verdict, clients) == DETECTED:
+            return Path(clients[key]).expanduser()
+    return None
+
+
+def _project_create_argv(client: Path, target: Path, schema: list[dict],
+                         registry: dict) -> list[str]:
+    """The ``project-create`` call, ``[sys.executable, <client>, …]``: the target, the name,
+    token, acronym and orchestrator, ``--write-env``, and one ``--set KEY=VALUE`` per other
+    non-empty root ``.env`` registry key, in the registry's order, unquoted; no ``--type``
+    (CR-MDB-106 §S1.4)."""
+    argv = [sys.executable, str(client), "project-create",
+            "--project-dir", str(target.resolve()),
+            "--name", registry["PROJECT_NAME"], "--token", registry["PROJECT_TOKEN"],
+            "--acronym", registry["PROJECT_ACRONYM"], "--agent", registry[ORCHESTRATOR_KEY],
+            "--write-env"]
+    for entry in schema:
+        key = entry["name"]
+        value = registry.get(key, "")
+        if entry["file"] != ".env" or key in _REGISTER_LEFT_OUT or not value:
+            continue
+        argv += ["--set", f"{key}={value}"]
+    return argv
+
+
+def _plan_registration(register: bool, stacks: list[str], target: Path, schema: list[dict],
+                       registry: dict, dry_run: bool,
+                       plan_warnings: list[str]) -> tuple[list[str] | None, dict]:
+    """``init --register``'s ``project-create`` call, built before the first write, and the
+    envelope fields it gives: a dry run's ``registration`` ``{planned: <argv>}``. Without
+    ``--register``, no call and no fields. With no client, one warning (printed and appended
+    to ``plan_warnings``) and no call, dry run included (CR-MDB-106 §S1.1/§S1.3/§S1.4)."""
+    if not register:
+        return None, {}
+    client = _registration_client(stacks)
+    if client is None:
+        warning = ("--register: no Crucible client for --stacks "
+                   f"{','.join(stacks)} is listed with its file present, so "
+                   "project-create was not run; first: "
+                   f"{requirements.requirement('crucible')['remediation']}")
+        print(f"modelb-axi: warning: {warning}", file=sys.stderr)
+        plan_warnings.append(warning)
+        return None, {}
+    argv = _project_create_argv(client, target, schema, registry)
+    return argv, ({"registration": {"planned": argv}} if dry_run else {})
+
+
+def _report_registration(outcome: dict, target: Path,
+                         plan_warnings: list[str]) -> tuple[bool, dict]:
+    """Report a written run's registration: the call's warnings (printed and appended to
+    ``plan_warnings``) and follow-ups, and the stderr note when the project is not registered.
+    Returns whether the key is present — the call's ``key_done``, or the root ``.env`` holding
+    a key after the writes — and the envelope fields of the call's outcome (``{}`` when no call
+    ran). Not registering is a warning, never an error (CR-MDB-106 §S2, §S3.2)."""
+    fields: dict = {}
+    if outcome:
+        fields = {"registration": outcome["registration"], "followups": outcome["followups"]}
+        for warning in outcome["warnings"]:
+            print(f"modelb-axi: warning: {warning}", file=sys.stderr)
+            plan_warnings.append(warning)
+        for followup in outcome["followups"]:
+            print(f"  follow-up (project-create): {followup}", file=sys.stderr)
+    # §S3.2: a refusal that still wrote the key, or a key carried over without --register,
+    # counts as registered, as the checked key task does.
+    key_present = bool(outcome.get("key_done")) or bool(_project_key_value(target))
+    if not key_present:
+        print(
+            "  note: the project is not registered on the Crucible board — run "
+            "`modelb-axi init --register`, or `project-create … --write-env` with "
+            "the project's client; the step is recorded in AGENTS.md's Setup section",
+            file=sys.stderr,
+        )
+    return key_present, fields
+
+
+def _register_project(argv: list[str], target: Path) -> dict:
+    """Run ``project-create`` from ``target`` and read its outcome (CR-MDB-106 §S1.4/§S2).
+
+    Returns ``registration`` (the envelope field), ``registered`` (``ok: true`` with
+    ``envWritten`` ``written`` or ``already-set``), ``key_done`` (registered, or the root
+    ``.env`` holds a key after the call), and the ``warnings`` and ``followups`` a project
+    left unregistered gives: one warning naming ``project-create``, one follow-up per
+    ``help`` line. Not registering is never an error."""
+    client_axi: dict = {}
+    try:
+        result = subprocess.run(argv, cwd=target, capture_output=True, text=True,
+                                timeout=PROJECT_CREATE_TIMEOUT, stdin=subprocess.DEVNULL,
+                                check=False)
+    except subprocess.TimeoutExpired:
+        code, warning = "timeout", (f"project-create did not finish within "
+                                    f"{PROJECT_CREATE_TIMEOUT}s; the project is not registered")
+    except OSError as exc:
+        code, warning = "unreadable", (f"project-create could not be run ({exc}); the "
+                                       "project is not registered")
+    else:
+        try:
+            decoded = toon.decode(result.stdout or "")
+        except ValueError:
+            decoded = {}
+        found = decoded.get("axi") if isinstance(decoded, dict) else None
+        client_axi = found if isinstance(found, dict) else {}
+        if not client_axi:
+            code, warning = "unreadable", ("project-create gave no envelope that decodes "
+                                           f"(exit {result.returncode}); the project is not "
+                                           "registered")
+        elif (client_axi.get("ok") is True
+              and client_axi.get("envWritten") in _REGISTERED_ENV_WRITTEN):
+            return {"registration": {key: client_axi.get(key)
+                                     for key in ("projectKey", "created", "envWritten")},
+                    "registered": True, "key_done": True, "warnings": [], "followups": []}
+        else:
+            client_warnings = client_axi.get("warnings") or []
+            first = client_warnings[0] if client_warnings else None
+            # §S2.2: an ok: true answer that did not write the key is not a refusal.
+            code = (first.get("code") if isinstance(first, dict) and first.get("code")
+                    else "key-not-written" if client_axi.get("ok") is True else "refused")
+            error = client_axi.get("error")
+            warning = f"project-create did not register the project ({code})"
+            if error:
+                warning += f": {error}"
+    registration = {"error": code}
+    for key in ("projectKey", "envWritten"):
+        if client_axi.get(key):
+            registration[key] = client_axi[key]
+    help_lines = client_axi.get("help") or []
+    return {"registration": registration, "registered": False,
+            "key_done": bool(_project_key_value(target)), "warnings": [warning],
+            "followups": [str(line) for line in help_lines]}
 
 
 def _init_declaration(target: Path, stacks: list[str], sub_projects: list[str],
