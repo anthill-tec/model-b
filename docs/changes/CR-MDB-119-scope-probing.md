@@ -157,8 +157,8 @@ The skill names no project, no CR id and no lean-ctx tool.
   row, "(8 adopted + 1 generated)" naming `scope-probe.py`, and its pin in `tests/test_harness_neutral_skills.py`.
 - **With the skill (cycle 2):** `generator/stack-skills.toml`; `tests/test_stack_reference_material.py`'s
   `EXPECTED_DECLARATION` and render-per-stack case; `tests/test_skill_frontmatter.py`'s `STACK_SKILLS`;
-  `tests/test_stack_skills.py`; the rendered `AGENTS.md` stack line's pins in `tests/test_scaffold.py` and
-  `tests/test_migrate.py`.
+  `tests/test_stack_skills.py`; the rendered `AGENTS.md` stack line's pin in `tests/test_scaffold.py` (`migrate`
+  does not render `AGENTS.md`, so `tests/test_migrate.py` has nothing to pin; corrected at FIX 438).
 
 ### §S4 — Learning a tool by running it (R7; a top-level rule for every agent)
 
@@ -168,7 +168,9 @@ source, its checkout and its installed package directory are never read; a tool 
 the user.
 
 It is placed where every agent that uses tools reads it:
-- **the project `AGENTS.md` that `init` renders** (and `migrate` re-renders), as a top-level rule in its Workflow rules;
+- **the project `AGENTS.md` that `init` renders**, as a top-level rule in its Workflow rules. `migrate` does not
+  render `AGENTS.md`: an existing project gets the rule through its agent definitions, which `agents` and `migrate`
+  re-render, and its orchestrator through orchestration-common (corrected at FIX 438);
 - **every generated agent definition** (`generator/templates/{red,green,verify,fix}.md.tmpl` and
   `general-purpose.tmpl`), in its tool-usage section, re-rendered with `generator/build.py build`;
 - **Model B's own `AGENTS.md`** § Runtime/Tooling Preferences;
