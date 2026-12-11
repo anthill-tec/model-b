@@ -2162,6 +2162,10 @@ NOT_REGISTRY_KEYS = {
     # settings, so the detector never matches one (and the stale-name rule would refuse it).
     "CARGO_FIRST_TOKEN": "publish-crates's job env: the first-publish token, empty once trusted",
     "CARGO_REGISTRY_TOKEN": "the crates first-publish repository secret (publish-crates, setup)",
+    # MIGRATED at CR-MDB-114 (§S3.1, §S5): the header's arduino ci-setup paragraph and python's
+    # cache step and hermetic test command name these runtime names.
+    "GITHUB_ENV": "GitHub Actions file variable a step exports later steps' env through (header)",
+    "UV_CACHE_DIR": "uv's cache directory (rendered test-python cache and hermetic test steps)",
     # MIGRATED at CR-MDB-061 (§S8): the chrome-devtools-axi tool environment the
     # chrome-ui-relay skill sets on every call (`CHROME_DEVTOOLS_AXI_SESSION=<PROJECT_TOKEN>`,
     # a line naming the registry's `.env`). CHROME_DEVTOOLS_AXI_PORT is NOT entered: the skill
@@ -2182,9 +2186,11 @@ NOT_REGISTRY_KEYS = {
 CHROME_UI_RELAY_BRIDGE_WAIT_NAME = "CHROME_DEVTOOLS_AXI_BRIDGE_TIMEOUT_MS"
 #: CR-MDB-068 §S8 — the names :data:`NOT_REGISTRY_KEYS` gained for ``workflows-src/``.
 # MIGRATED at CR-MDB-071 (§S3): CARGO_FIRST_TOKEN and CARGO_REGISTRY_TOKEN join.
+# MIGRATED at CR-MDB-114 (§S3.1, §S5): GITHUB_ENV and UV_CACHE_DIR join.
 WORKFLOW_RUNTIME_NAMES = frozenset({
     "GITHUB_OUTPUT", "GITHUB_REF", "GITHUB_REF_NAME", "GITHUB_RUN_NUMBER", "GITHUB_SHA",
     "GITHUB_WORKSPACE", "RUNNER_TEMP", "TAG", "CARGO_FIRST_TOKEN", "CARGO_REGISTRY_TOKEN",
+    "GITHUB_ENV", "UV_CACHE_DIR",
 })
 
 #: Real projects, derived from this repo's own records (docs/, audits/,
