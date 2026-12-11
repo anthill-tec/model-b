@@ -245,7 +245,7 @@ def _add_release_workflow_parser(subparsers) -> None:
         "--visibility", metavar="public|private", default=None,
         help=(
             "render the workflow for the project's visibility and record it as "
-            "PROJECT_VISIBILITY (CR-MDB-115); a public project's workflow also runs on "
+            "PROJECT_VISIBILITY; a public project's workflow also runs on "
             "every develop push. Default: the recorded value, else gh's answer for a "
             "GitHub origin, else private (and the value is recorded)"
         ),
@@ -321,7 +321,7 @@ def _add_migrate_parser(subparsers) -> None:
     )
     cmd.add_argument(
         "--visibility", metavar="public|private", default=None,
-        help=("the PROJECT_VISIBILITY to record when .env records none (CR-MDB-115) "
+        help=("the PROJECT_VISIBILITY to record when .env records none "
               "(default: gh's answer for a GitHub origin, else private; never changes a "
               "recorded visibility)"),
     )
