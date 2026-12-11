@@ -13,7 +13,8 @@ rendered skill, and its gap analysis needed the user's rulings.
 
 **Design reference:**
 - DN-multi-harness-deploy-model §D26, amended 2026-12-06 and 2026-12-11 (R5).
-- Crucible's #1839 §4 (the recommendation, its reference `scope-probe.sh` and probe set) and §6; Model B's #1848.
+- Crucible's #1839 §4 (the recommendation, its reference `scope-probe.sh` and probe set) and §6; Model B's #1848 and Crucible's answer #1849 (the
+  recorded envelopes, the stage-failure, `CARGO_TARGET_DIR` and unattributed-run answers).
 - CR-MDB-085 (stack skills rendered per project); CR-MDB-022 §S4 (the tool-script asset class); CR-MDB-115 §S5
   (when a project starts scoping); `contracts/gate-lock.md`.
 
@@ -46,7 +47,9 @@ Gap analysis and pre-review (2026-12-11), from the clients' `--help`, the manife
 - **R5 — commit, then probe** (P3). Probing checks a declared map: a draft map is committed to develop as a chore,
   probed, and fixed forward. DN §D26's 2026-12-06 wording is amended to say so.
 - **R6 — fixtures from Crucible** (P2). The stub client's envelopes are recorded copies of real 0.5.0 `--scope`
-  envelopes, requested in #1848. RED waits for them.
+  envelopes, requested in #1848 and received in #1849 (map-based bun; rust with `units` and `ranWhole`; Maven with
+  `upstream`; `scope: full`, `all-ignored`; a scoped gate stopped at its lint stage). RED commits them under
+  `tests/fixtures/scope-probe/`.
 - **R7 — learning a tool by running it** (widened into this CR). Every project's orchestrator and phase agents call an
   axi CLI, a harness extension's tool or an MCP tool directly and follow what it answers; they never read its source, its checkout
   or its installed package directory. It is a top-level rule, placed where every agent that uses tools reads it.
@@ -56,7 +59,7 @@ Gap analysis and pre-review (2026-12-11), from the clients' `--help`, the manife
 ### §S1 — The tool, `scripts/scope-probe.py`
 
 Shipped with the tool scripts (deployed to `~/.agents/scripts/`, rendered like them), executable, a python shebang,
-stdlib only, decoding and encoding envelopes with the `toon.py` beside it. Its header carries the asset class's
+stdlib only, encoding its own envelope with the `toon.py` beside it. Its header carries the asset class's
 `Owner:` and `Consuming skills: scope-probing` keys.
 
 **Usage:** `scope-probe.py --spec <probes.tsv> [--stack <stack>] [--project-dir DIR] [--agent ID] [--out DIR]
@@ -97,11 +100,15 @@ one of the gate's own (`full-glob`, `unmapped`, `all-ignored`, `no-narrowable-su
    `--reports <out>/<name>.reports --log <out>/<name>.log` on python and bun. Stdout and stderr go to
    `<out>/<name>.envelope` and `<out>/<name>.stderr`. On python, when `PY_CRUCIBLE_PYTHON` is unset and the main tree
    has `.venv/bin/python`, it is set to that interpreter.
-5. The answer: the envelope is the stdout from its last line beginning `axi:` to the end. `FULL:<reason>` when
-   `scopeSelection.scope` is `full`; otherwise the selected suites' names, sorted and comma-joined, `suites` read as a
-   map keyed by suite or a list of items naming one. No `scopeSelection` is `ERROR:<the envelope's error, else its
-   first warning>`; a decode failure is `ERROR:decode: <message>`, the raw envelope kept. The client's exit code never
-   decides the answer: a gate whose tests fail still answers.
+5. The answer: the envelope is the stdout from its last line beginning `axi:` to the end. The tool reads its
+   `scopeSelection:` block with its own line reader, not the codec: Model B's `toon.py` does not decode the gate's
+   quoted suite keys (`"test:unit"[1]: tests/unit/**`) and is not changed. Inside the block it reads `scope`,
+   `reason`, and the keys one level under `suites:`, each key's quotes and `[N]` count stripped (`"test:unit"[1]: …`
+   and `unit: []` both name a suite; an empty `suites:` names none). `FULL:<reason>` when `scope` is `full`;
+   otherwise the suite names, sorted and comma-joined. `units`, `upstream` and `ranWhole` are not read. No
+   `scopeSelection:` block is `ERROR:<the envelope's error, else its first warning code>`; a block it cannot read is
+   `ERROR:decode: <message>`, the raw envelope kept. The client's exit code and `ok` never decide the answer: a gate
+   that fails a stage before any suite (its `tier` then `compile`) or fails its tests still states the selection.
 6. The worktree is removed (`git worktree remove --force`, then `git worktree prune`) in a `finally`, also on Ctrl+C.
 
 The tool writes nothing in the main tree; its only trace there is the worktree registration it removes. When the
@@ -124,14 +131,16 @@ A stack skill (`generator/skills/scope-probing/SKILL.md`), declared in `generato
 a multi-stack project. It is the orchestrator's skill: no generated definition loads it. It says:
 - **When to probe:** after a map is committed or changed on develop (a chore, fixed forward), after tests move between
   suites, and when a module, package or suite appears. Only when no plan cycle is active, under the orchestrator's
-  unbound registration, so no probe files under a CR.
+  unbound registration, so no probe files under a CR: while a cycle is active the board refuses an unbound run
+  (`unattributed-run-refused`), and the tool reports that refusal as `ERROR:`.
 - **What to probe:** one probe per suite's own tests, per shared source area, per declared cross-stack coupling, one
   ignored-only change (`FULL:all-ignored`) and one unmapped new path (`FULL:unmapped`). On rust and Maven with no
   table every declared suite is selected, so only `FULL:` probes discriminate; probe what the graph cannot see that a
   `full` glob must cover (`build.rs`, fixtures read across units, resources, CI and config files).
 - **Where the probe set lives:** `scope-probes.tsv` at the project root, committed, and matched by an `ignore` glob.
 - **Cost:** each probe is a real gate, a `FULL:` probe a full one. Pass `-- --skip-lint --skip-unit-check` (and
-  `--skip-check` where the client has it); re-run one probe with `--only`.
+  `--skip-check` where the client has it); re-run one probe with `--only`. Rust probes may share one
+  `CARGO_TARGET_DIR` (a scoped gate runs no `cargo clean`); a `FULL:` probe cleans it unless `--keep-target` is passed.
 - **Safety:** probes run in a temporary worktree and are never pushed. Each files a gate milestone with no CR on the
   project's board. A rust probe waits on, and holds, the repository's gate lock.
 - **Reading a MISMATCH:** a missing suite means the map is too narrow (add the glob or the coupling); an extra suite
