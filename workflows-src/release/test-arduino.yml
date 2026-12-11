@@ -4,10 +4,20 @@
       - uses: @@USES:actions/checkout@@
         with:
           fetch-depth: 0
-      - name: Run the project's CI test script
+      - name: Check the project's CI test script
         run: |
           if ! test -x .github/scripts/ci-test; then
             echo "::error::.github/scripts/ci-test is missing or not executable"
             exit 1
           fi
-          .github/scripts/ci-test
+      - name: Run the project's CI setup script, if any
+        run: |
+          if test -e .github/scripts/ci-setup; then
+            if ! test -x .github/scripts/ci-setup; then
+              echo "::error::.github/scripts/ci-setup is not executable"
+              exit 1
+            fi
+            .github/scripts/ci-setup
+          fi
+      - uses: @@USES:astral-sh/setup-uv@@
+@@HERMETIC@@

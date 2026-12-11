@@ -201,6 +201,7 @@ _HERMETIC_COMMANDS = {
     "rust": "cargo test --workspace --locked --offline",
     "quarkus": _MAVEN_HERMETIC_COMMAND,
     "java": _MAVEN_HERMETIC_COMMAND,
+    "arduino": ".github/scripts/ci-test",
 }
 
 
