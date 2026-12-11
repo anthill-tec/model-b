@@ -1563,8 +1563,127 @@ INSTALL_PROJECT_RUN = (
 
 def install_project_step(indent: str = "      ") -> str:
     """The CR-MDB-104 §S1.1 step as workflow text, its ``- `` at ``indent`` (a sample's steps)."""
-    body = "".join(f"{indent}    {line}\n" for line in INSTALL_PROJECT_RUN)
-    return f"{indent}- name: {INSTALL_PROJECT_STEP}\n{indent}  run: |\n{body}"
+    return workflow_run_step(INSTALL_PROJECT_STEP, INSTALL_PROJECT_RUN, indent)
+
+
+def workflow_run_step(name: str, lines, indent: str = "      ") -> str:
+    """A named ``run`` step as workflow text, its ``- `` at ``indent``: one line as a plain
+    ``run:`` scalar, more as a ``run: |`` block (what :func:`workflow_steps` reads back as
+    ``lines``)."""
+    lines = tuple(lines)
+    if len(lines) == 1:
+        return f"{indent}- name: {name}\n{indent}  run: {lines[0]}\n"
+    body = "".join(f"{indent}    {line}\n" for line in lines)
+    return f"{indent}- name: {name}\n{indent}  run: |\n{body}"
+
+
+# ------------------------------------------------------------ CR-MDB-114 the hermetic steps ----
+# The spec's texts, line by line as :func:`workflow_steps` reads a step's ``run`` (dedented, blank
+# lines dropped, the relative indent kept): the rendered steps are asserted against them exactly,
+# and the test samples carry them (:func:`cache_build_backend_step`, :func:`hermetic_steps`).
+
+#: CR-MDB-114 §S2 — the ``crucible-axi`` version every rendered install step names.
+CRUCIBLE_AXI_PIN = "0.5.0"
+#: CR-MDB-114 §S3.1 — python's cache step, run before the hermetic steps.
+CACHE_BUILD_BACKEND_STEP = "Cache the build backend"
+CACHE_BUILD_BACKEND_RUN = (
+    "if python -c '",
+    "import pathlib, sys, tomllib",
+    'path = pathlib.Path("pyproject.toml")',
+    'data = tomllib.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}',
+    'sys.exit(0 if "build-system" in data else 1)',
+    "'; then",
+    '  UV_CACHE_DIR="$RUNNER_TEMP/uv-cache" uv build --out-dir "$RUNNER_TEMP/warm-build"',
+    "fi",
+)
+#: CR-MDB-114 §S1.2 — the step installing Crucible's hermetic runner.
+HERMETIC_INSTALL_STEP = "Install Crucible's hermetic runner"
+#: CR-MDB-114 §S1.3 — the step allowing unprivileged user namespaces.
+HERMETIC_USERNS_STEP = "Allow unprivileged user namespaces (the hermetic runner)"
+HERMETIC_USERNS_RUN = (
+    "if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then",
+    "  sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0",
+    "fi",
+)
+#: CR-MDB-114 §S1.4 — the deliberate trip.
+HERMETIC_TRIP_STEP = "Deliberate trip — a probe to 3849 fails the hermetic runner"
+HERMETIC_TRIP_RUN = (
+    "set +e",
+    'log="$RUNNER_TEMP/hermetic/trip"',
+    'python3 "$RUNNER_TEMP/crucible/clients/_crucible_hermetic.py" \\',
+    '  --log-dir "$log" --port 3849 -- \\',
+    "  curl -sS -o /dev/null http://127.0.0.1:3849/hermetic-trip-probe",
+    "status=$?",
+    "set -e",
+    'if [ "$status" -ne 99 ]; then',
+    '  echo "::error::the hermetic runner exited $status, not the tripwire\'s code 99"',
+    "  exit 1",
+    "fi",
+    "if ! grep -q '^HIT .* port=3849 ' \"$log/tripwire.log\" \\",
+    "    || ! grep -q '| GET /hermetic-trip-probe ' \"$log/tripwire.log\"; then",
+    '  echo "::error::the tripwire log names no port=3849 hit of the probe"',
+    "  exit 1",
+    "fi",
+)
+#: CR-MDB-114 §S1.5 — the step running the part's test command through the runner.
+HERMETIC_TESTS_STEP = "Run the tests (hermetic)"
+#: CR-MDB-114 §S3 — python's test command inside the runner.
+PYTHON_HERMETIC_COMMAND = ('env UV_CACHE_DIR="$RUNNER_TEMP/uv-cache" UV_OFFLINE=1 '
+                           "python -m unittest discover -s tests -t .")
+
+
+def hermetic_install_run(version: str = CRUCIBLE_AXI_PIN) -> tuple[str, ...]:
+    """CR-MDB-114 §S1.2 — the install step's ``run`` for ``crucible-axi==<version>``."""
+    return (f'uv tool run --from "crucible-axi=={version}" --python 3.14 crucible-axi install '
+            '--target-dir "$RUNNER_TEMP/crucible" --no-service',)
+
+
+def hermetic_tests_run(command: str) -> tuple[str, ...]:
+    """CR-MDB-114 §S1.5 — the runner step's ``run`` around a part's test ``command``."""
+    return ('python3 "$RUNNER_TEMP/crucible/clients/_crucible_hermetic.py" \\',
+            '  --log-dir "$RUNNER_TEMP/hermetic/test" --port 3849 -- \\',
+            f"  {command}")
+
+
+def cache_build_backend_step(indent: str = "      ") -> str:
+    """The CR-MDB-114 §S3.1 step as workflow text, its ``- `` at ``indent``."""
+    return workflow_run_step(CACHE_BUILD_BACKEND_STEP, CACHE_BUILD_BACKEND_RUN, indent)
+
+
+def hermetic_steps(command: str, version: str = CRUCIBLE_AXI_PIN, indent: str = "      ") -> str:
+    """CR-MDB-114 §S1.2–§S1.5 as workflow text, in order, the runner around ``command``."""
+    return "".join(workflow_run_step(name, lines, indent) for name, lines in (
+        (HERMETIC_INSTALL_STEP, hermetic_install_run(version)),
+        (HERMETIC_USERNS_STEP, HERMETIC_USERNS_RUN),
+        (HERMETIC_TRIP_STEP, HERMETIC_TRIP_RUN),
+        (HERMETIC_TESTS_STEP, hermetic_tests_run(command))))
+
+
+#: CR-MDB-114 §S5 — the header's paragraphs on the hermetic runner, its limits and arduino's
+#: ``ci-setup``: after the red-run paragraph, before ``# One-time setup:``, each line as rendered.
+HERMETIC_HEADER = """\
+#
+# Hermetic tests: each test job runs its tests through Crucible's
+# hermetic runner, behind a tripwire on port 3849; a deliberate trip
+# first proves the runner fires. Every step that needs the network
+# runs before it. crucible-axi is pinned; a newer one arrives when the
+# workflow is rendered again.
+#
+# Two limits. python warms only uv's build backend: a suite that
+# builds with pip, or installs its package with runtime dependencies
+# inside the run, gets nothing offline. maven builds and tests once
+# online before the hermetic run, so its job takes the suite's time
+# twice; the wrapper's distribution and the local repository live
+# under $RUNNER_TEMP, as the runner's empty HOME hides ~/.m2.
+#
+# arduino: an optional executable .github/scripts/ci-setup runs first,
+# outside the hermetic runner, for anything that needs the network. It
+# names its stores for the later steps through $GITHUB_ENV; a variable
+# it exports in its own process does not reach them.
+"""
+#: Where :data:`HERMETIC_HEADER` sits: between the red-run paragraph and the one-time setup.
+HERMETIC_HEADER_BEFORE = "# a hotfix branch.\n"
+HERMETIC_HEADER_AFTER = "#\n# One-time setup:\n"
 
 
 def _find_pi_package_root(pi_binary_resolved: Path) -> Path | None:

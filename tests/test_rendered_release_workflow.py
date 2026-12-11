@@ -42,6 +42,13 @@ CR-MDB-104 §S1.1/§S5.1 adds ``test-python``'s "Install the project" step: its 
 executed under ``bash -eo pipefail`` against five sample projects with a stub ``pip``
 (``InstallTheProjectExecutionTest``), and the job's five steps, the install step fourth.
 
+CR-MDB-114 (§S1, §S2, §S3 python, §S3.1, §S5) makes ``test-python`` hermetic: its nine steps, the
+install and cache steps before the hermetic runner's install, sysctl, probe and runner steps, each
+asserted on the render exactly (``RenderedTestJobsTest``), never run; the ``crucible-axi`` pin
+from one constant (``HermeticPinTest``); the cache step run with a stub ``uv``
+(``CacheTheBuildBackendExecutionTest``); and the header's hermetic paragraphs
+(``RenderedHeaderTest``). The samples carry the same texts, from ``tests/_helpers.py``.
+
 Stdlib only.
 """
 
@@ -56,10 +63,28 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 from modelb_axi import scaffold
 from tests._helpers import (
+    CACHE_BUILD_BACKEND_RUN,
+    CACHE_BUILD_BACKEND_STEP,
+    HERMETIC_HEADER,
+    HERMETIC_HEADER_AFTER,
+    HERMETIC_HEADER_BEFORE,
+    HERMETIC_INSTALL_STEP,
+    HERMETIC_TESTS_STEP,
+    HERMETIC_TRIP_RUN,
+    HERMETIC_TRIP_STEP,
+    HERMETIC_USERNS_RUN,
+    HERMETIC_USERNS_STEP,
+    INSTALL_PROJECT_RUN,
     INSTALL_PROJECT_STEP,
+    PYTHON_HERMETIC_COMMAND,
+    cache_build_backend_step,
+    hermetic_install_run,
+    hermetic_steps,
+    hermetic_tests_run,
     install_project_step,
     workflow_job,
     workflow_job_env,
@@ -143,7 +168,8 @@ CRATES_AUTH_PIN = ("c6f97d42243bad5fab37ca0427f495c86d5b1a18", "v1.0.5")
 _USES = re.compile(r"^\s*(?:-\s+)?uses:\s*([\w.-]+/[\w./-]+)@([0-9a-f]{40})\s+#\s+(v\d+\.\d+\.\d+)\s*$")
 
 #: §S4 — the step lines pinned exactly.
-PYTHON_TEST = "python -m unittest discover -s tests -t ."
+# MIGRATED at CR-MDB-114 (§S3): PYTHON_TEST, the suite run bare, is retired; python's command runs
+# inside the hermetic runner (tests._helpers.PYTHON_HERMETIC_COMMAND).
 BUN_TEST = ["bun install --frozen-lockfile", "bun test"]
 RUST_TEST = ["cargo test --workspace --locked"]
 MAVEN_TEST = ["./mvnw -B verify"]
@@ -199,8 +225,9 @@ HEADER_PHRASES = (
     "dispatch the workflow on master",
 )
 #: §S4 — a project-neutral header names no account, package or Model B document.
-HEADER_FORBIDDEN = ("anthill", "modelb", "model b", "pi-package", "crucible", "docs/", "dn-",
-                    "§")
+# MIGRATED at CR-MDB-114 (§S5): "crucible" is dropped — the header names Crucible's hermetic
+# runner and the crucible-axi pin.
+HEADER_FORBIDDEN = ("anthill", "modelb", "model b", "pi-package", "docs/", "dn-", "§")
 
 
 # ------------------------------------------------------------------ the model ----
@@ -541,6 +568,11 @@ _PUBLISH_CRATES_MAVEN = f"""\
 #: CR-MDB-104 §S1.1 — the samples' ``test-python`` install step, before the suite.
 # MIGRATED at CR-MDB-104 (§S1.1): both samples' test-python jobs gain it.
 _INSTALL = install_project_step()
+#: CR-MDB-114 §S3.1, §S1.2–§S1.5 — the samples' ``test-python`` cache step and hermetic steps,
+#: after the install step, the suite inside the runner.
+# MIGRATED at CR-MDB-114 (§S1, §S3): both samples' test-python jobs run the suite through the
+# hermetic runner (was: the suite run bare, last).
+_HERMETIC_PYTHON = cache_build_backend_step() + hermetic_steps(PYTHON_HERMETIC_COMMAND)
 
 _SAMPLE_FULL_JOBS = f"""\
   test-python:
@@ -553,9 +585,7 @@ _SAMPLE_FULL_JOBS = f"""\
         with:
           python-version: "3.14"
       - uses: {_UV}
-{_INSTALL}      - name: Run the tests
-        run: python -m unittest discover -s tests -t .
-
+{_INSTALL}{_HERMETIC_PYTHON}
 """ + _CREATE_RELEASE.format(needs="test-python", co=_CO, check="""\
       - name: The tag matches every version source
         if: steps.tag.outputs.tag != ''
@@ -671,8 +701,7 @@ _SAMPLE_ALL_STACKS_JOBS = f"""\
         with:
           python-version: "3.14"
       - uses: {_UV}
-{_INSTALL}      - run: python -m unittest discover -s tests -t .
-
+{_INSTALL}{_HERMETIC_PYTHON}
   test-bun:
     runs-on: ubuntu-latest
     steps:
@@ -734,6 +763,11 @@ _SAMPLE_ALL_STACKS_JOBS = f"""\
     _REHEARSE_HEAD.format(needs=", ".join(f"test-{stack}" for stack in ALL_STACKS), co=_CO,
                           stamp=stamp_line(()), permissions="    permissions:\n"
                                                             "      contents: read\n")
+
+# MIGRATED at CR-MDB-114 (§S5): the samples' header carries the hermetic paragraphs, between the
+# red-run paragraph and the one-time setup.
+_HEADER = _HEADER.replace(HERMETIC_HEADER_BEFORE + HERMETIC_HEADER_AFTER,
+                          HERMETIC_HEADER_BEFORE + HERMETIC_HEADER + HERMETIC_HEADER_AFTER)
 
 #: A ``release.yml`` meeting §S4 for :data:`FULL`.
 SAMPLE_FULL = _HEADER.format(
@@ -843,7 +877,12 @@ class RenderedTestJobsTest(_RenderSource, unittest.TestCase):
                     self.assertEqual((action(first), first["with"]),
                                      ("actions/checkout", {"fetch-depth": "0"}))
 
-    def test_python_sets_up_python_3_14_and_uv_then_runs_unittest_discovery(self):
+    # MIGRATED at CR-MDB-114 (§S1, §S3, §S3.1): nine steps — checkout, setup-python, setup-uv,
+    # "Install the project", the cache step, then §S1.2–§S1.5 with the suite inside the runner;
+    # each run step's lines exactly, at the root, unconditional, with no env (CR-MDB-068 §S7). Was
+    # test_python_sets_up_python_3_14_and_uv_then_runs_unittest_discovery: five steps, the suite
+    # run bare fifth.
+    def test_python_installs_and_caches_then_runs_unittest_through_the_hermetic_runner(self):
         for stacks, targets, job in self._jobs("python"):
             with self.subTest(stacks=stacks, targets=targets):
                 steps = workflow_steps(job)
@@ -851,18 +890,40 @@ class RenderedTestJobsTest(_RenderSource, unittest.TestCase):
                                  [("actions/checkout", {"fetch-depth": "0"}),
                                   ("actions/setup-python", {"python-version": "3.14"}),
                                   ("astral-sh/setup-uv", {})])
-                # MIGRATED at CR-MDB-104 (§S1.1, §S5.2): five steps, "Install the project"
-                # fourth (its script is proved by InstallTheProjectExecutionTest); was four, the
-                # suite fourth.
-                self.assertEqual(len(steps), 5, steps)
-                self.assertEqual((steps[3]["name"], steps[3]["uses"], steps[3]["env"],
-                                  steps[3]["working-directory"], steps[3]["if"]),
-                                 (INSTALL_PROJECT_STEP, None, {}, None, None),
-                                 "CR-MDB-104 §S1.1: the install step, at the root, unconditional")
-                self.assertTrue(steps[3]["run"], "CR-MDB-104 §S1.1: the install step runs a script")
-                self.assertEqual((steps[4]["uses"], steps[4]["run"], steps[4]["env"],
-                                  steps[4]["working-directory"]), (None, [PYTHON_TEST], {}, None),
-                                 "§S4/§S7: the suite at the root, no sandbox variables")
+                self.assertEqual([step["name"] for step in steps[3:]],
+                                 [INSTALL_PROJECT_STEP, CACHE_BUILD_BACKEND_STEP,
+                                  HERMETIC_INSTALL_STEP, HERMETIC_USERNS_STEP, HERMETIC_TRIP_STEP,
+                                  HERMETIC_TESTS_STEP],
+                                 "§S1/§S3: the network steps, then the hermetic steps in order")
+                self.assertEqual([(s["uses"], s["env"], s["working-directory"], s["if"])
+                                  for s in steps[3:]], [(None, {}, None, None)] * 6,
+                                 "run steps at the root, unconditional, no env: key")
+                self.assertEqual([s["run"] for s in steps[3:]],
+                                 [list(INSTALL_PROJECT_RUN), list(CACHE_BUILD_BACKEND_RUN),
+                                  list(hermetic_install_run("0.5.0")), list(HERMETIC_USERNS_RUN),
+                                  list(HERMETIC_TRIP_RUN),
+                                  list(hermetic_tests_run(PYTHON_HERMETIC_COMMAND))])
+
+    def test_the_python_job_is_the_specified_text_exactly(self):
+        # CR-MDB-114 AC1/AC3: the whole job, byte for byte: §S3.1's cache step verbatim and §S1's
+        # steps as the spec's YAML gives them, after the existing four.
+        pins = self.pins()
+
+        def uses(name: str) -> str:
+            sha, version = pins[name]
+            return f"{name}@{sha} # {version}"
+
+        expected = ("  test-python:\n    runs-on: ubuntu-latest\n    steps:\n"
+                    f"      - uses: {uses('actions/checkout')}\n"
+                    "        with:\n          fetch-depth: 0\n"
+                    f"      - uses: {uses('actions/setup-python')}\n"
+                    '        with:\n          python-version: "3.14"\n'
+                    f"      - uses: {uses('astral-sh/setup-uv')}\n"
+                    + install_project_step() + cache_build_backend_step()
+                    + hermetic_steps(PYTHON_HERMETIC_COMMAND, "0.5.0"))
+        for stacks, targets, job in self._jobs("python"):
+            with self.subTest(stacks=stacks, targets=targets):
+                self.assertEqual("\n".join(job).rstrip() + "\n", expected)
 
     def _assert_row(self, stack: str, setup: list[str], lines: list[str]):
         for stacks, targets, job in self._jobs(stack):
@@ -1180,6 +1241,15 @@ class RenderedHeaderTest(_RenderSource, unittest.TestCase):
                 header = header_text(text)
                 self.assertEqual([word for word in HEADER_FORBIDDEN if word in header], [])
 
+    def test_the_header_states_the_hermetic_runner_its_limits_and_ci_setup(self):
+        # CR-MDB-114 §S5: the runner behind a tripwire on 3849 and the deliberate trip, the network
+        # steps first, the crucible-axi pin, §S3's two limits and §S4's ci-setup rule, as rendered
+        # text exactly, between the red-run paragraph and the one-time setup.
+        block = HERMETIC_HEADER_BEFORE + HERMETIC_HEADER + HERMETIC_HEADER_AFTER
+        for stacks, targets, text in self.each():
+            with self.subTest(stacks=stacks, targets=targets):
+                self.assertEqual(text.count(block), 1, header_text(text))
+
     def test_the_setup_names_release_pat_and_each_rendered_targets_needs(self):
         for stacks, targets, text in self.each():
             names = {parse_target(t)[0] for t in targets}
@@ -1256,6 +1326,43 @@ class RenderedHeaderTest(_RenderSource, unittest.TestCase):
                 flat = normalise(item)
                 for needle in MAVEN_SETUP_NEEDLES:
                     self.assertIn(needle, flat, needle)
+
+
+class HermeticPinTest(unittest.TestCase):
+    """CR-MDB-114 §S2/AC2 — every rendered "Install Crucible's hermetic runner" step names
+    ``crucible-axi==0.5.0``, from one constant in ``modelb_axi/workflows.py``
+    (``CRUCIBLE_AXI_VERSION``): changing it changes every rendered install step. Render-only."""
+
+    PYTHON_COMBOS = tuple((stacks, targets) for stacks, targets in MATRIX if "python" in stacks)
+
+    def _install_steps(self, text: str) -> list[dict]:
+        return [step for name in workflow_job_names(text)
+                for step in workflow_steps(workflow_job(text, name))
+                if step["name"] == HERMETIC_INSTALL_STEP]
+
+    def _assert_every_install_step_names(self, version: str) -> None:
+        for stacks, targets in self.PYTHON_COMBOS:
+            text = render_files(list(stacks), list(targets))[RELEASE_YML]
+            with self.subTest(stacks=stacks, targets=targets, version=version):
+                python = [s for s in workflow_steps(workflow_job(text, "test-python"))
+                          if s["name"] == HERMETIC_INSTALL_STEP]
+                self.assertEqual(len(python), 1, "§S1.2: test-python installs the runner once")
+                self.assertEqual([step["run"] for step in self._install_steps(text)],
+                                 [list(hermetic_install_run(version))]
+                                 * len(self._install_steps(text)))
+                pinned = [line for line in text.splitlines() if "crucible-axi==" in line]
+                self.assertEqual({line.split("crucible-axi==", 1)[1].split('"', 1)[0]
+                                  for line in pinned}, {version},
+                                 "no line names another crucible-axi version")
+
+    def test_every_rendered_install_step_names_crucible_axi_0_5_0(self):
+        self._assert_every_install_step_names("0.5.0")
+
+    def test_changing_the_constant_changes_every_rendered_install_step(self):
+        module = workflows_module()
+        with mock.patch.object(module, "CRUCIBLE_AXI_VERSION", "9.8.7"):
+            self._assert_every_install_step_names("9.8.7")
+        self._assert_every_install_step_names("0.5.0")
 
 
 class RenderedArduinoTargetTest(unittest.TestCase):
@@ -1808,6 +1915,79 @@ class InstallTheProjectExecutionTest(_ExecutionCase):
         self._assert_installs(PYPROJECT_UNPARSABLE, [], ok=False)
 
 
+#: CR-MDB-114 §S3.1 — a sample project declaring its build backend.
+PYPROJECT_BUILD_SYSTEM = ('[build-system]\nrequires = ["hatchling"]\n'
+                          'build-backend = "hatchling.build"\n\n' + _PROJECT)
+#: A stub ``uv``: logs ``<UV_CACHE_DIR>|<argv>`` a line to ``$UV_STUB_LOG``, exits
+#: ``$UV_STUB_EXIT`` (0 by default); builds nothing, reaches no network.
+_UV_STUB = ('#!/bin/sh\nprintf "%s|%s\\n" "$UV_CACHE_DIR" "$*" >> "$UV_STUB_LOG"\n'
+            'exit "${UV_STUB_EXIT:-0}"\n')
+
+
+class CacheTheBuildBackendExecutionTest(_ExecutionCase):
+    """CR-MDB-114 §S3.1/AC3 — ``test-python``'s "Cache the build backend" step, its ``run`` lines
+    from the render run under ``bash -eo pipefail`` in a sample project, the real interpreter as
+    ``python``, a stub ``uv`` first on ``PATH``: a ``[build-system]`` builds once into
+    ``$RUNNER_TEMP/warm-build`` with uv's cache at ``$RUNNER_TEMP/uv-cache``; without one nothing
+    runs and the step succeeds. Starts processes; nothing is built and nothing reaches the
+    network."""
+
+    def _combos(self):
+        """The single-combination renders: ``test-python`` does not vary with the targets."""
+        return self.each(lambda stacks, targets: (stacks, targets) in (FULL, ALL_STACKS_NO_TARGET))
+
+    def _cache_lines(self, stacks, targets) -> list[str]:
+        steps = workflow_steps(self.job(stacks, targets, "test-python"))
+        found = [step for step in steps if step["name"] == CACHE_BUILD_BACKEND_STEP]
+        self.assertEqual(len(found), 1, f"§S3.1: test-python has one {CACHE_BUILD_BACKEND_STEP!r} "
+                         f"step; its steps: {[s['name'] or s['uses'] for s in steps]}")
+        self.assertEqual((found[0]["uses"], found[0]["working-directory"]), (None, None))
+        return found[0]["run"]
+
+    def _run(self, lines: list[str], pyproject: str | None, uv_exit: int = 0) -> tuple:
+        """``lines`` run in a sample project holding ``pyproject`` (none when ``None``):
+        ``(the run, the uv calls logged, the runner temp dir)``."""
+        repo = self.repo({} if pyproject is None else {"pyproject.toml": pyproject})
+        work = repo.parent
+        (work / "bin" / "python").symlink_to(sys.executable)
+        write_executable(work / "bin", "uv", _UV_STUB)
+        log = work / "uv-calls.log"
+        env = self.env(repo, UV_STUB_LOG=str(log), UV_STUB_EXIT=str(uv_exit))
+        env.pop("UV_CACHE_DIR", None)
+        result = subprocess.run(
+            [shutil.which("bash") or "/bin/bash", "--noprofile", "--norc", "-eo", "pipefail",
+             "-c", "\n".join(lines) + "\n"],
+            cwd=repo, env=env, capture_output=True, text=True, encoding="utf-8", timeout=60,
+            stdin=subprocess.DEVNULL)
+        calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+        return result, calls, work / "runner-temp"
+
+    def test_a_build_system_builds_once_into_the_runner_temp_with_uvs_cache_there(self):
+        for stacks, targets, _text in self._combos():
+            with self.subTest(stacks=stacks, targets=targets):
+                result, calls, temp = self._run(self._cache_lines(stacks, targets),
+                                                PYPROJECT_BUILD_SYSTEM)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(calls, [f"{temp}/uv-cache|build --out-dir {temp}/warm-build"])
+
+    def test_no_build_system_runs_nothing_and_succeeds(self):
+        for pyproject in (_PROJECT, PYPROJECT_TOOL_ONLY, None):
+            for stacks, targets, _text in self._combos():
+                with self.subTest(pyproject=pyproject, stacks=stacks, targets=targets):
+                    result, calls, _temp = self._run(self._cache_lines(stacks, targets),
+                                                     pyproject)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertEqual(calls, [])
+
+    def test_a_failing_build_fails_the_step(self):
+        for stacks, targets, _text in self._combos():
+            with self.subTest(stacks=stacks, targets=targets):
+                result, calls, temp = self._run(self._cache_lines(stacks, targets),
+                                                PYPROJECT_BUILD_SYSTEM, uv_exit=3)
+                self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+                self.assertEqual(calls, [f"{temp}/uv-cache|build --out-dir {temp}/warm-build"])
+
+
 # ------------------------------------------------------------------ the new script, executed ----
 
 def _version_sources(version: str) -> dict[str, str]:
@@ -2008,6 +2188,9 @@ class ArduinoTestJobExecutionConformingSampleProofTest(ArduinoTestJobExecutionTe
 class InstallTheProjectExecutionConformingSampleProofTest(InstallTheProjectExecutionTest):
     SAMPLES = SAMPLES
 
+class CacheTheBuildBackendExecutionConformingSampleProofTest(CacheTheBuildBackendExecutionTest):
+    SAMPLES = SAMPLES
+
 
 class SampleBiteProofTest(_ExecutionCase):
     """The checks bite: each sample broken in one place fails the check that guards it."""
@@ -2122,6 +2305,38 @@ class SampleBiteProofTest(_ExecutionCase):
         self._fails(RenderedHeaderTest, "test_the_header_is_project_neutral",
                     SAMPLE_FULL.replace("# Every publish needs the tests.\n",
                                         "# Every publish needs the tests. See docs/research.\n"))
+
+    # CR-MDB-114 — the hermetic python job's checks bite.
+    def test_a_python_suite_run_outside_the_hermetic_runner_bites(self):
+        bare = SAMPLE_FULL.replace(
+            "".join(f"          {line}\n" for line in hermetic_tests_run(PYTHON_HERMETIC_COMMAND)),
+            f"          {PYTHON_HERMETIC_COMMAND}\n")
+        self.assertNotEqual(bare, SAMPLE_FULL)
+        for method in ("test_python_installs_and_caches_then_runs_unittest_through_the_hermetic_"
+                       "runner", "test_the_python_job_is_the_specified_text_exactly"):
+            with self.subTest(method=method):
+                self._fails(RenderedTestJobsTest, method, bare)
+
+    def test_a_python_job_without_the_deliberate_trip_bites(self):
+        trip = "".join(f"          {line}\n" for line in HERMETIC_TRIP_RUN)
+        cut = SAMPLE_FULL.index(f"      - name: {HERMETIC_TRIP_STEP}\n")
+        end = SAMPLE_FULL.index(trip) + len(trip)
+        self._fails(RenderedTestJobsTest,
+                    "test_python_installs_and_caches_then_runs_unittest_through_the_hermetic_runner",
+                    SAMPLE_FULL[:cut] + SAMPLE_FULL[end:])
+
+    def test_a_cache_step_building_without_the_build_system_check_bites(self):
+        old = "".join(f"          {line}\n" for line in CACHE_BUILD_BACKEND_RUN)
+        unconditional = SAMPLE_FULL.replace(
+            old, f"          {CACHE_BUILD_BACKEND_RUN[6].strip()}\n")
+        self.assertNotEqual(unconditional, SAMPLE_FULL)
+        self._fails(CacheTheBuildBackendExecutionTest,
+                    "test_no_build_system_runs_nothing_and_succeeds", unconditional)
+
+    def test_a_header_without_the_hermetic_paragraphs_bites(self):
+        self._fails(RenderedHeaderTest,
+                    "test_the_header_states_the_hermetic_runner_its_limits_and_ci_setup",
+                    SAMPLE_FULL.replace(HERMETIC_HEADER, ""))
 
     def test_an_unpinned_action_bites(self):
         self._fails(ActionPinTableTest, "test_every_uses_line_is_pinned_from_the_table",

@@ -56,6 +56,14 @@ MIGRATED at CR-MDB-104 (§S1.1, §S5.2): ``STEP_ORDER`` lists five steps, the in
 ``test_the_five_steps_run_in_order``. Updated in place, the smallest change: the prune chore
 decides these guards' fate.
 
+MIGRATED at CR-MDB-114 (§S6): the step-order, suite and sandbox checks read the hermetic runner
+step. ``STEP_ORDER`` lists nine steps: the install step, §S3.1's cache step, then §S1.2–§S1.5,
+each script joined with " / ". The suite is the one step running exactly :data:`RUNNER_RUN`,
+the runner around :data:`SUITE_LINE`, python's command with uv's inline cache settings.
+CR-MDB-068 §S7 stands: that step carries no ``env:`` key, and the inline ``UV_*`` are cache
+settings. :data:`CONFORMING_CI` carries the new steps; the mutations anchor on the runner step.
+``RenderedBuildCheckTest`` runs CR-MDB-069 §S2's check on the render (CR-MDB-114 AC3).
+
 Stdlib only.
 """
 
@@ -64,7 +72,17 @@ import unittest
 from pathlib import Path
 
 from tests._helpers import (
+    CACHE_BUILD_BACKEND_RUN,
+    HERMETIC_TESTS_STEP,
+    HERMETIC_TRIP_RUN,
+    HERMETIC_TRIP_STEP,
+    HERMETIC_USERNS_RUN,
     INSTALL_PROJECT_RUN,
+    PYTHON_HERMETIC_COMMAND,
+    cache_build_backend_step,
+    hermetic_install_run,
+    hermetic_steps,
+    hermetic_tests_run,
     install_project_step,
     md_section,
     workflow_job,
@@ -84,6 +102,7 @@ from tests.test_release_rehearsal import (
     action_pin_faults,
     job_needs,
 )
+from tests.test_workflow_render import RELEASE_YML, render_files
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 # MIGRATED at CR-MDB-070 C1 RED (§S1): the checks read release.yml; ci.yml must be absent.
@@ -103,14 +122,26 @@ SETUP_PYTHON = "actions/setup-python"
 SETUP_UV = "astral-sh/setup-uv"
 #: MIGRATED at CR-MDB-069 C1 RED (§S2): the step CR-MDB-069 §S2 retired; a mutation re-adds it.
 BUILD_LINE = "python -m pip install build"
-SUITE_LINE = "python -m unittest discover -s tests -t ."
+# MIGRATED at CR-MDB-114 (§S3, §S6): python's command inside the hermetic runner (was the suite
+# run bare, "python -m unittest discover -s tests -t .").
+SUITE_LINE = PYTHON_HERMETIC_COMMAND
+#: CR-MDB-114 §S1.5 — the runner step's lines, stripped, around :data:`SUITE_LINE`.
+RUNNER_RUN = [line.strip() for line in hermetic_tests_run(SUITE_LINE)]
 #: The variables the test job once set; a mutation re-adds one. MIGRATED at CR-MDB-068 C2 RED
 #: (§S7): the rendered test job sets none of them.
 SANDBOX_VARS = ("MODELB_HOME", "XDG_DATA_HOME", "PI_CODING_AGENT_DIR")
 # MIGRATED at CR-MDB-069 C1 RED (§S2): was five steps, with BUILD_LINE fourth.
 # MIGRATED at CR-MDB-104 (§S1.1): was four steps; the install step, its script joined, is fourth.
-INSTALL_LINE = " / ".join(line.strip() for line in INSTALL_PROJECT_RUN)
-STEP_ORDER = [CHECKOUT, SETUP_PYTHON, SETUP_UV, INSTALL_LINE, SUITE_LINE]
+# MIGRATED at CR-MDB-114 (§S1, §S3.1, §S6): was five steps, the suite fifth; nine now, the cache
+# step and §S1.2–§S1.5 after the install step, the runner step last.
+def _joined(lines) -> str:
+    return " / ".join(line.strip() for line in lines)
+
+
+INSTALL_LINE = _joined(INSTALL_PROJECT_RUN)
+STEP_ORDER = [CHECKOUT, SETUP_PYTHON, SETUP_UV, INSTALL_LINE, _joined(CACHE_BUILD_BACKEND_RUN),
+              _joined(hermetic_install_run("0.5.0")), _joined(HERMETIC_USERNS_RUN),
+              _joined(HERMETIC_TRIP_RUN), _joined(RUNNER_RUN)]
 
 _QUOTED_PYTHON_VERSION = re.compile(r"""\s*python-version:\s*(["'])3\.14\1\s*(?:#.*)?""")
 _BUILD_TOOL = re.compile(r"\b(?:build|hatchling)\b")
@@ -128,8 +159,9 @@ def _steps_using(text: str, action: str) -> list[dict]:
     return [step for step in _test_steps(text) if _action(step["uses"]) == action]
 
 
-def _steps_running(text: str, line: str) -> list[dict]:
-    return [step for step in _test_steps(text) if [ln.strip() for ln in step["run"]] == [line]]
+# MIGRATED at CR-MDB-114 (§S6): the steps running exactly ``lines``, stripped (was one line).
+def _steps_running(text: str, lines: list[str]) -> list[dict]:
+    return [step for step in _test_steps(text) if [ln.strip() for ln in step["run"]] == lines]
 
 
 def name_faults(text: str) -> list[str]:
@@ -261,10 +293,14 @@ def build_faults(text: str) -> list[str]:
 
 
 def suite_faults(text: str) -> list[str]:
-    """§S3 step 5 — one step running exactly the suite command, from the workspace root."""
-    steps = _steps_running(text, SUITE_LINE)
+    """§S3 step 5 — one step running exactly the suite command, from the workspace root.
+
+    MIGRATED at CR-MDB-114 (§S6): the suite step is the hermetic runner step, running exactly
+    :data:`RUNNER_RUN` (was a step running the bare suite line)."""
+    steps = _steps_running(text, RUNNER_RUN)
     if len(steps) != 1:
-        return [f"expected one step running {SUITE_LINE!r}; found {len(steps)}"]
+        return [f"expected one step running {SUITE_LINE!r} through the hermetic runner; "
+                f"found {len(steps)}"]
     where = steps[0]["working-directory"]
     return [] if where is None else [f"the suite runs in {where!r}, not the workspace root"]
 
@@ -274,8 +310,10 @@ def sandbox_faults(text: str) -> list[str]:
     no sandbox variables (a hosted runner is disposable).
 
     MIGRATED at CR-MDB-068 C2 RED (§S7): was "the suite step's ``env:`` is exactly the three
-    sandbox variables, each under ``${{ runner.temp }}``" (CR-MDB-067 §S3 step 5)."""
-    steps = _steps_running(text, SUITE_LINE)
+    sandbox variables, each under ``${{ runner.temp }}``" (CR-MDB-067 §S3 step 5).
+    MIGRATED at CR-MDB-114 (§S6): read from the hermetic runner step; its inline ``UV_*`` are
+    cache settings, not an ``env:`` key."""
+    steps = _steps_running(text, RUNNER_RUN)
     if len(steps) != 1:
         return [f"no single suite step to read the environment from; found {len(steps)}"]
     env = steps[0]["env"]
@@ -370,7 +408,18 @@ jobs:
       - run: echo npm
 """.replace("@PIN", "@" + _SHA).replace(
     # MIGRATED at CR-MDB-104 (§S1.1): the install step, before the suite.
-    "      - name: The suite\n", install_project_step() + "      - name: The suite\n")
+    # MIGRATED at CR-MDB-114 (§S1, §S3.1, §S6): then the cache step and the hermetic steps, the
+    # suite inside the runner (was: the install step, then the suite run bare).
+    "      - name: The suite\n        run: python -m unittest discover -s tests -t .\n",
+    install_project_step() + cache_build_backend_step() + hermetic_steps(SUITE_LINE))
+
+#: CR-MDB-114 §S6 — the runner step's first line, where the mutations anchor (was "The suite").
+_SUITE = f"      - name: {HERMETIC_TESTS_STEP}\n"
+#: The runner step whole, and the deliberate trip step whole, as :data:`CONFORMING_CI` holds them.
+_RUNNER_STEP = _SUITE + "        run: |\n" + "".join(
+    f"          {line}\n" for line in hermetic_tests_run(SUITE_LINE))
+_TRIP_STEP = f"      - name: {HERMETIC_TRIP_STEP}\n        run: |\n" + "".join(
+    f"          {line}\n" for line in HERMETIC_TRIP_RUN)
 
 _EXTRA_JOB = "  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo lint\n"
 _REHEARSE = "  rehearse:\n    needs: test-python\n"
@@ -415,31 +464,45 @@ MUTATIONS = (
      '          python-version: "3.14"\n      - uses: astral-sh/setup-uv@' + _SHA + " # v7.1.0\n",
      "      - uses: astral-sh/setup-uv@" + _SHA + " # v7.1.0\n      - uses: actions/setup-python@"
      + _SHA + ' # v6.0.0\n        with:\n          python-version: "3.14"\n', "step order"),
-    ("an extra step", "      - name: The suite\n",
-     "      - run: python --version\n      - name: The suite\n", "step order"),
+    # MIGRATED at CR-MDB-114 (§S6): the mutations anchored on the suite step anchor on the runner
+    # step, _SUITE (was "      - name: The suite\n").
+    ("an extra step", _SUITE, "      - run: python --version\n" + _SUITE, "step order"),
+    # CR-MDB-114 §S1.4: the deliberate trip is one of the steps, in order.
+    ("the deliberate trip dropped", _TRIP_STEP, "", "step order"),
     ("a shallow checkout", "fetch-depth: 0", "fetch-depth: 1", "checkout"),
     ("no fetch-depth", "        with:\n          fetch-depth: 0\n", "", "checkout"),
     ("Python 3.13", 'python-version: "3.14"', 'python-version: "3.13"', "python"),
     ("an unquoted version", 'python-version: "3.14"', "python-version: 3.14", "python"),
     ("another uv action", "astral-sh/setup-uv@", "yezz123/setup-uv@", "uv"),
     # MIGRATED at CR-MDB-069 C1 RED (§S2): was "bare pip" (the step's pip spelled bare).
-    ("a re-added python -m pip install build step", "      - name: The suite\n",
-     "      - name: The build frontend\n        run: " + BUILD_LINE + "\n      - name: The suite\n",
+    ("a re-added python -m pip install build step", _SUITE,
+     "      - name: The build frontend\n        run: " + BUILD_LINE + "\n" + _SUITE, "build"),
+    ("a pip install hatchling step", _SUITE, "      - run: pip install hatchling\n" + _SUITE,
      "build"),
-    ("a pip install hatchling step", "      - name: The suite\n",
-     "      - run: pip install hatchling\n      - name: The suite\n", "build"),
+    # CR-MDB-114 §S3.1/AC3: the cache step builds, and installs no build backend.
+    ("the cache step installs hatchling", "uv build --out-dir",
+     "uv pip install hatchling && uv build --out-dir", "build"),
     ("another top level", "discover -s tests -t .", "discover -s tests -t tests", "suite"),
-    ("python3", "run: python -m unittest", "run: python3 -m unittest", "suite"),
-    ("a working directory", "      - name: The suite\n",
-     "      - name: The suite\n        working-directory: tests\n", "suite"),
+    # MIGRATED at CR-MDB-114 (§S6): python3 inside the runner (was "run: python -m unittest").
+    ("python3", "UV_OFFLINE=1 python -m unittest", "UV_OFFLINE=1 python3 -m unittest", "suite"),
+    ("a working directory", _SUITE, _SUITE + "        working-directory: tests\n", "suite"),
+    # CR-MDB-114 §S1.5/§S6: the suite run bare, outside the hermetic runner; and run there
+    # without uv's inline cache settings.
+    ("the suite outside the hermetic runner", _RUNNER_STEP,
+     _SUITE + f"        run: {SUITE_LINE}\n", "suite"),
+    ("the cache settings dropped",
+     'env UV_CACHE_DIR="$RUNNER_TEMP/uv-cache" UV_OFFLINE=1 python -m', "python -m", "suite"),
     # MIGRATED at CR-MDB-068 C2 RED (§S7): the suite step sets no variable; each mutation
     # re-adds an env block (was: a fixed path, a missing, an extra and a bare-runner.temp variable).
-    ("the sandbox variables re-added", "      - name: The suite\n",
-     "      - name: The suite\n        env:\n"
+    ("the sandbox variables re-added", _SUITE,
+     _SUITE + "        env:\n"
      + "".join(f"          {var}: ${{{{ runner.temp }}}}/{var.lower()}\n" for var in SANDBOX_VARS),
      "sandbox"),
-    ("one variable set", "      - name: The suite\n",
-     "      - name: The suite\n        env:\n          HOME: /tmp/home\n", "sandbox"),
+    ("one variable set", _SUITE, _SUITE + "        env:\n          HOME: /tmp/home\n", "sandbox"),
+    # CR-MDB-114 §S6: the UV_* cache settings moved to an env: key bite (CR-MDB-068 §S7 stands).
+    ("the cache settings as an env key",
+     _SUITE + "        run: |\n",
+     _SUITE + "        env:\n          UV_OFFLINE: 1\n        run: |\n", "sandbox"),
     ("a tag ref", "actions/checkout@" + _SHA + " # v5.0.0", "actions/checkout@v5", "pins"),
     ("no version comment", "astral-sh/setup-uv@" + _SHA + " # v7.1.0",
      "astral-sh/setup-uv@" + _SHA, "pins"),
@@ -588,28 +651,33 @@ class CiWorkflowChecksProofTest(unittest.TestCase):
         self.assertEqual(job_faults(CONFORMING_CI + _EXTRA_JOB), [])
         self.assertEqual(workflow_job_names(CONFORMING_CI + _EXTRA_JOB)[-1], "lint")
 
+    # MIGRATED at CR-MDB-114 (§S6): the runner step's lines are read, the suite command last
+    # (was the one suite line).
     def test_the_suite_command_is_read_from_the_workflow_text(self):
-        self.assertEqual(_steps_running(CONFORMING_CI, SUITE_LINE)[0]["run"], [SUITE_LINE])
+        run = _steps_running(CONFORMING_CI, RUNNER_RUN)[0]["run"]
+        self.assertEqual([line.strip() for line in run], RUNNER_RUN)
+        self.assertEqual(run[-1].strip(), SUITE_LINE)
 
+    # MIGRATED at CR-MDB-114 (§S6): both build_faults proofs insert before the runner step, _SUITE
+    # (was "      - name: The suite\n"), and assert the insertion happened.
     def test_build_faults_never_match_uv_build_or_an_unrelated_install(self):
         # CR-MDB-069 §S2: `uv build` installs nothing; installing a test dependency is no build tool.
         text = CONFORMING_CI.replace(
-            "      - name: The suite\n",
+            _SUITE,
             "      - run: uv build --wheel\n"
             "      - run: python -m pip install unittest-xml-reporting\n"
-            "      - run: echo build\n"
-            "      - name: The suite\n")
+            "      - run: echo build\n" + _SUITE)
+        self.assertNotEqual(text, CONFORMING_CI)
         self.assertEqual(build_faults(text), [])
 
     def test_build_faults_report_every_installing_step_once(self):
         # CR-MDB-069 §S2: one fault per step, including a line inside a `run: |` block.
         text = CONFORMING_CI.replace(
-            "      - name: The suite\n",
+            _SUITE,
             "      - run: uv pip install build hatchling\n"
             "      - run: |\n"
             "          uv sync\n"
-            "          python -m pip install --upgrade hatchling\n"
-            "      - name: The suite\n")
+            "          python -m pip install --upgrade hatchling\n" + _SUITE)
         self.assertEqual(build_faults(text), [
             "a step installs a build frontend or backend: 'uv pip install build hatchling'",
             "a step installs a build frontend or backend: "
@@ -655,7 +723,8 @@ class CiWorkflowTest(unittest.TestCase):
 
     # MIGRATED at CR-MDB-069 C1 RED (§S2): was test_the_five_steps_run_in_order.
     # MIGRATED at CR-MDB-104 (§S1.1): was test_the_four_steps_run_in_order.
-    def test_the_five_steps_run_in_order(self):
+    # MIGRATED at CR-MDB-114 (§S6): was test_the_five_steps_run_in_order.
+    def test_the_nine_steps_run_in_order(self):
         self.assertEqual(step_order_faults(_ci_text()), [])
 
     def test_the_checkout_fetches_the_whole_history(self):
@@ -671,7 +740,8 @@ class CiWorkflowTest(unittest.TestCase):
     def test_no_build_frontend_or_backend_is_installed(self):
         self.assertEqual(build_faults(_ci_text()), [])
 
-    def test_the_suite_runs_directly_with_unittest_discover(self):
+    # MIGRATED at CR-MDB-114 (§S6): was test_the_suite_runs_directly_with_unittest_discover.
+    def test_the_suite_runs_unittest_discover_through_the_hermetic_runner(self):
         self.assertEqual(suite_faults(_ci_text()), [])
 
     # MIGRATED at CR-MDB-068 C2 RED (§S7): was
@@ -681,6 +751,19 @@ class CiWorkflowTest(unittest.TestCase):
 
     def test_every_action_is_pinned_to_a_sha_with_a_version_comment(self):
         self.assertEqual(pin_faults(_ci_text()), [])
+
+
+class RenderedBuildCheckTest(unittest.TestCase):
+    """CR-MDB-114 AC3 — CR-MDB-069 §S2's check passes on the render, whose ``test-python`` carries
+    §S3.1's cache step (a ``uv build`` that installs nothing), so the check reads it."""
+
+    def test_the_build_check_passes_on_the_render_carrying_the_cache_step(self):
+        for targets in (["pypi", "npm:pi-package"], []):
+            text = render_files(["python"], targets)[RELEASE_YML]
+            with self.subTest(targets=targets):
+                cache = _steps_running(text, [line.strip() for line in CACHE_BUILD_BACKEND_RUN])
+                self.assertEqual(len(cache), 1, "§S3.1: the render carries the cache step")
+                self.assertEqual(build_faults(text), [])
 
 
 class CiWorkflowAmendmentNoteTest(unittest.TestCase):
