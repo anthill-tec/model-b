@@ -148,7 +148,7 @@ The gap analysis and the pre-review measured, on lean-ctx 3.12.17:
 ## Acceptance criteria
 
 - **AC1:** `orchestration-common` § Memory (the three bullets of §S1.1–4) and `bootstrap` Step 0.6 state §S1. Neither
-  names the export or the one-listing bound. (Reviewed, not tested: prose.)
+  names an export fallback or the one-listing bound. (Reviewed, not tested: prose.)
 - **AC2:** `init` renders, for the root and for a monorepo sub-project, the lean-ctx section with §S2's List bullet:
   `limit=200`, the `→ more` line and its `offset`, the 10-fact bound, and the report with `lean-ctx update` and a
   restart. It names no `action=export`, and the Rewrite-first bullet names no export. Tested from `init`'s output.
