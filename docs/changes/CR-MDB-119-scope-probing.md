@@ -145,7 +145,8 @@ a multi-stack project. It is the orchestrator's skill: no generated definition l
   project's board. A rust probe waits on, and holds, the repository's gate lock.
 - **Reading a MISMATCH:** a missing suite means the map is too narrow (add the glob or the coupling); an extra suite
   means it is too broad; `unmapped` names a path no glob covers; a `full` glob wins over `ignore`.
-- **The tool's usage** (§S1), invoked as `"$HOME/.agents/scripts/scope-probe.py"`, never through `python3`.
+- **The tool's usage** (§S1), invoked as `~/.agents/scripts/scope-probe.py`, never through `python3` (the registry gate reads `$HOME` in a
+  skill as an undeclared key; amended at GREEN 436).
 
 The skill names no project, no CR id and no lean-ctx tool.
 
