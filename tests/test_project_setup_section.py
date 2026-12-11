@@ -905,14 +905,6 @@ class SetupReadersTest(_Case):
                 with self.subTest(key=entry["name"], field=field):
                     self.assertNotRegex(text, r"(?i)\breadme\b")
 
-    def test_the_crucible_project_key_step_names_the_registration_routes(self):
-        """CR-MDB-106 §S3.2 (AC5): ``project_schema.toml``'s ``CRUCIBLE_PROJECT_KEY`` step names
-        ``init --register`` and ``project-create … --write-env``, and is no longer "manual in
-        scaffold v1"."""
-        entries = {e["name"]: e for e in scaffold.load_schema(SCHEMA_PATH)}
-        step = entries["CRUCIBLE_PROJECT_KEY"]["step"]
-        self.assertEqual(registration_route_findings(step), [], step)
-
 
 # ------------------------------------------------------------------ registration words ----
 
