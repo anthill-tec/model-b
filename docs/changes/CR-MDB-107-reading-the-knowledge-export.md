@@ -1,6 +1,9 @@
 # CR-MDB-107 — The knowledge category is listed whole; the export fallback retires
 
-**Status:** PENDING. Filed 2026-11-14 as a seed, by the user's ruling answering Crucible #1617. Specified
+**Status:** COMPLETED (plan 288, cycles 421–424; cycle 422 had no RED, by the spec; VERIFY 423 approved with S1, N1
+and N2, all fixed by the user's ruling in FIX cycle 424; editable-install run and pre-merge gate 5671 tests, 14,704
+results, 0 failed, 1 pending; empty `HOME` 5661 tests, 18 skips, the home left empty; clean runner 5597 tests, 0 failed,
+33 skips; coverage 9152/9838, 93.0%, no drop; merge approved by the user 2026-12-11). Filed 2026-11-14 as a seed, by the user's ruling answering Crucible #1617. Specified
 2026-12-11 from the gap analysis and the user's rulings R1–R3, recorded in PRD D5.
 Pre-review: ran (CR-MDB-107-SPEC-REVIEW, FOLD-FIRST, P1–P10, all folded 2026-12-11). The CR changes
 `contracts/lean-ctx.md`, and its gap analysis needed the user's rulings.
