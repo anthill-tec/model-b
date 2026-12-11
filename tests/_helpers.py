@@ -50,6 +50,25 @@ ORCHESTRATION_TEMPLATE_MOVES = {
     for stack, reference in ORCHESTRATION_REFERENCES.items()
 }
 
+#: CR-MDB-119 §S2 — where ``init`` and ``agents`` render the ``scope-probing`` stack skill.
+SCOPE_PROBING_SKILL_REL = ".agents/skills/scope-probing/SKILL.md"
+
+#: CR-MDB-119 §S4 — learning a tool by running it: one sentence, the same wherever it appears (the
+#: rendered project ``AGENTS.md`` and every generated agent definition). Compared on text passed
+#: through :func:`one_spaced`, since a markdown render may wrap it across lines.
+TOOL_LEARNING_RULE = (
+    "An axi CLI, a harness extension's tool or an MCP tool is learned by calling it and following "
+    "what it answers (its `--help`, and its envelope's `error`, `help[]` and `warnings`); its "
+    "source, its checkout and its installed package directory are never read; a tool that is not "
+    "installed is reported to the user."
+)
+
+
+def one_spaced(text: str) -> str:
+    """``text`` with every whitespace run collapsed to one space, backticks and all else kept, so a
+    sentence a markdown render wraps across lines reads as one line (CR-MDB-119 §S4)."""
+    return re.sub(r"\s+", " ", text)
+
 #: The generator's stack files and agent templates, as ``rendered_definition`` reads them.
 GENERATOR_STACKS_DIR = REPO_ROOT / "generator" / "stacks"
 GENERATOR_TEMPLATES_DIR = REPO_ROOT / "generator" / "templates"

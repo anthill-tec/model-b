@@ -48,6 +48,7 @@ from modelb_axi import agents, permission_policy
 from modelb_axi.cli import _build_parser
 from tests._helpers import (
     SANDESH_ALLOWED_TOOLS,
+    SCOPE_PROBING_SKILL_REL,
     decode_axi,
     git_repo,
     gitignore_block,
@@ -244,9 +245,13 @@ class AgentsVerbPlacesThePolicyTest(_AgentsVerbPolicyCase):
         # MIGRATED at CR-MDB-103 (§S4.3, VERIFY F1; the user's ruling 2026-12-08: the set a verb
         # writes is an output, asserted exactly): the exact written set is restored, with the
         # general-purpose file in it.
-        self.assertEqual(sorted(written), sorted((*AGENT_RELS, GENERAL_PURPOSE_REL, POLICY_REL,
+        # MIGRATED at CR-MDB-119 (§S2/AC6): and python's `scope-probing` stack skill, placed with
+        # the agents.
+        self.assertEqual(sorted(written), sorted((*AGENT_RELS, GENERAL_PURPOSE_REL,
+                                                  SCOPE_PROBING_SKILL_REL, POLICY_REL,
                                                   ".lean-ctx.toml")),
-                         "the agent files, the policy and the lean-ctx config, nothing else")
+                         "the agent files, the stack skill, the policy and the lean-ctx config, "
+                         "nothing else")
         self.assertGreater(written.index(POLICY_REL),
                            max(written.index(r) for r in (*AGENT_RELS, GENERAL_PURPOSE_REL)),
                            "§S3: the policy is placed after the agent definitions")
@@ -405,9 +410,12 @@ class AgentsVerbPolicyFailurePathsTest(_AgentsVerbPolicyCase):
         # MIGRATED at CR-MDB-103 (§S4.3, VERIFY F1; the user's ruling 2026-12-08: the set a verb
         # writes is an output, asserted exactly): the exact written set is restored, with the
         # general-purpose file in it.
+        # MIGRATED at CR-MDB-119 (§S2/AC6): and python's `scope-probing` stack skill, placed with
+        # the agents before the policy.
         self.assertEqual(sorted(without_project_bundles(axi.get("written") or [])),
-                         sorted((*AGENT_RELS, GENERAL_PURPOSE_REL)),
-                         "§S3: the envelope lists the files already written, the agents")
+                         sorted((*AGENT_RELS, GENERAL_PURPOSE_REL, SCOPE_PROBING_SKILL_REL)),
+                         "§S3: the envelope lists the files already written, the agents and the "
+                         "stack skill")
         self.assertEqual(blocker.read_text(encoding="utf-8"), "not a directory\n")
 
     def test_a_run_without_a_env_exits_2_and_creates_no_policy(self):

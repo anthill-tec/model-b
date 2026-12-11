@@ -45,6 +45,7 @@ from unittest import mock
 from modelb_axi import agents, project_trust, scaffold, stack_skills
 from tests._helpers import (
     GIT_ISOLATION_ENV,
+    SCOPE_PROBING_SKILL_REL,
     decode_axi,
     md_section,
     repo_git,
@@ -1775,6 +1776,92 @@ class ProjectBundleWholeRenderTest(_StackSkillSandbox):
             "§S2.1: --force-managed rewrites the hand-modified reference from its source",
         )
         self.assertIn(target, _listed(axi, "written"), f"axi={axi!r}")
+
+
+# ------------------------------------------------------------------ the scope-probing skill ----
+#
+# CR-MDB-119 §S2/AC6: ``scope-probing``, a stack skill declared for python, bun, rust, quarkus and
+# java, renders through ``init`` and ``agents`` (the repository's own declaration and source) into a
+# project with any of those stacks — once for a multi-stack project — and into no other project.
+
+SCOPE_PROBING = "scope-probing"
+#: §S2: the five stacks ``scope-probing`` renders for.
+SCOPE_PROBING_STACKS = ("python", "bun", "rust", "quarkus", "java")
+#: AC6: multi-stack projects, each holding two or more of the five; each renders it once.
+SCOPE_PROBING_MULTI_STACKS = ("python,bun", "rust,quarkus,java", "arduino,python")
+
+
+class ScopeProbingRenderedPerStackTest(_RepoAssetsSandbox):
+    """CR-MDB-119 §S2/AC6 — ``init`` and ``agents`` render ``scope-probing`` as
+    ``.agents/skills/scope-probing/SKILL.md``, the repository source's render, listed once in the
+    envelope, for a project with any of python, bun, rust, quarkus and java (a multi-stack project
+    included); for an arduino-only project they render no ``scope-probing`` at all."""
+
+    def scope_probing_files(self, project: Path) -> list[str]:
+        return [p for p in skill_files(project) if p.startswith(rel(SCOPE_PROBING, ""))]
+
+    def assert_rendered_once(self, project: Path, stacks: str, listed: list[str], why: str):
+        self.assertEqual(
+            self.scope_probing_files(project),
+            [SCOPE_PROBING_SKILL_REL],
+            f"{why}: --stacks {stacks} renders scope-probing as its SKILL.md alone",
+        )
+        self.assertEqual(
+            listed.count(SCOPE_PROBING_SKILL_REL),
+            1,
+            f"{why}: --stacks {stacks} lists it once; listed={listed!r}",
+        )
+        self.assertEqual(
+            (project / SCOPE_PROBING_SKILL_REL).read_text(encoding="utf-8"),
+            stack_skills.render_skills(GENERATOR_DIR, stacks.split(",")).get(
+                SCOPE_PROBING_SKILL_REL
+            ),
+            f"{why}: the file is the repository source's render, under its marker",
+        )
+
+    def test_init_renders_scope_probing_once_for_each_of_the_five_stacks(self):
+        for stacks in SCOPE_PROBING_STACKS:
+            with self.subTest(stacks=stacks):
+                target = self.root / f"proj-{stacks}"
+                axi = self.init_ok(target, stacks)
+                self.assert_rendered_once(target, stacks, _listed(axi, "emitted"), "AC6 init")
+
+    def test_init_renders_scope_probing_once_for_a_multi_stack_project(self):
+        for stacks in SCOPE_PROBING_MULTI_STACKS:
+            with self.subTest(stacks=stacks):
+                target = self.root / f"proj-{stacks.replace(',', '-')}"
+                axi = self.init_ok(target, stacks)
+                self.assert_rendered_once(target, stacks, _listed(axi, "emitted"), "AC6 init")
+
+    def test_agents_renders_scope_probing_once_for_each_of_the_five_stacks_and_a_multi_stack_project(
+        self,
+    ):
+        for stacks in SCOPE_PROBING_STACKS + SCOPE_PROBING_MULTI_STACKS:
+            with self.subTest(stacks=stacks):
+                target = self.root / f"proj-{stacks.replace(',', '-')}"
+                self.init_ok(target, stacks)
+                shutil.rmtree(target / SKILLS_RELDIR / SCOPE_PROBING, ignore_errors=True)
+                axi = self.agents_ok(target)
+                self.assert_rendered_once(target, stacks, _listed(axi, "written"), "AC6 agents")
+
+    def test_init_and_agents_render_no_scope_probing_for_an_arduino_only_project(self):
+        target = self.root / "proj-arduino"
+        axi = self.init_ok(target, "arduino")
+        self.assertEqual(self.scope_probing_files(target), [], "AC6: no other stack renders it")
+        self.assertNotIn(SCOPE_PROBING_SKILL_REL, _listed(axi, "emitted"), f"axi={axi!r}")
+        self.assertTrue(
+            (target / rel("arduino-stack", "SKILL.md")).is_file(),
+            "precondition: init rendered arduino's own stack skill",
+        )
+        axi = self.agents_ok(target)
+        self.assertEqual(self.scope_probing_files(target), [], "AC6: agents renders none either")
+        reported = [
+            p
+            for key in ("written", "unchanged", "skipped", "unmanaged")
+            for p in _listed(axi, key)
+            if p.startswith(rel(SCOPE_PROBING, ""))
+        ]
+        self.assertEqual(reported, [], f"AC6: agents reports no scope-probing file; axi={axi!r}")
 
 
 if __name__ == "__main__":

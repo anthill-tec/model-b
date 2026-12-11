@@ -361,15 +361,9 @@ NO_CONSUMER_ALLOW_LIST = {
         "Do NOT delete it and do NOT let this entry stand in for the "
         "investigation."
     ),
-    # MIGRATED at CR-MDB-119 (§S1/§S2): a forward reference for one cycle. The script lands
-    # in cycle 1; its consuming skill, `scope-probing`, lands in cycle 2 under
-    # generator/skills/, when this scanner widens to that tree and this entry is dropped
-    # (the obsolete-entry check below fails until it is).
-    "scope-probe.py": (
-        "RETAINED, consumer pending. CR-MDB-119 ships the tool in its first cycle and its "
-        "consuming stack skill, scope-probing (generator/skills/scope-probing/), in its "
-        "second; the spec's §S1 header names 'Consuming skills: scope-probing'."
-    ),
+    # MIGRATED at CR-MDB-119 (§S2, cycle 2): the `scope-probe.py` entry, a forward reference for
+    # cycle 1, is dropped with its evidence: the scanner reads generator/skills/ too, where its
+    # consuming stack skill, `scope-probing`, names it.
 }
 
 #: The evidence each allow-list entry's reason must be checkable against, so
@@ -378,11 +372,6 @@ ALLOW_LIST_EVIDENCE = {
     "skill-release-gate.py": (
         (DN_RATIONALIZATION, re.compile(r"skill-release-gate\.py")),
         (None, re.compile(r"CR-MDB-012")),
-    ),
-    "scope-probe.py": (
-        (REPO_ROOT / "docs" / "changes" / "CR-MDB-119-scope-probing.md",
-         re.compile(r"Consuming skills: scope-probing")),
-        (None, re.compile(r"CR-MDB-119")),
     ),
 }
 
@@ -485,10 +474,16 @@ def _asset_slot_violations(scripts_dir: Path) -> list:
     return violations
 
 
+#: The skill sources a tool script's consumer is looked for in: the bundles, and — MIGRATED at
+#: CR-MDB-119 (§S2) — the stack skills under generator/skills/ (`scope-probing` names
+#: `scope-probe.py`).
+SKILL_SOURCE_ROOTS = ("skills-src", "generator/skills")
+
+
 def _skill_referenced_names() -> set:
-    """Tool names a skill source under ``skills-src/`` names directly."""
+    """Tool names a skill source under :data:`SKILL_SOURCE_ROOTS` names directly."""
     referenced = set()
-    for path in _scan_files("skills-src"):
+    for path in (p for root in SKILL_SOURCE_ROOTS for p in _scan_files(root)):
         try:
             content = _read(path)
         except OSError:

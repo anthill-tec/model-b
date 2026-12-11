@@ -211,10 +211,14 @@ ARDUINO_TEMPLATE = REPO_ROOT / ARDUINO_TEMPLATE_REL
 RUST_STACK = "rust-stack"
 JAVA_STACK = "java-stack"
 ARDUINO_STACK = "arduino-stack"
+# MIGRATED at CR-MDB-119 (§S2/AC6): ``scope-probing`` is declared for python, bun, rust, quarkus
+# and java, in the spec's order, beside the three per-stack skills.
+SCOPE_PROBING = "scope-probing"
 EXPECTED_DECLARATION = {
     RUST_STACK: ["rust"],
     JAVA_STACK: ["quarkus", "java"],
     ARDUINO_STACK: ["arduino"],
+    SCOPE_PROBING: ["python", "bun", "rust", "quarkus", "java"],
 }
 RUST_STACK_DIR = SKILLS_DIR / RUST_STACK
 JAVA_STACK_DIR = SKILLS_DIR / JAVA_STACK
@@ -266,6 +270,8 @@ STACK_SKILL_SOURCES = {
     RUST_STACK: (SKILL_REL, E2E_REFERENCE_REL, ORCHESTRATION_REL),
     JAVA_STACK: (SKILL_REL,) + JAVA_REFERENCE_RELS + (ORCHESTRATION_REL,),
     ARDUINO_STACK: (SKILL_REL, ORCHESTRATION_REL),
+    # MIGRATED at CR-MDB-119 (§S2/AC6): ``scope-probing`` is its ``SKILL.md`` alone.
+    SCOPE_PROBING: (SKILL_REL,),
 }
 #: §S1.3 — where ``init`` renders each skill.
 RENDERED = {
@@ -803,7 +809,8 @@ class StackSkillsDeclaredTest(unittest.TestCase):
             stack_skills.load_declaration(GENERATOR_DIR),
             EXPECTED_DECLARATION,
             "CR-MDB-085 §S1.2: rust-stack for rust; CR-MDB-086 §S1.1/AC1: java-stack for "
-            "quarkus and java; CR-MDB-060 §S1.2/AC2: arduino-stack for arduino",
+            "quarkus and java; CR-MDB-060 §S1.2/AC2: arduino-stack for arduino; CR-MDB-119 "
+            "§S2/AC6: scope-probing for python, bun, rust, quarkus and java",
         )
 
     def test_each_stack_skill_source_is_its_skill_md_and_exactly_its_references(self):
@@ -832,15 +839,28 @@ class StackSkillsDeclaredTest(unittest.TestCase):
                 )
 
     def test_a_render_writes_each_stacks_declared_skills_and_for_any_other_stack_nothing(self):
-        for stack in STACKS + ("java",):
+        # MIGRATED at CR-MDB-119 (§S2/AC6): multi-stack projects too — a skill declared for two of
+        # a project's stacks (scope-probing for python and bun) renders once, its files listed once.
+        projects = [[stack] for stack in STACKS + ("java",)] + [
+            ["python", "bun"],
+            ["rust", "quarkus", "java"],
+            ["arduino", "python"],
+        ]
+        for project in projects:
             expected = set().union(
-                *(RENDERED[n] for n, stacks in EXPECTED_DECLARATION.items() if stack in stacks)
+                *(
+                    RENDERED[n]
+                    for n, stacks in EXPECTED_DECLARATION.items()
+                    if set(project) & set(stacks)
+                )
             )
-            with self.subTest(stack=stack):
+            with self.subTest(stacks=project):
+                rendered = list(stack_skills.render_skills(GENERATOR_DIR, project))
                 self.assertEqual(
-                    set(stack_skills.render_skills(GENERATOR_DIR, [stack])),
-                    expected,
-                    "§S1.3: a stack renders the skills declared for it, and only those",
+                    sorted(rendered),
+                    sorted(expected),
+                    "§S1.3: a project renders the skills declared for its stacks, each once, "
+                    "and only those",
                 )
 
 

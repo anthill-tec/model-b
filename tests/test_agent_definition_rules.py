@@ -61,6 +61,7 @@ import unittest
 from modelb_axi.agents import load_stack_params, neutral_definition
 # MIGRATED at CR-MDB-093 (§S4): retired_phrases moved to tests._helpers.
 from tests._helpers import REPO_ROOT, read_text, retired_phrases
+from tests._helpers import TOOL_LEARNING_RULE, one_spaced, rendered_project_agents
 from tests.test_generator_role_contract import _role_names, _stack_names
 from tests.test_orchestration_acceptance_model import missing_rules, rule_blocks
 from tests.test_orchestrator_rule_triage import markdown_headings, section_body
@@ -563,6 +564,30 @@ class StackSurfaceKeptTest(unittest.TestCase):
 
     def test_every_rendered_agent_carries_its_stacks_commands_and_client(self):
         self.assertEqual(_per_agent(lambda s, r, p, b: stack_surface_findings(b, p)), [])
+
+
+class ToolLearningRuleTest(unittest.TestCase):
+    """CR-MDB-119 §S4/AC7 — every generated agent definition carries the rule for learning a tool
+    by running it, exactly (:data:`tests._helpers.TOOL_LEARNING_RULE`, compared with whitespace
+    runs collapsed): each committed ``generator/agents/*.md`` (every stack x role and
+    ``general-purpose.md``), and each definition ``modelb-axi agents`` renders into a project."""
+
+    def assert_every_definition_carries_the_rule(self, files, why: str):
+        self.assertNotEqual(files, [], f"precondition: {why} has definitions to read")
+        self.assertIn("general-purpose.md", [p.name for p in files],
+                      f"precondition: {why} holds the general-purpose definition")
+        missing = sorted(p.name for p in files
+                         if TOOL_LEARNING_RULE not in one_spaced(read_text(p)))
+        self.assertEqual(missing, [], f"CR-MDB-119 §S4/AC7: {why} definitions without the rule")
+
+    def test_every_committed_generated_definition_carries_the_rule(self):
+        self.assert_every_definition_carries_the_rule(
+            sorted((GENERATOR_DIR / "agents").glob("*.md")), "generator/agents/")
+
+    def test_every_definition_rendered_into_a_project_carries_the_rule(self):
+        with rendered_project_agents(_stacks()) as rendered:
+            self.assert_every_definition_carries_the_rule(
+                sorted(rendered.glob("*.md")), "a project's rendered .pi/agents/")
 
 
 # ------------------------------------------------------------------ synthetic ----
