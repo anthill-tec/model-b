@@ -337,7 +337,7 @@ REST_OF_CLOSE_OUT = "The rest of the close-out:"
 
 # MIGRATED at CR-MDB-107 (§S3.1): CONTRACT_VERBS (five verbs, export among them) is removed — a
 # prose pin (PRD D6). Without export its four words are met by the pitfalls' unit too, so it no
-# longer bites; each remaining verb's form stays pinned (CONTRACT_VERB_FORMS).
+# longer bites; only the restore forms stay pinned (CONTRACT_VERB_FORMS).
 #: §S7 — the setup path: the installer's verdict, then init's key and pointer. MIGRATED at
 #: CR-MDB-088 (§S7): ``init`` writes them whatever the verdict.
 CONTRACT_SETUP = (
