@@ -24,6 +24,9 @@ Class map:
 - ``ReleaseWorkflowRefusalsTest`` — exit 2 with an ``ok: false`` envelope and nothing written: no
   ``.env``; ``RELEASE_TARGETS`` absent and no flag (naming ``--release-targets``); an invalid flag
   value; an invalid recorded value. Exit 3 on an I/O error.
+- ``ReleaseWorkflowVisibilityTest`` — CR-MDB-115 §S2/AC4: ``--visibility`` records the value in
+  ``.env`` (after the files are placed) and re-renders; without it, the recorded value, else
+  ``private``; the envelope's ``visibility: {value, source}``; an invalid flag value refused.
 - ``AgentsStacksWarnsOfTheReleaseWorkflowTest`` — ``modelb-axi agents --stacks`` warns, once,
   naming ``.github/workflows/release.yml`` and ``modelb-axi release-workflow``, when a managed
   ``release.yml`` exists, and leaves it byte for byte; no warning without ``--stacks``, without a
@@ -72,7 +75,11 @@ from tests.test_workflow_render import (
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VERB = "release-workflow"
 #: §S6 — every field the verb's envelope carries.
-ENVELOPE_FIELDS = ("written", "unchanged", "skipped", "unmanaged", "stacks", "targets", "warnings")
+# MIGRATED at CR-MDB-115 (§S2): the envelope carries ``visibility`` too.
+ENVELOPE_FIELDS = ("written", "unchanged", "skipped", "unmanaged", "stacks", "targets", "warnings",
+                   "visibility")
+#: CR-MDB-115 §S1 — the registry key recording the project's visibility.
+VISIBILITY_KEY = "PROJECT_VISIBILITY"
 #: The verb a warning points to for re-rendering the workflow.
 VERB_COMMAND = "modelb-axi release-workflow"
 
@@ -254,8 +261,12 @@ class _VerbCase(_setup._Case):
                          f"§S6: the verb succeeds; stderr={err!r}")
         return axi
 
-    def expected(self, stacks: list[str], targets: list[str]) -> dict:
-        return render_files(stacks, targets, scaffold._workflow_sources(self.modelb_home))
+    # MIGRATED at CR-MDB-115 (§S3): the render takes a visibility, private unless named (was
+    # render(stacks, targets, sources)).
+    def expected(self, stacks: list[str], targets: list[str],
+                 visibility: str = "private") -> dict:
+        return render_files(stacks, targets, scaffold._workflow_sources(self.modelb_home),
+                            visibility=visibility)
 
     def drop_github(self) -> None:
         shutil.rmtree(self.target / ".github", ignore_errors=True)
@@ -279,13 +290,16 @@ class _VerbCase(_setup._Case):
     def key_lines(self, key: str) -> list[str]:
         return [ln for ln in self.env_text().splitlines(keepends=True) if ln.startswith(key + "=")]
 
-    def assert_files(self, stacks: list[str], targets: list[str]) -> None:
-        for rel, text in self.expected(stacks, targets).items():
+    # MIGRATED at CR-MDB-115 (§S3): against the render for ``visibility``, private unless named.
+    def assert_files(self, stacks: list[str], targets: list[str],
+                     visibility: str = "private") -> None:
+        for rel, text in self.expected(stacks, targets, visibility).items():
             with self.subTest(file=rel):
                 path = self.target / rel
                 self.assertTrue(path.is_file(), f"§S6: {rel} is written")
                 self.assertEqual(path.read_text(encoding="utf-8"), text,
-                                 f"§S6: {rel} is render({stacks!r}, {targets!r})'s text")
+                                 f"§S6: {rel} is render({stacks!r}, {targets!r}, "
+                                 f"visibility={visibility!r})'s text")
 
     def assert_refused(self, rc: int, axi: dict, err: str, *named: str) -> None:
         self.assertEqual((rc, axi.get("verb"), axi.get("ok")), (2, VERB, False),
@@ -510,6 +524,85 @@ class ReleaseWorkflowRefusalsTest(_VerbCase):
         self.assertEqual((rc, axi.get("verb"), axi.get("ok")), (3, VERB, False),
                          f"§S6: an I/O error exits 3 with an ok:false envelope; stderr={err!r}")
         self.assertTrue(axi.get("warnings"), f"§S6: the envelope names the error; {axi!r}")
+
+
+# ------------------------------------------------------------------ visibility ----
+
+class ReleaseWorkflowVisibilityTest(_VerbCase):
+    """CR-MDB-115 §S2/AC4 — ``--visibility`` records a value and re-renders; without it the
+    recorded value is rendered, else ``private``; the envelope carries ``visibility``."""
+
+    def other_lines(self) -> list[str]:
+        return [ln for ln in self.env_text().splitlines()
+                if not ln.startswith(VISIBILITY_KEY + "=")]
+
+    def test_the_flag_records_public_and_re_renders_the_public_workflow(self):
+        before = self.other_lines()
+        axi = self.verb_ok("--visibility", "public")
+        self.assertEqual(axi.get("visibility"), {"value": "public", "source": "flag"})
+        self.assertEqual(self.key_lines(VISIBILITY_KEY), [f"{VISIBILITY_KEY}=public\n"],
+                         "§S2: the value is recorded once")
+        self.assertEqual(self.other_lines(), before, "§S2: no other .env line changes")
+        self.assertEqual(axi.get("written"), [RELEASE_YML],
+                         "§S3: only the workflow changes; init rendered it private")
+        self.assertEqual(sorted(axi.get("unchanged") or []), sorted([STAMP, SECTION]))
+        self.assert_files(["python"], [], "public")
+
+    def test_the_flag_changes_a_recorded_value_and_re_renders(self):
+        self.verb_ok("--visibility", "public")
+        axi = self.verb_ok("--visibility", "private")
+        self.assertEqual(axi.get("visibility"), {"value": "private", "source": "flag"})
+        self.assertEqual(self.key_lines(VISIBILITY_KEY), [f"{VISIBILITY_KEY}=private\n"],
+                         "§S2: the new value replaces the recorded one")
+        self.assertEqual(axi.get("written"), [RELEASE_YML], "§S2: going private re-renders")
+        self.assert_files(["python"], [], "private")
+
+    def test_without_the_flag_a_recorded_public_is_rendered_and_kept(self):
+        self.set_env_key(VISIBILITY_KEY, "public")
+        before = self.env_text()
+        axi = self.verb_ok()
+        self.assertEqual(axi.get("visibility"), {"value": "public", "source": "recorded"})
+        self.assertEqual(axi.get("written"), [RELEASE_YML])
+        self.assert_files(["python"], [], "public")
+        self.assertEqual(self.env_text(), before, "§S2: a recorded value is not rewritten")
+
+    def test_without_the_flag_a_recorded_private_is_rendered(self):
+        self.set_env_key(VISIBILITY_KEY, "private")
+        axi = self.verb_ok()
+        self.assertEqual(axi.get("visibility"), {"value": "private", "source": "recorded"})
+        self.assertEqual(axi.get("written"), [], "init's private render is unchanged")
+        self.assert_files(["python"], [], "private")
+
+    def test_without_the_flag_or_a_recorded_value_private_is_rendered(self):
+        self.set_env_key(VISIBILITY_KEY, None)
+        self.drop_github()
+        axi = self.verb_ok()
+        self.assertEqual(axi.get("visibility"), {"value": "private", "source": "default"})
+        self.assert_files(["python"], [], "private")
+
+    def test_an_invalid_flag_value_is_refused_and_keeps_the_recorded_render(self):
+        # The verb takes the flag (public is recorded and rendered), then refuses any other value.
+        self.verb_ok("--visibility", "public")
+        for value in ("internal", "PUBLIC", ""):
+            with self.subTest(value=value):
+                before = self.snapshot()
+                rc, _axi, err = self.verb("--visibility", value)
+                self.assertEqual(rc, 2, f"§S1: only public or private; stderr={err!r}")
+                self.assertEqual(self.snapshot(), before, "nothing is written, .env included")
+        self.assertEqual(self.key_lines(VISIBILITY_KEY), [f"{VISIBILITY_KEY}=public\n"])
+        self.assert_files(["python"], [], "public")
+
+    def test_the_flag_is_recorded_only_after_the_files_are_placed(self):
+        # The I/O seam: a regular file where the workflows directory belongs.
+        self.drop_github()
+        (self.target / ".github").mkdir()
+        (self.target / ".github" / "workflows").write_text("not a directory\n", encoding="utf-8")
+        before = self.env_text()
+        rc, axi, err = self.verb("--visibility", "public")
+        self.assertEqual((rc, axi.get("verb"), axi.get("ok")), (3, VERB, False),
+                         f"§S6: an I/O error exits 3; stderr={err!r}")
+        self.assertEqual(self.env_text(), before,
+                         "§S2: .env is written after the files are placed, as RELEASE_TARGETS is")
 
 
 # ------------------------------------------------------------------ agents --stacks ----

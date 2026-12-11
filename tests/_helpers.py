@@ -1686,6 +1686,25 @@ HERMETIC_HEADER = """\
 HERMETIC_HEADER_BEFORE = "# a hotfix branch.\n"
 HERMETIC_HEADER_AFTER = "#\n# One-time setup:\n"
 
+#: CR-MDB-115 §S3 — the project visibilities ``workflows.render`` takes, keyword-only.
+VISIBILITIES = ("public", "private")
+#: CR-MDB-115 §S3 — each visibility's push-branches line, in flow form, as rendered.
+PUSH_BRANCHES_LINES = {
+    "private": '    branches: [master, "release/**", "hotfix/**"]\n',
+    "public": '    branches: [develop, master, "release/**", "hotfix/**"]\n',
+}
+#: CR-MDB-115 §S3 — the header's paragraph on a public project's develop run, the same in every
+#: render: after "Every publish needs the tests.", before "Recovery:", each line as rendered.
+DEVELOP_HEADER = """\
+#
+# A public project's workflow also runs on every develop push. There,
+# only the test jobs run: every other job's `if:` holds it to its own
+# branch or event.
+"""
+#: Where :data:`DEVELOP_HEADER` sits: between the publish line and the recovery paragraph.
+DEVELOP_HEADER_BEFORE = "# Every publish needs the tests.\n"
+DEVELOP_HEADER_AFTER = "#\n# Recovery: "
+
 
 def _find_pi_package_root(pi_binary_resolved: Path) -> Path | None:
     """Walk up from the resolved `pi` binary looking for the un-bundled

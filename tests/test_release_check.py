@@ -99,6 +99,8 @@ ENVELOPE_FIELDS = ("items", "ready", "missing", "unknown", "warnings")
 #: The command a stale or absent rendered file's detail names.
 RERENDER = "modelb-axi release-workflow"
 RENDERED = (workflows.RELEASE_YML, workflows.STAMP_SCRIPT, workflows.SECTION_SCRIPT)
+#: CR-MDB-115 §S1 — the registry key recording the project's visibility.
+VISIBILITY_KEY = "PROJECT_VISIBILITY"
 
 #: The repository every GitHub origin below names, and its API prefix.
 REPOS = "repos/acme/widget"
@@ -450,21 +452,29 @@ class _CheckCase(unittest.TestCase):
 
     def make_project(self, stacks=("python",), targets=("pypi",), *,
                      origin: str | None = GITHUB_ORIGINS[1], changelog: str | None = CHANGELOG,
-                     rendered_for=None) -> Path:
+                     rendered_for=None, visibility: str | None = None,
+                     rendered_visibility: str | None = None) -> Path:
         """A fresh project at :attr:`project`: ``.env`` recording ``stacks`` and ``targets``, the
         files ``workflows.render`` returns for them (or for ``rendered_for``'s targets), each
         versioned target's source reading :data:`VERSION`, each prerequisite, ``CHANGELOG.md`` and
-        a git repository with ``origin`` (``None``: no remote). Every item ready."""
+        a git repository with ``origin`` (``None``: no remote). Every item ready.
+
+        MIGRATED at CR-MDB-115 (§S2, §S3): ``visibility`` is recorded as ``PROJECT_VISIBILITY``
+        (``None``: the key absent, as before); the files are rendered with ``rendered_visibility``,
+        else the recorded value, else ``private`` (was ``render(stacks, targets, sources)``)."""
         self.serial += 1
         self.project = root = self.root / f"proj-{self.serial}"
         root.mkdir()
         (root / ".env").write_text(
             "PROJECT_NAME=Widget\n"
             f"PROJECT_STACKS={','.join(stacks)}\n"
-            f"RELEASE_TARGETS={','.join(targets)}\n", encoding="utf-8")
+            f"RELEASE_TARGETS={','.join(targets)}\n"
+            + ("" if visibility is None else f"{VISIBILITY_KEY}={visibility}\n"),
+            encoding="utf-8")
         texts = workflows.render(list(stacks),
                                  list(targets if rendered_for is None else rendered_for),
-                                 scaffold._workflow_sources(self.modelb_home))
+                                 scaffold._workflow_sources(self.modelb_home),
+                                 visibility=rendered_visibility or visibility or "private")
         for rel, text in texts.items():
             self.write(rel, text)
         for target in targets:
@@ -851,6 +861,71 @@ class ReleaseCheckRenderedFilesTest(_CheckCase):
         self.assertEqual([i["state"] for i in found], ["ready"], f"§S5: got {found!r}")
         self.assertIn("hand", found[0]["detail"].lower(),
                       f"§S5: the note says it is hand-modified; got {found[0]!r}")
+
+
+class ReleaseCheckVisibilityTest(_CheckCase):
+    """CR-MDB-115 §S2/AC4 — ``release-check`` renders with the recorded ``PROJECT_VISIBILITY``, or
+    ``private`` when none is recorded, and never runs ``gh`` for it: the stub would answer
+    ``PUBLIC`` to ``gh repo view``, so a check that asked would compare against the wrong render."""
+
+    def setUp(self):
+        super().setUp()
+        answers = github_answers()
+        answers["visibility"] = answer(json.dumps({"visibility": "PUBLIC"}) + "\n")
+        answers[".visibility"] = answer("PUBLIC\n")
+        self.set_github(answers)
+
+    def assert_no_gh_for_visibility(self, run: Run) -> None:
+        self.assertEqual([argv for argv in run.gh if argv[:4] != ["api", "--method", "GET",
+                                                                  "--paginate"]], [],
+                         "CR-MDB-115 §S2: gh runs only for the GitHub items")
+        self.assertEqual([argv for argv in run.calls
+                          if any("visibility" in part for part in argv)], [],
+                         "CR-MDB-115 §S2: nothing is started to settle the visibility")
+
+    def release_items(self, run: Run) -> list:
+        return [i for i in self.area(run, "local") if workflows.RELEASE_YML in i.get("item", "")]
+
+    def test_a_recorded_public_with_the_public_render_is_ready(self):
+        self.make_project(visibility="public")
+        run = self.check()
+        self.assert_ready(run)
+        self.assertEqual([i["state"] for i in self.release_items(run)], ["ready"])
+        self.assert_no_gh_for_visibility(run)
+
+    def test_a_recorded_public_with_the_private_render_is_stale(self):
+        self.make_project(visibility="public", rendered_visibility="private")
+        run = self.check()
+        item = self.assert_only_missing(run, workflows.RELEASE_YML)
+        self.assertIn(RERENDER, item["detail"], "§S5: run `modelb-axi release-workflow`")
+        self.assert_no_gh_for_visibility(run)
+
+    def test_a_recorded_private_with_the_public_render_is_stale(self):
+        self.make_project(visibility="private", rendered_visibility="public")
+        run = self.check()
+        item = self.assert_only_missing(run, workflows.RELEASE_YML)
+        self.assertIn(RERENDER, item["detail"])
+        self.assert_no_gh_for_visibility(run)
+
+    def test_no_recorded_value_compares_with_the_private_render(self):
+        self.make_project(rendered_visibility="private")
+        run = self.check()
+        self.assert_ready(run)
+        self.assertEqual([i["state"] for i in self.release_items(run)], ["ready"])
+        self.assert_no_gh_for_visibility(run)
+
+    def test_no_recorded_value_finds_a_public_render_stale_whatever_github_says(self):
+        self.make_project(rendered_visibility="public")
+        run = self.check()
+        item = self.assert_only_missing(run, workflows.RELEASE_YML)
+        self.assertIn(RERENDER, item["detail"])
+        self.assert_no_gh_for_visibility(run)
+
+    def test_it_writes_nothing_for_the_visibility(self):
+        self.make_project(rendered_visibility="public")
+        before = self.tree_state()
+        self.check()
+        self.assertEqual(self.tree_state(), before, "§S5: release-check never records a value")
 
 class ReleaseCheckVersionTest(_CheckCase):
     """§S5 — each versioned target's version, read by ``stamp_version.py read``."""

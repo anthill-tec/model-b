@@ -10,7 +10,8 @@ Class map:
   ``.github/scripts/stamp_version.py`` and ``.github/scripts/changelog_section.py`` are, byte for
   byte, ``workflows.render(MODEL_B_STACKS, MODEL_B_TARGETS, REPO_ROOT / "workflows-src")``'s texts,
   and nothing else is rendered under ``.github/``. Model B's stacks and targets are written here,
-  not read from its gitignored ``.env``.
+  not read from its gitignored ``.env``. MIGRATED at CR-MDB-115 (§S3, AC6): Model B is public, so
+  the render is ``visibility="public"`` (:data:`MODEL_B_VISIBILITY`), written here too.
 - ``EnvReadDetectorProofTest`` / ``NoTestReadsModelBEnvTest`` — :func:`env_read_lines` proved on
   synthetic text both ways, then applied to every ``tests/**/*.py``: no test reads the
   repository's own ``.env`` or ``.env.local``.
@@ -29,6 +30,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 #: local, gitignored ``.env`` records as ``RELEASE_TARGETS``; never read by a test).
 MODEL_B_STACKS = ["python"]
 MODEL_B_TARGETS = ["pypi", "npm:pi-package"]
+#: CR-MDB-115 §S3 — Model B is public: its own workflow is the public render (never read from
+#: ``.env``).
+MODEL_B_VISIBILITY = "public"
 
 #: A path expression naming the repository's own ``.env`` (or ``.env.local``): a ``*ROOT`` constant
 #: or a ``.parent`` divided by the file name, or a ``*ROOT`` constant joined with it by
@@ -46,16 +50,18 @@ def env_read_lines(text: str) -> list[str]:
 class ModelBReleaseFilesTest(unittest.TestCase):
     """§S7 — Model B's three files are the render's, byte for byte."""
 
+    # MIGRATED at CR-MDB-115 (§S3, AC6): the public render (was render(stacks, targets, source)).
     def test_each_file_is_the_render_byte_for_byte(self):
-        rendered = render_files(MODEL_B_STACKS, MODEL_B_TARGETS, SOURCE)
+        rendered = render_files(MODEL_B_STACKS, MODEL_B_TARGETS, SOURCE,
+                                visibility=MODEL_B_VISIBILITY)
         self.assertEqual(sorted(rendered), sorted(RENDERED_FILES), "precondition: three files")
         for rel, text in rendered.items():
             with self.subTest(file=rel):
                 path = REPO_ROOT / rel
                 self.assertTrue(path.is_file(), f"§S7: Model B commits {rel}")
                 self.assertEqual(path.read_bytes(), text.encode("utf-8"),
-                                 f"§S7: {rel} is render({MODEL_B_STACKS!r}, {MODEL_B_TARGETS!r})'s "
-                                 "text, byte for byte")
+                                 f"§S7: {rel} is render({MODEL_B_STACKS!r}, {MODEL_B_TARGETS!r}, "
+                                 f"visibility={MODEL_B_VISIBILITY!r})'s text, byte for byte")
 
     def test_no_other_workflow_or_script_is_committed_under_github(self):
         # Regression pin: holds today; fails the moment a second, hand-written workflow or script

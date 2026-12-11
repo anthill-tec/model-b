@@ -22,6 +22,9 @@ Class map:
   public since CR-MDB-085 §S1.3, with no private ``_sha256_text`` twin.
 - ``RenderRefusesAnUnsafeTargetDirTest`` - CR-MDB-068 C5 RED (VERIFY F1): ``render`` refuses a
   target whose ``dir`` holds a character outside ``[A-Za-z0-9._/-]``, naming the ``dir``.
+- ``RenderVisibilityContractTest`` - CR-MDB-115 §S3/AC5: ``render`` takes ``visibility``,
+  keyword-only with no default; ``public`` and ``private`` each render the three files, which differ
+  only in the push-branches line; any other value raises ``ValueError``.
 - ``ReleaseTargetsDefinedOnceTest`` - CR-MDB-068 C5 RED (VERIFY F9): the canonical target order
   (``workflows.RELEASE_TARGETS``) and the one target parser (``workflows.parse_target``) live in
   ``modelb_axi/workflows.py`` only; ``scaffold`` imports the order and its validate rule and the
@@ -43,6 +46,7 @@ from unittest import mock
 
 from modelb_axi import agents, deploy, permission_policy, scaffold
 from tests import test_package_publishing as publishing
+from tests._helpers import PUSH_BRANCHES_LINES, VISIBILITIES
 from tests.test_project_permission_policy import sha256_text as _sha256
 from tests.test_raw_runner_guard import GUARDED_ROOTS
 from tests.test_release_targets import UNSAFE_DIRS
@@ -69,9 +73,13 @@ def workflows_module():
     return importlib.import_module("modelb_axi.workflows")
 
 
-def render_files(stacks: list[str], targets: list[str], source_dir: Path = SOURCE) -> dict:
-    """``workflows.render(stacks, targets, source_dir)``."""
-    return workflows_module().render(stacks, targets, source_dir)
+# MIGRATED at CR-MDB-115 (§S3): render takes ``visibility``, keyword-only with no default; the helper
+# passes it on, ``private`` (the render unchanged by CR-MDB-115) unless a caller names one (was
+# ``workflows.render(stacks, targets, source_dir)``).
+def render_files(stacks: list[str], targets: list[str], source_dir: Path = SOURCE, *,
+                 visibility: str = "private") -> dict:
+    """``workflows.render(stacks, targets, source_dir, visibility=visibility)``."""
+    return workflows_module().render(stacks, targets, source_dir, visibility=visibility)
 
 
 def marker_split(text: str) -> tuple[str, str]:
@@ -257,6 +265,72 @@ class RenderContractTest(unittest.TestCase):
                 self.assertEqual(one[rel], other[rel])
         self.assertNotEqual(one[RELEASE_YML], other[RELEASE_YML],
                             "§S4: the workflow follows the stacks and targets")
+
+
+class RenderVisibilityContractTest(unittest.TestCase):
+    """CR-MDB-115 §S3/AC5 — ``render(stacks, targets, source_dir, *, visibility)``: keyword-only,
+    no default, ``public`` or ``private`` only."""
+
+    COMBOS = ((STACKS, TARGETS), (["bun", "rust"], []), (["arduino"], ["github-assets"]))
+
+    def test_without_visibility_render_is_a_type_error(self):
+        with self.assertRaises(TypeError) as ctx:
+            workflows_module().render(STACKS, TARGETS, SOURCE)
+        self.assertIn("visibility", str(ctx.exception), "§S3: no default: the argument is missing")
+
+    def test_visibility_is_taken_by_keyword_and_refused_by_position(self):
+        for visibility in VISIBILITIES:
+            with self.subTest(visibility=visibility):
+                files = workflows_module().render(STACKS, TARGETS, SOURCE, visibility=visibility)
+                self.assertEqual(sorted(files), sorted(RENDERED_FILES))
+                with self.assertRaises(TypeError):
+                    workflows_module().render(STACKS, TARGETS, SOURCE, visibility)
+
+    def test_any_other_value_raises_value_error(self):
+        for value in ("internal", "PUBLIC", "Private", " public", "public ", "", None, True):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    workflows_module().render(STACKS, TARGETS, SOURCE, visibility=value)
+
+    def test_each_visibility_renders_the_three_files_each_under_its_marker(self):
+        for visibility in VISIBILITIES:
+            files = render_files(STACKS, TARGETS, visibility=visibility)
+            with self.subTest(visibility=visibility):
+                self.assertEqual(sorted(files), sorted(RENDERED_FILES))
+                for rel, text in files.items():
+                    first, rest = marker_split(text)
+                    self.assertEqual(first, f"{MARKER_PREFIX}{_sha256(rest)}", rel)
+
+    def test_the_private_workflow_pushes_master_release_and_hotfix_only(self):
+        for stacks, targets in self.COMBOS:
+            text = render_files(stacks, targets, visibility="private")[RELEASE_YML]
+            with self.subTest(stacks=stacks, targets=targets):
+                self.assertEqual(text.count(PUSH_BRANCHES_LINES["private"]), 1,
+                                 "§S3: private pushes [master, release/**, hotfix/**]")
+                self.assertNotIn(PUSH_BRANCHES_LINES["public"], text)
+
+    def test_the_public_workflow_also_pushes_develop_first(self):
+        for stacks, targets in self.COMBOS:
+            text = render_files(stacks, targets, visibility="public")[RELEASE_YML]
+            with self.subTest(stacks=stacks, targets=targets):
+                self.assertEqual(text.count(PUSH_BRANCHES_LINES["public"]), 1,
+                                 "§S3: public pushes [develop, master, release/**, hotfix/**]")
+                self.assertNotIn(PUSH_BRANCHES_LINES["private"], text)
+
+    def test_the_two_workflows_differ_in_the_push_branches_line_only(self):
+        # §S3: the header paragraph is the same in every render, and no job changes: the public
+        # body is the private body with its push-branches line swapped, and nothing else.
+        for stacks, targets in self.COMBOS:
+            private = render_files(stacks, targets, visibility="private")
+            public = render_files(stacks, targets, visibility="public")
+            with self.subTest(stacks=stacks, targets=targets):
+                self.assertEqual(
+                    marker_split(public[RELEASE_YML])[1],
+                    marker_split(private[RELEASE_YML])[1].replace(
+                        PUSH_BRANCHES_LINES["private"], PUSH_BRANCHES_LINES["public"]))
+                self.assertNotEqual(public[RELEASE_YML], private[RELEASE_YML])
+                for rel in SCRIPT_SOURCES:
+                    self.assertEqual(public[rel], private[rel], f"§S3: {rel} is the same")
 
 
 class RenderReadsOnlySourceDirTest(unittest.TestCase):

@@ -506,7 +506,10 @@ def _reference_other_files(home: Path, mode: str, scratch: Path) -> dict:
             files[str(path.relative_to(scratch))] = path.read_bytes()
     # MIGRATED at CR-MDB-068 C2 RED (§S5): init renders the release workflow and its two scripts
     # (no --release-targets: no target), from the workflow sources its home resolves.
-    for rel, text in workflows.render(stacks, [], scaffold._workflow_sources(home)).items():
+    # MIGRATED at CR-MDB-115 (§S3): render takes visibility, keyword-only; init with no origin and no
+    # --visibility renders private (was workflows.render(stacks, [], <sources>)).
+    for rel, text in workflows.render(stacks, [], scaffold._workflow_sources(home),
+                                      visibility="private").items():
         files[rel] = text.encode("utf-8")
     return files
 
