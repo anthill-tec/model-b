@@ -563,6 +563,14 @@ def _check_orchestration_mode(value: str) -> str:
     raise ValueError("must be solo or multi:<N>")
 
 
+def _check_visibility(value: str) -> str:
+    """Validate rule: a ``PROJECT_VISIBILITY``, ``public`` or ``private`` (CR-MDB-115 §S1),
+    exactly as written."""
+    if value in ("public", "private"):
+        return value
+    raise ValueError("must be public or private")
+
+
 def _has_control_character(value: str) -> bool:
     """Whether ``value`` carries a control character (Unicode ``Cc``,
     newline and tab included)."""
@@ -580,6 +588,7 @@ VALIDATE_RULES: dict = {
     "kebab_id": _check_kebab_id,
     "release_targets_csv": _check_release_targets_csv,
     "orchestration_mode": _check_orchestration_mode,
+    "visibility": _check_visibility,
 }
 
 _SCHEMA_FILES = (".env", ".env.local")
@@ -2426,6 +2435,11 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
             )
         stacks = parse_stacks(args.stacks)
         sub_projects = _sub_projects(args.repo_shape)
+        # CR-MDB-115 §S1: the visibility is settled into the --visibility dest before
+        # resolve_registry, so its validate rule always sees a value.
+        visibility, visibility_warning = _settle_visibility(
+            Path(args.target).expanduser(), getattr(args, "visibility", None))
+        args.visibility = visibility["value"]
         # CR-MDB-094 §S3.1/§S1.3: the opt-out and any .gitignore already in
         # the target are validated before the first write.
         tracked_renders = parse_tracked_renders(getattr(args, "tracked_renders", None) or "")
@@ -2455,6 +2469,7 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
     target = Path(args.target).expanduser()
     plan = plan_files(sub_projects)
     print(f"  harnesses ({harness_source}): {', '.join(harnesses)}", file=sys.stderr)
+    print(f"  visibility ({visibility['source']}): {visibility['value']}", file=sys.stderr)
     print(f"  plan: {len(plan)} files under {target}", file=sys.stderr)
     if unrecorded:
         print(
@@ -2472,6 +2487,9 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
     # and carries the error text as a warning, so an unemittable plan is
     # never previewed as clean.
     plan_warnings: list[str] = []
+    if visibility_warning:
+        print(f"modelb-axi: warning: {visibility_warning}", file=sys.stderr)
+        plan_warnings.append(visibility_warning)
     hook_scripts_root: Path | None = None
     if any(h in HARNESS_ROSTER_IDS for h in harnesses):
         try:
@@ -2527,9 +2545,10 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
     # --dry-run included; emission writes only this text.
     release_targets = _release_targets(registry.get(RELEASE_TARGETS_KEY, ""))
     try:
-        # CR-MDB-115 §S3: private until §S1's settle step settles init's value.
+        # CR-MDB-115 §S2: rendered by the settled visibility.
         release_texts = workflows.render(stacks, release_targets, _workflow_sources(home),
-                                         visibility=_DEFAULT_VISIBILITY)
+                                         visibility=registry.get(PROJECT_VISIBILITY_KEY)
+                                         or _DEFAULT_VISIBILITY)
     except (ScaffoldError, OSError, ValueError) as exc:
         message = f"the release workflow cannot be rendered: {exc}"
         print(f"modelb-axi: error: {message}", file=sys.stderr)
@@ -3368,11 +3387,9 @@ _DEFAULT_VISIBILITY = "private"
 
 def _recorded_visibility(root: Path) -> str | None:
     """The ``PROJECT_VISIBILITY`` recorded in the root ``.env`` of ``root``, or None when absent or
-    empty (CR-MDB-115 §S2). Read straight from the file, offline: no ``gh`` runs for it."""
-    env_path = root / ".env"
-    if not env_path.is_file():
-        return None
-    return _read_env_value(env_path, PROJECT_VISIBILITY_KEY) or None
+    empty (CR-MDB-115 §S2). Read through the schema reader, offline: no ``gh`` runs for it."""
+    return read_registry_value(root, load_schema(PROJECT_SCHEMA_PATH),
+                               PROJECT_VISIBILITY_KEY) or None
 
 
 def run_release_workflow(args: argparse.Namespace, home: Path,
@@ -3406,14 +3423,15 @@ def run_release_workflow(args: argparse.Namespace, home: Path,
             "pass --release-targets <csv> (or \"\" for no target) to render and "
             "record where a release publishes")
         targets = _release_targets(value)
-        # CR-MDB-115 §S2: the flag, else the recorded value, else private (not recorded here;
-        # §S1's settle step records a settled value).
+        # CR-MDB-115 §S2: the flag, else the recorded value, else one settled as §S1 does
+        # (gh, else private); a value not recorded is written after the files are placed.
+        visibility_warning = None
         if visibility_flag is not None:
             visibility = {"value": visibility_flag, "source": "flag"}
         elif (recorded := _recorded_visibility(root)) is not None:
             visibility = {"value": recorded, "source": "recorded"}
         else:
-            visibility = {"value": _DEFAULT_VISIBILITY, "source": "default"}
+            visibility, visibility_warning = _settle_visibility(root, None)
         try:
             texts = workflows.render(stacks, targets, _workflow_sources(home),
                                      visibility=visibility["value"])
@@ -3431,8 +3449,8 @@ def run_release_workflow(args: argparse.Namespace, home: Path,
         _place_release_files(root, texts, force_managed, report)
         if requested is not None:
             _set_env_value(env_path, RELEASE_TARGETS_KEY, value)
-        if visibility_flag is not None:
-            _set_env_value(env_path, PROJECT_VISIBILITY_KEY, visibility_flag)
+        if visibility["source"] != "recorded":
+            _set_env_value(env_path, PROJECT_VISIBILITY_KEY, visibility["value"])
     except OSError as exc:
         print(f"modelb-axi: error: {exc}", file=sys.stderr)
         print(envelope(
@@ -3441,6 +3459,8 @@ def run_release_workflow(args: argparse.Namespace, home: Path,
         return 3
 
     warnings = _ownership_warnings(report["skipped"], report["unmanaged"])
+    if visibility_warning:
+        warnings.append(visibility_warning)
     for message in warnings:
         print(f"modelb-axi: warning: {message}", file=sys.stderr)
     print(envelope(
@@ -3710,7 +3730,48 @@ def _settle_mode(root: Path, recorded: str | None, orchestrator: str | None,
     return {"value": value, "source": "inferred"}
 
 
-def _plan_env_repairs(root: Path, mode_flag: str | None, prompts: dict) -> dict:
+def _settle_migrate_visibility(root: Path, recorded: str | None,
+                               flag: str | None) -> tuple[dict, str | None]:
+    """The visibility a ``migrate`` run uses, its source and any default warning (CR-MDB-115
+    §S2): an invalid ``--visibility`` refused first; a recorded value used and never changed
+    by a differing ``--visibility``; else the value settled as §S1 does. Raises
+    :class:`ScaffoldError`."""
+    if flag is not None:
+        try:
+            flag = _check_visibility(flag)
+        except ValueError as exc:
+            raise ScaffoldError(
+                f"{PROJECT_VISIBILITY_KEY} (--visibility): value {flag!r} {exc}") from exc
+    if recorded:
+        if flag is not None and flag != recorded:
+            raise ScaffoldError(
+                f".env records {PROJECT_VISIBILITY_KEY}={recorded}; migrate does not change a "
+                "recorded visibility")
+        return {"value": recorded, "source": "recorded"}, None
+    return _settle_visibility(root, flag)
+
+
+def _with_visibility_line(lines: list[str], value: str) -> list[str]:
+    """``lines`` with ``PROJECT_VISIBILITY=<value>``: an empty key line set in place, else a
+    line directly after the ``RELEASE_TARGETS`` line, else appended (CR-MDB-115 §S2)."""
+    lines = list(lines)
+    for idx, line in enumerate(lines):
+        if _env_key(line) == PROJECT_VISIBILITY_KEY:
+            lines[idx] = f"{PROJECT_VISIBILITY_KEY}={value}" + line[len(line.rstrip("\r\n")):]
+            return lines
+    at = next((idx + 1 for idx, line in enumerate(lines)
+               if _env_key(line) == RELEASE_TARGETS_KEY), None)
+    if at is None:
+        if lines and not lines[-1].endswith(("\n", "\r")):
+            lines[-1] += "\n"
+        at = len(lines)
+    eol = lines[at - 1][len(lines[at - 1].rstrip("\r\n")):] if at else "\n"
+    lines.insert(at, f"{PROJECT_VISIBILITY_KEY}={value}{eol or chr(10)}")
+    return lines
+
+
+def _plan_env_repairs(root: Path, mode_flag: str | None, prompts: dict,
+                      visibility_flag: str | None = None) -> dict:
     """The ``.env`` repairs of CR-MDB-082 §S6, in memory: the orchestrator key's rename
     or drop in the root and every sub-project ``.env``, the settled mode (refusal 7)
     and where it is written, and the board follow-ups of a root rename or drop. Writes
@@ -3734,6 +3795,9 @@ def _plan_env_repairs(root: Path, mode_flag: str | None, prompts: dict) -> dict:
             f'project-meta --unset {_RETIRED_ORCHESTRATOR_KEY} --agent "${ORCHESTRATOR_KEY}"',
         ]
     recorded = _env_value(lines[".env"], ORCHESTRATION_MODE_KEY)
+    # CR-MDB-115 §S2: the visibility, recorded or settled (a refused flag before anything runs).
+    visibility, visibility_warning = _settle_migrate_visibility(
+        root, _env_value(lines[".env"], PROJECT_VISIBILITY_KEY), visibility_flag)
     mode = _settle_mode(root, recorded, root_orchestrator, mode_flag, prompts)
     additions = []
     for rel in rels:
@@ -3741,13 +3805,22 @@ def _plan_env_repairs(root: Path, mode_flag: str | None, prompts: dict) -> dict:
             lines[rel] = _with_mode_line(lines[rel], mode["value"])
             additions.append(_registry_entry(rel, ORCHESTRATION_MODE_KEY, "added",
                                              value=mode["value"]))
+    # CR-MDB-115 §S2: a settled visibility goes to the root .env only.
+    if visibility["source"] != "recorded":
+        lines[".env"] = _with_visibility_line(lines[".env"], visibility["value"])
+        additions.append(_registry_entry(".env", PROJECT_VISIBILITY_KEY, "added",
+                                         value=visibility["value"]))
+    if visibility_warning:
+        warnings.append(visibility_warning)
     changed = {entry["file"] for entry in renames + additions}
-    return {"mode": mode, "texts": {rel: "".join(lines[rel]) for rel in rels if rel in changed},
+    return {"mode": mode, "visibility": visibility,
+            "texts": {rel: "".join(lines[rel]) for rel in rels if rel in changed},
             "entries": renames + additions, "warnings": warnings,
             "board_followups": followups}
 
 
-def _migrate_registry(root: Path, home: Path, mode_flag: str | None, prompts: dict) -> dict:
+def _migrate_registry(root: Path, home: Path, mode_flag: str | None, prompts: dict,
+                      visibility_flag: str | None = None) -> dict:
     """Read and validate what ``migrate`` reads before it renders (CR-MDB-082 §S1.3,
     refusals 1–9, in that order): the project's stacks, its canonical
     ``RELEASE_TARGETS`` (``None`` when absent), the installed harness set, the settled
@@ -3783,7 +3856,7 @@ def _migrate_registry(root: Path, home: Path, mode_flag: str | None, prompts: di
                 f"{RELEASE_TARGETS_KEY} (.env): value {release_value!r} {exc}") from exc
     harnesses, harness_source = resolve_harnesses(home, None, verb="migrate")
     # Refusal 7: the mode (§S6.3), settled before the store, whose instances depend on it.
-    repairs = _plan_env_repairs(root, mode_flag, prompts)
+    repairs = _plan_env_repairs(root, mode_flag, prompts, visibility_flag)
     # Refusal 8: the hook-script store, against the mode's instances (§S3.5).
     instances = _hook_instances(stacks, repairs["mode"]["value"])
     scripts_root = _hook_scripts_root(home, "migrate")
@@ -3846,7 +3919,8 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
     prompts = {"interactive": interactive, "confirm": confirm, "ask": ask}
     try:
         try:
-            registry = _migrate_registry(root, home, getattr(args, "mode", None), prompts)
+            registry = _migrate_registry(root, home, getattr(args, "mode", None), prompts,
+                                         getattr(args, "visibility", None))
             stacks, harnesses = registry["stacks"], registry["harnesses"]
             renders = _prerender_agents_renders(home, stacks, harnesses)
             release_texts = None
@@ -3855,7 +3929,7 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
                 try:
                     release_texts = workflows.render(
                         stacks, targets, _workflow_sources(home),
-                        visibility=_recorded_visibility(root) or _DEFAULT_VISIBILITY)
+                        visibility=registry["repairs"]["visibility"]["value"])
                 except (OSError, ValueError) as exc:
                     raise ScaffoldError(
                         f"the release workflow cannot be rendered: {exc}") from exc
@@ -3958,6 +4032,7 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
         from_version=from_version,
         to_version=__version__,
         mode=repairs["mode"],
+        visibility=repairs["visibility"],
         **_sorted_report(report),
         registry=entries,
         release_workflow="rendered" if release_texts is not None else "no RELEASE_TARGETS",
@@ -4146,6 +4221,62 @@ def _origin_repository(root: Path) -> tuple[tuple[str, str] | None, str]:
     if result.returncode != 0:
         return None, "no origin remote; GitHub not read"
     return _github_repository(result.stdout)
+
+
+#: CR-MDB-115 §S1: ``gh repo view``'s visibility answers, mapped to a ``PROJECT_VISIBILITY``.
+_GH_VISIBILITIES = {"PUBLIC": "public", "PRIVATE": "private", "INTERNAL": "private"}
+#: CR-MDB-115 §S1: the prefix of the warning a value settled by default carries.
+_VISIBILITY_DEFAULT_WARNING = f"{PROJECT_VISIBILITY_KEY} is private by default: "
+
+
+def _gh_visibility(root: Path, repository: tuple[str, str]) -> tuple[str | None, str]:
+    """``(public or private, "")`` from ``gh repo view <owner>/<repo> --json visibility`` run
+    in ``root``, or ``(None, why not)``: no ``gh``, a failed run or any other answer
+    (CR-MDB-115 §S1)."""
+    name = f"{repository[0]}/{repository[1]}"
+    call = f"`gh repo view {name} --json visibility`"
+    gh = shutil.which("gh")
+    if gh is None:
+        return None, "gh is not on PATH"
+    try:
+        result = subprocess.run(
+            [gh, "repo", "view", name, "--json", "visibility"], cwd=str(root),
+            capture_output=True, text=True, timeout=_SUBPROCESS_TIMEOUT,
+            stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return None, f"{call} timed out"
+    except OSError as exc:
+        return None, f"{call} failed ({exc})"
+    if result.returncode != 0:
+        return None, f"{call} exited {result.returncode}"
+    try:
+        document = json.loads(result.stdout)
+    except ValueError:
+        return None, f"{call} printed unparseable output"
+    answer = document.get("visibility") if isinstance(document, dict) else None
+    value = _GH_VISIBILITIES.get(answer) if isinstance(answer, str) else None
+    if value is None:
+        return None, f"{call} printed no PUBLIC, PRIVATE or INTERNAL visibility"
+    return value, ""
+
+
+def _settle_visibility(root: Path, flag: str | None) -> tuple[dict, str | None]:
+    """``({"value", "source"}, warning or None)`` of the project at ``root`` (CR-MDB-115 §S1):
+    ``flag`` (source ``flag``, unvalidated: the validate rule checks it), else ``gh`` for a
+    GitHub origin (source ``gh``), else ``private`` (source ``default``). ``gh`` is not run
+    without a GitHub origin; a default reached past one carries a warning naming why."""
+    if flag:
+        return {"value": flag, "source": "flag"}, None
+    default = {"value": _DEFAULT_VISIBILITY, "source": "default"}
+    if not root.is_dir():
+        return default, None
+    repository, _why = _origin_repository(root)
+    if repository is None:
+        return default, None
+    value, why = _gh_visibility(root, repository)
+    if value is None:
+        return default, _VISIBILITY_DEFAULT_WARNING + why
+    return {"value": value, "source": "gh"}, None
 
 
 def _json_documents(text: str) -> list:
