@@ -1370,10 +1370,15 @@ supervises long runs (full test suites, the pre-merge gate, builds), and `web_fe
   the policy allows the tools of declared requirement rows and never restates a tool name. `process`
   is supplied by `@mjakl/pi-processes`, and `web_fetch` and `web_search` by `@ollama/pi-web-search`.
   Both are third-party Pi packages: the installer names their remediation and never installs them.
-- **`bash` stays on ask.** `ctx_shell` covers shell use. CR-MDB-049 decides how `bash` is allowed by
-  command.
+- **`bash` is allowed, and removed from a lean-ctx project's session** (amended 2026-12-12, CR-MDB-121
+  R3/R6; was "`bash` stays on ask"). The policy allows `bash`, so the `bash` rules decide the commands of
+  the shells it gates (`ctx_shell`, the process tool). A project extension, `.pi/extensions/modelb-no-bash.ts`,
+  removes Pi's `bash` from a lean-ctx project's session, so `ctx_shell` stays the only shell. CR-MDB-049
+  keeps only `bash`'s by-command rules.
 
-Implemented by CR-MDB-089.
+Implemented by CR-MDB-089. Amended by CR-MDB-121 (2026-12-12): the policy gates every allowed shell
+(`shellTools`), declares `python3` a reader (`commandEffects`), allows `bash` and asks about `ctx_call`,
+`lean_ctx` and `ctx_execute`.
 
 **AMENDED 2026-10-30 (user rulings; CR-MDB-095):**
 - **Every tool that provides the workflow's functionality is allowed by default** in the generated
@@ -1473,7 +1478,9 @@ What the user ruled:
 - **lean-ctx's shell is not path-checked, a known gap.** The extension checks a shell-like extension tool as a
   shell only when its `shellTools` setting names it, and no policy names `ctx_shell`. So "for every tool"
   above holds for the file tools only. CR-MDB-105 states the gap, and CR-MDB-121 measures a `shellTools` entry
-  for `ctx_shell` and what it would prompt.
+  for `ctx_shell` and what it would prompt. Closed by CR-MDB-121 (2026-12-12): `ctx_shell` and `process` are
+  named in `shellTools`; `python3` is declared a reader; `ctx_call`, `lean_ctx` and `ctx_execute` are asked
+  about.
 
 ### D28 — SoL-Pi is a Model B prerequisite, reached through its installed entry point
 

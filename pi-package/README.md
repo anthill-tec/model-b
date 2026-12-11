@@ -432,9 +432,11 @@ Pi loads a project's own settings, extensions, skills, prompts and themes (`.pi/
 `.pi/extensions`, `.pi/skills`, `.pi/prompts`, `.pi/themes`) only once the project is
 *trusted*. `.pi/agents` is not covered by trust.
 
-A project created with `modelb-axi init` depends on two things under `.pi/extensions`:
+A project created with `modelb-axi init` depends on these files under `.pi/extensions`:
 
 - its hooks, the `.ts` files that run Model B's checks at points in a Pi session;
+- with lean-ctx installed, `.pi/extensions/modelb-no-bash.ts`, which removes Pi's `bash` from
+  the session, so lean-ctx's shell is the only one;
 - its permission policy, `.pi/extensions/pi-permission-system/config.json`, read by the
   `pi-permission-system` package: anything not listed is asked about (`"*": "ask"`); the
   workflow's tools and skills are allowed; the process tool and the web tools are allowed too;
@@ -447,9 +449,13 @@ A project created with `modelb-axi init` depends on two things under `.pi/extens
   in it, and so are reads of `~/.bun/install` when the `pi` on your `PATH` was installed with
   bun (Pi's own code); reads of the project's own `.pi` folder, its `.lean-ctx.toml` and every
   `.env` under it are allowed, so a worktree reads them through its links; writes outside the
-  project are allowed only under `/tmp/*`.
+  project are allowed only under `/tmp/*`. The policy checks lean-ctx's `ctx_shell` and the
+  process tool as shells, so their commands meet the same folder checks, and treats `python3`
+  as a command that only reads. It allows `bash`, which the project's
+  `.pi/extensions/modelb-no-bash.ts` removes from the session, and asks about `ctx_call`,
+  `lean_ctx` and `ctx_execute`.
 
-Until the project is trusted, Pi does not load either of them: the hooks do not run and the
+Until the project is trusted, Pi does not load any of them: the hooks do not run and the
 policy does not apply. If a saved decision says the project is untrusted, Pi skips them without
 asking. Only your global policy,
 `~/.pi/agent/extensions/pi-permission-system/config.json`, applies then.
