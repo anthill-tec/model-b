@@ -1,0 +1,49 @@
+axi:
+  verb: pre-merge-gate
+  ok: true
+  tier: regression
+  events[2]: evt-1797003123329-2,evt-1797003126390-4
+  run:
+    passed: 8
+    failed: 0
+    pending: 0
+    total: 8
+    files: 8
+  suites[2]{suite,stack,gated,tier,client,passed,failed,pending,total,files,outcome}:
+    unit,mvn,true,unit,mvn-crucible.py,4,0,0,4,4,pass
+    integration,mvn,true,integration,mvn-crucible.py,4,0,0,4,4,pass
+  scope: scoped
+  help[2]: cycle-done <id>,status
+  scopeSelection:
+    scope: scoped
+    reason: null
+    base: develop
+    changedPaths: 1
+    suites:
+      unit: []
+      integration: []
+    full: []
+    unmapped: []
+    units:
+      unit:
+        b[1]: b/src/main/java/live/b/B.java
+        d[1]: b/src/main/java/live/b/B.java
+      integration:
+        b[1]: b/src/main/java/live/b/B.java
+        d[1]: b/src/main/java/live/b/B.java
+    upstream:
+      unit:
+        a[1]: b/src/main/java/live/b/B.java
+        x[1]: b/src/main/java/live/b/B.java
+      integration:
+        a[1]: b/src/main/java/live/b/B.java
+        x[1]: b/src/main/java/live/b/B.java
+  context:
+    projectKey: 01a265bb-8f24-702a-8ad5-e74ce5f3f51d
+    board: "http://127.0.0.1:44921"
+    agentId: scope-envelope-mvn-agent
+  warnings[4]{code,detail}:
+    no-cycle,"this run has no cycle attribution — its agent is bound to no cycle and no --cycle was supplied, so the stored run cannot be traced to the cycle it belongs to; supply `--cycle <id>` now (nothing backfills a stored run's cycle) or leave it project-scoped deliberately"
+    pom-reports-directory-overrode,"the POM's own surefire reportsDirectory overrode -Dsurefire.reportsDirectory: Maven wrote to target/surefire-reports, and the client moved 4 report(s) into /tmp/scope-graph-mvn-2soqe0iq/b/test-reports/scope-envelope-mvn-agent. Drop the pinned reportsDirectory (or set it from ${surefire.reportsDirectory}) so the run writes there directly."
+    unit-check-not-declared,"pre-merge-gate skipped its unit-check stage: nothing is declared in a [unit-check] table"
+    pom-reports-directory-overrode,"the POM's own failsafe reportsDirectory overrode -Dfailsafe.reportsDirectory: Maven wrote to target/failsafe-reports, and the client moved 4 report(s) into /tmp/scope-graph-mvn-2soqe0iq/b/test-reports/scope-envelope-mvn-agent. Drop the pinned reportsDirectory (or set it from ${failsafe.reportsDirectory}) so the run writes there directly."

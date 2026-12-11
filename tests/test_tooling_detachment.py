@@ -142,9 +142,11 @@ GATE_LOCK_CONTRACT = CONTRACTS_DIR / "gate-lock.md"
 ORCH_COMMON = REPO_ROOT / "skills-src" / "model-b" / "references" / "orchestration-common.md"
 DN_RATIONALIZATION = REPO_ROOT / "docs" / "research" / "DN-rationalization-plan-review.md"
 
-#: §S7 — the asset class is SEVEN adopted scripts plus ONE generated artifact.
-#: `toon.py` is not conflated with the adopted seven: C2 made it the output of
+#: §S7 — the asset class is EIGHT adopted scripts plus ONE generated artifact.
+#: `toon.py` is not conflated with the adopted eight: C2 made it the output of
 #: `generator/build.py` from `modelb_axi/toon.py`, gated by `--check`.
+#: MIGRATED at CR-MDB-119 (§S1/§S3): `scope-probe.py` is adopted (was seven), so the
+#: asset-slot and built-wheel gates cover it (AC5).
 ADOPTED_SCRIPT_NAMES = (
     "worktree-flow.py",
     "schedule_db.py",
@@ -153,6 +155,7 @@ ADOPTED_SCRIPT_NAMES = (
     "rust-crate-map.py",
     "rust-dead-scan.py",
     "gate-lock.sh",
+    "scope-probe.py",
 )
 GENERATED_SCRIPT_NAMES = ("toon.py",)
 TOOL_SCRIPT_NAMES = ADOPTED_SCRIPT_NAMES + GENERATED_SCRIPT_NAMES
@@ -358,6 +361,15 @@ NO_CONSUMER_ALLOW_LIST = {
         "Do NOT delete it and do NOT let this entry stand in for the "
         "investigation."
     ),
+    # MIGRATED at CR-MDB-119 (§S1/§S2): a forward reference for one cycle. The script lands
+    # in cycle 1; its consuming skill, `scope-probing`, lands in cycle 2 under
+    # generator/skills/, when this scanner widens to that tree and this entry is dropped
+    # (the obsolete-entry check below fails until it is).
+    "scope-probe.py": (
+        "RETAINED, consumer pending. CR-MDB-119 ships the tool in its first cycle and its "
+        "consuming stack skill, scope-probing (generator/skills/scope-probing/), in its "
+        "second; the spec's §S1 header names 'Consuming skills: scope-probing'."
+    ),
 }
 
 #: The evidence each allow-list entry's reason must be checkable against, so
@@ -366,6 +378,11 @@ ALLOW_LIST_EVIDENCE = {
     "skill-release-gate.py": (
         (DN_RATIONALIZATION, re.compile(r"skill-release-gate\.py")),
         (None, re.compile(r"CR-MDB-012")),
+    ),
+    "scope-probe.py": (
+        (REPO_ROOT / "docs" / "changes" / "CR-MDB-119-scope-probing.md",
+         re.compile(r"Consuming skills: scope-probing")),
+        (None, re.compile(r"CR-MDB-119")),
     ),
 }
 
@@ -817,12 +834,12 @@ class DetachmentS6Test(unittest.TestCase):
         )
 
     def test_s6_seven_consuming_surfaces_name_the_deployed_store_path(self):
-        self.assertIsNotNone(
-            TOOL_SCRIPTS_STORE_RELDIR,
-            "§S6/AC2: modelb_axi/deploy.py carries no "
-            "TOOL_SCRIPTS_STORE_RELDIR, so the deployed path cannot be "
-            "derived and any documented string would be a hard-coded twin.",
-        )
+        if TOOL_SCRIPTS_STORE_RELDIR is None or DEPLOYED_STORE_PATH_TOKEN is None:
+            self.fail(
+                "§S6/AC2: modelb_axi/deploy.py carries no "
+                "TOOL_SCRIPTS_STORE_RELDIR, so the deployed path cannot be "
+                "derived and any documented string would be a hard-coded twin.",
+            )
         # PRD §D9: string/path algebra only — the deploy target is never
         # stat'ed, opened or written by this module.
         self.assertEqual(

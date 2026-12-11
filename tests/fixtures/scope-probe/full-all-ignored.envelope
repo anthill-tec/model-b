@@ -1,0 +1,95 @@
+axi:
+  verb: pre-merge-gate
+  ok: true
+  tier: regression
+  events[4]: evt-1797003267158-8,evt-1797003538145-9,evt-1797003574525-10,evt-1797005143277-11
+  run:
+    passed: 16770
+    failed: 0
+    pending: 0
+    total: 16770
+    files: 857
+  suites[5]:
+    - suite: "test:unit"
+      stack: bun
+      gated: true
+      tier: unit
+      coveredBy: the whole bun suite this gate ran
+      passed: 5350
+      failed: 0
+      pending: 0
+      total: 5350
+      files: 426
+      outcome: pass
+    - suite: "test:integration"
+      stack: bun
+      gated: true
+      tier: integration
+      coveredBy: the whole bun suite this gate ran
+      passed: 5350
+      failed: 0
+      pending: 0
+      total: 5350
+      files: 426
+      outcome: pass
+    - suite: "test:client-unit"
+      stack: python
+      gated: true
+      tier: unit
+      client: python-crucible.py
+      passed: 4220
+      failed: 0
+      pending: 0
+      total: 4220
+      files: 124
+      outcome: pass
+    - suite: "test:client-integration"
+      stack: python
+      gated: true
+      tier: integration
+      client: python-crucible.py
+      passed: 7200
+      failed: 0
+      pending: 0
+      total: 7200
+      files: 307
+      outcome: pass
+    - suite: "test:e2e"
+      stack: bun
+      gated: false
+      tier: e2e
+      excluded: "excluded from the gate fleet-wide — who runs the e2e suite and who ingests it is DN open question 5 (`docs/research/DN-testing-tiers-in-crucible-projects.md`), still unanswered; this gate defers to that answer rather than invent one"
+  scope: full
+  coverageRuns[1]:
+    - suite: the whole bun suite this gate ran
+      stack: bun
+      lines: 97.7
+      functions: 98.6
+      event: evt-1797003538145-9
+      fileCount: 48
+      moreFiles: 38
+      files[10]{file,linesPercent,linesCovered,linesTotal,functionsPercent,functionsCovered,functionsTotal}:
+        tests/helpers/client-board.ts,48.7,37,76,80,4,5
+        tests/helpers/test-install.ts,78.8,52,66,88.9,8,9
+        tests/helpers/declared-tracks.ts,80,12,15,75,3,4
+        src/server.ts,85.8,247,288,91.7,33,36
+        tests/helpers/ui-mount.ts,86.8,112,129,86.7,13,15
+        src/limits.ts,89.7,113,126,100,14,14
+        tests/helpers/isolated-store-preload.ts,90.8,59,65,80,4,5
+        tests/helpers/coverage-percent-oracle.ts,90.9,40,44,100,4,4
+        tests/helpers/served-app.ts,93.2,82,88,90,9,10
+        tests/helpers/playwright-bdd-run.ts,94.1,96,102,91.3,21,23
+  help[2]: cycle-done <id>,status
+  scopeSelection:
+    scope: full
+    reason: all-ignored
+    base: develop
+    changedPaths: 1
+    suites:
+    full: []
+    unmapped: []
+  context:
+    projectKey: 019f6228-63a7-7000-b3d4-ebe7f5dbe6c6
+    agentId: vidushi-CRU
+  warnings[1]{code,detail}:
+    no-cycle,"this run has no cycle attribution — its agent is bound to no cycle and no --cycle was supplied, so the stored run cannot be traced to the cycle it belongs to; supply `--cycle <id>` now (nothing backfills a stored run's cycle) or leave it project-scoped deliberately"

@@ -94,11 +94,14 @@ CLAUDE_MD_SURFACES = ("skills-src", "generator", "hooks-src", "scripts", "modelb
 #: installer") is NOT exempt: it says the installer writes there, which §S1 made false.
 #: C3 NOTE: C3's chezmoi retirement rewrote AGENTS.md's chezmoi-skill pointer line (the pointer dropped,
 #: CR-MDB-031 \u00a7S4); this text was updated to match.
+#: MIGRATED at CR-MDB-119 (§S3): the ``scripts/`` row reads "(8 adopted + 1 generated)" and names
+#: ``scope-probe.py`` (was "(7 adopted + 1 generated)" without it); the new text is the spec's.
 CLAUDE_HOME_EXEMPT_LINES = (
     ("AGENTS.md", 49,
-     "| `scripts/` | The tool-script asset class (7 adopted + 1 generated): `worktree-flow.py`, "
+     "| `scripts/` | The tool-script asset class (8 adopted + 1 generated): `worktree-flow.py`, "
      "`schedule_db.py` (TRANSITIONAL), `skill-release-gate.py`, `rust-code-health.py`, "
-     "`rust-crate-map.py`, `rust-dead-scan.py`, `gate-lock.sh`, and `toon.py` generated from "
+     "`rust-crate-map.py`, `rust-dead-scan.py`, `gate-lock.sh`, `scope-probe.py`, and `toon.py` "
+     "generated from "
      "`modelb_axi/toon.py`. Deployed to `~/.agents/scripts/` (`deploy.TOOL_SCRIPTS_STORE_RELDIR`) "
      "\u2014 the ONLY path a Model B surface names; never a `~/.claude` path (not Model B-owned) |"),
     ("AGENTS.md", 109,
