@@ -209,7 +209,8 @@ libraries, which otherwise go under the hidden `HOME`). A variable it exports in
 later steps.
 
 `init`'s Setup task for arduino adds: "an optional executable `.github/scripts/ci-setup` runs first, outside the
-hermetic runner, for anything that needs the network; it names its stores through `$GITHUB_ENV`". `release-check`
+hermetic runner, for anything that needs the network; it names its stores through `$GITHUB_ENV` and `$GITHUB_PATH`".
+`release-check`
 is unchanged: `ci-setup` is optional.
 
 ### §S5 — The header and the git-workflow skill
