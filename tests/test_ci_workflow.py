@@ -71,6 +71,7 @@ import re
 import unittest
 from pathlib import Path
 
+from modelb_axi import workflows
 from tests._helpers import (
     CACHE_BUILD_BACKEND_RUN,
     HERMETIC_TESTS_STEP,
@@ -139,8 +140,11 @@ def _joined(lines) -> str:
 
 
 INSTALL_LINE = _joined(INSTALL_PROJECT_RUN)
+# MIGRATED at CR-MDB-114 (VERIFY N3): the install step's pin is read from the one constant, not a
+# literal.
 STEP_ORDER = [CHECKOUT, SETUP_PYTHON, SETUP_UV, INSTALL_LINE, _joined(CACHE_BUILD_BACKEND_RUN),
-              _joined(hermetic_install_run("0.5.0")), _joined(HERMETIC_USERNS_RUN),
+              _joined(hermetic_install_run(workflows.CRUCIBLE_AXI_VERSION)),
+              _joined(HERMETIC_USERNS_RUN),
               _joined(HERMETIC_TRIP_RUN), _joined(RUNNER_RUN)]
 
 _QUOTED_PYTHON_VERSION = re.compile(r"""\s*python-version:\s*(["'])3\.14\1\s*(?:#.*)?""")
