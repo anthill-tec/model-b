@@ -652,7 +652,7 @@ def main(argv=None) -> int:
         return _refuse(str(exc))
     out = Path(args.out) if args.out else Path(tempfile.mkdtemp(prefix=f"{VERB}-out-"))
     out.mkdir(parents=True, exist_ok=True)
-    out = out.resolve() if not args.out else out
+    out = out.resolve()  # the gate runs in the worktree: a relative path would land there
     ctx["out"] = out
     for warning in ctx["warnings"]:
         _progress(f"warning: {warning}")

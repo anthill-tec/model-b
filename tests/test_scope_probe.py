@@ -233,6 +233,11 @@ def _stub_source(key: str, log: Path, control: Path) -> str:
         "}",
         "with open(LOG, 'a', encoding='utf-8') as fh:",
         "    fh.write(json.dumps(record) + '\\n')",
+        "if '--reports' in argv:",
+        "    os.makedirs(argv[argv.index('--reports') + 1], exist_ok=True)",
+        "if '--log' in argv:",
+        "    with open(argv[argv.index('--log') + 1], 'w', encoding='utf-8') as fh:",
+        "        fh.write('stub log\\n')",
         "sys.stdout.write(reply['stdout'])",
         "sys.stdout.flush()",
         "sys.stderr.write(reply['stderr'])",
@@ -470,6 +475,22 @@ class ScopeProbeGateArgvTest(_ScopeProbeCase):
         call = self._one_call(result)
         self.assertEqual(call["key"], "bun")
         self._assert_gate_argv(call, agent=AGENT_IN_ENV_FILE, name="web")
+
+    def test_a_relative_out_gives_the_gate_absolute_reports_and_log_that_survive_the_probe(self):
+        for stack, name, path in (("python", "app", "src/app.py"), ("bun", "web", "web/app.ts")):
+            with self.subTest(stack=stack):
+                self.log.unlink(missing_ok=True)
+                out = self.work / f"rel-{stack}"
+                argv = self._argv([(name, "test:client-unit,test:unit", path)], stack=stack,
+                                  out=False, extra=("--out", out.name, "--project-dir", self.repo))
+                result = self._run_argv(argv, cwd=self.work)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                gate = self._one_call(result)["argv"]
+                self.assertEqual(gate[gate.index("--reports") + 1], str(out / f"{name}.reports"))
+                self.assertEqual(gate[gate.index("--log") + 1], str(out / f"{name}.log"))
+                self.assertTrue((out / f"{name}.reports").is_dir(), "the reports survive")
+                self.assertEqual((out / f"{name}.log").read_text(encoding="utf-8"), "stub log\n")
+                self.assertEqual(self._axi(result)["out"], str(out))
 
     def test_rust_gate_carries_no_reports_and_no_log(self):
         self._respond(self._reply(_fixture("graph-rust-ranwhole")))
