@@ -71,7 +71,9 @@ No new source kind is added.
 
    `gh` is not run when there is no GitHub origin.
 3. **`default`:** `private`, when there is no origin, no `gh`, a non-zero exit, unparseable output or any other
-   answer. A warning names the reason.
+   answer. When there is a GitHub origin, a warning names the reason (`gh is not on PATH`, or the `gh` command and
+   its exit). With no origin, or one not on GitHub, `private` is the normal result, and no warning is given (settled
+   at GREEN 431).
 
 `init` prints the settled value with its source on stderr. It has no prompt: every `init` value comes from its flag.
 
