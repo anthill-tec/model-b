@@ -32,8 +32,9 @@
 #
 # arduino: an optional executable .github/scripts/ci-setup runs first,
 # outside the hermetic runner, for anything that needs the network. It
-# names its stores for the later steps through $GITHUB_ENV; a variable
-# it exports in its own process does not reach them.
+# names its stores for the later steps through $GITHUB_ENV and
+# $GITHUB_PATH; a variable it exports in its own process does not
+# reach them.
 #
 # One-time setup:
 @@SETUP@@

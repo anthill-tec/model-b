@@ -2165,6 +2165,8 @@ NOT_REGISTRY_KEYS = {
     # MIGRATED at CR-MDB-114 (§S3.1, §S5): the header's arduino ci-setup paragraph and python's
     # cache step and hermetic test command name these runtime names.
     "GITHUB_ENV": "GitHub Actions file variable a step exports later steps' env through (header)",
+    # MIGRATED at CR-MDB-114 (VERIFY N1): the header's arduino ci-setup paragraph names it too.
+    "GITHUB_PATH": "GitHub Actions file variable a step adds later steps' PATH through (header)",
     "UV_CACHE_DIR": "uv's cache directory (rendered test-python cache and hermetic test steps)",
     # MIGRATED at CR-MDB-114 (§S3): the maven test job's online and hermetic verify name the
     # wrapper's home under $RUNNER_TEMP.
@@ -2191,10 +2193,11 @@ CHROME_UI_RELAY_BRIDGE_WAIT_NAME = "CHROME_DEVTOOLS_AXI_BRIDGE_TIMEOUT_MS"
 # MIGRATED at CR-MDB-071 (§S3): CARGO_FIRST_TOKEN and CARGO_REGISTRY_TOKEN join.
 # MIGRATED at CR-MDB-114 (§S3.1, §S5): GITHUB_ENV and UV_CACHE_DIR join.
 # MIGRATED at CR-MDB-114 (§S3): MAVEN_USER_HOME joins.
+# MIGRATED at CR-MDB-114 (VERIFY N1): GITHUB_PATH joins.
 WORKFLOW_RUNTIME_NAMES = frozenset({
     "GITHUB_OUTPUT", "GITHUB_REF", "GITHUB_REF_NAME", "GITHUB_RUN_NUMBER", "GITHUB_SHA",
     "GITHUB_WORKSPACE", "RUNNER_TEMP", "TAG", "CARGO_FIRST_TOKEN", "CARGO_REGISTRY_TOKEN",
-    "GITHUB_ENV", "UV_CACHE_DIR", "MAVEN_USER_HOME",
+    "GITHUB_ENV", "UV_CACHE_DIR", "MAVEN_USER_HOME", "GITHUB_PATH",
 })
 
 #: Real projects, derived from this repo's own records (docs/, audits/,

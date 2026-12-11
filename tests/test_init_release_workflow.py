@@ -43,7 +43,8 @@ tasks (attributed by ``CARGO_REGISTRY_TOKEN`` and ``MAVEN_CENTRAL_USERNAME``, in
 and the wiring case ``test_crates_and_maven_central_render_their_publish_jobs``.
 
 CR-MDB-114 §S4 extends the arduino task: it also names the optional ``.github/scripts/ci-setup`` and
-``$GITHUB_ENV`` (:data:`ARDUINO_SETUP_TASK`, asserted exactly on ``init``'s output).
+``$GITHUB_ENV`` (:data:`ARDUINO_SETUP_TASK`, asserted exactly on ``init``'s output). MIGRATED at
+CR-MDB-114 (VERIFY N1): the task also names ``$GITHUB_PATH``, as §S4 does.
 
 Stdlib only.
 """
@@ -127,7 +128,7 @@ ARDUINO_SETUP_TASK = (
     "Add an executable `.github/scripts/ci-test` — the release workflow's `test-arduino` job "
     "runs it and fails naming it when it is missing; an optional executable "
     "`.github/scripts/ci-setup` runs first, outside the hermetic runner, for anything that needs "
-    "the network; it names its stores through `$GITHUB_ENV`")
+    "the network; it names its stores through `$GITHUB_ENV` and `$GITHUB_PATH`")
 #: The one task allowed beyond the stacks' and the targets': the repository secret every
 #: rendered ``create-release`` needs.
 RELEASE_PAT = "RELEASE_PAT"

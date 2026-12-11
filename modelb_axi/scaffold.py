@@ -1908,7 +1908,8 @@ _RELEASE_STACK_TASKS: dict[str, str] = {
     "arduino": ("Add an executable `.github/scripts/ci-test` — the release workflow's "
                 "`test-arduino` job runs it and fails naming it when it is missing; an optional "
                 "executable `.github/scripts/ci-setup` runs first, outside the hermetic runner, "
-                "for anything that needs the network; it names its stores through `$GITHUB_ENV`"),
+                "for anything that needs the network; it names its stores through `$GITHUB_ENV` "
+                "and `$GITHUB_PATH`"),
 }
 #: CR-MDB-068 §S5: the one task every rendered workflow needs (its `create-release` job).
 _RELEASE_PAT_TASK = (
