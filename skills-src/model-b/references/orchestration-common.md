@@ -180,6 +180,8 @@ Worktrees apply when `ORCHESTRATION_MODE` in the project's `.env` is `multi:<N>`
 - Never skip RED in a CR's cycles: RED binds every RED→GREEN cycle, and a chore has none (RED = a real failing test; a compile failure IS a RED). A refactor or an extraction has a real RED — the test or harness change, and tests for the extracted code's consumption contract — captured and reported, unless the user granted a refactor cycle (§ Cycle discipline).
 - Never merge without explicit approval — present VERIFY findings and WAIT.
 - **Never close or merge until the FULL pre-merge gate is green**, workspace-wide obligations included — a red outside your module is still yours.
+- **The full runs.** Every CR's pre-merge gate is a full run that measures coverage. The full regression also runs at wave close and before a release, and a public project's CI runs the tests on every develop push.
+- **When a project starts scoping.** A young project runs every gate full. Scoping a phase agent's runs is opt-in, decided from evidence: the `wouldScope` each full gate states once the project declares `[gate.scope]`, and cycle runs that exceed reasonable limits. The orchestrator puts the switch to the user with that evidence; the scope map grows with the code.
 - **A test leak** — state one test leaves for another: an environment variable, a stub, a global — is fixed at its source, never in the tests it breaks.
 - **Every regression report lists each ignored/skipped test with its reason**, then categorises them (env-gated / blocked on a future CR / structural); a bare skipped count is insufficient.
 - **A gate whose output you will read runs in the foreground** with a long timeout, or as a supervised background process that reports when it ends — never with a polling waiter. When something needs cleanup, confirm the process is gone, not just that the stop reported success.
@@ -212,7 +214,7 @@ Worktrees apply when `ORCHESTRATION_MODE` in the project's `.env` is `multi:<N>`
 - The commit's scope is `chore` (`test(chore): …`, `docs(chore): …`, `chore(…): …`), with no CR id, except a docs chore on a CR's own spec, which names that CR.
 - The affected tests run through the project's Crucible client.
 - develop is pushed; where the project's CI runs on a develop push, it is pushed once no CI run is in progress, and the run is watched.
-- **A red CI after a chore** is repaired at once: by a follow-up chore, or by a CR the user approves when the repair touches what the project ships. develop is never left red.
+- **A red CI after a chore** is repaired at once: by a follow-up chore, or by a CR the user approves when the repair touches what the project ships. develop is never left red, and is fixed forward whatever turned it red: a test-only break is a chore, a production break a new CR. Nothing merges while develop is red. In a public project, the latest develop run is read at bootstrap and before each merge, through `gh-axi`: `gh-axi run list --workflow release.yml --branch develop --limit 1`.
 - A chore has no plan, cycle, RED, GREEN, VERIFY, spec or `cr-close`, and it never enters the queue.
 
 **When and where a chore runs.**

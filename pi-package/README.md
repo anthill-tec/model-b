@@ -410,8 +410,9 @@ modelb-axi release-workflow
 ```
 
 This re-renders the release workflow under `.github/` for the project's stacks and release
-targets. Add `--release-targets` to change the targets too. Files you have edited are left
-alone.
+targets. Add `--release-targets` to change the targets too, or `--visibility public` or
+`--visibility private` when the repository's visibility changes: a public project's workflow
+also runs the tests on every develop push. Files you have edited are left alone.
 
 Before a release, check what the project still lacks. From the project's root, run:
 
@@ -513,5 +514,8 @@ modelb-axi init --name "My Project" --token myproject --acronym MYP --mode solo 
 `--release-targets` names where a release publishes (`pypi[:<dir>]`, `npm[:<dir>]`,
 `crates[:<dir>]`, `maven-central[:<dir>]`, `arduino:<file>:<MACRO>`, `github-assets`, or none);
 `init` builds the project's release workflow from it and the stacks.
+
+The project records its visibility, `public` or `private`. A fresh project usually has no
+GitHub remote yet, so it records `private` unless you pass `--visibility public`.
 
 Add `--dry-run` to see what would be written without writing anything.

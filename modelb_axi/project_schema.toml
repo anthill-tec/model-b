@@ -114,6 +114,17 @@ validate = "release_targets_csv"
 readers = ["modelb-axi init (renders the release workflow)", "modelb-axi release-workflow (re-renders it)", "modelb-axi release-check (reads each target's readiness)"]
 
 [[key]]
+name = "PROJECT_VISIBILITY"
+description = "The project repository's visibility, `public` or `private`: a public project's release workflow also runs its tests on every develop push. Settled from `--visibility`, else from `gh repo view` for a GitHub origin, else `private`."
+required = false
+file = ".env"
+scope = "root"
+source = "ask"
+flag = "--visibility"
+validate = "visibility"
+readers = ["modelb-axi init, migrate, release-workflow and release-check (render the release workflow)", "model-b skill (the naming registry)", "bootstrap skill (the visibility check)"]
+
+[[key]]
 name = "CRUCIBLE_PROJECT_KEY"
 description = "The Crucible projectKey, captured when the project is registered in Crucible."
 required = true

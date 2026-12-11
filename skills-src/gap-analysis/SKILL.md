@@ -83,6 +83,9 @@ Every gap analysis checks these dimensions. Missing any one causes design drift.
 - [ ] Check parameter VALUES, not just parameter TYPES
 - [ ] Check state machine transitions — does the code follow the PRD's state diagram?
 - [ ] Check architectural boundaries — does the code respect the project's layer separation?
+- [ ] Check module boundaries — does the change stay within the bounded contexts the PRD or DN's
+      context map draws, with unit tests inside a context, integration tests at its edges and
+      contract tests between contexts? A scoped test run is only as good as these boundaries.
 - [ ] Check naming conventions — does the code use the PRD's canonical terminology?
 - [ ] Cross-reference sister project contracts — does the code match what consumers/producers expect?
 

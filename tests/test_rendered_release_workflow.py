@@ -74,6 +74,9 @@ from modelb_axi import scaffold
 from tests._helpers import (
     CACHE_BUILD_BACKEND_RUN,
     CACHE_BUILD_BACKEND_STEP,
+    DEVELOP_HEADER,
+    DEVELOP_HEADER_AFTER,
+    DEVELOP_HEADER_BEFORE,
     HERMETIC_HEADER,
     HERMETIC_HEADER_AFTER,
     HERMETIC_HEADER_BEFORE,
@@ -85,7 +88,9 @@ from tests._helpers import (
     HERMETIC_USERNS_STEP,
     INSTALL_PROJECT_RUN,
     INSTALL_PROJECT_STEP,
+    PUSH_BRANCHES_LINES,
     PYTHON_HERMETIC_COMMAND,
+    VISIBILITIES,
     cache_build_backend_step,
     hermetic_install_run,
     hermetic_steps,
@@ -113,9 +118,9 @@ from tests.test_release_rehearsal import (
     CREATE_RELEASE_TODAY,
     NO_TAG_NOTICE,
     NPM_DRY_RUN,
+    PRIVATE_BRANCHES,
     PUBLISH_IF,
     REHEARSE_IF,
-    RELEASE_BRANCHES,
     TAG_FROM_STEP,
     TAG_STEP_IF,
     action_pin_faults,
@@ -825,6 +830,10 @@ _SAMPLE_ALL_STACKS_JOBS = f"""\
 # red-run paragraph and the one-time setup.
 _HEADER = _HEADER.replace(HERMETIC_HEADER_BEFORE + HERMETIC_HEADER_AFTER,
                           HERMETIC_HEADER_BEFORE + HERMETIC_HEADER + HERMETIC_HEADER_AFTER)
+# MIGRATED at CR-MDB-115 (§S3): the samples' header carries the develop paragraph, the same in every
+# render, between the publish line and the recovery paragraph; the samples stay private renders.
+_HEADER = _HEADER.replace(DEVELOP_HEADER_BEFORE + DEVELOP_HEADER_AFTER,
+                          DEVELOP_HEADER_BEFORE + DEVELOP_HEADER + DEVELOP_HEADER_AFTER)
 
 #: A ``release.yml`` meeting §S4 for :data:`FULL`.
 SAMPLE_FULL = _HEADER.format(
@@ -886,7 +895,9 @@ class RenderedWorkflowShapeTest(_RenderSource, unittest.TestCase):
             with self.subTest(stacks=stacks, targets=targets):
                 self.assertEqual(workflow_key(text, "name"), "release")
                 triggers = workflow_push_triggers(text)
-                self.assertEqual(sorted(triggers["branches"]), sorted(RELEASE_BRANCHES))
+                # MIGRATED at CR-MDB-115 (§S3): the matrix renders private, whose branches are
+                # PRIVATE_BRANCHES (was RELEASE_BRANCHES, now Model B's own, public, set).
+                self.assertEqual(sorted(triggers["branches"]), sorted(PRIVATE_BRANCHES))
                 self.assertEqual(triggers["tags"], [])
                 self.assertEqual(triggers["release"], ["published"])
                 self.assertTrue(triggers["workflow_dispatch"])
@@ -2369,6 +2380,187 @@ class ArduinoTargetExecutionTest(_ExecutionCase):
         self.assertIn("fw/v.h", result.stderr)
         self.assertEqual((repo / "pyproject.toml").read_text(encoding="utf-8"),
                          self._sources("1.2.2")["pyproject.toml"], "nothing is stamped")
+
+
+# ------------------------------------------------------------------ visibility ----
+
+#: CR-MDB-115 §S3 — each visibility's push branches, in their rendered order.
+VISIBILITY_BRANCHES = {"private": list(PRIVATE_BRANCHES),
+                       "public": ["develop", *PRIVATE_BRANCHES]}
+#: CR-MDB-115 §S3 — the header's publish line, the develop paragraph and the recovery line, as one
+#: run of text.
+DEVELOP_BLOCK = DEVELOP_HEADER_BEFORE + DEVELOP_HEADER + DEVELOP_HEADER_AFTER
+#: The ``if:`` of every job that is not a test job, by name; each ``publish-*`` job's is
+#: :data:`PUBLISH_IF`.
+OTHER_JOB_IFS = {"create-release": CREATE_RELEASE_IF, "rehearse": REHEARSE_IF}
+
+
+class RenderedVisibilityTest(unittest.TestCase):
+    """CR-MDB-115 §S3/AC5 — the render by visibility over :data:`MATRIX` and both visibilities,
+    unless a proof subclass sets ``SAMPLES``, keyed ``(stacks, targets, visibility)``: the push
+    branches exactly, the develop paragraph exactly and in place, no test job gaining an ``if:`` or a
+    ``needs``, and every other job keeping its ``if:``."""
+
+    SAMPLES: dict | None = None
+
+    @classmethod
+    def combos(cls):
+        if cls.SAMPLES is not None:
+            return tuple(cls.SAMPLES)
+        return tuple((stacks, targets, visibility) for stacks, targets in MATRIX
+                     for visibility in VISIBILITIES)
+
+    def each(self):
+        """``(stacks, targets, visibility, text)`` for every combination; both visibilities."""
+        combos = self.combos()
+        self.assertEqual(sorted({combo[2] for combo in combos}), sorted(VISIBILITIES),
+                         "both visibilities are read; the check would be one-sided")
+        for stacks, targets, visibility in combos:
+            if self.SAMPLES is not None:
+                text = self.SAMPLES[(stacks, targets, visibility)]
+            else:
+                text = render_files(list(stacks), list(targets),
+                                    visibility=visibility)[RELEASE_YML]
+            yield stacks, targets, visibility, text
+
+    def test_the_push_branches_are_the_visibilitys_exactly_in_flow_form(self):
+        for stacks, targets, visibility, text in self.each():
+            with self.subTest(stacks=stacks, targets=targets, visibility=visibility):
+                self.assertEqual(text.count(PUSH_BRANCHES_LINES[visibility]), 1,
+                                 f"§S3: the {visibility} push-branches line, once")
+                self.assertEqual(workflow_push_triggers(text)["branches"],
+                                 VISIBILITY_BRANCHES[visibility])
+
+    def test_the_header_carries_the_develop_paragraph_between_publish_and_recovery(self):
+        for stacks, targets, visibility, text in self.each():
+            with self.subTest(stacks=stacks, targets=targets, visibility=visibility):
+                self.assertEqual(text.count(DEVELOP_BLOCK), 1, header_text(text))
+                self.assertEqual(text.count(DEVELOP_HEADER), 1, "§S3: one paragraph")
+                self.assertLess(text.index(DEVELOP_BLOCK), text.index("\nname: release\n"),
+                                "§S3: the paragraph is in the header")
+
+    def test_no_test_job_has_an_if_or_needs(self):
+        for stacks, targets, visibility, text in self.each():
+            tests = [name for name in workflow_job_names(text) if name.startswith("test-")]
+            with self.subTest(stacks=stacks, targets=targets, visibility=visibility):
+                self.assertEqual(sorted(tests), sorted(f"test-{stack}" for stack in stacks))
+                for name in tests:
+                    self.assertEqual([key for key in job_keys(workflow_job(text, name))
+                                      if key in ("if", "needs")], [], name)
+
+    def test_every_other_job_keeps_its_if(self):
+        for stacks, targets, visibility, text in self.each():
+            others = [name for name in workflow_job_names(text) if not name.startswith("test-")]
+            with self.subTest(stacks=stacks, targets=targets, visibility=visibility):
+                self.assertEqual(sorted(others), [name for name in expected_jobs(stacks, targets)
+                                                  if not name.startswith("test-")])
+                for name in others:
+                    want = OTHER_JOB_IFS.get(name)
+                    if want is None:
+                        self.assertTrue(name.startswith("publish-"), name)
+                        want = PUBLISH_IF
+                    self.assertEqual(normalised_if(workflow_job_key(workflow_job(text, name),
+                                                                    "if")), want, name)
+
+
+def _public(sample: str) -> str:
+    """A private sample made public: its push-branches line swapped, nothing else."""
+    if sample.count(PUSH_BRANCHES_LINES["private"]) != 1:
+        raise AssertionError("fixture: the sample carries the private push-branches line once")
+    return sample.replace(PUSH_BRANCHES_LINES["private"], PUSH_BRANCHES_LINES["public"])
+
+
+#: CR-MDB-115 §S3 — the two samples in each visibility, as a renderer written to the spec renders.
+VISIBILITY_SAMPLES = {
+    (*key, visibility): (sample if visibility == "private" else _public(sample))
+    for key, sample in SAMPLES.items() for visibility in VISIBILITIES}
+
+
+class RenderedVisibilityConformingSampleProofTest(RenderedVisibilityTest):
+    SAMPLES = VISIBILITY_SAMPLES
+
+
+class RenderedVisibilityBiteProofTest(unittest.TestCase):
+    """The visibility checks bite: a sample broken in one place fails the check that guards it."""
+
+    PUBLIC_FULL = (*FULL, "public")
+    PRIVATE_FULL = (*FULL, "private")
+
+    def _fails(self, method: str, key: tuple, broken: str):
+        sample = VISIBILITY_SAMPLES[key]
+        self.assertNotEqual(broken, sample, "fixture: the mutation changed the sample")
+        proof = type("Broken", (RenderedVisibilityTest,),
+                     {"SAMPLES": {**VISIBILITY_SAMPLES, key: broken}})
+        result = unittest.TestResult()
+        proof(method).run(result)
+        self.assertTrue(result.failures or result.errors,
+                        f"RenderedVisibilityTest.{method} passed")
+
+    def _branches(self, key: tuple, line: str):
+        self._fails("test_the_push_branches_are_the_visibilitys_exactly_in_flow_form", key,
+                    VISIBILITY_SAMPLES[key].replace(PUSH_BRANCHES_LINES[key[2]], line))
+
+    def test_a_public_render_without_develop_bites(self):
+        self._branches(self.PUBLIC_FULL, PUSH_BRANCHES_LINES["private"])
+
+    def test_a_private_render_with_develop_bites(self):
+        self._branches(self.PRIVATE_FULL, PUSH_BRANCHES_LINES["public"])
+
+    def test_develop_pushed_last_bites(self):
+        self._branches(self.PUBLIC_FULL,
+                       '    branches: [master, "release/**", "hotfix/**", develop]\n')
+
+    def test_the_public_branches_in_block_form_bite(self):
+        self._branches(self.PUBLIC_FULL, "    branches:\n      - develop\n      - master\n"
+                                         '      - "release/**"\n      - "hotfix/**"\n')
+
+    def test_the_paragraph_dropped_bites(self):
+        for key in (self.PUBLIC_FULL, self.PRIVATE_FULL):
+            with self.subTest(visibility=key[2]):
+                self._fails("test_the_header_carries_the_develop_paragraph_between_publish_and_"
+                            "recovery", key, VISIBILITY_SAMPLES[key].replace(DEVELOP_HEADER, ""))
+
+    def test_the_paragraph_after_the_recovery_paragraph_bites(self):
+        sample = VISIBILITY_SAMPLES[self.PUBLIC_FULL]
+        moved = sample.replace(DEVELOP_HEADER, "").replace(
+            "# the workflow on master.\n", "# the workflow on master.\n" + DEVELOP_HEADER)
+        self._fails("test_the_header_carries_the_develop_paragraph_between_publish_and_recovery",
+                    self.PUBLIC_FULL, moved)
+
+    def test_the_paragraph_reworded_bites(self):
+        self._fails("test_the_header_carries_the_develop_paragraph_between_publish_and_recovery",
+                    self.PUBLIC_FULL, VISIBILITY_SAMPLES[self.PUBLIC_FULL].replace(
+                        "every develop push", "each develop push"))
+
+    def test_a_test_job_held_off_develop_bites(self):
+        self._fails("test_no_test_job_has_an_if_or_needs", self.PUBLIC_FULL,
+                    VISIBILITY_SAMPLES[self.PUBLIC_FULL].replace(
+                        "  test-python:\n",
+                        "  test-python:\n    if: github.ref != 'refs/heads/develop'\n"))
+
+    def test_a_test_job_needing_another_bites(self):
+        self._fails("test_no_test_job_has_an_if_or_needs", self.PUBLIC_FULL,
+                    VISIBILITY_SAMPLES[self.PUBLIC_FULL].replace(
+                        "  test-python:\n", "  test-python:\n    needs: [create-release]\n"))
+
+    def test_rehearse_without_its_if_bites(self):
+        sample = VISIBILITY_SAMPLES[self.PUBLIC_FULL]
+        job = workflow_job(sample, "rehearse")
+        start = next(i for i, line in enumerate(job) if line.startswith("    if:"))
+        end = next(i for i in range(start + 1, len(job))
+                   if not job[i].startswith("      "))
+        block = "\n".join(job[start:end]) + "\n"
+        self.assertEqual(sample.count(block), 1, "fixture: rehearse's if:, once")
+        self._fails("test_every_other_job_keeps_its_if", self.PUBLIC_FULL,
+                    sample.replace(block, ""))
+
+    def test_a_publish_job_without_its_if_bites(self):
+        sample = VISIBILITY_SAMPLES[self.PUBLIC_FULL]
+        line = "    if: github.event_name == 'release'\n"
+        start = sample.index("\n  publish-pypi:\n")
+        at = sample.index(line, start)
+        self._fails("test_every_other_job_keeps_its_if", self.PUBLIC_FULL,
+                    sample[:at] + sample[at + len(line):])
 
 
 # ------------------------------------------------------------------ sample proofs ----

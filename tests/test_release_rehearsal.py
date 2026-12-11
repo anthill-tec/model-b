@@ -84,9 +84,13 @@ from pathlib import Path
 
 from tests import test_package_publishing as publishing
 from tests._helpers import (
+    DEVELOP_HEADER,
+    DEVELOP_HEADER_AFTER,
+    DEVELOP_HEADER_BEFORE,
     HERMETIC_HEADER,
     HERMETIC_HEADER_AFTER,
     HERMETIC_HEADER_BEFORE,
+    PUSH_BRANCHES_LINES,
     PYTHON_HERMETIC_COMMAND,
     cache_build_backend_step,
     hermetic_steps,
@@ -751,7 +755,11 @@ class StampVersionScriptNotShippedTest(unittest.TestCase):
 # ------------------------------------------------------------------ §S2 the workflow ----
 
 # MIGRATED at CR-MDB-070 C1 RED (§S1): no tag pattern; pushes to master, release/** and hotfix/**.
-RELEASE_BRANCHES = ("master", "release/**", "hotfix/**")
+#: CR-MDB-115 §S3 — a private project's push branches (the render unchanged by CR-MDB-115).
+PRIVATE_BRANCHES = ("master", "release/**", "hotfix/**")
+# MIGRATED at CR-MDB-115 (§S3): Model B is public, so its own release.yml also pushes on develop
+# (was master, release/** and hotfix/**, now PRIVATE_BRANCHES).
+RELEASE_BRANCHES = ("develop", *PRIVATE_BRANCHES)
 # MIGRATED at CR-MDB-070 C1 RED (§S2): was the tag push; now the master push, or a dispatch on master.
 CREATE_RELEASE_IF = ("github.ref == 'refs/heads/master' && (github.event_name == 'push' || "
                      "github.event_name == 'workflow_dispatch')")
@@ -1200,7 +1208,12 @@ jobs:
     + hermetic_steps(PYTHON_HERMETIC_COMMAND)).replace(
     # MIGRATED at CR-MDB-114 (§S5): the header's hermetic paragraphs.
     HERMETIC_HEADER_BEFORE + HERMETIC_HEADER_AFTER,
-    HERMETIC_HEADER_BEFORE + HERMETIC_HEADER + HERMETIC_HEADER_AFTER)
+    HERMETIC_HEADER_BEFORE + HERMETIC_HEADER + HERMETIC_HEADER_AFTER).replace(
+    # MIGRATED at CR-MDB-115 (§S3): Model B's file is the public render — the develop paragraph,
+    # and the public push branches (was the private line).
+    DEVELOP_HEADER_BEFORE + DEVELOP_HEADER_AFTER,
+    DEVELOP_HEADER_BEFORE + DEVELOP_HEADER + DEVELOP_HEADER_AFTER).replace(
+    PUSH_BRANCHES_LINES["private"], PUSH_BRANCHES_LINES["public"])
 
 
 class _ReleaseSource:
@@ -1216,14 +1229,20 @@ class _ReleaseSource:
 
 class ReleaseWorkflowTriggersTest(_ReleaseSource, unittest.TestCase):
     """CR-MDB-070 §S1 — the triggers: ``master``, ``release/**`` and ``hotfix/**`` pushes, the
-    published release, dispatch; no tag pattern, no ``develop``, no ``pull_request``."""
+    published release, dispatch; no tag pattern, no ``pull_request``. MIGRATED at CR-MDB-115 (§S3):
+    Model B is public, so ``develop`` pushes too (was: no ``develop``)."""
 
     # MIGRATED at CR-MDB-070 C1 RED (§S1): was the tag pattern and exactly release/** and hotfix/**.
-    def test_push_triggers_are_exactly_master_release_and_hotfix_branches_and_no_tag(self):
-        triggers = workflow_push_triggers(self.release_text())
+    # MIGRATED at CR-MDB-115 (§S3): develop joins, in the public render's flow form (was
+    # test_push_triggers_are_exactly_master_release_and_hotfix_branches_and_no_tag).
+    def test_push_triggers_are_exactly_develop_master_release_and_hotfix_and_no_tag(self):
+        text = self.release_text()
+        triggers = workflow_push_triggers(text)
         self.assertEqual(triggers["tags"], [], "§S1: no tag pattern")
-        self.assertEqual(sorted(triggers["branches"]), sorted(RELEASE_BRANCHES),
-                         "§S1: on.push is exactly master, release/** and hotfix/**")
+        self.assertEqual(triggers["branches"], list(RELEASE_BRANCHES),
+                         "CR-MDB-115 §S3: on.push is develop, master, release/** and hotfix/**")
+        self.assertEqual(text.count(PUSH_BRANCHES_LINES["public"]), 1,
+                         "CR-MDB-115 §S3: the public push-branches line, in flow form")
 
     def test_the_published_release_triggers_and_no_pull_request_does(self):
         triggers = workflow_push_triggers(self.release_text())

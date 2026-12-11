@@ -10,6 +10,10 @@
 # - A published release runs the tests@@PUBLISHES@@.
 # Every publish needs the tests.
 #
+# A public project's workflow also runs on every develop push. There,
+# only the test jobs run: every other job's `if:` holds it to its own
+# branch or event.
+#
 # Recovery: when the master run finds no version tag at HEAD, dispatch
 # the workflow on master.
 #
@@ -43,7 +47,7 @@ name: release
 
 on:
   push:
-    branches: [master, "release/**", "hotfix/**"]
+    branches: @@BRANCHES@@
   release:
     types: [published]
   workflow_dispatch:

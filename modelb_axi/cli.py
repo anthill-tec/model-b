@@ -241,6 +241,15 @@ def _add_release_workflow_parser(subparsers) -> None:
             "RELEASE_TARGETS"
         ),
     )
+    cmd.add_argument(
+        "--visibility", metavar="public|private", default=None,
+        help=(
+            "render the workflow for the project's visibility and record it as "
+            "PROJECT_VISIBILITY; a public project's workflow also runs on "
+            "every develop push. Default: the recorded value, else gh's answer for a "
+            "GitHub origin, else private (and the value is recorded)"
+        ),
+    )
     # Global flags accepted after the subcommand too; SUPPRESS keeps a
     # pre-subcommand value from being clobbered by a subparser default.
     cmd.add_argument(
@@ -294,8 +303,11 @@ def _add_migrate_parser(subparsers) -> None:
             ".gitignore block and Pi trust up to date; and record MODELB_VERSION "
             "last. Files are owned by marker: a hand-modified file is skipped "
             "unless --force-managed, a hook file with the old header is adopted, "
-            "and any other file without a marker is never written. Offline, and "
-            "it commits nothing."
+            "and any other file without a marker is never written. It commits "
+            "nothing, and is offline except when .env records no PROJECT_VISIBILITY and "
+            "--visibility is not given: then it reads the origin (`git remote get-url "
+            "origin`, `ssh -G` for a host alias) and asks `gh repo view` for the "
+            "repository's visibility, else records private."
         ),
     )
     cmd.add_argument(
@@ -306,6 +318,12 @@ def _add_migrate_parser(subparsers) -> None:
         "--mode", metavar="M", default=None,
         help=("the orchestration mode to record when .env records none: solo or "
               "multi:<N> (default: inferred; never changes a recorded mode)"),
+    )
+    cmd.add_argument(
+        "--visibility", metavar="public|private", default=None,
+        help=("the PROJECT_VISIBILITY to record when .env records none "
+              "(default: gh's answer for a GitHub origin, else private; never changes a "
+              "recorded visibility)"),
     )
     cmd.add_argument(
         "--dry-run", action="store_true",
@@ -368,6 +386,14 @@ def _add_init_parser(subparsers) -> None:
             "RELEASE_TARGETS registry value: where a release publishes, each "
             "`name` or `name:dir` of pypi, npm, crates, maven-central, github-assets, "
             "or `arduino:<file>:<MACRO>` (default: none)"
+        ),
+    )
+    init.add_argument(
+        "--visibility", metavar="public|private",
+        help=(
+            "PROJECT_VISIBILITY registry value, the repository's visibility; a public "
+            "project's release workflow also runs on every develop push (default: gh's "
+            "answer for a GitHub origin, else private)"
         ),
     )
     init.add_argument(

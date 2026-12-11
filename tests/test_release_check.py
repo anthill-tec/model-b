@@ -73,7 +73,6 @@ import io
 import json
 import os
 import re
-import shlex
 import shutil
 import stat
 import subprocess
@@ -85,8 +84,21 @@ from typing import NamedTuple
 from unittest import mock
 
 from modelb_axi import cli, scaffold, workflows
-from tests._helpers import decode_axi, write_executable
+from tests import _helpers
+from tests._helpers import (
+    SSH_FAILS,
+    SSH_NO_HOSTNAME,
+    decode_axi,
+    exec_wrapper,
+    gh_stub_source,
+    ssh_stub_source,
+    write_executable,
+)
 from tests.pi_capability_sandbox import AGENT_DIR_ENV, NM_HOME_ENV
+
+# MIGRATED at CR-MDB-115 (§ Acceptance criteria): the gh sandbox's stubs and shims live in
+# tests/_helpers.py now that a second module needs them; an answer of the stub is `gh_answer`.
+answer = _helpers.gh_answer
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VERB = "release-check"
@@ -99,6 +111,8 @@ ENVELOPE_FIELDS = ("items", "ready", "missing", "unknown", "warnings")
 #: The command a stale or absent rendered file's detail names.
 RERENDER = "modelb-axi release-workflow"
 RENDERED = (workflows.RELEASE_YML, workflows.STAMP_SCRIPT, workflows.SECTION_SCRIPT)
+#: CR-MDB-115 §S1 — the registry key recording the project's visibility.
+VISIBILITY_KEY = "PROJECT_VISIBILITY"
 
 #: The repository every GitHub origin below names, and its API prefix.
 REPOS = "repos/acme/widget"
@@ -132,10 +146,6 @@ DASH_HOST_ORIGINS = (
     "git@-oProxyCommand:acme/widget.git",
     "ssh://-oProxyCommand/acme/widget.git",
 )
-#: What ``ssh`` prints on stderr with its stdin closed (CR-MDB-104, measured at gap analysis).
-PSEUDO_TERMINAL = "Pseudo-terminal will not be allocated because stdin is not a terminal.\r\n"
-#: ``ssh_stub_source``'s two failure shapes.
-SSH_FAILS, SSH_NO_HOSTNAME = "fails", "no-hostname"
 #: CR-MDB-104 §S4.3 — the stub ``npm``'s modes for ``npm view <name> version``: not found (the
 #: package not yet published), published, a failure that is not E404, and exit 0 printing nothing.
 NPM_NOT_FOUND, NPM_PUBLISHED, NPM_FAILS, NPM_EMPTY = "not-found", "published", "fails", "empty"
@@ -238,14 +248,9 @@ READY_POLICIES = {
     "maven-central": NULL,
 }
 
-#: An answer of the ``gh`` stub: stdout, stderr and the exit status.
-def answer(stdout: str = "", stderr: str = "", status: int = 0) -> dict:
-    return {"stdout": stdout, "stderr": stderr, "exit": status}
-
 UNAUTHENTICATED = answer(stderr="To get started with GitHub CLI, please run:  gh auth login\n",
                          status=1)
 FORBIDDEN = answer(stderr="gh: Resource not accessible by integration (HTTP 403)\n", status=1)
-NOT_FOUND = answer(stderr="gh: Not Found (HTTP 404)\n", status=1)
 UNPARSEABLE = answer(stdout="<html><body>Service Unavailable</body></html>\n")
 
 def github_answers(policies: dict | None = None, secrets=ALL_SECRETS) -> dict:
@@ -277,58 +282,6 @@ def github_answers(policies: dict | None = None, secrets=ALL_SECRETS) -> dict:
              "updated_at": "2026-01-01T00:00:00Z"} for s in secrets]}))
     return answers
 
-def gh_stub_source(log: Path, fixture: Path) -> str:
-    """A ``gh`` that appends its argv (JSON) to ``log`` and answers from ``fixture`` (API path ->
-    answer; ``*`` the default; else a 404)."""
-    return "\n".join((
-        f"#!{sys.executable}",
-        "import json",
-        "import sys",
-        f"with open({str(log)!r}, 'a', encoding='utf-8') as handle:",
-        "    handle.write(json.dumps(sys.argv[1:]) + '\\n')",
-        f"with open({str(fixture)!r}, encoding='utf-8') as handle:",
-        "    answers = json.load(handle)",
-        "path = sys.argv[-1] if len(sys.argv) > 1 else ''",
-        f"reply = answers.get(path, answers.get('*', {NOT_FOUND!r}))",
-        "sys.stdout.write(reply['stdout'])",
-        "sys.stderr.write(reply['stderr'])",
-        "sys.exit(reply['exit'])",
-        "",
-    ))
-
-def ssh_stub_source(log: Path, answer_with: str) -> str:
-    """An ``ssh`` that appends its argv (JSON) to ``log`` and answers as ``ssh -G <host>`` does,
-    on stdout: a ``host`` line naming its last argument, ``user git``, ``hostname <answer_with>``
-    and ``port 22``, with the pseudo-terminal note on stderr, exit 0. :data:`SSH_NO_HOSTNAME`
-    leaves the ``hostname`` line off stdout and puts ``hostname github.com`` on stderr instead,
-    so only a stdout reader is right. :data:`SSH_FAILS` exits 255 with a configuration error on
-    stderr, after a ``hostname github.com`` line on stdout, so only a reader of the exit status is
-    right."""
-    if answer_with == SSH_FAILS:
-        stdout, stderr, status = (
-            "hostname github.com\n",
-            "/home/u/.ssh/config: line 3: Bad configuration option: matchy\n"
-            "/home/u/.ssh/config: terminating, 1 bad configuration options\n", 255)
-    elif answer_with == SSH_NO_HOSTNAME:
-        stdout, stderr, status = ("user git\nport 22\n",
-                                  PSEUDO_TERMINAL + "hostname github.com\n", 0)
-    else:
-        stdout, stderr, status = (f"user git\nhostname {answer_with}\nport 22\n",
-                                  PSEUDO_TERMINAL, 0)
-    return "\n".join((
-        f"#!{sys.executable}",
-        "import json",
-        "import sys",
-        f"with open({str(log)!r}, 'a', encoding='utf-8') as handle:",
-        "    handle.write(json.dumps(sys.argv[1:]) + '\\n')",
-        f"if {status} == 0:",
-        "    sys.stdout.write('host ' + sys.argv[-1] + '\\n')",
-        f"sys.stdout.write({stdout!r})",
-        f"sys.stderr.write({stderr!r})",
-        f"sys.exit({status})",
-        "",
-    ))
-
 def npm_stub_source(log: Path, mode: str) -> str:
     """An ``npm`` that appends its argv and working directory (JSON) to ``log`` and answers as
     ``npm view`` does in ``mode`` (:data:`NPM_ANSWERS`)."""
@@ -345,9 +298,6 @@ def npm_stub_source(log: Path, mode: str) -> str:
         f"sys.exit({status})",
         "",
     ))
-
-def exec_wrapper(real: str) -> str:
-    return f"#!/bin/sh\nexec {shlex.quote(real)} \"$@\"\n"
 
 def whole_word(needle: str, text: str) -> bool:
     """``needle`` in ``text`` as a whole name (``pypi`` is not found in ``testpypi``)."""
@@ -450,21 +400,29 @@ class _CheckCase(unittest.TestCase):
 
     def make_project(self, stacks=("python",), targets=("pypi",), *,
                      origin: str | None = GITHUB_ORIGINS[1], changelog: str | None = CHANGELOG,
-                     rendered_for=None) -> Path:
+                     rendered_for=None, visibility: str | None = None,
+                     rendered_visibility: str | None = None) -> Path:
         """A fresh project at :attr:`project`: ``.env`` recording ``stacks`` and ``targets``, the
         files ``workflows.render`` returns for them (or for ``rendered_for``'s targets), each
         versioned target's source reading :data:`VERSION`, each prerequisite, ``CHANGELOG.md`` and
-        a git repository with ``origin`` (``None``: no remote). Every item ready."""
+        a git repository with ``origin`` (``None``: no remote). Every item ready.
+
+        MIGRATED at CR-MDB-115 (§S2, §S3): ``visibility`` is recorded as ``PROJECT_VISIBILITY``
+        (``None``: the key absent, as before); the files are rendered with ``rendered_visibility``,
+        else the recorded value, else ``private`` (was ``render(stacks, targets, sources)``)."""
         self.serial += 1
         self.project = root = self.root / f"proj-{self.serial}"
         root.mkdir()
         (root / ".env").write_text(
             "PROJECT_NAME=Widget\n"
             f"PROJECT_STACKS={','.join(stacks)}\n"
-            f"RELEASE_TARGETS={','.join(targets)}\n", encoding="utf-8")
+            f"RELEASE_TARGETS={','.join(targets)}\n"
+            + ("" if visibility is None else f"{VISIBILITY_KEY}={visibility}\n"),
+            encoding="utf-8")
         texts = workflows.render(list(stacks),
                                  list(targets if rendered_for is None else rendered_for),
-                                 scaffold._workflow_sources(self.modelb_home))
+                                 scaffold._workflow_sources(self.modelb_home),
+                                 visibility=rendered_visibility or visibility or "private")
         for rel, text in texts.items():
             self.write(rel, text)
         for target in targets:
@@ -851,6 +809,71 @@ class ReleaseCheckRenderedFilesTest(_CheckCase):
         self.assertEqual([i["state"] for i in found], ["ready"], f"§S5: got {found!r}")
         self.assertIn("hand", found[0]["detail"].lower(),
                       f"§S5: the note says it is hand-modified; got {found[0]!r}")
+
+
+class ReleaseCheckVisibilityTest(_CheckCase):
+    """CR-MDB-115 §S2/AC4 — ``release-check`` renders with the recorded ``PROJECT_VISIBILITY``, or
+    ``private`` when none is recorded, and never runs ``gh`` for it: the stub would answer
+    ``PUBLIC`` to ``gh repo view``, so a check that asked would compare against the wrong render."""
+
+    def setUp(self):
+        super().setUp()
+        answers = github_answers()
+        answers["visibility"] = answer(json.dumps({"visibility": "PUBLIC"}) + "\n")
+        answers[".visibility"] = answer("PUBLIC\n")
+        self.set_github(answers)
+
+    def assert_no_gh_for_visibility(self, run: Run) -> None:
+        self.assertEqual([argv for argv in run.gh if argv[:4] != ["api", "--method", "GET",
+                                                                  "--paginate"]], [],
+                         "CR-MDB-115 §S2: gh runs only for the GitHub items")
+        self.assertEqual([argv for argv in run.calls
+                          if any("visibility" in part for part in argv)], [],
+                         "CR-MDB-115 §S2: nothing is started to settle the visibility")
+
+    def release_items(self, run: Run) -> list:
+        return [i for i in self.area(run, "local") if workflows.RELEASE_YML in i.get("item", "")]
+
+    def test_a_recorded_public_with_the_public_render_is_ready(self):
+        self.make_project(visibility="public")
+        run = self.check()
+        self.assert_ready(run)
+        self.assertEqual([i["state"] for i in self.release_items(run)], ["ready"])
+        self.assert_no_gh_for_visibility(run)
+
+    def test_a_recorded_public_with_the_private_render_is_stale(self):
+        self.make_project(visibility="public", rendered_visibility="private")
+        run = self.check()
+        item = self.assert_only_missing(run, workflows.RELEASE_YML)
+        self.assertIn(RERENDER, item["detail"], "§S5: run `modelb-axi release-workflow`")
+        self.assert_no_gh_for_visibility(run)
+
+    def test_a_recorded_private_with_the_public_render_is_stale(self):
+        self.make_project(visibility="private", rendered_visibility="public")
+        run = self.check()
+        item = self.assert_only_missing(run, workflows.RELEASE_YML)
+        self.assertIn(RERENDER, item["detail"])
+        self.assert_no_gh_for_visibility(run)
+
+    def test_no_recorded_value_compares_with_the_private_render(self):
+        self.make_project(rendered_visibility="private")
+        run = self.check()
+        self.assert_ready(run)
+        self.assertEqual([i["state"] for i in self.release_items(run)], ["ready"])
+        self.assert_no_gh_for_visibility(run)
+
+    def test_no_recorded_value_finds_a_public_render_stale_whatever_github_says(self):
+        self.make_project(rendered_visibility="public")
+        run = self.check()
+        item = self.assert_only_missing(run, workflows.RELEASE_YML)
+        self.assertIn(RERENDER, item["detail"])
+        self.assert_no_gh_for_visibility(run)
+
+    def test_it_writes_nothing_for_the_visibility(self):
+        self.make_project(rendered_visibility="public")
+        before = self.tree_state()
+        self.check()
+        self.assertEqual(self.tree_state(), before, "§S5: release-check never records a value")
 
 class ReleaseCheckVersionTest(_CheckCase):
     """§S5 — each versioned target's version, read by ``stamp_version.py read``."""

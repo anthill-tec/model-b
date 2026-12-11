@@ -115,7 +115,9 @@ CR_067 = REPO_ROOT / "docs" / "changes" / "CR-MDB-067-release-rehearsal-and-ci.m
 
 #: §S3's values.
 # MIGRATED at CR-MDB-070 C1 RED (§S1): was develop, release/** and hotfix/**.
-CI_BRANCHES = ("master", "release/**", "hotfix/**")
+# MIGRATED at CR-MDB-115 (§S3): Model B is public, so its release.yml is the public render and
+# pushes on develop too (was master, release/** and hotfix/**).
+CI_BRANCHES = ("develop", "master", "release/**", "hotfix/**")
 #: CR-MDB-070 §S1 — the release event's types.
 RELEASE_TYPES = ["published"]
 CHECKOUT = "actions/checkout"
@@ -177,9 +179,11 @@ def name_faults(text: str) -> list[str]:
 
 
 def trigger_faults(text: str) -> list[str]:
-    """CR-MDB-070 §S1 — pushes to exactly ``master``, ``release/**`` and ``hotfix/**`` (no tag
-    push, no ``develop``); ``release: types: [published]``; ``workflow_dispatch``; no
-    ``pull_request``.
+    """CR-MDB-070 §S1 — pushes to exactly :data:`CI_BRANCHES` (no tag push);
+    ``release: types: [published]``; ``workflow_dispatch``; no ``pull_request``.
+
+    MIGRATED at CR-MDB-115 (§S3): Model B is public, so ``develop`` is among the branches (was
+    ``master``, ``release/**`` and ``hotfix/**``, no ``develop``).
 
     MIGRATED at CR-MDB-070 C1 RED (§S1): was ``develop``/``release/**``/``hotfix/**`` pushes,
     ``pull_request`` and ``workflow_dispatch``."""
@@ -358,13 +362,15 @@ _SHA = "08c6903cd8c0fde910a37f88322edcfb5dd907a8"
 #: MIGRATED at CR-MDB-070 C1 RED (§S1): was a ``ci.yml`` with one ``test`` job.
 #: MIGRATED at CR-MDB-068 C2 RED (§S7): the job is ``test-python``, its suite step sets no
 #: variable, and every publish job needs ``test-python``.
+#: MIGRATED at CR-MDB-115 (§S3): the public render's push branches, develop first (was
+#: ``[master, "release/**", "hotfix/**"]``) — the old "develop added" mutation's text.
 CONFORMING_CI = """\
 # The release workflow: the tests gate every publish.
 name: release
 
 on:
   push:
-    branches: [master, "release/**", "hotfix/**"]
+    branches: [develop, master, "release/**", "hotfix/**"]
   release:
     types: [published]
   workflow_dispatch:
@@ -436,9 +442,12 @@ MUTATIONS = (
     # release workflow's shape; "a second job" no longer bites (the test job is among the jobs).
     ("another workflow name", "name: release\n", "name: ci\n", "name"),
     ("no workflow name", "name: release\n", "", "name"),
-    ("master dropped", "[master, ", "[", "triggers"),
-    ("develop added", "[master, ", "[develop, master, ", "triggers"),
-    ("an extra branch", "[master, ", "[master, main, ", "triggers"),
+    # MIGRATED at CR-MDB-115 (§S3): CONFORMING_CI pushes on develop, so "develop added" is now the
+    # conforming file, and "develop dropped" bites (was "develop added": "[master, " ->
+    # "[develop, master, "); the branch mutations anchor on "[develop, master, ".
+    ("master dropped", "[develop, master, ", "[develop, ", "triggers"),
+    ("develop dropped", "[develop, master, ", "[master, ", "triggers"),
+    ("an extra branch", "[develop, master, ", "[develop, master, main, ", "triggers"),
     ("a tag push", "  push:\n", '  push:\n    tags: ["*"]\n', "triggers"),
     ("a pull_request", "  workflow_dispatch:\n", "  pull_request:\n  workflow_dispatch:\n",
      "triggers"),
@@ -712,7 +721,9 @@ class CiWorkflowTest(unittest.TestCase):
 
     # MIGRATED at CR-MDB-070 C1 RED (§S1): was
     # test_it_runs_on_develop_release_and_hotfix_pushes_pull_requests_and_dispatch.
-    def test_it_runs_on_master_release_and_hotfix_pushes_the_published_release_and_dispatch(self):
+    # MIGRATED at CR-MDB-115 (§S3): develop joins (was
+    # test_it_runs_on_master_release_and_hotfix_pushes_the_published_release_and_dispatch).
+    def test_it_runs_on_develop_master_release_and_hotfix_pushes_the_release_and_dispatch(self):
         self.assertEqual(trigger_faults(_ci_text()), [])
 
     def test_the_workflow_permissions_are_contents_read(self):

@@ -245,7 +245,8 @@ def _publish_jobs(source_dir: Path, parsed: list[tuple[str, str]], needs: str,
     return jobs
 
 
-def _release_yml(stacks: list[str], targets: list[str], source_dir: Path) -> str:
+def _release_yml(stacks: list[str], targets: list[str], source_dir: Path,
+                 visibility: str) -> str:
     parsed = _parsed_targets(targets)
     published = [(name, directory) for name, directory in parsed if name not in _UNPUBLISHED]
     names = [name for name, _directory in published]
@@ -255,6 +256,7 @@ def _release_yml(stacks: list[str], targets: list[str], source_dir: Path) -> str
     build = _read(source_dir, "release/build-assets.yml")
     header = _fill(_read(source_dir, "release/header.yml"), {
         "PUBLISHES": " and the guarded publishes" if published else "",
+        "BRANCHES": _PUSH_BRANCHES[visibility],
         "SETUP": _setup(source_dir, names)})
     check = (_fill(_read(source_dir, "release/create-release-check.yml"),
                    {"VERSIONED": versioned}) if versioned else "")
@@ -282,15 +284,28 @@ def ownership_state(text: str) -> str:
     return agents.first_line_ownership(text, MARKER_PREFIX)
 
 
-def render(stacks: list[str], targets: list[str], source_dir: Path) -> dict[str, str]:
-    """The three release files for ``stacks`` and the canonical ``targets`` (CR-MDB-068 §S2),
-    keyed by project-relative path, each under its ownership marker. Deterministic; reads
-    ``source_dir`` only. Raises ``OSError`` when a part or script is missing there and
-    ``ValueError`` for an unknown stack or target."""
+#: The push branches, in flow form, by project visibility (CR-MDB-115 §S3): a public project's
+#: workflow also runs on every develop push.
+_PUSH_BRANCHES = {
+    "private": '[master, "release/**", "hotfix/**"]',
+    "public": '[develop, master, "release/**", "hotfix/**"]',
+}
+
+
+def render(stacks: list[str], targets: list[str], source_dir: Path, *,
+           visibility: str) -> dict[str, str]:
+    """The three release files for ``stacks``, the canonical ``targets`` (CR-MDB-068 §S2) and the
+    project ``visibility``, ``public`` or ``private`` (CR-MDB-115 §S3), keyed by project-relative
+    path, each under its ownership marker. Deterministic; reads ``source_dir`` only. Raises
+    ``OSError`` when a part or script is missing there and ``ValueError`` for an unknown stack,
+    target or visibility."""
     source_dir = Path(source_dir)
+    if not isinstance(visibility, str) or visibility not in _PUSH_BRANCHES:
+        raise ValueError(f"unknown visibility {visibility!r}; one of: public, private")
     if not stacks:
         raise ValueError("the release workflow needs at least one stack")
-    files = {RELEASE_YML: _with_marker(_release_yml(list(stacks), list(targets), source_dir))}
+    files = {RELEASE_YML: _with_marker(_release_yml(list(stacks), list(targets), source_dir,
+                                                    visibility))}
     for rel, name in _SCRIPTS.items():
         files[rel] = _with_marker(_read(source_dir, name))
     return files

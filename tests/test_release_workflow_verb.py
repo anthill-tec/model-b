@@ -24,6 +24,11 @@ Class map:
 - ``ReleaseWorkflowRefusalsTest`` — exit 2 with an ``ok: false`` envelope and nothing written: no
   ``.env``; ``RELEASE_TARGETS`` absent and no flag (naming ``--release-targets``); an invalid flag
   value; an invalid recorded value. Exit 3 on an I/O error.
+- ``ReleaseWorkflowVisibilityTest`` — CR-MDB-115 §S2/AC4: ``--visibility`` records the value in
+  ``.env`` (after the files are placed) and re-renders; without it, the recorded value, else
+  (MIGRATED at CR-MDB-115 cycle 2, §S2) a value settled as §S1 does — ``gh`` for a GitHub origin,
+  else ``private`` — and recorded; the envelope's ``visibility: {value, source}``; an invalid
+  flag value refused. The settling runs use ``tests._helpers.gh_sandbox_bin``'s ``PATH``.
 - ``AgentsStacksWarnsOfTheReleaseWorkflowTest`` — ``modelb-axi agents --stacks`` warns, once,
   naming ``.github/workflows/release.yml`` and ``modelb-axi release-workflow``, when a managed
   ``release.yml`` exists, and leaves it byte for byte; no warning without ``--stacks``, without a
@@ -49,6 +54,7 @@ import argparse
 import ast
 import contextlib
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -59,7 +65,19 @@ from unittest import mock
 
 from modelb_axi import cli, scaffold
 from tests import test_project_setup_section as _setup
-from tests._helpers import decode_axi
+from tests._helpers import (
+    GH_NOT_FOUND,
+    GH_VISIBILITY_ARGV,
+    GH_VISIBILITY_CALL,
+    GIT_ISOLATION_ENV,
+    VISIBILITY_DEFAULT_WARNING,
+    VISIBILITY_ORIGIN,
+    decode_axi,
+    gh_sandbox_bin,
+    gh_visibility_answer,
+    logged_lines,
+    repo_git,
+)
 from tests.pi_capability_sandbox import AGENT_DIR_ENV
 from tests.test_workflow_render import (
     RELEASE_YML,
@@ -72,7 +90,11 @@ from tests.test_workflow_render import (
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VERB = "release-workflow"
 #: §S6 — every field the verb's envelope carries.
-ENVELOPE_FIELDS = ("written", "unchanged", "skipped", "unmanaged", "stacks", "targets", "warnings")
+# MIGRATED at CR-MDB-115 (§S2): the envelope carries ``visibility`` too.
+ENVELOPE_FIELDS = ("written", "unchanged", "skipped", "unmanaged", "stacks", "targets", "warnings",
+                   "visibility")
+#: CR-MDB-115 §S1 — the registry key recording the project's visibility.
+VISIBILITY_KEY = "PROJECT_VISIBILITY"
 #: The verb a warning points to for re-rendering the workflow.
 VERB_COMMAND = "modelb-axi release-workflow"
 
@@ -254,8 +276,12 @@ class _VerbCase(_setup._Case):
                          f"§S6: the verb succeeds; stderr={err!r}")
         return axi
 
-    def expected(self, stacks: list[str], targets: list[str]) -> dict:
-        return render_files(stacks, targets, scaffold._workflow_sources(self.modelb_home))
+    # MIGRATED at CR-MDB-115 (§S3): the render takes a visibility, private unless named (was
+    # render(stacks, targets, sources)).
+    def expected(self, stacks: list[str], targets: list[str],
+                 visibility: str = "private") -> dict:
+        return render_files(stacks, targets, scaffold._workflow_sources(self.modelb_home),
+                            visibility=visibility)
 
     def drop_github(self) -> None:
         shutil.rmtree(self.target / ".github", ignore_errors=True)
@@ -279,13 +305,16 @@ class _VerbCase(_setup._Case):
     def key_lines(self, key: str) -> list[str]:
         return [ln for ln in self.env_text().splitlines(keepends=True) if ln.startswith(key + "=")]
 
-    def assert_files(self, stacks: list[str], targets: list[str]) -> None:
-        for rel, text in self.expected(stacks, targets).items():
+    # MIGRATED at CR-MDB-115 (§S3): against the render for ``visibility``, private unless named.
+    def assert_files(self, stacks: list[str], targets: list[str],
+                     visibility: str = "private") -> None:
+        for rel, text in self.expected(stacks, targets, visibility).items():
             with self.subTest(file=rel):
                 path = self.target / rel
                 self.assertTrue(path.is_file(), f"§S6: {rel} is written")
                 self.assertEqual(path.read_text(encoding="utf-8"), text,
-                                 f"§S6: {rel} is render({stacks!r}, {targets!r})'s text")
+                                 f"§S6: {rel} is render({stacks!r}, {targets!r}, "
+                                 f"visibility={visibility!r})'s text")
 
     def assert_refused(self, rc: int, axi: dict, err: str, *named: str) -> None:
         self.assertEqual((rc, axi.get("verb"), axi.get("ok")), (2, VERB, False),
@@ -510,6 +539,182 @@ class ReleaseWorkflowRefusalsTest(_VerbCase):
         self.assertEqual((rc, axi.get("verb"), axi.get("ok")), (3, VERB, False),
                          f"§S6: an I/O error exits 3 with an ok:false envelope; stderr={err!r}")
         self.assertTrue(axi.get("warnings"), f"§S6: the envelope names the error; {axi!r}")
+
+
+# ------------------------------------------------------------------ visibility ----
+
+class ReleaseWorkflowVisibilityTest(_VerbCase):
+    """CR-MDB-115 §S2/AC4 — ``--visibility`` records a value and re-renders; without it the
+    recorded value is rendered, else ``private``; the envelope carries ``visibility``."""
+
+    def setUp(self):
+        super().setUp()
+        # CR-MDB-115 §S1: the gh sandbox (tests._helpers.gh_sandbox_bin) for the runs that may
+        # settle a value: a one-directory PATH, so a real gh is unreachable.
+        self.stub = self.root / "gh-stub"
+        self.stub.mkdir()
+        self.gh_log = self.stub / "gh.log"
+        self.gh_fixture = self.stub / "gh.json"
+        self.bin = gh_sandbox_bin(self.stub / "bin", gh_log=self.gh_log,
+                                  gh_fixture=self.gh_fixture)
+
+    def answer_with(self, reply: dict) -> None:
+        self.gh_fixture.write_text(json.dumps({"*": reply}), encoding="utf-8")
+
+    def sandboxed(self, *args: str) -> tuple[int, dict, str]:
+        """The verb from the project with ``PATH`` the gh sandbox's one directory."""
+        self.gh_log.unlink(missing_ok=True)
+        env = dict(os.environ)
+        existing = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = str(REPO_ROOT) + (os.pathsep + existing if existing else "")
+        env.update(GIT_ISOLATION_ENV)
+        env.update({"HOME": str(self.home), "MODELB_HOME": str(self.modelb_home),
+                    "XDG_DATA_HOME": str(self.xdg), AGENT_DIR_ENV: str(self.agent_dir),
+                    "PATH": str(self.bin)})
+        result = subprocess.run(
+            [sys.executable, "-m", "modelb_axi", "--modelb-home", str(self.modelb_home), VERB,
+             *args],
+            cwd=str(self.target), env=env, capture_output=True, text=True, timeout=120,
+            stdin=subprocess.DEVNULL)
+        return result.returncode, decode_axi(result.stdout), result.stderr
+
+    def sandboxed_ok(self, *args: str) -> dict:
+        rc, axi, err = self.sandboxed(*args)
+        self.assertEqual((rc, axi.get("verb"), axi.get("ok")), (0, VERB, True),
+                         f"§S6: the verb succeeds; stderr={err!r}")
+        return axi
+
+    def other_lines(self) -> list[str]:
+        return [ln for ln in self.env_text().splitlines()
+                if not ln.startswith(VISIBILITY_KEY + "=")]
+
+    def test_the_flag_records_public_and_re_renders_the_public_workflow(self):
+        before = self.other_lines()
+        axi = self.verb_ok("--visibility", "public")
+        self.assertEqual(axi.get("visibility"), {"value": "public", "source": "flag"})
+        self.assertEqual(self.key_lines(VISIBILITY_KEY), [f"{VISIBILITY_KEY}=public\n"],
+                         "§S2: the value is recorded once")
+        self.assertEqual(self.other_lines(), before, "§S2: no other .env line changes")
+        self.assertEqual(axi.get("written"), [RELEASE_YML],
+                         "§S3: only the workflow changes; init rendered it private")
+        self.assertEqual(sorted(axi.get("unchanged") or []), sorted([STAMP, SECTION]))
+        self.assert_files(["python"], [], "public")
+
+    def test_a_new_value_is_placed_directly_after_release_targets(self):
+        # As init and migrate place it; the key line is removed first, so the verb adds it.
+        self.set_env_key(VISIBILITY_KEY, None)
+        lines = self.env_text().splitlines(keepends=True)
+        targets_at = [i for i, ln in enumerate(lines) if ln.startswith("RELEASE_TARGETS=")]
+        self.assertEqual(len(targets_at), 1, "init records RELEASE_TARGETS once")
+        self.assertLess(targets_at[0], len(lines) - 1, "a line follows RELEASE_TARGETS")
+        self.verb_ok("--visibility", "public")
+        expected = lines[:targets_at[0] + 1] + [f"{VISIBILITY_KEY}=public\n"] \
+            + lines[targets_at[0] + 1:]
+        self.assertEqual(self.env_text().splitlines(keepends=True), expected,
+                         "§S2: the line goes directly after RELEASE_TARGETS, nothing else moves")
+
+    def test_the_flag_changes_a_recorded_value_and_re_renders(self):
+        self.verb_ok("--visibility", "public")
+        axi = self.verb_ok("--visibility", "private")
+        self.assertEqual(axi.get("visibility"), {"value": "private", "source": "flag"})
+        self.assertEqual(self.key_lines(VISIBILITY_KEY), [f"{VISIBILITY_KEY}=private\n"],
+                         "§S2: the new value replaces the recorded one")
+        self.assertEqual(axi.get("written"), [RELEASE_YML], "§S2: going private re-renders")
+        self.assert_files(["python"], [], "private")
+
+    def test_without_the_flag_a_recorded_public_is_rendered_and_kept(self):
+        self.set_env_key(VISIBILITY_KEY, "public")
+        before = self.env_text()
+        axi = self.verb_ok()
+        self.assertEqual(axi.get("visibility"), {"value": "public", "source": "recorded"})
+        self.assertEqual(axi.get("written"), [RELEASE_YML])
+        self.assert_files(["python"], [], "public")
+        self.assertEqual(self.env_text(), before, "§S2: a recorded value is not rewritten")
+
+    def test_without_the_flag_a_recorded_private_is_rendered(self):
+        self.set_env_key(VISIBILITY_KEY, "private")
+        axi = self.verb_ok()
+        self.assertEqual(axi.get("visibility"), {"value": "private", "source": "recorded"})
+        self.assertEqual(axi.get("written"), [], "init's private render is unchanged")
+        self.assert_files(["python"], [], "private")
+
+    # MIGRATED at CR-MDB-115 (§S2, cycle 2): with nothing recorded the verb settles a value as §S1
+    # does and records it (was: private, source default, and nothing written); no origin here,
+    # so the settled value is the default, with no gh run (the sandbox PATH proves it).
+    def test_without_the_flag_or_a_recorded_value_private_is_settled_and_recorded(self):
+        self.set_env_key(VISIBILITY_KEY, None)
+        self.drop_github()
+        before = self.other_lines()
+        axi = self.sandboxed_ok()
+        self.assertEqual(axi.get("visibility"), {"value": "private", "source": "default"})
+        self.assert_files(["python"], [], "private")
+        self.assertEqual(self.key_lines(VISIBILITY_KEY), [f"{VISIBILITY_KEY}=private\n"],
+                         "§S2: the settled value is recorded")
+        self.assertEqual(self.other_lines(), before, "§S2: no other .env line changes")
+        self.assertEqual(logged_lines(self.gh_log), [], "§S1: no GitHub origin, no gh")
+
+    def test_without_the_flag_or_a_recorded_value_gh_settles_it_and_it_is_recorded(self):
+        self.set_env_key(VISIBILITY_KEY, None)
+        repo_git(self.target, "remote", "add", "origin", VISIBILITY_ORIGIN)
+        for answer, value in (("PUBLIC", "public"), ("PRIVATE", "private"),
+                              ("INTERNAL", "private")):
+            with self.subTest(gh=answer):
+                self.set_env_key(VISIBILITY_KEY, None)
+                self.answer_with(gh_visibility_answer(answer))
+                axi = self.sandboxed_ok()
+                self.assertEqual(logged_lines(self.gh_log), [GH_VISIBILITY_ARGV],
+                                 "§S1: one `gh repo view <owner>/<repo> --json visibility`")
+                self.assertEqual(axi.get("visibility"), {"value": value, "source": "gh"})
+                self.assertEqual(self.key_lines(VISIBILITY_KEY), [f"{VISIBILITY_KEY}={value}\n"],
+                                 "§S2: the verb records the value whenever it settles one")
+                self.assert_files(["python"], [], value)
+
+    def test_a_gh_failure_settles_and_records_private_by_default_with_a_warning(self):
+        self.set_env_key(VISIBILITY_KEY, None)
+        repo_git(self.target, "remote", "add", "origin", VISIBILITY_ORIGIN)
+        self.answer_with(GH_NOT_FOUND)
+        rc, axi, err = self.sandboxed()
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err!r}")
+        self.assertEqual(axi.get("visibility"), {"value": "private", "source": "default"})
+        self.assertEqual(self.key_lines(VISIBILITY_KEY), [f"{VISIBILITY_KEY}=private\n"])
+        message = f"{VISIBILITY_DEFAULT_WARNING}{GH_VISIBILITY_CALL} exited 1"
+        self.assertEqual([w for w in axi.get("warnings") or []
+                          if w.startswith(VISIBILITY_DEFAULT_WARNING)], [message],
+                         "§S1: one warning naming the reason")
+        self.assertIn(f"modelb-axi: warning: {message}\n", err)
+
+    def test_a_recorded_value_runs_no_gh_even_with_a_github_origin(self):
+        repo_git(self.target, "remote", "add", "origin", VISIBILITY_ORIGIN)
+        self.set_env_key(VISIBILITY_KEY, "private")
+        self.answer_with(gh_visibility_answer("PUBLIC"))
+        axi = self.sandboxed_ok()
+        self.assertEqual(axi.get("visibility"), {"value": "private", "source": "recorded"})
+        self.assertEqual(logged_lines(self.gh_log), [], "§S2: the recorded value is used")
+        self.assertEqual(self.key_lines(VISIBILITY_KEY), [f"{VISIBILITY_KEY}=private\n"])
+
+    def test_an_invalid_flag_value_is_refused_and_keeps_the_recorded_render(self):
+        # The verb takes the flag (public is recorded and rendered), then refuses any other value.
+        self.verb_ok("--visibility", "public")
+        for value in ("internal", "PUBLIC", ""):
+            with self.subTest(value=value):
+                before = self.snapshot()
+                rc, _axi, err = self.verb("--visibility", value)
+                self.assertEqual(rc, 2, f"§S1: only public or private; stderr={err!r}")
+                self.assertEqual(self.snapshot(), before, "nothing is written, .env included")
+        self.assertEqual(self.key_lines(VISIBILITY_KEY), [f"{VISIBILITY_KEY}=public\n"])
+        self.assert_files(["python"], [], "public")
+
+    def test_the_flag_is_recorded_only_after_the_files_are_placed(self):
+        # The I/O seam: a regular file where the workflows directory belongs.
+        self.drop_github()
+        (self.target / ".github").mkdir()
+        (self.target / ".github" / "workflows").write_text("not a directory\n", encoding="utf-8")
+        before = self.env_text()
+        rc, axi, err = self.verb("--visibility", "public")
+        self.assertEqual((rc, axi.get("verb"), axi.get("ok")), (3, VERB, False),
+                         f"§S6: an I/O error exits 3; stderr={err!r}")
+        self.assertEqual(self.env_text(), before,
+                         "§S2: .env is written after the files are placed, as RELEASE_TARGETS is")
 
 
 # ------------------------------------------------------------------ agents --stacks ----
