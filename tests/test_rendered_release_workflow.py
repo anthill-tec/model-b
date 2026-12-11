@@ -95,6 +95,7 @@ from tests._helpers import (
     workflow_key,
     workflow_permissions,
     workflow_push_triggers,
+    workflow_run_step,
     workflow_steps,
     write_executable,
 )
@@ -170,9 +171,28 @@ _USES = re.compile(r"^\s*(?:-\s+)?uses:\s*([\w.-]+/[\w./-]+)@([0-9a-f]{40})\s+#\
 #: §S4 — the step lines pinned exactly.
 # MIGRATED at CR-MDB-114 (§S3): PYTHON_TEST, the suite run bare, is retired; python's command runs
 # inside the hermetic runner (tests._helpers.PYTHON_HERMETIC_COMMAND).
-BUN_TEST = ["bun install --frozen-lockfile", "bun test"]
-RUST_TEST = ["cargo test --workspace --locked"]
-MAVEN_TEST = ["./mvnw -B verify"]
+# MIGRATED at CR-MDB-114 (§S3): BUN_TEST, RUST_TEST and MAVEN_TEST, each job's commands run bare
+# (was: ["bun install --frozen-lockfile", "bun test"], ["cargo test --workspace --locked"] and
+# ["./mvnw -B verify"]), are retired: each part's network step runs first and its test command
+# runs inside the hermetic runner.
+#: CR-MDB-114 §S3 — bun's network step (the existing one, its name kept) and test command.
+BUN_INSTALL_STEP = "Install the locked dependencies"
+BUN_INSTALL_RUN = ("bun install --frozen-lockfile",)
+BUN_HERMETIC_COMMAND = "bun test"
+#: CR-MDB-114 §S3 — rust's network step and test command.
+RUST_FETCH_STEP = "Fetch the locked dependencies"
+RUST_FETCH_RUN = ("cargo fetch --locked",)
+RUST_HERMETIC_COMMAND = "cargo test --workspace --locked --offline"
+#: CR-MDB-114 §S3 (R5) — maven's network step (one full online ``verify``) and test command; the
+#: wrapper's distribution and the local repository under ``$RUNNER_TEMP`` in both.
+MAVEN_ONLINE_STEP = "Build and test once online"
+MAVEN_ONLINE_RUN = ('MAVEN_USER_HOME="$RUNNER_TEMP/m2-user" ./mvnw -B '
+                    '-Dmaven.repo.local="$RUNNER_TEMP/m2" verify',)
+MAVEN_HERMETIC_COMMAND = ('env MAVEN_USER_HOME="$RUNNER_TEMP/m2-user" ./mvnw -B -o '
+                          '-Dmaven.repo.local="$RUNNER_TEMP/m2" verify')
+#: CR-MDB-114 §S1 — the stacks whose test job runs through the hermetic runner so far (arduino
+#: joins with §S4's cycle).
+HERMETIC_STACKS = ("python", "bun", "rust", "quarkus", "java")
 CI_TEST = ".github/scripts/ci-test"
 BUILD_ASSETS = ".github/scripts/build-assets"
 NOTES_CHECK = 'python3 .github/scripts/changelog_section.py CHANGELOG.md "$version" > /dev/null'
@@ -690,6 +710,18 @@ _SAMPLE_FULL_JOBS = f"""\
         run: gh release upload "$TAG" dist-assets/* --clobber
 """
 
+#: CR-MDB-114 §S3, §S1 — the all-stacks sample's bun, rust and maven jobs after their setup: the
+#: part's network step, setup-uv, then the hermetic steps around the part's test command.
+# MIGRATED at CR-MDB-114 (§S3): the bun, rust, quarkus and java jobs run their tests through the
+# hermetic runner (was: `bun install --frozen-lockfile` and `bun test`, `cargo test --workspace
+# --locked` and `./mvnw -B verify`, each a bare unnamed run step).
+_HERMETIC_BUN = (workflow_run_step(BUN_INSTALL_STEP, BUN_INSTALL_RUN) + f"      - uses: {_UV}\n"
+                 + hermetic_steps(BUN_HERMETIC_COMMAND))
+_HERMETIC_RUST = (workflow_run_step(RUST_FETCH_STEP, RUST_FETCH_RUN) + f"      - uses: {_UV}\n"
+                  + hermetic_steps(RUST_HERMETIC_COMMAND))
+_HERMETIC_MAVEN = (workflow_run_step(MAVEN_ONLINE_STEP, MAVEN_ONLINE_RUN)
+                   + f"      - uses: {_UV}\n" + hermetic_steps(MAVEN_HERMETIC_COMMAND))
+
 _SAMPLE_ALL_STACKS_JOBS = f"""\
   test-python:
     runs-on: ubuntu-latest
@@ -709,17 +741,14 @@ _SAMPLE_ALL_STACKS_JOBS = f"""\
         with:
           fetch-depth: 0
       - uses: {_SB}
-      - run: bun install --frozen-lockfile
-      - run: bun test
-
+{_HERMETIC_BUN}
   test-rust:
     runs-on: ubuntu-latest
     steps:
       - uses: {_CO}
         with:
           fetch-depth: 0
-      - run: cargo test --workspace --locked
-
+{_HERMETIC_RUST}
   test-quarkus:
     runs-on: ubuntu-latest
     steps:
@@ -730,8 +759,7 @@ _SAMPLE_ALL_STACKS_JOBS = f"""\
         with:
           distribution: temurin
           java-version: "21"
-      - run: ./mvnw -B verify
-
+{_HERMETIC_MAVEN}
   test-java:
     runs-on: ubuntu-latest
     steps:
@@ -742,7 +770,7 @@ _SAMPLE_ALL_STACKS_JOBS = f"""\
         with:
           distribution: temurin
           java-version: "21"
-      - run: ./mvnw -B verify
+{_HERMETIC_MAVEN}
 
   test-arduino:
     runs-on: ubuntu-latest
@@ -925,29 +953,100 @@ class RenderedTestJobsTest(_RenderSource, unittest.TestCase):
             with self.subTest(stacks=stacks, targets=targets):
                 self.assertEqual("\n".join(job).rstrip() + "\n", expected)
 
-    def _assert_row(self, stack: str, setup: list[str], lines: list[str]):
+    # MIGRATED at CR-MDB-114 (§S1, §S3): the row is the setup actions, the part's one network step,
+    # setup-uv, then §S1.2–§S1.5 with the part's test command inside the runner, each run step's
+    # name and lines exactly, at the root, unconditional, with no env. Was (stack, setup, lines):
+    # the setup actions first, then the bare command lines, at the root.
+    def _assert_row(self, stack: str, setup: list[str], network: tuple[str, tuple[str, ...]],
+                    command: str):
         for stacks, targets, job in self._jobs(stack):
             with self.subTest(stack=stack, stacks=stacks, targets=targets):
                 steps = workflow_steps(job)
-                uses = [step for step in steps if step["uses"]]
-                self.assertEqual([action(step) for step in uses], ["actions/checkout", *setup])
-                self.assertEqual(steps[:len(uses)], uses, "§S4: the setup precedes the commands")
-                self.assertEqual(run_lines(steps), lines)
+                self.assertEqual([action(s) if s["uses"] else s["name"] for s in steps],
+                                 ["actions/checkout", *setup, network[0], "astral-sh/setup-uv",
+                                  HERMETIC_INSTALL_STEP, HERMETIC_USERNS_STEP, HERMETIC_TRIP_STEP,
+                                  HERMETIC_TESTS_STEP],
+                                 "§S1/§S3: setup, the network step, setup-uv, the hermetic steps")
+                head = len(setup) + 1
+                self.assertEqual([action(step) for step in steps[:head]],
+                                 ["actions/checkout", *setup], "§S4: the setup comes first")
+                self.assertEqual(action(steps[head + 1]), "astral-sh/setup-uv",
+                                 "§S1.1: setup-uv after the network step")
+                self.assertEqual(steps[head + 1]["with"], {})
+                runs = [steps[head], *steps[head + 2:]]
+                self.assertEqual([step["name"] for step in runs],
+                                 [network[0], HERMETIC_INSTALL_STEP, HERMETIC_USERNS_STEP,
+                                  HERMETIC_TRIP_STEP, HERMETIC_TESTS_STEP],
+                                 "§S1/§S3: the network step, then the hermetic steps in order")
+                self.assertEqual([(s["uses"], s["env"], s["working-directory"], s["if"])
+                                  for s in runs], [(None, {}, None, None)] * 5,
+                                 "run steps at the root, unconditional, no env: key")
+                self.assertEqual([s["run"] for s in runs],
+                                 [list(network[1]), list(hermetic_install_run("0.5.0")),
+                                  list(HERMETIC_USERNS_RUN), list(HERMETIC_TRIP_RUN),
+                                  list(hermetic_tests_run(command))])
                 self.assertEqual({step["working-directory"] for step in steps}, {None},
                                  "§S4: the jobs run at the repository root")
 
-    def test_bun_sets_up_bun_then_installs_frozen_then_tests(self):
-        self._assert_row("bun", ["oven-sh/setup-bun"], BUN_TEST)
+    # MIGRATED at CR-MDB-114 (§S1, §S3): the frozen install stays a network step, named; `bun test`
+    # runs inside the hermetic runner. Was test_bun_sets_up_bun_then_installs_frozen_then_tests.
+    def test_bun_installs_frozen_then_runs_bun_test_through_the_hermetic_runner(self):
+        self._assert_row("bun", ["oven-sh/setup-bun"], (BUN_INSTALL_STEP, BUN_INSTALL_RUN),
+                         BUN_HERMETIC_COMMAND)
 
-    def test_rust_uses_the_runners_toolchain(self):
-        self._assert_row("rust", [], RUST_TEST)
+    # MIGRATED at CR-MDB-114 (§S1, §S3): `cargo fetch --locked` first, then the tests offline in
+    # the runner (the runner's toolchain still: no setup action). Was
+    # test_rust_uses_the_runners_toolchain.
+    def test_rust_fetches_locked_then_tests_offline_through_the_hermetic_runner(self):
+        self._assert_row("rust", [], (RUST_FETCH_STEP, RUST_FETCH_RUN), RUST_HERMETIC_COMMAND)
 
-    def test_quarkus_and_java_set_up_temurin_21_then_verify_with_the_wrapper(self):
+    # MIGRATED at CR-MDB-114 (§S1, §S3, R5): one online `verify` warms the wrapper and the local
+    # repository under $RUNNER_TEMP, then `verify` again offline in the runner. Was
+    # test_quarkus_and_java_set_up_temurin_21_then_verify_with_the_wrapper.
+    def test_quarkus_and_java_verify_once_online_then_offline_through_the_hermetic_runner(self):
         for stack in ("quarkus", "java"):
-            self._assert_row(stack, ["actions/setup-java"], MAVEN_TEST)
+            self._assert_row(stack, ["actions/setup-java"],
+                             (MAVEN_ONLINE_STEP, MAVEN_ONLINE_RUN), MAVEN_HERMETIC_COMMAND)
             for _stacks, _targets, job in self._jobs(stack):
                 setup = workflow_steps(job)[1]
                 self.assertEqual(setup["with"], {"distribution": "temurin", "java-version": "21"})
+
+    def _uses(self, name: str) -> str:
+        sha, version = self.pins()[name]
+        return f"{name}@{sha} # {version}"
+
+    def _assert_job_text(self, stack: str, setup: str, network: tuple[str, tuple[str, ...]],
+                         command: str):
+        expected = (f"  test-{stack}:\n    runs-on: ubuntu-latest\n    steps:\n"
+                    f"      - uses: {self._uses('actions/checkout')}\n"
+                    "        with:\n          fetch-depth: 0\n"
+                    + setup + workflow_run_step(*network)
+                    + f"      - uses: {self._uses('astral-sh/setup-uv')}\n"
+                    + hermetic_steps(command, "0.5.0"))
+        for stacks, targets, job in self._jobs(stack):
+            with self.subTest(stack=stack, stacks=stacks, targets=targets):
+                self.assertEqual("\n".join(job).rstrip() + "\n", expected)
+
+    def test_the_bun_job_is_the_specified_text_exactly(self):
+        # CR-MDB-114 AC1/AC3: checkout, setup-bun, the frozen install, setup-uv, then §S1's steps
+        # as the spec's YAML gives them, around `bun test`.
+        self._assert_job_text("bun", f"      - uses: {self._uses('oven-sh/setup-bun')}\n",
+                              (BUN_INSTALL_STEP, BUN_INSTALL_RUN), BUN_HERMETIC_COMMAND)
+
+    def test_the_rust_job_is_the_specified_text_exactly(self):
+        # CR-MDB-114 AC1/AC3: checkout, the locked fetch, setup-uv, then §S1's steps around the
+        # offline `cargo test`.
+        self._assert_job_text("rust", "", (RUST_FETCH_STEP, RUST_FETCH_RUN),
+                              RUST_HERMETIC_COMMAND)
+
+    def test_the_quarkus_and_java_jobs_are_the_specified_text_exactly(self):
+        # CR-MDB-114 AC1/AC3 (R5): checkout, setup-java, the online verify, setup-uv, then §S1's
+        # steps around the offline verify; one part, the job id test-<stack>.
+        java = (f"      - uses: {self._uses('actions/setup-java')}\n"
+                "        with:\n          distribution: temurin\n          java-version: \"21\"\n")
+        for stack in ("quarkus", "java"):
+            self._assert_job_text(stack, java, (MAVEN_ONLINE_STEP, MAVEN_ONLINE_RUN),
+                                  MAVEN_HERMETIC_COMMAND)
 
     def test_arduino_checks_ci_test_is_executable_then_runs_it(self):
         for stacks, targets, job in self._jobs("arduino"):
@@ -1333,7 +1432,10 @@ class HermeticPinTest(unittest.TestCase):
     ``crucible-axi==0.5.0``, from one constant in ``modelb_axi/workflows.py``
     (``CRUCIBLE_AXI_VERSION``): changing it changes every rendered install step. Render-only."""
 
-    PYTHON_COMBOS = tuple((stacks, targets) for stacks, targets in MATRIX if "python" in stacks)
+    # MIGRATED at CR-MDB-114 (§S3): every combination with a hermetic stack (was PYTHON_COMBOS, the
+    # combinations with python), and each hermetic stack's test job installs the runner once.
+    HERMETIC_COMBOS = tuple((stacks, targets) for stacks, targets in MATRIX
+                            if set(stacks) & set(HERMETIC_STACKS))
 
     def _install_steps(self, text: str) -> list[dict]:
         return [step for name in workflow_job_names(text)
@@ -1341,12 +1443,16 @@ class HermeticPinTest(unittest.TestCase):
                 if step["name"] == HERMETIC_INSTALL_STEP]
 
     def _assert_every_install_step_names(self, version: str) -> None:
-        for stacks, targets in self.PYTHON_COMBOS:
+        for stacks, targets in self.HERMETIC_COMBOS:
             text = render_files(list(stacks), list(targets))[RELEASE_YML]
+            for stack in (s for s in stacks if s in HERMETIC_STACKS):
+                with self.subTest(stacks=stacks, targets=targets, stack=stack, version=version):
+                    own = [s for s in workflow_steps(workflow_job(text, f"test-{stack}"))
+                           if s["name"] == HERMETIC_INSTALL_STEP]
+                    self.assertEqual([step["run"] for step in own],
+                                     [list(hermetic_install_run(version))],
+                                     f"§S1.2: test-{stack} installs the runner once, pinned")
             with self.subTest(stacks=stacks, targets=targets, version=version):
-                python = [s for s in workflow_steps(workflow_job(text, "test-python"))
-                          if s["name"] == HERMETIC_INSTALL_STEP]
-                self.assertEqual(len(python), 1, "§S1.2: test-python installs the runner once")
                 self.assertEqual([step["run"] for step in self._install_steps(text)],
                                  [list(hermetic_install_run(version))]
                                  * len(self._install_steps(text)))
@@ -2337,6 +2443,59 @@ class SampleBiteProofTest(_ExecutionCase):
         self._fails(RenderedHeaderTest,
                     "test_the_header_states_the_hermetic_runner_its_limits_and_ci_setup",
                     SAMPLE_FULL.replace(HERMETIC_HEADER, ""))
+
+    def _all_stacks_fails(self, case: type, method: str, old: str, new: str, count: int):
+        """Run ``case.method`` with :data:`SAMPLE_ALL_STACKS` changed ``count`` times; assert it
+        fails."""
+        self.assertEqual(SAMPLE_ALL_STACKS.count(old), count, old)
+        proof = type("Broken", (case,), {"SAMPLES": {
+            **SAMPLES, ALL_STACKS_NO_TARGET: SAMPLE_ALL_STACKS.replace(old, new)}})
+        result = unittest.TestResult()
+        proof(method).run(result)
+        self.assertTrue(result.failures or result.errors, f"{case.__name__}.{method} passed")
+
+    def test_bun_test_run_bare_after_the_hermetic_steps_bites(self):
+        # CR-MDB-114 §S1.5: `bun test` outside the runner.
+        for method in ("test_bun_installs_frozen_then_runs_bun_test_through_the_hermetic_runner",
+                       "test_the_bun_job_is_the_specified_text_exactly"):
+            with self.subTest(method=method):
+                self._all_stacks_fails(RenderedTestJobsTest, method,
+                                       f"  {BUN_HERMETIC_COMMAND}\n\n  test-rust:",
+                                       "  true\n      - run: bun test\n\n  test-rust:", 1)
+
+    def test_an_online_cargo_test_bites(self):
+        # CR-MDB-114 §S3: the runner's cargo test without --offline.
+        for method in ("test_rust_fetches_locked_then_tests_offline_through_the_hermetic_runner",
+                       "test_the_rust_job_is_the_specified_text_exactly"):
+            with self.subTest(method=method):
+                self._all_stacks_fails(RenderedTestJobsTest, method, RUST_HERMETIC_COMMAND,
+                                       "cargo test --workspace --locked", 1)
+
+    def test_setup_uv_before_the_network_step_bites(self):
+        # CR-MDB-114 §S1.1: setup-uv runs after the part's network step.
+        swapped = (f"      - uses: {_UV}\n"
+                   + workflow_run_step(RUST_FETCH_STEP, RUST_FETCH_RUN))
+        self._all_stacks_fails(
+            RenderedTestJobsTest,
+            "test_rust_fetches_locked_then_tests_offline_through_the_hermetic_runner",
+            workflow_run_step(RUST_FETCH_STEP, RUST_FETCH_RUN) + f"      - uses: {_UV}\n",
+            swapped, 1)
+
+    def test_a_maven_online_step_without_the_runner_temp_stores_bites(self):
+        # CR-MDB-114 §S3 (R5): the online verify must warm the stores the offline run reads.
+        for method in ("test_quarkus_and_java_verify_once_online_then_offline_through_the_hermetic_runner",
+                       "test_the_quarkus_and_java_jobs_are_the_specified_text_exactly"):
+            with self.subTest(method=method):
+                self._all_stacks_fails(RenderedTestJobsTest, method,
+                                       f"run: {MAVEN_ONLINE_RUN[0]}\n",
+                                       "run: ./mvnw -B verify\n", 2)
+
+    def test_a_maven_job_with_no_offline_flag_bites(self):
+        # CR-MDB-114 §S3: the runner's verify carries -o.
+        self._all_stacks_fails(
+            RenderedTestJobsTest,
+            "test_quarkus_and_java_verify_once_online_then_offline_through_the_hermetic_runner",
+            MAVEN_HERMETIC_COMMAND, MAVEN_HERMETIC_COMMAND.replace(" -o ", " "), 2)
 
     def test_an_unpinned_action_bites(self):
         self._fails(ActionPinTableTest, "test_every_uses_line_is_pinned_from_the_table",
