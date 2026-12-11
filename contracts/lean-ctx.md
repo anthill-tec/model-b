@@ -69,7 +69,10 @@ under § Filed requests / gaps for filing (§S3).
    on Pi; `raw` for exact bytes. Outside the project folder, read with the built-in `read`,
    `grep`, `find` and `ls`. The permission policy lets lean-ctx's file tools read outside the
    project only where writing is allowed too: pi-permission-system checks an extension tool
-   in both directions. lean-ctx's shell is not path-checked (a known gap) (CR-MDB-105 §S2.3).
+   in both directions (CR-MDB-105 §S2.3). `ctx_shell` and `process` are checked as shells:
+   their commands meet the same folder checks as the file tools. A command sets a variable with
+   a `NAME=value` prefix, or passes `ctx_shell`'s `env` and `timeout` arguments, rather than
+   running through `env` or `timeout`, which would ask. (CR-MDB-121 §S3)
 2. `ctx_shell` over the built-in shell for commands with side effects (build, test, git);
    `ctx_search` / `ctx_grep` over the built-in content search; `ctx_tree` / `ctx_ls` /
    `ctx_find` over the built-in listing and file finding.

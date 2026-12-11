@@ -279,8 +279,8 @@ keeping the watcher up, and it applies ONLY here, at a confirmed shutdown's last
    - If it is still listening after that, a watcher this session does not own holds the address.
      Check `/sandesh-watcher status`, report the address's state to the user, and do not unregister.
 3. **Only then run `sandesh unregister --project <Project> --address "<your address>" --as "<your address>"`,**
-   with a 30-second time bound (for example `timeout 30`, or the tool's own timeout), and confirm the
-   address now shows `status` inactive.
+   with a 30-second time bound (the shell tool's own timeout argument, not a `timeout` wrapper,
+   which the permission policy asks about), and confirm the address now shows `status` inactive.
    - An unregister that answers with a tombstone (exit 3) has not unregistered: a watcher was still
      live. Go back to step 2 once, and run it again once the address reads offline. A second
      tombstone is reported to the user, never retried again.

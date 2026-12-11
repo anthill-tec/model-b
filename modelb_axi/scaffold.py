@@ -1349,12 +1349,17 @@ def _render_lean_ctx_section(category: str) -> str:
         "sub-agent has only the tools its definition's `tools:` lists; a "
         "`general-purpose` dispatch gets the tools of the project's "
         "`general-purpose.md`.\n"
-        # CR-MDB-105 §S2.3: outside the project, the built-in read tools.
+        # CR-MDB-105 §S2.3: outside the project, the built-in read tools;
+        # CR-MDB-121 §S3: the shell gate replaces the known-gap sentence.
         "- Outside the project folder, read with the built-in `read`, `grep`, "
         "`find` and `ls`. The permission policy lets lean-ctx's file tools read "
         "outside the project only where writing is allowed too: "
         "pi-permission-system checks an extension tool in both directions. "
-        "lean-ctx's shell is not path-checked (a known gap).\n"
+        "`ctx_shell` and `process` are checked as shells: their commands meet the "
+        "same folder checks as the file tools. A command sets a variable with a "
+        "`NAME=value` prefix, or passes `ctx_shell`'s `env` and `timeout` "
+        "arguments, rather than running through `env` or `timeout`, which would "
+        "ask.\n"
         "- Keep this project's execution knowledge in lean-ctx's knowledge "
         f"store under the category `{category}` (`KNOWLEDGE_CATEGORY` in `.env`), "
         "through the session's `ctx_knowledge` tool. Never use the "

@@ -137,7 +137,7 @@ A brief that may run `modelb-axi` pins `--modelb-home` / `--target-root` and exp
 - **Python ≥ 3.14** (`tomllib`); the published floor, `requires-python = ">=3.14"`. Package manager: **uv** (`uv tool install --python 3.14 .`); no `uv.lock`, no `requirements.txt`.
 - Crucible's installed clients, `~/.crucible/clients/<stack>-crucible.py` (listed in `~/.crucible/crucible-clients.json`, installed by Crucible's own installer), are the only sanctioned client surface — never a checkout of the Crucible project. Model B ships, vendors and maintains none of them.
 - Prefer lean-ctx reads (`ctx_read`/`ctx_search`/`ctx_shell`/`ctx_tree`) over raw file/grep/shell calls.
-- **Outside the project folder, read with the built-in `read`, `grep`, `find` and `ls`.** The permission policy lets lean-ctx's file tools read outside the project only where writing is allowed too: pi-permission-system checks an extension tool in both directions. lean-ctx's shell is not path-checked (a known gap) (CR-MDB-105 §S2.3).
+- **Outside the project folder, read with the built-in `read`, `grep`, `find` and `ls`.** The permission policy lets lean-ctx's file tools read outside the project only where writing is allowed too: pi-permission-system checks an extension tool in both directions (CR-MDB-105 §S2.3). `ctx_shell` and `process` are checked as shells: their commands meet the same folder checks as the file tools. A command sets a variable with a `NAME=value` prefix, or passes `ctx_shell`'s `env` and `timeout` arguments, rather than running through `env` or `timeout`, which would ask. (CR-MDB-121 §S3)
 - **Every AXI command runs through `ctx_shell` with `raw=true`.** The AXI commands are the Crucible clients, `sandesh`, `modelb-axi`, `worktree-flow.py`, `gh-axi`, `chrome-devtools-axi` and `lavish-axi`; compression can cut or reshape their envelopes. A long run redirects both streams (`> /tmp/<run>.out 2>&1`) to a file under `/tmp`. That file is read with the built-in `read` from the envelope's first line (the last line that begins `axi:`) to its end; a search may only locate that line's number. When Pi truncates a run, its notice names the full-output file; the envelope is read whole from it with `read` `offset`/`limit`.
 - **Learning a tool by running it** (CR-MDB-119 §S4): An axi CLI, a harness extension's tool or an MCP tool is learned by calling it and following what it answers (its `--help`, and its envelope's `error`, `help[]` and `warnings`); its source, its checkout and its installed package directory are never read; a tool that is not installed is reported to the user.
 - **lean-ctx's context ledger is machine-wide.** Ignore its evict hints, and never evict or reset it during a run.
@@ -170,7 +170,7 @@ Every test run goes through the Crucible client, which runs the suite and ingest
 python3 ~/.crucible/clients/python-crucible.py test --tests tests.test_hooks --agent CR-MDB-NNN-<cycle id>-RED  # one module
 python3 ~/.crucible/clients/python-crucible.py test --tests tests.test_contracts.ContractsS2Test --agent CR-MDB-059-237-RED  # one class
 python3 ~/.crucible/clients/python-crucible.py test --agent "$WORKFLOW_ORCHESTRATOR" --log /tmp/full.log  # full suite
-env HOME="$(mktemp -d)" PYTHONUSERBASE="$HOME/.local" python3 ~/.crucible/clients/python-crucible.py test --agent "$WORKFLOW_ORCHESTRATOR"  # empty HOME
+HOME="$(mktemp -d)" PYTHONUSERBASE="$HOME/.local" python3 ~/.crucible/clients/python-crucible.py test --agent "$WORKFLOW_ORCHESTRATOR"  # empty HOME
 python3 ~/.crucible/clients/python-crucible.py test --python python3.14 --agent "$WORKFLOW_ORCHESTRATOR"  # another interpreter
 python3 ~/.crucible/clients/python-crucible.py regression --coverage --agent "$WORKFLOW_ORCHESTRATOR" --project-dir "$PWD"
 ```
@@ -180,7 +180,7 @@ Coverage baseline: 9708/10457 lines (92.8%), the total measured under `pyproject
 Model B's pre-merge gate lints Model B's own Python (CR-MDB-053 §S5), then measures the coverage of the package and every script (CR-MDB-073 §S3), in order. The client reads the coverage source from `pyproject.toml`'s `[tool.coverage.run]` and erases stale coverage data itself before its coverage run, so no step names a source or clears data by hand.
 
 1. **Lint.** `ruff check` from the repository root exits 0, before the gate run; a finding is fixed on the branch before the gate runs.
-2. **The real-`HOME` run:** `env MODELB_HOME="$(mktemp -d)" XDG_DATA_HOME="$(mktemp -d)" PI_CODING_AGENT_DIR="$(mktemp -d)" python3 ~/.crucible/clients/python-crucible.py pre-merge-gate --agent "$WORKFLOW_ORCHESTRATOR" --cycle <last cycle> --log /tmp/gate.log`.
+2. **The real-`HOME` run:** `MODELB_HOME="$(mktemp -d)" XDG_DATA_HOME="$(mktemp -d)" PI_CODING_AGENT_DIR="$(mktemp -d)" python3 ~/.crucible/clients/python-crucible.py pre-merge-gate --agent "$WORKFLOW_ORCHESTRATOR" --cycle <last cycle> --log /tmp/gate.log`.
 3. **The other two runs:** the empty-`HOME` run and the clean-runner run stay `test` runs.
 4. **The check:** `python3 tools/coverage-check.py test-reports/"$WORKFLOW_ORCHESTRATOR"/coverage.lcov` runs against the branch's `AGENTS.md`. Close-out step 1 has merged develop in, so that file carries develop's baseline. The tool's table goes into the merge sign-off.
 5. **A drop** (exit 1) needs the user's explicit approval at sign-off.
