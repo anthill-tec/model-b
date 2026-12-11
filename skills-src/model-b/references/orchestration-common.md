@@ -343,18 +343,31 @@ The rest of the close-out:
   rewrites an overtaken fact under its key, removes one the repo or the board now tracks, and
   reports what changed. A fact is never only flagged for the user's approval. A Track raises the
   facts it finds overtaken to Mainline.
-- **One listing holds the category** (PRD D5, 2026-10-29).
-  - The category is kept within what one listing of it shows. Every load lists it before the
-    run's first remember- or remove-class write (a restore runs no lifecycle), because a fact
-    listed or confirmed within the last day is the only kind the store keeps from decaying.
-  - A listing names how many facts it shows of how many. One that shows fewer than all is
-    reported, the rest is read from the store's complete export, and the category is reconciled
-    down to the limit by Mainline or Solo; a Track reports it.
+- **The category is listed whole, and kept to 10 facts** (PRD D5, 2026-10-29, amended
+  2026-12-11).
+  - Every load lists the whole category, page by page, before the run's first remember- or
+    remove-class write (a restore runs no lifecycle), because a fact listed or confirmed within
+    the last day is the only kind the store keeps from decaying.
+  - A category holding more than 10 facts is reported, and reconciled down to 10 by Mainline or
+    Solo; a Track reports it.
+  - A listing names how many facts it shows of how many. One that shows fewer than its total
+    and names no next page is reported to the user:
+    - on a store too old to page its listing, with the remediation: the user updates the store
+      to a version that pages it (a machine-wide act no agent runs), then restarts the session;
+    - on a store that pages it, as facts the store withheld.
+  - Nothing is read from an export.
+- **A rewrite that changes a fact's text is checked** (PRD D5, amended 2026-12-11).
+  - The store must answer that it updated the fact.
+  - An answer that it confirmed the fact may have kept the old text: the fact is removed, then
+    remembered again.
+  - That second write must answer that it remembered the fact; any other answer (that it
+    skipped the fact, or merged it into another fact) is reported to the user.
+  - Re-confirming a restored fact rewrites the same text, and its confirmed answer is correct.
 - **Restored facts are re-confirmed** (PRD D5, 2026-10-29).
   - Why it is needed: a restore brings a fact back at the confidence it was archived with, often
     below the store's archive threshold, and every remember- or remove-class write archives each
     fact below that threshold again.
-  - The restored facts are those the listing (or the export) shows below 30% confidence.
+  - The restored facts are those the listing shows below 30% confidence.
   - So, in order: decide each fact's outcome against the board and the repo; then, before any
     other write, rewrite under its key each restored fact the reconciliation keeps; only then
     make the reconciliation's other writes (removals, other rewrites).
@@ -365,8 +378,8 @@ The rest of the close-out:
   - The restore matches the category by name, through an archive shared between projects. A
     restored fact that is not this project's is removed at reconciliation and reported.
   - A restored fact the repo or the board already tracks is removed again and reported.
-  - A restore can miss facts the store has already pruned; the prevention is the one-listing
-    bound.
+  - A restore can miss facts the store has already pruned; listing the whole category at every
+    load is the prevention.
 - **The store's limits.**
   - Its fact cap is shared with the store's automatic captures.
   - Decay compounds on every write.

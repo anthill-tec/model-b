@@ -962,7 +962,9 @@ Where the levers are set, and what the project file does:
   one that does not name it (`Config::merge_local`, `rust/src/core/config/merge.rs`).
 """
 #: The anchor in ``tests.test_execution_knowledge_rules.GOOD_CONTRACT`` the new bullets follow.
-_LEVERS_LAST_PARAGRAPH_END = "`recall_facts_limit` themselves.\n"
+#: MIGRATED at CR-MDB-107 (§S3.3): the larger-category sentence is gone, so the paragraph ends at
+#: the monorepo's root file.
+_LEVERS_LAST_PARAGRAPH_END = "so a monorepo's root file).\n"
 
 
 def good_contract() -> str:
@@ -986,8 +988,8 @@ class ContractProjectConfigDetectorTest(unittest.TestCase):
         section = levers_section(good_contract())
         self.assertEqual(contract_config_findings(section), [])
         for rule, lead_in in ((_rules.CONTRACT_LEVERS, True), (_rules.CONTRACT_NOT_STOPPED, False),
-                              (_rules.CONTRACT_LEVERS_ROOT, False),
-                              (_rules.CONTRACT_LARGER_CATEGORY, False)):
+                              # MIGRATED at CR-MDB-107 (§S3.3): CONTRACT_LARGER_CATEGORY removed.
+                              (_rules.CONTRACT_LEVERS_ROOT, False)):
             with self.subTest(rule=rule[0]):
                 self.assertTrue(_rules.satisfying_units(section, rule, lead_in),
                                 _rules.missing_report(section, rule, lead_in))

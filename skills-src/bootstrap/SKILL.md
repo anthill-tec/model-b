@@ -160,12 +160,16 @@ Mainline or Solo, in order:
    restore brings back nothing. The scope is a substring match through an archive shared
    between projects, so a restored fact that is not this project's is removed at reconciliation
    and reported;
-2. then list that category (a restore runs no lifecycle, so the listing still comes before the
-   run's first remember- or remove-class write);
-3. when the listing shows fewer facts than the category holds, report it and read the rest from
-   the store's complete export;
+2. then list that category whole, page by page, through the store's listing (a restore runs no
+   lifecycle, so the listing still comes before the run's first remember- or remove-class
+   write);
+3. report a category holding more than 10 facts, which the reconciliation brings down to 10.
+   When the listing shows fewer facts than its total and names no next page, report it to the
+   user: on a store too old to page its listing, with the remediation that the user updates the
+   store and restarts the session; otherwise as facts the store withheld (§ "Memory"). Nothing
+   is read from an export;
 4. decide each fact's outcome against the board and the repo (§ "Memory"). The restored facts
-   are those the listing (or the export) shows below 30% confidence;
+   are those the listing shows below 30% confidence;
 5. then, before any other write, re-confirm each restored fact it keeps by rewriting it under
    its key, restoring by its key and rewriting at once any fact a rewrite archives again;
 6. only then make the reconciliation's other writes (removals, other rewrites);

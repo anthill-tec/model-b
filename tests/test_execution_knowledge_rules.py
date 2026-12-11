@@ -59,6 +59,13 @@ key is unconditional and the store is reconciled automatically.
   what that does not stop, the project root they apply through (normally the git top level), and
   the user's own raise of the global ``recall_facts_limit``.
 
+CR-MDB-107 (PRD D5, amended 2026-12-11) — MIGRATED at CR-MDB-107 (§S1, §S3): the category is
+listed whole, page by page, and the export fallback retires. The pins on the prose that changed are
+removed, not rewritten (PRD D6: prose is reviewed, not tested): the one-listing bound
+(``MEMORY_ONE_LISTING``), its place as a restore's prevention, the export verb and its form, the
+listing's form, the listing-limit and export pitfalls, the archive pitfall's one-listing
+prevention, and the user's raise of the global ``recall_facts_limit``.
+
 How a rule is read: phrase-level, inside ONE unit — a list item together with its nested items,
 or a paragraph. An enumeration may also be read as its lead-in paragraph (ending in ``:``)
 together with the list attached to it (``lead_in=True``): §S6's bootstrap step and §S7's verbs,
@@ -192,17 +199,8 @@ MEMORY_RECONCILE_ACTIONS = (
     r"\bnever only flagged\b",
     r"\btracks? raises?\b.{0,40}\bovertaken\b.{0,20}\bto mainline\b",
 )
-#: §S3 "One listing holds the category" (PRD D5, 2026-10-29).
-MEMORY_ONE_LISTING = (
-    r"\bkept within\b.{0,30}\bone listing\b",
-    r"\blists?\b.{0,10}\bbefore\b.{0,40}\bfirst remember- or remove-class write\b",
-    r"\bhow many\b.{0,30}\bof how many\b",
-    r"\bfewer than all\b.{0,20}\breport\w*\b",
-    r"\brest\b.{0,50}\bexport\b",
-    r"\breconcil\w*\b.{0,40}\bdown to the limit\b",
-    r"\bmainline or solo\b",
-    r"\btracks? reports? it\b",
-)
+# MIGRATED at CR-MDB-107 (§S1.1–2): MEMORY_ONE_LISTING ("One listing holds the category") is
+# removed with the rule it pinned — a prose pin (PRD D6); the category is listed whole.
 #: §S3 "Restored facts are re-confirmed" (PRD D5, 2026-10-29).
 MEMORY_RECONFIRM = (
     r"\bre-?confirm\w*\b",
@@ -223,7 +221,7 @@ MEMORY_RESTORE_BRINGS_BACK = (
     r"\b(?:repo or the board|board or the repo) already tracks\b.{0,20}\bremoved again\b"
     r".{0,20}\breported\b",
     r"\bmiss\w*\b.{0,40}\bpruned\b",
-    r"\bprevention is the one-listing bound\b|\bone-listing bound\b.{0,30}\bprevent\w*\b",
+    # MIGRATED at CR-MDB-107 (§S1.4): the one-listing bound as the prevention, removed.
 )
 #: §S3 "The store's limits."
 MEMORY_LIMITS = (
@@ -337,10 +335,9 @@ AFTER_CR_CLOSE = (
 #: §S6 — the lead-in of the list the bullet joins.
 REST_OF_CLOSE_OUT = "The rest of the close-out:"
 
-#: §S7 — the knowledge verbs. MIGRATED at CR-MDB-088 (§S7): five verbs — export (the fallback
-#: for an incomplete listing) joins remember, list a category, restore and remove.
-CONTRACT_VERBS = (r"\bremember\b", r"\blist\w*\b.{0,30}\bcategor", r"\brestore\b", r"\bremove\b",
-                  r"\bexport\b")
+# MIGRATED at CR-MDB-107 (§S3.1): CONTRACT_VERBS (five verbs, export among them) is removed — a
+# prose pin (PRD D6). Without export its four words are met by the pitfalls' unit too, so it no
+# longer bites; each remaining verb's form stays pinned (CONTRACT_VERB_FORMS).
 #: §S7 — the setup path: the installer's verdict, then init's key and pointer. MIGRATED at
 #: CR-MDB-088 (§S7): ``init`` writes them whatever the verdict.
 CONTRACT_SETUP = (
@@ -380,32 +377,22 @@ HEADING_CR_REFERENCE_RE = re.compile(r"\bCR-[A-Z]+-\d+|§S\d")
 #: store with ``store=facts`` (lean-ctx 3.11.4's restore reads ``store`` and ignores
 #: ``category``: ``CtxKnowledgeTool``, rust/src/tools/registered/ctx_knowledge.rs), and the
 #: listing names its limit; they named ``category=facts``, and the listing had no limit.
+#: MIGRATED at CR-MDB-107 (§S3.1): the listing's form ("at most the listing limit, with showing
+#: <n>/<total>") and the export form are removed — prose pins (PRD D6).
 CONTRACT_VERB_FORMS = {
-    "list a category is recall with category, at most the listing limit, with showing <n>/<total>": (
-        r"\blist a category\b", r"\brecall\b.{0,30}\bcategory\b",
-        r"\bat most the listing limit\b", r"showing <n>/<total>"),
     "restore is store=facts and query=<category>, repeated until it restores nothing": (
         r"\brestore\b", r"(?<![\w-])store=facts\b.{0,30}query=<category>",
         r"\brepeated until it restores nothing\b"),
     "restore by key is store=facts and query=\"<category> <key>\"": (
         r"\brestore by key\b", r"\brestore by key\b.{0,30}(?<![\w-])store=facts\b",
         r'query=["“]<category> <key>["”]'),
-    "export is the fallback for an incomplete listing": (
-        r"\bexport\b", r"\bfallback\b.{0,30}\bincomplete listing\b"),
 }
-LIST_FORM = ("list a category is recall with category, at most the listing limit, with showing "
-             "<n>/<total>")
 RESTORE_FORM = "restore is store=facts and query=<category>, repeated until it restores nothing"
 RESTORE_BY_KEY_FORM = "restore by key is store=facts and query=\"<category> <key>\""
 #: §S7 "The new pitfalls" — each one unit (a list item with its nested items), in §S7's words.
+#: MIGRATED at CR-MDB-107 (§S3.2): "the listing limit" and "export writes a file and retrieves
+#: nothing" are removed, and the archive pitfall's one-listing prevention — prose pins (PRD D6).
 NEW_PITFALLS = {
-    "the listing limit": (
-        r"\blisting shows at most\b.{0,10}\bmemory\.knowledge\.recall_facts_limit\b",
-        r"\(10\)",
-        r"\bglobal-only\b",
-        r"\bnot settable\b.{0,30}\.lean-ctx\.toml\b",
-        r"showing <n>/<total>",
-        r"\bonly the listed facts are retrieved\b"),
     "decay on every write": (
         r"\bretrieved or confirmed within the last day does not decay\b",
         r"\bevery other fact decays on every lifecycle run\b",
@@ -446,16 +433,11 @@ NEW_PITFALLS = {
         r"\bshared by every unprotected project\b",
         r"\beach archiving lifecycle run adds one\b",
         r"\bother projects' activity can prune this project's archived facts\b",
-        r"\ba restore is best-effort\b",
-        r"\bthe one-listing bound is the prevention\b"),
+        r"\ba restore is best-effort\b"),
     "re-confirmation, and feedback does not change confidence": (
         r"\bsame-key rewrite re-confirms\b",
         r"\bconfidence goes to the midpoint\b",
         r"\bfeedback does not change confidence\b"),
-    "export writes a file and retrieves nothing": (
-        r"\bexport\b",
-        r"\bwrites a json file of the whole store\b",
-        r"\bretrieves nothing\b"),
     "the cap is shared with automatic captures, auto_capture global-only": (
         r"\b200-fact cap is shared with automatic captures\b",
         r"\bauto_capture is global-only\b"),
@@ -512,12 +494,8 @@ CONTRACT_LEVERS_ROOT = (
     r"\bnormally the git top level\b",
     r"\bmonorepo's root\b",
 )
-#: §S7 — a larger category is the user's own raise of the global listing limit.
-CONTRACT_LARGER_CATEGORY = (
-    r"\buser who wants a larger category\b",
-    r"\braises the global recall_facts_limit\b",
-    r"\bthemselves\b",
-)
+# MIGRATED at CR-MDB-107 (§S3.3): CONTRACT_LARGER_CATEGORY (a larger category is the user's raise
+# of the global listing limit) is removed with its sentence — a prose pin (PRD D6).
 
 #: A lean-ctx TOOL name: a ``ctx_*`` tool, the ``lean_ctx`` tool, an MCP-qualified name, or a
 #: ``lean-ctx <verb>`` CLI form. The product name and "the project's knowledge store" are not tools.
@@ -875,8 +853,8 @@ class MemoryReconciledStoreRulesTest(_RuleAssertions):
     def test_reconciliation_checks_board_and_repo_rewrites_removes_reports_and_a_track_raises(self):
         self.assert_rule(_memory_section(), MEMORY_RECONCILE_ACTIONS, self.WHERE)
 
-    def test_one_listing_holds_the_category_listed_before_the_first_write(self):
-        self.assert_rule(_memory_section(), MEMORY_ONE_LISTING, self.WHERE)
+    # MIGRATED at CR-MDB-107 (§S1.1–2): test_one_listing_holds_the_category_listed_before_the_first_write
+    # removed with MEMORY_ONE_LISTING — a prose pin (PRD D6).
 
     def test_restored_facts_are_re_confirmed_before_any_other_write_in_order(self):
         memory = _memory_section()
@@ -884,7 +862,10 @@ class MemoryReconciledStoreRulesTest(_RuleAssertions):
         self.assertTrue(ordered_units(memory, MEMORY_RECONFIRM, RECONFIRM_ORDER),
                         f"{self.WHERE}: {order_report(memory, RECONFIRM_ORDER)}")
 
-    def test_what_a_restore_brings_back_is_reconciled_and_the_bound_is_the_prevention(self):
+    # MIGRATED at CR-MDB-107 (§S1.4): was
+    # test_what_a_restore_brings_back_is_reconciled_and_the_bound_is_the_prevention — the bound's
+    # pattern is removed.
+    def test_what_a_restore_brings_back_is_reconciled(self):
         self.assert_rule(_memory_section(), MEMORY_RESTORE_BRINGS_BACK, self.WHERE)
 
     def test_the_stores_limits_shared_cap_compounding_decay_no_dry_run(self):
@@ -1048,10 +1029,8 @@ class LeanCtxContractKnowledgeTest(_RuleAssertions):
         self.assertEqual(found, [], f"{CONTRACT_REL}: §S7 retitles the section "
                                     f"{KNOWLEDGE_STORE_HEADING!r}, with no CR reference")
 
-    def test_it_records_the_five_knowledge_verbs_model_b_relies_on(self):
-        # MIGRATED at CR-MDB-088 (§S7): was test_it_records_the_four_knowledge_verbs_model_b_relies_on
-        # — export joins the four.
-        self.assert_rule(_read(CONTRACT_REL), CONTRACT_VERBS, CONTRACT_REL, lead_in=True)
+    # MIGRATED at CR-MDB-107 (§S3.1): test_it_records_the_five_knowledge_verbs_model_b_relies_on
+    # removed with CONTRACT_VERBS — a prose pin (PRD D6).
 
     def test_it_records_each_verbs_knowledge_tool_form(self):
         text = _contract_knowledge_section()
@@ -1111,8 +1090,9 @@ class LeanCtxContractKnowledgeTest(_RuleAssertions):
     def test_it_records_the_levers_apply_through_the_project_root_normally_the_git_top_level(self):
         self.assert_rule(_contract_knowledge_section(), CONTRACT_LEVERS_ROOT, CONTRACT_REL)
 
-    def test_it_records_a_larger_category_is_the_users_raise_of_the_global_listing_limit(self):
-        self.assert_rule(_contract_knowledge_section(), CONTRACT_LARGER_CATEGORY, CONTRACT_REL)
+    # MIGRATED at CR-MDB-107 (§S3.3):
+    # test_it_records_a_larger_category_is_the_users_raise_of_the_global_listing_limit removed with
+    # CONTRACT_LARGER_CATEGORY — a prose pin (PRD D6).
 
 
 # ---------------------------------------------------- \u00a7S6 \u2014 every skill ----
@@ -1241,18 +1221,11 @@ GOOD_MEMORY = """\
   rewrites an overtaken fact under its key, removes one the repo or the board now tracks, and
   reports what changed. A fact is never only flagged for the user's approval. A Track raises the
   facts it finds overtaken to Mainline.
-- **One listing holds the category** (PRD D5, 2026-10-29).
-  - The category is kept within what one listing of it shows. Every load lists it before the
-    run's first remember- or remove-class write (a restore runs no lifecycle), because a fact
-    listed or confirmed within the last day is the only kind the store keeps from decaying.
-  - A listing names how many facts it shows of how many. One that shows fewer than all is
-    reported, the rest is read from the store's complete export, and the category is reconciled
-    down to the limit by Mainline or Solo; a Track reports it.
 - **Restored facts are re-confirmed** (PRD D5, 2026-10-29).
   - Why it is needed: a restore brings a fact back at the confidence it was archived with, often
     below the store's archive threshold, and every remember- or remove-class write archives each
     fact below that threshold again.
-  - The restored facts are those the listing (or the export) shows below 30% confidence.
+  - The restored facts are those the listing shows below 30% confidence.
   - So, in order: decide each fact's outcome against the board and the repo; then, before any
     other write, rewrite under its key each restored fact the reconciliation keeps; only then
     make the reconciliation's other writes (removals, other rewrites).
@@ -1263,8 +1236,8 @@ GOOD_MEMORY = """\
   - The restore matches the category by name, through an archive shared between projects. A
     restored fact that is not this project's is removed at reconciliation and reported.
   - A restored fact the repo or the board already tracks is removed again and reported.
-  - A restore can miss facts the store has already pruned; the prevention is the one-listing
-    bound.
+  - A restore can miss facts the store has already pruned; listing the whole category at every
+    load is the prevention.
 - **The store's limits.**
   - Its fact cap is shared with the store's automatic captures.
   - Decay compounds on every write.
@@ -1295,10 +1268,10 @@ GOOD_BOOTSTRAP = (
     "The category is the one the project's `.env` names in `KNOWLEDGE_CATEGORY`.\n\n"
     "Mainline or Solo, in order:\n"
     + RESTORE_ITEM + LIST_ITEM
-    + "3. when the listing shows fewer facts than the category holds, report it and read the\n"
-      "   rest from the store's complete export;\n"
+    + "3. report a category holding more than 10 facts, which the reconciliation brings down to\n"
+      "   10. Nothing is read from an export;\n"
       "4. decide each fact's outcome against the board and the repo (§ \"Memory\"). The restored\n"
-      "   facts are those the listing (or the export) shows below 30% confidence;\n"
+      "   facts are those the listing shows below 30% confidence;\n"
     + RECONFIRM_ITEM + OTHER_WRITES_ITEM
     + "7. report that the knowledge store is in use, how many facts it loaded, and what the\n"
       "   reconciliation changed. Mainline and Solo report to the user.\n\n"
@@ -1394,13 +1367,12 @@ category the project's `.env` names in `KNOWLEDGE_CATEGORY`.
 
 ### Knowledge verbs Model B relies on
 
-Model B relies on five knowledge verbs, each with its `ctx_knowledge` form:
+Model B relies on four knowledge verbs, each with its `ctx_knowledge` form:
 - remember a fact (`remember`);
-- list a category (`recall` + `category`): at most the listing limit, with `showing <n>/<total>`;
+- list a category (`recall` + `category` + `limit`), paged with `offset`;
 - restore (`restore`, `store=facts`, `query=<category>`, repeated until it restores nothing),
   and restore by key (`restore`, `store=facts`, `query="<category> <key>"`);
-- remove a fact (`remove`);
-- export (`export`), the fallback for an incomplete listing.
+- remove a fact (`remove`).
 
 ### Setup path
 
@@ -1418,10 +1390,6 @@ A monorepo's sub-projects derive the same category as the root when they share i
 - The store holds lean-ctx's automatic captures (the `auto:*` and `code_health` rooms).
 
 The new pitfalls, each citing its lean-ctx 3.11.4 source path and symbol:
-- **The listing limit.** A listing shows at most `memory.knowledge.recall_facts_limit` facts (10).
-  The key is global-only, not settable in a project's `.lean-ctx.toml`. The listing says
-  `showing <n>/<total>`, and only the listed facts are retrieved. Source: `handle_recall`,
-  `rust/src/tools/ctx_knowledge/remember.rs`.
 - **Decay.** A fact retrieved or confirmed within the last day does not decay. Every other fact
   decays on every lifecycle run, compounding, and every `remember` and `remove` runs the
   lifecycle. A restore runs none. Source: `apply_confidence_decay`,
@@ -1446,13 +1414,11 @@ The new pitfalls, each citing its lean-ctx 3.11.4 source path and symbol:
 - **The archive is bounded and shared.** It keeps 16 files (`DEFAULT_MAX_ARCHIVE_FILES`,
   `rust/src/core/memory_archive.rs`) in the
   root shared by every unprotected project, and each archiving lifecycle run adds one, so other
-  projects' activity can prune this project's archived facts. A restore is best-effort; the
-  one-listing bound is the prevention.
+  projects' activity can prune this project's archived facts. A restore is best-effort; listing
+  the whole category at every load is the prevention.
 - **Re-confirmation.** A same-key rewrite re-confirms (the confidence goes to the midpoint).
   `feedback` does not change confidence. Source: `handle_feedback`,
   `rust/src/tools/ctx_knowledge/mod.rs`.
-- **Export.** It writes a JSON file of the whole store, and retrieves nothing. Source:
-  `handle_export`, `rust/src/tools/ctx_knowledge/mod.rs`.
 - **The cap.** The 200-fact cap is shared with automatic captures. `auto_capture` is global-only.
   Source: `KnowledgePolicy`, `rust/src/core/memory_policy.rs`.
 - **Rehydration.** A category listing that finds no current fact rehydrates at most 3 archived
@@ -1471,8 +1437,7 @@ The new pitfalls, each citing its lean-ctx 3.11.4 source path and symbol:
 automatic captures.
 
 The levers apply through the bridge process's resolved project root (normally the git top
-level, so a monorepo's root file). A user who wants a larger category raises the global
-`recall_facts_limit` themselves.
+level, so a monorepo's root file).
 
 ## Filed requests / gaps (operational findings)
 
@@ -1529,7 +1494,7 @@ class RuleDetectorTest(unittest.TestCase):
         # rules are.
         for rule in (MEMORY_WHERE, MEMORY_WHAT, MEMORY_WHO, MEMORY_GC_STILL_APPLIES,
                      MEMORY_GC_PRINCIPLE, MEMORY_NO_UNILATERAL, MEMORY_MISSING,
-                     MEMORY_RECONCILE_MOMENTS, MEMORY_RECONCILE_ACTIONS, MEMORY_ONE_LISTING,
+                     MEMORY_RECONCILE_MOMENTS, MEMORY_RECONCILE_ACTIONS,
                      MEMORY_RECONFIRM, MEMORY_RESTORE_BRINGS_BACK, MEMORY_LIMITS):
             with self.subTest(rule=rule[0]):
                 self.assertTrue(satisfying_units(GOOD_MEMORY, rule), missing_report(GOOD_MEMORY, rule))
@@ -1602,7 +1567,7 @@ class RuleDetectorTest(unittest.TestCase):
                 self.assertEqual(lean_ctx_tool_findings(good), [])
 
     def test_the_spec_worded_contract_satisfies_every_contract_rule(self):
-        self.assertTrue(satisfying_units(GOOD_CONTRACT, CONTRACT_VERBS, lead_in=True))
+        # MIGRATED at CR-MDB-107 (§S3.1): the CONTRACT_VERBS check removed with its pin.
         self.assertTrue(satisfying_units(GOOD_CONTRACT, CONTRACT_SETUP, lead_in=True))
         for name, rule in PITFALLS.items():
             with self.subTest(pitfall=name):
@@ -1617,8 +1582,7 @@ class RuleDetectorTest(unittest.TestCase):
                  **{f"pitfall: {k}": (v, False) for k, v in NEW_PITFALLS.items()},
                  "source version": (CONTRACT_SOURCE_VERSION, False),
                  "levers": (CONTRACT_LEVERS, True), "not stopped": (CONTRACT_NOT_STOPPED, False),
-                 "levers root": (CONTRACT_LEVERS_ROOT, False),
-                 "larger category": (CONTRACT_LARGER_CATEGORY, False)}
+                 "levers root": (CONTRACT_LEVERS_ROOT, False)}
         for name, (rule, lead_in) in rules.items():
             with self.subTest(rule=name):
                 self.assertEqual(len(satisfying_units(section, rule, lead_in)), 1,
@@ -1626,11 +1590,8 @@ class RuleDetectorTest(unittest.TestCase):
 
     def test_each_contract_rule_bites_when_its_phrase_is_missing(self):
         mutations = {
-            # MIGRATED at CR-MDB-088 (§S7): the verb items carry their `ctx_knowledge` forms, and
-            # dropping export bites too.
-            "verbs": (CONTRACT_VERBS, True, "- remove a fact (`remove`);\n", ""),
-            "export verb": (CONTRACT_VERBS, True,
-                            "- export (`export`), the fallback for an incomplete listing.\n", ""),
+            # MIGRATED at CR-MDB-107 (§S3.1): the "verbs" and "export verb" cuts removed with
+            # CONTRACT_VERBS.
             "setup order": (CONTRACT_SETUP, True,
                             "The installer records the lean-ctx verdict; then `init` writes",
                             "`init` writes"),
@@ -1689,11 +1650,8 @@ class ContractKnowledgeStoreDetectorTest(unittest.TestCase):
         mutations = {
             # MIGRATED at CR-MDB-088 (§S7, amended at cycle 295's VERIFY): the forms' keys name
             # `store=facts` and the listing limit; each new phrase bites too.
-            "list form": (forms[LIST_FORM], "list a category (`recall` + `category`)",
-                          "list a category"),
-            "list limit": (forms[LIST_FORM], ": at most the listing limit, with",
-                           ": every fact in the category, with"),
-            "list showing": (forms[LIST_FORM], "limit, with `showing <n>/<total>`;", "limit;"),
+            # MIGRATED at CR-MDB-107 (§S3.1): the "list form", "list limit" and "list showing" cuts
+            # removed with the listing's form.
             "restore query": (forms[RESTORE_FORM], "`query=<category>`, repeated", "repeated"),
             "restore repeated": (forms[RESTORE_FORM], ", repeated until it restores nothing),", "),"),
             "restore store": (forms[RESTORE_FORM],
@@ -1704,8 +1662,7 @@ class ContractKnowledgeStoreDetectorTest(unittest.TestCase):
             "restore by key store": (forms[RESTORE_BY_KEY_FORM],
                                      "(`restore`, `store=facts`, `query=\"<category> <key>\"`)",
                                      "(`restore`, `category=facts`, `query=\"<category> <key>\"`)"),
-            "export fallback": (forms["export is the fallback for an incomplete listing"],
-                                "the fallback for an incomplete listing", "a backup"),
+            # MIGRATED at CR-MDB-107 (§S3.1): the "export fallback" cut removed with its form.
         }
         for name, (rule, old, new) in mutations.items():
             with self.subTest(mutation=name):
@@ -1714,16 +1671,8 @@ class ContractKnowledgeStoreDetectorTest(unittest.TestCase):
     def test_each_new_pitfall_bites_when_its_phrase_is_changed(self):
         p = NEW_PITFALLS
         mutations = {
-            "limit key": (p["the listing limit"], "`memory.knowledge.recall_facts_limit` facts",
-                          "a few facts"),
-            "limit global": (p["the listing limit"], "The key is global-only",
-                             "The key is per project"),
-            # MIGRATED at CR-MDB-088 (§S7): the listing verb names `showing <n>/<total>` too, so
-            # the anchor carries the pitfall's own words.
-            "limit showing": (p["the listing limit"], "The listing says\n  `showing <n>/<total>`",
-                              "The listing says nothing"),
-            "limit retrieved": (p["the listing limit"], "only the listed facts are retrieved",
-                                "every fact is retrieved"),
+            # MIGRATED at CR-MDB-107 (§S3.2): the "limit key", "limit global", "limit showing" and
+            # "limit retrieved" cuts removed with the listing-limit pitfall.
             "decay every write": (p["decay on every write"],
                                   "every `remember` and `remove` runs the\n  lifecycle",
                                   "only consolidation runs the\n  lifecycle"),
@@ -1776,16 +1725,13 @@ class ContractKnowledgeStoreDetectorTest(unittest.TestCase):
             "archive prune": (p["the archive keeps 16 shared files"],
                               "other\n  projects' activity can prune this project's archived facts",
                               "nothing\n  else touches them"),
-            "archive prevention": (p["the archive keeps 16 shared files"],
-                                   "the\n  one-listing bound is the prevention", "nothing\n  prevents it"),
+            # MIGRATED at CR-MDB-107 (§S3.2): the "archive prevention" cut removed with its pattern.
             "midpoint": (p["re-confirmation, and feedback does not change confidence"],
                          "the confidence goes to the midpoint", "the confidence is kept"),
             "feedback": (p["re-confirmation, and feedback does not change confidence"],
                          "`feedback` does not change confidence", "`feedback` re-confirms"),
-            "export file": (p["export writes a file and retrieves nothing"],
-                            "It writes a JSON file of the whole store", "It lists the store"),
-            "export retrieves": (p["export writes a file and retrieves nothing"],
-                                 "and retrieves nothing", "and retrieves every fact"),
+            # MIGRATED at CR-MDB-107 (§S3.2): the "export file" and "export retrieves" cuts removed
+            # with the export pitfall.
             "cap shared": (p["the cap is shared with automatic captures, auto_capture global-only"],
                            "The 200-fact cap is shared with automatic captures.",
                            "The 200-fact cap is the project's own."),
@@ -1813,7 +1759,8 @@ class ContractKnowledgeStoreDetectorTest(unittest.TestCase):
         self.assertEqual(pitfall_citation_findings(knowledge_store_section(GOOD_CONTRACT)), [])
         #: pitfall -> its citation in GOOD_CONTRACT (symbol, path), as written there.
         cited = {
-            "the listing limit": ("`handle_recall`,\n  ", "`rust/src/tools/ctx_knowledge/remember.rs`."),
+            # MIGRATED at CR-MDB-107 (§S3.2): "the listing limit" and the export pitfall's
+            # citations removed with their pitfalls.
             "decay on every write": ("`apply_confidence_decay`,\n  ", "`rust/src/core/memory_lifecycle.rs`."),
             "restore: the store argument, cross-project reach, the 50-item cap, kept confidence": (
                 "`CtxKnowledgeTool`, ", "`rust/src/tools/registered/ctx_knowledge.rs`)"),
@@ -1824,9 +1771,7 @@ class ContractKnowledgeStoreDetectorTest(unittest.TestCase):
             "the archive keeps 16 shared files": (
                 "`DEFAULT_MAX_ARCHIVE_FILES`,\n  ", "`rust/src/core/memory_archive.rs`)"),
             "re-confirmation, and feedback does not change confidence": (
-                "`handle_feedback`,\n  ", "`rust/src/tools/ctx_knowledge/mod.rs`.\n- **Export"),
-            "export writes a file and retrieves nothing": (
-                "`handle_export`, ", "`rust/src/tools/ctx_knowledge/mod.rs`.\n- **The cap"),
+                "`handle_feedback`,\n  ", "`rust/src/tools/ctx_knowledge/mod.rs`.\n- **The cap"),
             "the cap is shared with automatic captures, auto_capture global-only": (
                 "`KnowledgePolicy`, ", "`rust/src/core/memory_policy.rs`."),
             "rehydration is a listing's write": (
@@ -1888,9 +1833,10 @@ class ContractKnowledgeStoreDetectorTest(unittest.TestCase):
             "its category argument is the store": (
                 "It selects its store with `store` (default: all four) and ignores a `category` "
                 "argument.", "Its `category` argument is the store."),
+            # MIGRATED at CR-MDB-107 (§S3.1): the anchor follows the listing's new form.
             "every fact in the category": (
-                ": at most the listing limit, with `showing <n>/<total>`;",
-                " — every fact in the category (bootstrap's load);"),
+                " + `limit`), paged with `offset`;",
+                ") — every fact in the category (bootstrap's load);"),
         }
         for name, (old, new) in mutations.items():
             with self.subTest(wording=name):
@@ -1930,8 +1876,7 @@ class ContractKnowledgeStoreDetectorTest(unittest.TestCase):
                              "through the working directory"),
             "git top level": (CONTRACT_LEVERS_ROOT, False, "normally the git top\nlevel",
                               "the sub-project"),
-            "larger category": (CONTRACT_LARGER_CATEGORY, False, "raises the global\n"
-                                "`recall_facts_limit` themselves", "asks Model B"),
+            # MIGRATED at CR-MDB-107 (§S3.3): the "larger category" cut removed with its pin.
         }
         for name, (rule, lead_in, old, new) in mutations.items():
             with self.subTest(mutation=name):
@@ -1986,13 +1931,8 @@ class ReconciliationDetectorTest(unittest.TestCase):
             "what changed": (MEMORY_RECONCILE_ACTIONS, "reports what changed", "moves on"),
             "track raises": (MEMORY_RECONCILE_ACTIONS, "A Track raises the\n  facts it finds overtaken",
                              "A Track rewrites the\n  facts it finds overtaken"),
-            "one listing": (MEMORY_ONE_LISTING, "kept within what one listing", "grown past what one listing"),
-            "listed first": (MEMORY_ONE_LISTING, "lists it before the", "lists it after the"),
-            "of how many": (MEMORY_ONE_LISTING, "of how many", ""),
-            "export": (MEMORY_ONE_LISTING, "the rest is read from the store's complete export",
-                       "the rest is ignored"),
-            "down to the limit": (MEMORY_ONE_LISTING, "down to the limit", "later"),
-            "track reports": (MEMORY_ONE_LISTING, "a Track reports it", "a Track trims it"),
+            # MIGRATED at CR-MDB-107 (§S1.1–2): the "one listing", "listed first", "of how many",
+            # "export", "down to the limit" and "track reports" cuts removed with MEMORY_ONE_LISTING.
             "below 30%": (MEMORY_RECONFIRM, "below 30% confidence", "with a low score"),
             "by its key": (MEMORY_RECONFIRM, "restored by its key\n    and rewritten at once",
                            "left archived"),
@@ -2001,8 +1941,7 @@ class ReconciliationDetectorTest(unittest.TestCase):
             "not this project's": (MEMORY_RESTORE_BRINGS_BACK,
                                    "is removed at reconciliation and reported", "is kept"),
             "already tracked": (MEMORY_RESTORE_BRINGS_BACK, "removed again and reported", "kept"),
-            "pruned": (MEMORY_RESTORE_BRINGS_BACK, "the prevention is the one-listing\n    bound",
-                       "nothing prevents it"),
+            # MIGRATED at CR-MDB-107 (§S1.4): the "pruned" cut removed with the bound's pattern.
             "shared cap": (MEMORY_LIMITS, "shared with the store's automatic captures", "its own"),
             "decay": (MEMORY_LIMITS, "Decay compounds on every write.", "Decay is slow."),
             "dry run": (MEMORY_LIMITS, "A restore has no dry run.", "A restore is safe."),
