@@ -79,6 +79,7 @@ import io
 import json
 import os
 import re
+import resource
 import shutil
 import stat
 import subprocess
@@ -520,15 +521,26 @@ def _hostile_payload_cases(hook, cwd):
     return cases
 
 
+def _stack_8mb():
+    """Pin the child's stack soft limit to 8 MB (never above the hard limit): the pre-change
+    prelude's ``closed array`` case overflows the stack only at the common 8 MB default, and a
+    CI runner allows more."""
+    _, hard = resource.getrlimit(resource.RLIMIT_STACK)
+    soft = 8 * 1024 * 1024
+    if hard != resource.RLIM_INFINITY:
+        soft = min(soft, hard)
+    resource.setrlimit(resource.RLIMIT_STACK, (soft, hard))
+
+
 def _run_hook_bytes(script, data, env_extra=None, proc_cwd=None):
     """Run ``script`` on the test's interpreter with the raw bytes ``data`` on stdin, the
     worktree hook's ``_WORKTREE_ENV`` variables removed from its environment, git's configuration
-    isolated and ``env_extra`` set; stdout and stderr come back as bytes."""
+    isolated, ``env_extra`` set and an 8 MB stack; stdout and stderr come back as bytes."""
     env = {k: v for k, v in os.environ.items() if k not in _WORKTREE_ENV}
     env.update(GIT_ISOLATION_ENV)
     env.update(env_extra or {})
     return subprocess.run([sys.executable, str(script)], input=data, capture_output=True,
-                          timeout=30, env=env, cwd=proc_cwd)
+                          timeout=30, env=env, cwd=proc_cwd, preexec_fn=_stack_8mb)
 
 
 def _hostile_payload_failures(script, cases, proc_cwd):
