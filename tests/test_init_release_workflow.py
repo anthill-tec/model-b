@@ -42,6 +42,9 @@ CR-MDB-071 (§S1/§S3/§S4) adds ``crates`` and ``maven-central`` to the target 
 tasks (attributed by ``CARGO_REGISTRY_TOKEN`` and ``MAVEN_CENTRAL_USERNAME``, in canonical order)
 and the wiring case ``test_crates_and_maven_central_render_their_publish_jobs``.
 
+CR-MDB-114 §S4 extends the arduino task: it also names the optional ``.github/scripts/ci-setup`` and
+``$GITHUB_ENV`` (:data:`ARDUINO_SETUP_TASK`, asserted exactly on ``init``'s output).
+
 Stdlib only.
 """
 
@@ -118,6 +121,13 @@ TARGET_NEEDS = {
                       r"\bmvnw\b", r"(?i)\brepository root\b"),
     "github-assets": (re.escape(".github/scripts/build-assets"), r"(?i)\bexecutable\b"),
 }
+#: CR-MDB-114 §S4 — ``init``'s arduino Setup task: today's (CR-MDB-068 §S5), then §S4's sentence on
+#: the optional ``ci-setup`` verbatim, joined by ``; ``.
+ARDUINO_SETUP_TASK = (
+    "Add an executable `.github/scripts/ci-test` — the release workflow's `test-arduino` job "
+    "runs it and fails naming it when it is missing; an optional executable "
+    "`.github/scripts/ci-setup` runs first, outside the hermetic runner, for anything that needs "
+    "the network; it names its stores through `$GITHUB_ENV`")
 #: The one task allowed beyond the stacks' and the targets': the repository secret every
 #: rendered ``create-release`` needs.
 RELEASE_PAT = "RELEASE_PAT"
@@ -325,6 +335,15 @@ class InitReleaseSetupTasksTest(_ReleaseInitCase):
         tasks, lines = self.tasks_of("proj-arduino-assets", stacks="arduino",
                                      release_targets="github-assets")
         self.assert_tasks(tasks, lines, ["arduino"], ["github-assets"])
+
+    def test_the_arduino_task_names_the_optional_ci_setup_and_github_env(self):
+        # CR-MDB-114 §S4/AC4: today's task, then §S4's sentence verbatim, in the envelope and as
+        # one unchecked line of the root AGENTS.md's Setup section.
+        tasks, lines = self.tasks_of("proj-arduino-ci-setup", stacks="arduino")
+        self.assert_tasks(tasks, lines, ["arduino"], [])
+        arduino = [task for task in tasks if STACK_TOKENS["arduino"] in task]
+        self.assertEqual(arduino, [ARDUINO_SETUP_TASK])
+        self.assertEqual(lines.count(f"- [ ] {ARDUINO_SETUP_TASK}"), 1, lines)
 
     def test_a_multi_stack_project_carries_one_task_per_stack(self):
         tasks, lines = self.tasks_of("proj-python-bun-rust", stacks="python,bun,rust",

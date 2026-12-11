@@ -49,6 +49,11 @@ from one constant (``HermeticPinTest``); the cache step run with a stub ``uv``
 (``CacheTheBuildBackendExecutionTest``); and the header's hermetic paragraphs
 (``RenderedHeaderTest``). The samples carry the same texts, from ``tests/_helpers.py``.
 
+CR-MDB-114 §S4 (R3) makes ``test-arduino`` hermetic: the ``ci-test`` check first and outside the
+runner, §S4's optional ``ci-setup`` step, setup-uv, then §S1's steps around ``ci-test``, asserted on
+the render exactly (``RenderedTestJobsTest``); only the two project steps are run, by name
+(``ArduinoTestJobExecutionTest``); arduino joins the pin (``HermeticPinTest``).
+
 Stdlib only.
 """
 
@@ -190,10 +195,34 @@ MAVEN_ONLINE_RUN = ('MAVEN_USER_HOME="$RUNNER_TEMP/m2-user" ./mvnw -B '
                     '-Dmaven.repo.local="$RUNNER_TEMP/m2" verify',)
 MAVEN_HERMETIC_COMMAND = ('env MAVEN_USER_HOME="$RUNNER_TEMP/m2-user" ./mvnw -B -o '
                           '-Dmaven.repo.local="$RUNNER_TEMP/m2" verify')
-#: CR-MDB-114 §S1 — the stacks whose test job runs through the hermetic runner so far (arduino
-#: joins with §S4's cycle).
-HERMETIC_STACKS = ("python", "bun", "rust", "quarkus", "java")
+#: CR-MDB-114 §S1 — the stacks whose test job runs through the hermetic runner.
+# MIGRATED at CR-MDB-114 (§S4): arduino joins, so every stack's test job is hermetic (was:
+# ("python", "bun", "rust", "quarkus", "java")).
+HERMETIC_STACKS = ALL_STACKS
 CI_TEST = ".github/scripts/ci-test"
+#: CR-MDB-114 §S4 — arduino's check of ``ci-test``, outside the runner and first: today's check,
+#: its messages unchanged, with the run moved into the runner (the step's name: this module's).
+CI_TEST_CHECK_STEP = "Check the project's CI test script"
+CI_TEST_CHECK_RUN = (
+    "if ! test -x .github/scripts/ci-test; then",
+    '  echo "::error::.github/scripts/ci-test is missing or not executable"',
+    "  exit 1",
+    "fi",
+)
+#: CR-MDB-114 §S4 (R3) — arduino's optional ``ci-setup``, run outside the runner, verbatim.
+CI_SETUP = ".github/scripts/ci-setup"
+CI_SETUP_STEP = "Run the project's CI setup script, if any"
+CI_SETUP_RUN = (
+    "if test -e .github/scripts/ci-setup; then",
+    "  if ! test -x .github/scripts/ci-setup; then",
+    '    echo "::error::.github/scripts/ci-setup is not executable"',
+    "    exit 1",
+    "  fi",
+    "  .github/scripts/ci-setup",
+    "fi",
+)
+#: CR-MDB-114 §S3 — arduino's test command inside the runner.
+ARDUINO_HERMETIC_COMMAND = CI_TEST
 BUILD_ASSETS = ".github/scripts/build-assets"
 NOTES_CHECK = 'python3 .github/scripts/changelog_section.py CHANGELOG.md "$version" > /dev/null'
 NPM_INSTALL = "npm install -g npm@latest"
@@ -721,6 +750,13 @@ _HERMETIC_RUST = (workflow_run_step(RUST_FETCH_STEP, RUST_FETCH_RUN) + f"      -
                   + hermetic_steps(RUST_HERMETIC_COMMAND))
 _HERMETIC_MAVEN = (workflow_run_step(MAVEN_ONLINE_STEP, MAVEN_ONLINE_RUN)
                    + f"      - uses: {_UV}\n" + hermetic_steps(MAVEN_HERMETIC_COMMAND))
+#: CR-MDB-114 §S4 — the all-stacks sample's arduino job after its checkout: the ``ci-test`` check,
+#: the optional ``ci-setup``, setup-uv, then the hermetic steps around ``ci-test``.
+# MIGRATED at CR-MDB-114 (§S4): the arduino job splits its one step (was: "Run the project's CI
+# test script", the check and the bare ``.github/scripts/ci-test`` run in one step).
+_HERMETIC_ARDUINO = (workflow_run_step(CI_TEST_CHECK_STEP, CI_TEST_CHECK_RUN)
+                     + workflow_run_step(CI_SETUP_STEP, CI_SETUP_RUN)
+                     + f"      - uses: {_UV}\n" + hermetic_steps(ARDUINO_HERMETIC_COMMAND))
 
 _SAMPLE_ALL_STACKS_JOBS = f"""\
   test-python:
@@ -778,14 +814,7 @@ _SAMPLE_ALL_STACKS_JOBS = f"""\
       - uses: {_CO}
         with:
           fetch-depth: 0
-      - name: Run the project's CI test script
-        run: |
-          if ! test -x .github/scripts/ci-test; then
-            echo "::error::.github/scripts/ci-test is missing or not executable"
-            exit 1
-          fi
-          .github/scripts/ci-test
-
+{_HERMETIC_ARDUINO}
 """ + _CREATE_RELEASE.format(
     needs=", ".join(f"test-{stack}" for stack in ALL_STACKS), co=_CO, check="") + \
     _REHEARSE_HEAD.format(needs=", ".join(f"test-{stack}" for stack in ALL_STACKS), co=_CO,
@@ -1048,16 +1077,39 @@ class RenderedTestJobsTest(_RenderSource, unittest.TestCase):
             self._assert_job_text(stack, java, (MAVEN_ONLINE_STEP, MAVEN_ONLINE_RUN),
                                   MAVEN_HERMETIC_COMMAND)
 
-    def test_arduino_checks_ci_test_is_executable_then_runs_it(self):
+    # MIGRATED at CR-MDB-114 (§S1, §S3, §S4): the ci-test check first and alone, then the optional
+    # ci-setup, setup-uv and §S1.2–§S1.5 with ci-test inside the runner; each run step's name and
+    # lines exactly, at the root, unconditional, with no env. Was
+    # test_arduino_checks_ci_test_is_executable_then_runs_it: one step checking ci-test, then
+    # running it bare, last.
+    def test_arduino_checks_ci_test_then_runs_ci_setup_then_ci_test_through_the_hermetic_runner(
+            self):
         for stacks, targets, job in self._jobs("arduino"):
             with self.subTest(stacks=stacks, targets=targets):
                 steps = workflow_steps(job)
-                self.assertEqual([action(step) for step in steps if step["uses"]],
-                                 ["actions/checkout"])
-                lines = run_lines(steps)
-                self.assertEqual(lines[-1], CI_TEST, "§S4: ci-test runs last")
-                checks = [i for i, line in enumerate(lines) if f"test -x {CI_TEST}" in line]
-                self.assertEqual(len(checks), 1, lines)
+                self.assertEqual([action(s) if s["uses"] else s["name"] for s in steps],
+                                 ["actions/checkout", CI_TEST_CHECK_STEP, CI_SETUP_STEP,
+                                  "astral-sh/setup-uv", HERMETIC_INSTALL_STEP,
+                                  HERMETIC_USERNS_STEP, HERMETIC_TRIP_STEP, HERMETIC_TESTS_STEP],
+                                 "§S4: the ci-test check, ci-setup, setup-uv, the hermetic steps")
+                self.assertEqual(steps[3]["with"], {}, "§S1.1: setup-uv takes no input")
+                runs = [steps[1], steps[2], *steps[4:]]
+                self.assertEqual([(s["uses"], s["env"], s["working-directory"], s["if"])
+                                  for s in runs], [(None, {}, None, None)] * 6,
+                                 "run steps at the root, unconditional, no env: key")
+                self.assertEqual([s["run"] for s in runs],
+                                 [list(CI_TEST_CHECK_RUN), list(CI_SETUP_RUN),
+                                  list(hermetic_install_run("0.5.0")), list(HERMETIC_USERNS_RUN),
+                                  list(HERMETIC_TRIP_RUN),
+                                  list(hermetic_tests_run(ARDUINO_HERMETIC_COMMAND))])
+                self.assertEqual([line for line in run_lines(steps) if line == CI_TEST],
+                                 [CI_TEST], "§S4: ci-test runs once (inside the runner)")
+
+    def test_the_arduino_job_is_the_specified_text_exactly(self):
+        # CR-MDB-114 AC1 (§S4): checkout, the ci-test check, §S4's ci-setup step verbatim,
+        # setup-uv, then §S1's steps as the spec's YAML gives them, around ci-test.
+        self._assert_job_text("arduino", workflow_run_step(CI_TEST_CHECK_STEP, CI_TEST_CHECK_RUN),
+                              (CI_SETUP_STEP, CI_SETUP_RUN), ARDUINO_HERMETIC_COMMAND)
 
 
 class RenderedCreateReleaseTest(_RenderSource, unittest.TestCase):
@@ -1909,29 +1961,92 @@ class PublishExecutionTest(_ExecutionCase):
 
 
 class ArduinoTestJobExecutionTest(_ExecutionCase):
-    """§S4 — ``test-arduino``: a missing or non-executable ``ci-test`` fails naming it; an
-    executable one runs, and its failure fails the job."""
+    """§S4 — ``test-arduino``: a missing or non-executable ``ci-test`` fails naming it.
 
-    def _run(self, body: str | None, mode: int = 0o755) -> subprocess.CompletedProcess:
+    CR-MDB-114 §S4/AC4: only the job's two project steps are run, each found by its name — the
+    ``ci-test`` check and the optional ``ci-setup`` — never the install, sysctl, probe or runner
+    steps (asserted on the render only, AC1). The check fails naming ``ci-test`` when it is
+    missing or not executable and runs nothing; ``ci-setup`` runs when it exists, fails naming
+    it when it is not executable, and is skipped when absent."""
+
+    #: A ``ci-test`` / ``ci-setup`` that says it ran (the check must never run ``ci-test``).
+    CI_TEST_RAN = "#!/bin/sh\necho ci-test ran r114\n"
+    CI_SETUP_RAN = "#!/bin/sh\necho ci-setup ran r114\n"
+
+    def _project_steps(self, job: list[str], *names: str) -> list[dict]:
+        """The job's steps named ``names``, in that order, each present exactly once."""
+        steps = workflow_steps(job)
+        found = []
+        for name in names:
+            hits = [step for step in steps if step["name"] == name]
+            self.assertEqual(len(hits), 1, f"§S4: test-arduino has one {name!r} step; its steps: "
+                             f"{[s['name'] or s['uses'] for s in steps]}")
+            found.append(hits[0])
+        return found
+
+    # MIGRATED at CR-MDB-114 (§S4): runs only the named project steps (was: every step after the
+    # checkout, workflow_steps(job)[1:], which now holds the install, sysctl, probe and runner
+    # steps), and places ci-setup too.
+    def _run(self, names: tuple[str, ...], ci_test: str | None = None, ci_test_mode: int = 0o755,
+             ci_setup: str | None = None, ci_setup_mode: int = 0o755
+             ) -> subprocess.CompletedProcess:
         job = self.job(*ALL_STACKS_NO_TARGET, "test-arduino")
+        steps = self._project_steps(job, *names)
         repo = self.repo({})
-        if body is not None:
-            _executable(repo, CI_TEST, body)
-            (repo / CI_TEST).chmod(mode)
-        return self.run_steps(job, workflow_steps(job)[1:], repo, self.env(repo))
+        for rel, body, mode in ((CI_TEST, ci_test, ci_test_mode),
+                                (CI_SETUP, ci_setup, ci_setup_mode)):
+            if body is not None:
+                _executable(repo, rel, body)
+                (repo / rel).chmod(mode)
+        return self.run_steps(job, steps, repo, self.env(repo))
 
+    # MIGRATED at CR-MDB-114 (§S4): runs the check step alone, by name (was: every step after the
+    # checkout), asserts today's message exactly and that nothing ran.
     def test_an_absent_or_non_executable_ci_test_fails_naming_it(self):
-        for body, mode in ((None, 0), ("#!/bin/sh\nexit 0\n", 0o644)):
+        for body, mode in ((None, 0), (self.CI_TEST_RAN, 0o644)):
             with self.subTest(present=body is not None):
-                result = self._run(body, mode)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn(CI_TEST, result.stdout + result.stderr)
+                result = self._run((CI_TEST_CHECK_STEP,), ci_test=body, ci_test_mode=mode)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertEqual(result.stdout,
+                                 "::error::.github/scripts/ci-test is missing or not executable\n")
+                self.assertNotIn("ci-test ran r114", result.stdout + result.stderr)
 
-    def test_an_executable_ci_test_runs_and_its_status_is_the_jobs(self):
-        result = self._run("#!/bin/sh\necho ci-test ran r68\n")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("ci-test ran r68", result.stdout)
-        self.assertNotEqual(self._run("#!/bin/sh\nexit 3\n").returncode, 0)
+    # MIGRATED at CR-MDB-114 (§S4): test_an_executable_ci_test_runs_and_its_status_is_the_jobs is
+    # retired — ci-test runs inside the hermetic runner, whose run is asserted on the render only
+    # (AC1, RenderedTestJobsTest), never executed here.
+
+    def test_the_ci_test_check_passes_on_an_executable_ci_test_and_runs_nothing(self):
+        # §S4: the check stays outside the runner; the run moves inside it (§S1.5).
+        result = self._run((CI_TEST_CHECK_STEP,), ci_test=self.CI_TEST_RAN)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+    def test_an_executable_ci_setup_runs_and_its_status_is_the_steps(self):
+        result = self._run((CI_SETUP_STEP,), ci_setup=self.CI_SETUP_RAN)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout, "ci-setup ran r114\n", "§S4: its output is visible")
+        failing = self._run((CI_SETUP_STEP,), ci_setup="#!/bin/sh\nexit 3\n")
+        self.assertEqual(failing.returncode, 3, failing.stdout + failing.stderr)
+
+    def test_a_non_executable_ci_setup_fails_naming_it_and_runs_nothing(self):
+        result = self._run((CI_SETUP_STEP,), ci_setup=self.CI_SETUP_RAN, ci_setup_mode=0o644)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(result.stdout, "::error::.github/scripts/ci-setup is not executable\n")
+        self.assertNotIn("ci-setup ran r114", result.stdout + result.stderr)
+
+    def test_an_absent_ci_setup_is_skipped(self):
+        result = self._run((CI_SETUP_STEP,))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+    def test_a_missing_ci_test_fails_the_job_before_ci_setup_runs(self):
+        # §S4: the check runs first, so a missing ci-test fails before any network work.
+        result = self._run((CI_TEST_CHECK_STEP, CI_SETUP_STEP), ci_setup=self.CI_SETUP_RAN)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(CI_TEST, result.stdout)
+        self.assertNotIn("ci-setup ran r114", result.stdout + result.stderr)
+        job = self.job(*ALL_STACKS_NO_TARGET, "test-arduino")
+        names = [step["name"] for step in workflow_steps(job)]
+        self.assertLess(names.index(CI_TEST_CHECK_STEP), names.index(CI_SETUP_STEP),
+                        "§S4: the check precedes ci-setup in the job")
 
 
 #: CR-MDB-104 §S5.1 — a stub ``pip`` package: ``python -m pip`` logs its arguments, one JSON list a
