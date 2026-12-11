@@ -21,6 +21,11 @@ piped or filtered. A long run redirects both its streams to a file under `/tmp` 
 the envelope is read from that file with `read`, from its first line (the last line that begins `axi:`) to its
 end.
 
+**Learning a tool (NON-NEGOTIABLE).** An axi CLI, a harness extension's tool or an MCP tool is learned by
+calling it and following what it answers (its `--help`, and its envelope's `error`, `help[]` and `warnings`);
+its source, its checkout and its installed package directory are never read; a tool that is not installed is
+reported to the user.
+
 **Multi-step work** is tracked with `update_plan`. A large result handed back as a handle is recalled with
 `obs_recall`, page by page.
 

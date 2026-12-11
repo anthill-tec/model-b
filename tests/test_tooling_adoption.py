@@ -89,7 +89,8 @@ GITKEEP = SCRIPTS_DIR / ".gitkeep"
 DEPLOY_PY = REPO_ROOT / "modelb_axi" / "deploy.py"
 THIS_MODULE_SOURCE = Path(__file__).resolve()
 
-#: §S1 -- the eight scripts, exact names (CR-MDB-022 Context, :18-19).
+#: §S1 -- the nine scripts, exact names (CR-MDB-022 Context, :18-19).
+#: MIGRATED at CR-MDB-119 (§S3): `scope-probe.py` joins the asset class (was eight).
 TOOL_SCRIPT_NAMES = (
     "toon.py",
     "worktree-flow.py",
@@ -99,11 +100,13 @@ TOOL_SCRIPT_NAMES = (
     "rust-crate-map.py",
     "rust-dead-scan.py",
     "gate-lock.sh",
+    "scope-probe.py",
 )
 
-#: §S1/AC3 -- pinned literal (see docstring pin 2): the six of the eight
+#: §S1/AC3 -- pinned literal (see docstring pin 2): the seven of the nine
 #: whose source-location mode bits carry an executable bit (0o755); the
 #: other two (`toon.py`, `schedule_db.py`) are 0o644 imported modules.
+#: MIGRATED at CR-MDB-119 (§S1/§S3): `scope-probe.py` is executable (was six).
 SOURCE_EXECUTABLE_NAMES = (
     "worktree-flow.py",
     "skill-release-gate.py",
@@ -111,6 +114,7 @@ SOURCE_EXECUTABLE_NAMES = (
     "rust-crate-map.py",
     "rust-dead-scan.py",
     "gate-lock.sh",
+    "scope-probe.py",
 )
 
 HEADER_SCAN_LINES = 40
@@ -256,14 +260,14 @@ class ToolingAdoptionS1Test(unittest.TestCase):
         )
         return path
 
-    def test_s1_all_eight_scripts_exist_under_scripts_dir(self):
+    def test_s1_all_nine_scripts_exist_under_scripts_dir(self):
         missing = [
             name for name in TOOL_SCRIPT_NAMES
             if not (SCRIPTS_DIR / name).is_file()
         ]
         self.assertEqual(
             missing, [],
-            f"S1/AC1: all eight tools must exist as files under "
+            f"S1/AC1: all nine tools must exist as files under "
             f"{SCRIPTS_DIR}; missing={missing}; present="
             f"{sorted(p.name for p in SCRIPTS_DIR.iterdir()) if SCRIPTS_DIR.is_dir() else '<no scripts/ dir>'}",
         )
@@ -286,12 +290,12 @@ class ToolingAdoptionS1Test(unittest.TestCase):
                     f"owner; header was:\n{header}",
                 )
                 match = CONSUMING_SKILL_PATTERN.search(header)
-                self.assertIsNotNone(
-                    match,
-                    f"S1/AC2: scripts/{name}'s first {HEADER_SCAN_LINES} "
-                    f"lines must list its consuming skill(s) on a "
-                    f"'Consuming skill(s):' key; header was:\n{header}",
-                )
+                if match is None:
+                    self.fail(
+                        f"S1/AC2: scripts/{name}'s first {HEADER_SCAN_LINES} "
+                        f"lines must list its consuming skill(s) on a "
+                        f"'Consuming skill(s):' key; header was:\n{header}",
+                    )
                 self.assertNotEqual(
                     match.group("value").strip().rstrip(".-"), "",
                     f"S1/AC2: scripts/{name}'s consuming-skill key must "
@@ -302,7 +306,7 @@ class ToolingAdoptionS1Test(unittest.TestCase):
     def test_s1_source_executable_scripts_are_executable_in_repo(self):
         self.assertEqual(
             sorted(set(SOURCE_EXECUTABLE_NAMES) - set(TOOL_SCRIPT_NAMES)), [],
-            "the pinned executable literal must be a subset of the eight "
+            "the pinned executable literal must be a subset of the nine "
             "adopted names",
         )
         not_executable = []
@@ -454,7 +458,7 @@ class ToolingDeployS4Test(unittest.TestCase):
             f"assigned in that block",
         )
 
-    def test_s4_tooling_script_enumerator_returns_all_eight(self):
+    def test_s4_tooling_script_enumerator_returns_all_nine(self):
         candidates = _tooling_enumerator_candidates()
         self.assertNotEqual(
             candidates, [],
@@ -491,10 +495,10 @@ class ToolingDeployS4Test(unittest.TestCase):
                 self.assertEqual(
                     sorted(p.name for p in value), sorted(TOOL_SCRIPT_NAMES),
                     f"S4/AC2: {name}(<repo-root>) must enumerate exactly "
-                    f"the eight tools; got {sorted(p.name for p in value)}",
+                    f"the nine tools; got {sorted(p.name for p in value)}",
                 )
 
-    def test_s4_deploy_places_eight_in_store_with_no_harness_symlink(self):
+    def test_s4_deploy_places_nine_in_store_with_no_harness_symlink(self):
         target_root = Path(self._tmp_target_root)
         deploy.deploy_assets(REPO_ROOT, target_root)
         missing = [
@@ -504,7 +508,7 @@ class ToolingDeployS4Test(unittest.TestCase):
         self.assertEqual(
             missing, [],
             f"S4/AC1: a deploy into a sandboxed target root must place all "
-            f"eight tools under {self._deployed_tooling_dir}; "
+            f"nine tools under {self._deployed_tooling_dir}; "
             f"missing={missing}",
         )
         store_dir = self._deployed_tooling_dir.resolve()
@@ -649,7 +653,7 @@ class ToolingDeployS4Test(unittest.TestCase):
         ) if self._deployed_tooling_dir.is_dir() else []
         self.assertEqual(
             sorted(p.name for p in deployed), sorted(TOOL_SCRIPT_NAMES),
-            f"S4/AC6: the deploy this module drives must place the eight "
+            f"S4/AC6: the deploy this module drives must place the nine "
             f"tools under the temp sandbox {self._deployed_tooling_dir}; "
             f"got {[p.name for p in deployed]}",
         )

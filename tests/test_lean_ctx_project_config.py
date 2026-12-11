@@ -95,7 +95,7 @@ from tests import test_init_tool_verdicts as _verdicts
 from tests import test_install_guide as _guide
 from tests import test_project_setup_section as _setup
 from tests import test_project_tools_setup as _tools
-from tests._helpers import decode_axi, without_project_bundles
+from tests._helpers import SCOPE_PROBING_SKILL_REL, decode_axi, without_project_bundles
 from tests.test_board_holds_the_queue import norm_units
 from tests.test_bootstrap_shutdown_registry import normalise
 
@@ -624,10 +624,11 @@ class AgentsVerbLeanCtxConfigFailurePathsTest(_AgentsVerbConfigCase):
         # MIGRATED at CR-MDB-103 (§S4.3, VERIFY F1; the user's ruling 2026-12-08: the set a verb
         # writes is an output, asserted exactly): the exact written set is restored, with the
         # general-purpose file in it.
+        # MIGRATED at CR-MDB-119 (§S2/AC6): and python's `scope-probing` stack skill.
         self.assertEqual(sorted(without_project_bundles(axi.get("written") or [])),
                          sorted((*_policy.AGENT_RELS, _policy.GENERAL_PURPOSE_REL,
-                                 _policy.POLICY_REL)),
-                         "§S3: written lists the agent files and the policy")
+                                 SCOPE_PROBING_SKILL_REL, _policy.POLICY_REL)),
+                         "§S3: written lists the agent files, the stack skill and the policy")
         self.assertTrue(self.config.is_dir(), "the directory is left as it was")
 
     def test_a_run_without_a_env_exits_2_and_creates_no_config(self):

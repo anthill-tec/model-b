@@ -1306,8 +1306,10 @@ amendment where they differ): the pre-merge gate stays full; scoping moves to th
 - **When a project starts scoping, and how it is designed for it** (#1839 §6): scoping pays once the system
   under test has grown; module boundaries drawn at design (domain-driven, one bounded context per module)
   are what make a path-to-suite map hold. CR-MDB-115 carries the guidance.
-- **Scope probing** (#1839 §4): a project measures, before it declares a path-to-suite map, which suites each
-  path actually reaches, and declares its cross-stack couplings. CR-MDB-119 carries it.
+- **Scope probing** (#1839 §4): a project probes a declared path-to-suite map, checking which suites each path
+  actually reaches, and declares its cross-stack couplings: a draft map is committed to develop as a chore,
+  probed, and fixed forward. CR-MDB-119 carries it. Amended 2026-12-11 by the user's ruling R5 (CR-MDB-119):
+  commit, then probe; a draft map is never probed before it is committed.
 
 **AMENDED 2026-12-11 (user rulings R1–R4, CR-MDB-115's gap analysis; superseding the amendments above where they
 differ): no every-N count.** Every pre-merge gate is full and measures coverage, so a private project already runs a
@@ -1340,7 +1342,7 @@ full regression on every merge: the every-N count and its storage are dropped. A
 | **NEW — CR-MDB-083** | §D26: the test-scope ladder in the sub-agent procedure, the generated definitions, the stack files, the `crucible` skill and the brief rules; each stack's verbs from its Crucible client. |
 | **NEW — CR-MDB-115** | §D26 amended 2026-11-27: the scoped gate and VERIFY, the regression cadence by visibility, coverage at the full regressions, visibility recorded at `init`, CI on develop pushes for a public project. Rescoped 2026-12-06: no scoped gate or VERIFY set; gains when to start scoping and design for module boundaries. Rescoped 2026-12-11 (R1–R4): no every-N count; visibility settled from `--visibility`, else `gh`, else private; `develop` added to a public project's release workflow; bootstrap's visibility check; fix-forward. |
 | **083** (amended 2026-12-06) | §D26: each cycle tests only what it needs; VERIFY limited to the feature and its criteria. |
-| **NEW — CR-MDB-119** | §D26 amended 2026-12-06: scope probing before a path-to-suite map is declared. |
+| **NEW — CR-MDB-119** | §D26 amended 2026-12-06: scope probing of a declared path-to-suite map (amended 2026-12-11, R5: committed as a chore, probed, fixed forward). R7: every agent learns a tool by running it, never by reading its source. |
 
 ## Open, deliberately not decided here
 

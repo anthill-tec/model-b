@@ -1,6 +1,9 @@
 # CR-MDB-119 — Scope probing, and learning a tool by running it
 
-**Status:** PENDING. Filed 2026-12-06 as a seed by the user's ruling on Crucible's #1839 §4. Specified 2026-12-11 from
+**Status:** COMPLETED (plan 291, cycles 435–438; VERIFY 437 found no defects; S1–S3 and N1–N3 fixed by the user's
+ruling in FIX cycle 438; editable-install run and pre-merge gate 5868 tests, 16,516 results, 0 failed, 1 pending; empty
+`HOME` 5858 tests, 18 skips, the home left empty; clean runner 5794 tests, 0 failed, 33 skips; coverage 9708/10457,
+92.8%, the drop from 93.1% approved by the user; merge approved by the user 2026-12-11). Filed 2026-12-06 as a seed by the user's ruling on Crucible's #1839 §4. Specified 2026-12-11 from
 the gap analysis and the user's rulings R1–R7. Pre-review: ran (CR-MDB-119-SPEC-REVIEW, FOLD-FIRST, P1–P12, all folded
 2026-12-11). It was due because the CR adds a deployed tool script that drives another project's client surface and a
 rendered skill, and its gap analysis needed the user's rulings.
@@ -13,7 +16,8 @@ rendered skill, and its gap analysis needed the user's rulings.
 
 **Design reference:**
 - DN-multi-harness-deploy-model §D26, amended 2026-12-06 and 2026-12-11 (R5).
-- Crucible's #1839 §4 (the recommendation, its reference `scope-probe.sh` and probe set) and §6; Model B's #1848.
+- Crucible's #1839 §4 (the recommendation, its reference `scope-probe.sh` and probe set) and §6; Model B's #1848 and Crucible's answer #1849 (the
+  recorded envelopes, the stage-failure, `CARGO_TARGET_DIR` and unattributed-run answers).
 - CR-MDB-085 (stack skills rendered per project); CR-MDB-022 §S4 (the tool-script asset class); CR-MDB-115 §S5
   (when a project starts scoping); `contracts/gate-lock.md`.
 
@@ -46,7 +50,9 @@ Gap analysis and pre-review (2026-12-11), from the clients' `--help`, the manife
 - **R5 — commit, then probe** (P3). Probing checks a declared map: a draft map is committed to develop as a chore,
   probed, and fixed forward. DN §D26's 2026-12-06 wording is amended to say so.
 - **R6 — fixtures from Crucible** (P2). The stub client's envelopes are recorded copies of real 0.5.0 `--scope`
-  envelopes, requested in #1848. RED waits for them.
+  envelopes, requested in #1848 and received in #1849 (map-based bun; rust with `units` and `ranWhole`; Maven with
+  `upstream`; `scope: full`, `all-ignored`; a scoped gate stopped at its lint stage). RED commits them under
+  `tests/fixtures/scope-probe/`.
 - **R7 — learning a tool by running it** (widened into this CR). Every project's orchestrator and phase agents call an
   axi CLI, a harness extension's tool or an MCP tool directly and follow what it answers; they never read its source, its checkout
   or its installed package directory. It is a top-level rule, placed where every agent that uses tools reads it.
@@ -56,7 +62,7 @@ Gap analysis and pre-review (2026-12-11), from the clients' `--help`, the manife
 ### §S1 — The tool, `scripts/scope-probe.py`
 
 Shipped with the tool scripts (deployed to `~/.agents/scripts/`, rendered like them), executable, a python shebang,
-stdlib only, decoding and encoding envelopes with the `toon.py` beside it. Its header carries the asset class's
+stdlib only, encoding its own envelope with the `toon.py` beside it. Its header carries the asset class's
 `Owner:` and `Consuming skills: scope-probing` keys.
 
 **Usage:** `scope-probe.py --spec <probes.tsv> [--stack <stack>] [--project-dir DIR] [--agent ID] [--out DIR]
@@ -71,7 +77,8 @@ stdlib only, decoding and encoding envelopes with the `toon.py` beside it. Its h
   usage error.
 - `--out` defaults to a new temp directory. `--only` takes one name.
 - Arguments after `--` go to every gate. One that repeats a flag the tool owns (`--scope`, `--agent`, `--project-dir`,
-  `--reports`, `--log`, `--suites`, `--release`, `--cycle`) is a usage error.
+  `--reports`, `--log`, `--suites`, `--release`, `--cycle`) is a usage error, whole or abbreviated (any prefix of
+  one, as `--x` or `--x=`: the clients accept unambiguous prefixes; added at FIX 438).
 
 **The spec file,** Crucible's format: one probe per line, tab-separated, `#` comments and blank lines skipped:
 `<name> <expected> <path> [<path> …]`. `<expected>` is a comma-separated suite list or `FULL:<reason>`, the reason
@@ -79,6 +86,8 @@ one of the gate's own (`full-glob`, `unmapped`, `all-ignored`, `no-narrowable-su
 
 **Checks before any probe** (each a usage error, exit 2, naming the cause, before any gate runs):
 - a malformed line, a repeated name, an unknown reason, `--only` naming no probe;
+- a probe name unsafe as a file name (it names the probe's output files): one holding `/` or NUL, or beginning `.`
+  (added at FIX 438);
 - a probe path that is absolute, contains `..`, or lies under `.git/`;
 - `base` that does not resolve to a commit;
 - no `[gate.scope]` table on `base` for python or bun (the gate refuses it too); with a table, an expected suite
@@ -86,7 +95,9 @@ one of the gate's own (`full-glob`, `unmapped`, `all-ignored`, `no-narrowable-su
 - the main tree's `.env` missing, not ignored by git, or with an empty `CRUCIBLE_PROJECT_KEY`.
 
 **Each probe:**
-1. `base` is `[gate.scope].base` in `base`'s committed `crucible.toml`, default `develop`.
+1. `base` starts as `[gate.scope].base` in the `crucible.toml` committed at `HEAD` (`git show HEAD:crucible.toml`),
+   default `develop`; the working copy's `crucible.toml` never steers it. When that `base`'s own committed table names
+   another `base`, that one is used (corrected at FIX 438).
 2. `git worktree add --detach <tmp> <base>`; the main tree's `.env` is copied in. Nothing else is copied or linked
    (no `.venv`, `node_modules` or `target/`).
 3. Each path gets one appended line its type tolerates, Crucible's table: `#` for `.py .sh .toml .yml .yaml .txt .cfg
@@ -97,11 +108,15 @@ one of the gate's own (`full-glob`, `unmapped`, `all-ignored`, `no-narrowable-su
    `--reports <out>/<name>.reports --log <out>/<name>.log` on python and bun. Stdout and stderr go to
    `<out>/<name>.envelope` and `<out>/<name>.stderr`. On python, when `PY_CRUCIBLE_PYTHON` is unset and the main tree
    has `.venv/bin/python`, it is set to that interpreter.
-5. The answer: the envelope is the stdout from its last line beginning `axi:` to the end. `FULL:<reason>` when
-   `scopeSelection.scope` is `full`; otherwise the selected suites' names, sorted and comma-joined, `suites` read as a
-   map keyed by suite or a list of items naming one. No `scopeSelection` is `ERROR:<the envelope's error, else its
-   first warning>`; a decode failure is `ERROR:decode: <message>`, the raw envelope kept. The client's exit code never
-   decides the answer: a gate whose tests fail still answers.
+5. The answer: the envelope is the stdout from its last line beginning `axi:` to the end. The tool reads its
+   `scopeSelection:` block with its own line reader, not the codec: Model B's `toon.py` does not decode the gate's
+   quoted suite keys (`"test:unit"[1]: tests/unit/**`) and is not changed. Inside the block it reads `scope`,
+   `reason`, and the keys one level under `suites:`, each key's quotes and `[N]` count stripped (`"test:unit"[1]: …`
+   and `unit: []` both name a suite; an empty `suites:` names none). `FULL:<reason>` when `scope` is `full`;
+   otherwise the suite names, sorted and comma-joined. `units`, `upstream` and `ranWhole` are not read. No
+   `scopeSelection:` block is `ERROR:<the envelope's error, else its first warning code>`; a block it cannot read is
+   `ERROR:decode: <message>`, the raw envelope kept. The client's exit code and `ok` never decide the answer: a gate
+   that fails a stage before any suite (its `tier` then `compile`) or fails its tests still states the selection.
 6. The worktree is removed (`git worktree remove --force`, then `git worktree prune`) in a `finally`, also on Ctrl+C.
 
 The tool writes nothing in the main tree; its only trace there is the worktree registration it removes. When the
@@ -124,19 +139,22 @@ A stack skill (`generator/skills/scope-probing/SKILL.md`), declared in `generato
 a multi-stack project. It is the orchestrator's skill: no generated definition loads it. It says:
 - **When to probe:** after a map is committed or changed on develop (a chore, fixed forward), after tests move between
   suites, and when a module, package or suite appears. Only when no plan cycle is active, under the orchestrator's
-  unbound registration, so no probe files under a CR.
+  unbound registration, so no probe files under a CR: while a cycle is active the board refuses an unbound run
+  (`unattributed-run-refused`), and the tool reports that refusal as `ERROR:`.
 - **What to probe:** one probe per suite's own tests, per shared source area, per declared cross-stack coupling, one
   ignored-only change (`FULL:all-ignored`) and one unmapped new path (`FULL:unmapped`). On rust and Maven with no
   table every declared suite is selected, so only `FULL:` probes discriminate; probe what the graph cannot see that a
   `full` glob must cover (`build.rs`, fixtures read across units, resources, CI and config files).
 - **Where the probe set lives:** `scope-probes.tsv` at the project root, committed, and matched by an `ignore` glob.
 - **Cost:** each probe is a real gate, a `FULL:` probe a full one. Pass `-- --skip-lint --skip-unit-check` (and
-  `--skip-check` where the client has it); re-run one probe with `--only`.
+  `--skip-check` where the client has it); re-run one probe with `--only`. Rust probes may share one
+  `CARGO_TARGET_DIR` (a scoped gate runs no `cargo clean`); a `FULL:` probe cleans it unless `--keep-target` is passed.
 - **Safety:** probes run in a temporary worktree and are never pushed. Each files a gate milestone with no CR on the
   project's board. A rust probe waits on, and holds, the repository's gate lock.
 - **Reading a MISMATCH:** a missing suite means the map is too narrow (add the glob or the coupling); an extra suite
   means it is too broad; `unmapped` names a path no glob covers; a `full` glob wins over `ignore`.
-- **The tool's usage** (§S1), invoked as `"$HOME/.agents/scripts/scope-probe.py"`, never through `python3`.
+- **The tool's usage** (§S1), invoked as `~/.agents/scripts/scope-probe.py`, never through `python3` (the registry gate reads `$HOME` in a
+  skill as an undeclared key; amended at GREEN 436).
 
 The skill names no project, no CR id and no lean-ctx tool.
 
@@ -147,8 +165,8 @@ The skill names no project, no CR id and no lean-ctx tool.
   row, "(8 adopted + 1 generated)" naming `scope-probe.py`, and its pin in `tests/test_harness_neutral_skills.py`.
 - **With the skill (cycle 2):** `generator/stack-skills.toml`; `tests/test_stack_reference_material.py`'s
   `EXPECTED_DECLARATION` and render-per-stack case; `tests/test_skill_frontmatter.py`'s `STACK_SKILLS`;
-  `tests/test_stack_skills.py`; the rendered `AGENTS.md` stack line's pins in `tests/test_scaffold.py` and
-  `tests/test_migrate.py`.
+  `tests/test_stack_skills.py`; the rendered `AGENTS.md` stack line's pin in `tests/test_scaffold.py` (`migrate`
+  does not render `AGENTS.md`, so `tests/test_migrate.py` has nothing to pin; corrected at FIX 438).
 
 ### §S4 — Learning a tool by running it (R7; a top-level rule for every agent)
 
@@ -158,7 +176,9 @@ source, its checkout and its installed package directory are never read; a tool 
 the user.
 
 It is placed where every agent that uses tools reads it:
-- **the project `AGENTS.md` that `init` renders** (and `migrate` re-renders), as a top-level rule in its Workflow rules;
+- **the project `AGENTS.md` that `init` renders**, as a top-level rule in its Workflow rules. `migrate` does not
+  render `AGENTS.md`: an existing project gets the rule through its agent definitions, which `agents` and `migrate`
+  re-render, and its orchestrator through orchestration-common (corrected at FIX 438);
 - **every generated agent definition** (`generator/templates/{red,green,verify,fix}.md.tmpl` and
   `general-purpose.tmpl`), in its tool-usage section, re-rendered with `generator/build.py build`;
 - **Model B's own `AGENTS.md`** § Runtime/Tooling Preferences;

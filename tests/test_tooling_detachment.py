@@ -142,9 +142,11 @@ GATE_LOCK_CONTRACT = CONTRACTS_DIR / "gate-lock.md"
 ORCH_COMMON = REPO_ROOT / "skills-src" / "model-b" / "references" / "orchestration-common.md"
 DN_RATIONALIZATION = REPO_ROOT / "docs" / "research" / "DN-rationalization-plan-review.md"
 
-#: §S7 — the asset class is SEVEN adopted scripts plus ONE generated artifact.
-#: `toon.py` is not conflated with the adopted seven: C2 made it the output of
+#: §S7 — the asset class is EIGHT adopted scripts plus ONE generated artifact.
+#: `toon.py` is not conflated with the adopted eight: C2 made it the output of
 #: `generator/build.py` from `modelb_axi/toon.py`, gated by `--check`.
+#: MIGRATED at CR-MDB-119 (§S1/§S3): `scope-probe.py` is adopted (was seven), so the
+#: asset-slot and built-wheel gates cover it (AC5).
 ADOPTED_SCRIPT_NAMES = (
     "worktree-flow.py",
     "schedule_db.py",
@@ -153,6 +155,7 @@ ADOPTED_SCRIPT_NAMES = (
     "rust-crate-map.py",
     "rust-dead-scan.py",
     "gate-lock.sh",
+    "scope-probe.py",
 )
 GENERATED_SCRIPT_NAMES = ("toon.py",)
 TOOL_SCRIPT_NAMES = ADOPTED_SCRIPT_NAMES + GENERATED_SCRIPT_NAMES
@@ -358,6 +361,9 @@ NO_CONSUMER_ALLOW_LIST = {
         "Do NOT delete it and do NOT let this entry stand in for the "
         "investigation."
     ),
+    # MIGRATED at CR-MDB-119 (§S2, cycle 2): the `scope-probe.py` entry, a forward reference for
+    # cycle 1, is dropped with its evidence: the scanner reads generator/skills/ too, where its
+    # consuming stack skill, `scope-probing`, names it.
 }
 
 #: The evidence each allow-list entry's reason must be checkable against, so
@@ -468,10 +474,16 @@ def _asset_slot_violations(scripts_dir: Path) -> list:
     return violations
 
 
+#: The skill sources a tool script's consumer is looked for in: the bundles, and — MIGRATED at
+#: CR-MDB-119 (§S2) — the stack skills under generator/skills/ (`scope-probing` names
+#: `scope-probe.py`).
+SKILL_SOURCE_ROOTS = ("skills-src", "generator/skills")
+
+
 def _skill_referenced_names() -> set:
-    """Tool names a skill source under ``skills-src/`` names directly."""
+    """Tool names a skill source under :data:`SKILL_SOURCE_ROOTS` names directly."""
     referenced = set()
-    for path in _scan_files("skills-src"):
+    for path in (p for root in SKILL_SOURCE_ROOTS for p in _scan_files(root)):
         try:
             content = _read(path)
         except OSError:
@@ -817,12 +829,12 @@ class DetachmentS6Test(unittest.TestCase):
         )
 
     def test_s6_seven_consuming_surfaces_name_the_deployed_store_path(self):
-        self.assertIsNotNone(
-            TOOL_SCRIPTS_STORE_RELDIR,
-            "§S6/AC2: modelb_axi/deploy.py carries no "
-            "TOOL_SCRIPTS_STORE_RELDIR, so the deployed path cannot be "
-            "derived and any documented string would be a hard-coded twin.",
-        )
+        if TOOL_SCRIPTS_STORE_RELDIR is None or DEPLOYED_STORE_PATH_TOKEN is None:
+            self.fail(
+                "§S6/AC2: modelb_axi/deploy.py carries no "
+                "TOOL_SCRIPTS_STORE_RELDIR, so the deployed path cannot be "
+                "derived and any documented string would be a hard-coded twin.",
+            )
         # PRD §D9: string/path algebra only — the deploy target is never
         # stat'ed, opened or written by this module.
         self.assertEqual(

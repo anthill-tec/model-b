@@ -47,11 +47,13 @@ from tests._helpers import (
     CR_ID_PATTERN,
     GITIGNORE_BLOCK_PATHS,
     HOOKS_README_OPENING,
+    TOOL_LEARNING_RULE,
     declaration_schema_fixture,
     gitignore_block,
     hook_instance_text,
     hook_marker_line,
     hooks_readme_accounting,
+    one_spaced,
     repo_git,
     write_declaration_manifest,
 )
@@ -578,6 +580,25 @@ class InitEmissionSoloRunTest(unittest.TestCase):
         )
         # CR-MDB-031 §S1: the CLAUDE.md symlink half is retired with the
         # claude-code anchor.
+
+    def test_agents_md_workflow_rules_carry_the_tool_learning_rule(self):
+        """CR-MDB-119 §S4/AC7: the project `AGENTS.md` init renders carries the rule for
+        learning a tool by running it, exactly, as a top-level rule of its Workflow rules (its
+        whitespace runs collapsed, since markdown may wrap it)."""
+        content = (self._target / "AGENTS.md").read_text(encoding="utf-8")
+        rules = _md_section(content, "## Workflow rules")
+        self.assertIn(
+            "grouping of CRs", rules,
+            f"precondition: the Workflow rules section was read; got section={rules!r}",
+        )
+        self.assertIn(
+            TOOL_LEARNING_RULE, one_spaced(rules),
+            f"CR-MDB-119 §S4/AC7: the Workflow rules carry the sentence exactly; got section={rules!r}",
+        )
+        self.assertEqual(
+            one_spaced(content).count(TOOL_LEARNING_RULE), 1,
+            f"CR-MDB-119 §S4: AGENTS.md states the rule once, in its Workflow rules; got content={content!r}",
+        )
 
     def test_no_docs_memory_and_no_stack_notes_for_python(self):
         # MIGRATED (CR-MDB-060 §S3.1; was test_memory_docs_index_and_stack_filtered_templates):

@@ -1001,7 +1001,8 @@ def model_b_owned_skill_files(root: Path) -> list[Path]:
 #: beside ``skills-src/``: the orchestrator's notes moved there (§S1.1).
 STACK_SKILLS_SOURCES = "generator/skills"
 #: CR-MDB-060 §S5.1 — the stack skills under it today, the moved notes among them.
-STACK_SKILL_NAMES = {"arduino-stack", "java-stack", "rust-stack"}
+# MIGRATED at CR-MDB-119 (§S2/AC6): scope-probing joins the stack skills.
+STACK_SKILL_NAMES = {"arduino-stack", "java-stack", "rust-stack", "scope-probing"}
 
 
 def neutrality_gate_files(root: Path) -> list[Path]:

@@ -59,6 +59,7 @@ from tests._helpers import at_line, decode_axi, installed_crucible_file, md_sect
 from tests._helpers import gitignore_block, run_module, without_project_bundles, write_install_toml
 from tests._helpers import registration_route_findings
 from tests._helpers import GIT_ISOLATION_ENV, gh_sandbox_bin
+from tests._helpers import SCOPE_PROBING_SKILL_REL
 from tests import test_agents_verb_permission_policy as _policy_pins
 
 # MIGRATED at CR-MDB-069 C1 RED (§S1): the shared isolated wheel build.
@@ -383,18 +384,35 @@ GOLDEN_STACK_LINE_PREFIX = f"- {STACKS}:"
 #: CR-MDB-085 §S1.5: a stack line naming a stack skill — the same pattern
 #: ``tests.test_stack_skills.AgentsMdStackLineTest`` holds a skill-less stack's line to.
 STACK_SKILL_MENTION_RE = re.compile(r"(?i)stack skill")
+#: CR-MDB-085 §S1.5: a stack line's stack-skill clause — its backticked names before "stack
+#: skill(s)", as ``scaffold._stack_skill_clause`` writes it.
+STACK_SKILL_CLAUSE_RE = re.compile(r"((?:`[^`]+`(?:, )?)+) stack skills?\b", re.IGNORECASE)
+#: MIGRATED at CR-MDB-119 (§S2/AC6): the fixture's ``python`` declares one stack skill,
+#: ``scope-probing`` (was none), so its stack line names exactly that one.
+PYTHON_STACK_SKILLS = ["scope-probing"]
+STACK_SKILL_FINDING = "does not name exactly python's declared stack skill, `scope-probing`"
+
+
+def _stack_skill_names(line: str) -> list[str] | None:
+    """The stack skills a stack line names, in order; ``None`` when it mentions a stack skill
+    outside a clause of backticked names (so names none it can be held to)."""
+    clauses = STACK_SKILL_CLAUSE_RE.findall(line)
+    if len(STACK_SKILL_MENTION_RE.findall(line)) != len(clauses):
+        return None
+    return [name for clause in clauses for name in re.findall(r"`([^`]+)`", clause)]
 
 
 def stack_line_findings(line: str) -> list[str]:
     """CR-MDB-046 §S4: a scaffolded Skill-freeze stack line says its agents are rendered at
     scaffold time and re-rendered with ``modelb-axi agents``, and no longer calls them frozen.
 
-    CR-MDB-085 §S1.5/AC3: for a stack with no declared stack skill (this module's ``python``
-    fixture) the line names no stack skill, and still names the generated RED/GREEN/VERIFY/FIX
-    agents its old kept prefix carried."""
+    CR-MDB-085 §S1.5/AC3: the line names exactly the stack skills its stack declares, and still
+    names the generated RED/GREEN/VERIFY/FIX agents its old kept prefix carried. MIGRATED at
+    CR-MDB-119 (§S2/AC6): this module's ``python`` declares ``scope-probing``
+    (:data:`PYTHON_STACK_SKILLS`); before, it declared none and the line named no stack skill."""
     problems = []
-    if STACK_SKILL_MENTION_RE.search(line):
-        problems.append("names a stack skill for a stack that declares none")
+    if _stack_skill_names(line) != PYTHON_STACK_SKILLS:
+        problems.append(STACK_SKILL_FINDING)
     if "generated RED/GREEN/VERIFY/FIX agents" not in line:
         problems.append("does not name the generated RED/GREEN/VERIFY/FIX agents")
     if re.search(r"\bfrozen\b", line, re.IGNORECASE):
@@ -1427,6 +1445,8 @@ class _Shared:
                 "CHANGELOG.md",
                 # MIGRATED at CR-MDB-103 (§S2.2): the project's one general-purpose definition.
                 ".pi/agents/general-purpose.md",
+                # MIGRATED at CR-MDB-119 (§S2/AC6): python's `scope-probing` stack skill.
+                SCOPE_PROBING_SKILL_REL,
             }
             # MIGRATED at CR-MDB-068 C2 RED (§S5): the reference now holds the three release files
             # (`.github/workflows/release.yml` and its two scripts), at the root only.
@@ -2010,7 +2030,7 @@ class AgentsMdRenderersRequireTheKnowledgeCategoryTest(unittest.TestCase):
 
     def test_the_sub_renderer_refuses_a_call_without_the_category(self):
         with self.assertRaises(TypeError) as ctx:
-            scaffold._render_sub_agents_md(NAME, "a", TOKEN, ACRONYM)
+            scaffold._render_sub_agents_md(NAME, "a", TOKEN, ACRONYM)  # pyright: ignore[reportCallIssue]
         self.assertIn("knowledge_category", str(ctx.exception))
 
     def test_the_sub_renderer_renders_the_section_for_the_category_it_is_given(self):
@@ -2914,34 +2934,42 @@ class StackLineDetectorTest(unittest.TestCase):
 
     MIGRATED (CR-MDB-085 cycle 277 RED, §S1.5/AC3): ``TODAY`` is the pre-CR-MDB-046 line, written
     out (it named the ``python`` stack skills and called the agents frozen); ``CR046`` is the line
-    ``_render_agents_md`` renders before CR-MDB-085, which fails on its stack-skill clause alone;
-    ``GOOD`` names no stack skill."""
+    ``_render_agents_md`` renders before CR-MDB-085, which fails on its stack-skill clause alone.
+    MIGRATED at CR-MDB-119 (§S2/AC6): ``GOOD`` names python's one declared stack skill,
+    ``scope-probing``, beside its report bundle (was: no stack skill)."""
 
     TODAY = (f"- {STACKS}: use the `{STACKS}` stack skills and generated RED/GREEN/VERIFY/FIX "
              "agents as frozen at scaffold time.")
     CR046 = (f"- {STACKS}: use the `{STACKS}` stack skills and generated RED/GREEN/VERIFY/FIX "
              "agents, rendered at scaffold time; re-render them with `modelb-axi agents`.")
-    GOOD = (f"{GOLDEN_STACK_LINE_PREFIX} use the generated RED/GREEN/VERIFY/FIX agents, "
+    GOOD = (f"{GOLDEN_STACK_LINE_PREFIX} use the `scope-probing` stack skill and "
+            "`crucible-report-python` skill and generated RED/GREEN/VERIFY/FIX agents, "
             "rendered at scaffold time; re-render them with `modelb-axi agents`.")
 
     def test_the_new_line_passes_and_todays_fails_on_all_four(self):
         self.assertEqual(stack_line_findings(self.GOOD), [])
         self.assertEqual(stack_line_findings(self.TODAY),
-                         ["names a stack skill for a stack that declares none",
+                         [STACK_SKILL_FINDING,
                           "still calls the agents frozen",
                           "does not say the agents are rendered at scaffold time",
                           "does not name re-rendering with `modelb-axi agents`"])
 
     def test_the_cr046_line_fails_only_on_its_stack_skill_clause(self):
-        self.assertEqual(stack_line_findings(self.CR046),
-                         ["names a stack skill for a stack that declares none"])
+        self.assertEqual(stack_line_findings(self.CR046), [STACK_SKILL_FINDING])
 
     def test_each_phrase_bites(self):
         for old, new in (("rendered at scaffold time", "frozen at scaffold time"),
                          ("rendered at scaffold time", "made at scaffold time"),
                          ("`modelb-axi agents`", "hand"),
-                         ("use the generated", "use the `python` stack skill and generated"),
-                         ("use the generated", "use the Python Stack Skills and generated"),
+                         # MIGRATED at CR-MDB-119 (§S2/AC6): the stack-skill clause bites when it
+                         # names another skill, one too many, none, or no backticked name.
+                         ("`scope-probing` stack skill", "`python` stack skill"),
+                         ("`scope-probing` stack skill",
+                          "`scope-probing`, `rust-stack` stack skills"),
+                         ("`scope-probing` stack skill and ", ""),
+                         ("`scope-probing` stack skill", "Python Stack Skills"),
+                         ("`crucible-report-python` skill and ",
+                          "`crucible-report-python` skill and the scope stack skill and "),
                          ("generated RED/GREEN/VERIFY/FIX agents", "agents")):
             with self.subTest(old=old, new=new):
                 self.assertNotEqual(stack_line_findings(self.GOOD.replace(old, new)), [])

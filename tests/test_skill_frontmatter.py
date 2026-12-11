@@ -63,7 +63,9 @@ RENDERED_SKILLS_RELDIR = Path(".agents") / "skills"
 #: CR-MDB-086 AC8: the stack skills under generator/skills/, and the stacks whose render writes
 #: them all (rust: rust-stack; quarkus: java-stack). MIGRATED (CR-MDB-060 §S1.2/AC7):
 #: arduino-stack joins them, rendered for arduino.
-STACK_SKILLS = ["arduino-stack", "java-stack", "rust-stack"]
+#: MIGRATED at CR-MDB-119 (§S2/AC6): scope-probing joins them, rendered for rust and quarkus
+#: (and python, bun and java) — so RENDERED_STACKS still writes them all.
+STACK_SKILLS = ["arduino-stack", "java-stack", "rust-stack", "scope-probing"]
 RENDERED_STACKS = ["arduino", "rust", "quarkus"]
 # MIGRATED at CR-MDB-094 (§S6): PI_AGENTS dropped — the project agents are rendered with
 # _helpers.rendered_project_agents, never read from Model B's own .pi/agents.
