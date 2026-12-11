@@ -28,10 +28,12 @@ records. CR-MDB-105 states this as a known gap.
    `external_directory` folders, `/tmp` writes and the bash command patterns apply to them.
 2. **What the workflow's own commands then need** — the installed Crucible clients, Model B's scripts and the
    scratch folders — is allowed by the generated policy, or stated as an ask.
-3. **lean-ctx's file tools may read a scratch path the user allowed** (widened 2026-12-11 by the user's ruling,
-   after the user allowed `/tmp` with `lean-ctx allow-path`). The rule "outside the project folder, read with the
-   built-in `read`, `grep`, `find` and `ls`" makes an exception for a path the user allowed in lean-ctx, such as
-   `/tmp`. Three places change together:
+3. **lean-ctx's file tools also read the scratch folders** (widened 2026-12-11 by the user's ruling, after the user
+   allowed `/tmp` with `lean-ctx allow-path`). Whether a path is allowed is a setting of lean-ctx on each machine,
+   not something the rule can assume. When lean-ctx refuses a path it has not been allowed, the orchestrator asks
+   the user to run `lean-ctx allow-path <dir>` in their own terminal: it is the user's act, machine-wide, and takes
+   effect at once. The rule "outside the project folder, read with the built-in `read`, `grep`, `find` and `ls`"
+   changes to say this. Three places change together:
    - Model B's `AGENTS.md`;
    - `contracts/lean-ctx.md`;
    - the section `init` renders into every project's `AGENTS.md`.
@@ -45,6 +47,6 @@ records. CR-MDB-105 states this as a known gap.
   (their commands' outside paths).
 - Whether `ctx_shell`'s argument names match what `shellTools` expects (`command`, `cwd`).
 - Whether `bash` command patterns are wanted at all, or only the path projection.
-- Whether the permission policy allows lean-ctx's file tools to read an allowed path where it allows no write, and
-  whether the rendered text names `/tmp` or any path the user allowed.
+- Whether the permission policy allows lean-ctx's file tools to read a path that lean-ctx allows but where the
+  policy allows no write.
 - The behaviour units and the re-score.
