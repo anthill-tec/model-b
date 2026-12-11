@@ -1075,6 +1075,17 @@ class ProjectVisibilityKeyTest(unittest.TestCase):
         self.assertFalse(target.exists(), "§S1: refused before any write")
         self.assertFalse(self.gh_log.exists(), "§S1: the flag wins, so no gh runs")
 
+    def test_an_empty_flag_fails_through_the_rule_and_is_not_taken_as_absent(self):
+        target = self.root / "empty-visibility"
+        rc, axi, err = self.init(target, visibility="")
+        self.assertEqual((rc, axi.get("ok")), (2, False), f"stderr={err[-600:]!r}")
+        self.assertEqual(
+            axi.get("warnings"),
+            [f"{VISIBILITY_KEY} (--visibility): value '' {VISIBILITY_RULE_MESSAGE}"],
+            "§S1: a given empty value is refused by the rule, as release-workflow and "
+            "migrate refuse it")
+        self.assertFalse(target.exists(), "§S1: refused before any write")
+
 
 class ModelbVersionKeyTest(unittest.TestCase):
     """CR-MDB-082 §S5.1/§S5.2 (AC5): ``MODELB_VERSION`` is the schema's last row, derived at root

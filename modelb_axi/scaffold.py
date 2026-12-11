@@ -2439,6 +2439,13 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
         # resolve_registry, so its validate rule always sees a value.
         visibility, visibility_warning = _settle_visibility(
             Path(args.target).expanduser(), getattr(args, "visibility", None))
+        if visibility["source"] == "flag":
+            # A given flag passes the rule here: the registry skips an empty optional value.
+            try:
+                _check_visibility(visibility["value"])
+            except ValueError as exc:
+                raise ScaffoldError(f"{PROJECT_VISIBILITY_KEY} (--visibility): value "
+                                    f"{visibility['value']!r} {exc}") from exc
         args.visibility = visibility["value"]
         # CR-MDB-094 §S3.1/§S1.3: the opt-out and any .gitignore already in
         # the target are validated before the first write.
@@ -4268,8 +4275,9 @@ def _settle_visibility(root: Path, flag: str | None) -> tuple[dict, str | None]:
     """``({"value", "source"}, warning or None)`` of the project at ``root`` (CR-MDB-115 §S1):
     ``flag`` (source ``flag``, unvalidated: the validate rule checks it), else ``gh`` for a
     GitHub origin (source ``gh``), else ``private`` (source ``default``). ``gh`` is not run
-    without a GitHub origin; a default reached past one carries a warning naming why."""
-    if flag:
+    without a GitHub origin; a default reached past one carries a warning naming why. A given
+    empty ``flag`` is a value too, so the rule refuses it."""
+    if flag is not None:
         return {"value": flag, "source": "flag"}, None
     default = {"value": _DEFAULT_VISIBILITY, "source": "default"}
     if not root.is_dir():
