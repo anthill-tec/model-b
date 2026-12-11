@@ -82,6 +82,8 @@ one of the gate's own (`full-glob`, `unmapped`, `all-ignored`, `no-narrowable-su
 
 **Checks before any probe** (each a usage error, exit 2, naming the cause, before any gate runs):
 - a malformed line, a repeated name, an unknown reason, `--only` naming no probe;
+- a probe name unsafe as a file name (it names the probe's output files): one holding `/` or NUL, or beginning `.`
+  (added at FIX 438);
 - a probe path that is absolute, contains `..`, or lies under `.git/`;
 - `base` that does not resolve to a commit;
 - no `[gate.scope]` table on `base` for python or bun (the gate refuses it too); with a table, an expected suite

@@ -177,6 +177,13 @@ def _check_path(name: str, path: str) -> None:
         raise UsageError(f"probe {name}: path {path} lies under .git/")
 
 
+def _check_name(name: str) -> None:
+    """A probe name names its output files, so it must be safe as one file name."""
+    if "/" in name or "\0" in name or name.startswith("."):
+        raise UsageError(f"probe name {name!r} is not safe as a file name "
+                         f"(no /, no NUL, no leading .)")
+
+
 def _parse_spec(spec: Path) -> list:
     try:
         text = spec.read_text(encoding="utf-8")
@@ -191,6 +198,7 @@ def _parse_spec(spec: Path) -> list:
             raise UsageError(f"{spec} line {number} is malformed (want <name> <expected> "
                              f"<path> [<path> ...], tab-separated): {raw!r}")
         name, expected, paths = fields[0], fields[1], fields[2:]
+        _check_name(name)
         if name in seen:
             raise UsageError(f"probe name {name} is repeated ({spec} line {number})")
         seen.add(name)

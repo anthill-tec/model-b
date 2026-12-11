@@ -133,7 +133,8 @@ REFUSAL_ENVELOPE = (
 CAUSE_TOKENS = ("dup-probe", "nope", "ghost-probe", "/etc/passwd", "../outside.py", ".git/config",
                 "nosuchbranch", "gate.scope", "test:ghost", "test:feature-only", ".env",
                 "CRUCIBLE_PROJECT_KEY", "crucible-clients.json", "sub/dir", "--scope",
-                "--reports", "--log", "--suites", "--release", "--cycle")
+                "--reports", "--log", "--suites", "--release", "--cycle", "nested/probe",
+                ".hidden-probe", "nul\\x00probe")
 
 
 def _fixture(name: str) -> str:
@@ -789,6 +790,13 @@ class ScopeProbePreflightTest(_ScopeProbeCase):
         result = self._probe(("dup-probe", "test:unit", "src/app.py"),
                              ("dup-probe", "test:unit", "web/app.ts"))
         self._assert_refused(result, "dup-probe")
+
+    def test_a_name_unsafe_as_a_file_name_is_refused(self):
+        for name, cause in (("nested/probe", "nested/probe"), (".hidden-probe", ".hidden-probe"),
+                            ("nul\0probe", "nul\\x00probe")):
+            with self.subTest(name=cause):
+                result = self._probe(("app", "test:unit", "src/app.py"), (name, "test:unit", "web/app.ts"))
+                self._assert_refused(result, cause)
 
     def test_an_unknown_full_reason_is_refused(self):
         result = self._probe(("odd", "FULL:nope", "src/app.py"))
