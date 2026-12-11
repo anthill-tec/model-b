@@ -3762,7 +3762,7 @@ def _settle_migrate_visibility(root: Path, recorded: str | None,
         if flag is not None and flag != recorded:
             raise ScaffoldError(
                 f".env records {PROJECT_VISIBILITY_KEY}={recorded}; migrate does not change a "
-                "recorded visibility")
+                f"recorded visibility: run `modelb-axi release-workflow --visibility {flag}`")
         return {"value": recorded, "source": "recorded"}, None
     return _settle_visibility(root, flag)
 

@@ -2298,10 +2298,13 @@ def visibility_added(value: str) -> dict:
             "value": value}
 
 
-def visibility_refusal(value: str) -> str:
+# MIGRATED at CR-MDB-115 (VERIFY N5): the refusal names the command that changes the value (was
+# visibility_refusal(value), ending at "recorded visibility").
+def visibility_refusal(value: str, requested: str) -> str:
     """CR-MDB-115 §S2 — a ``--visibility`` that differs from the recorded value, refused as a
-    recorded mode is (:func:`recorded_refusal`)."""
-    return f".env records {VISIBILITY_KEY}={value}; migrate does not change a recorded visibility"
+    recorded mode is (:func:`recorded_refusal`), naming the command that changes it."""
+    return (f".env records {VISIBILITY_KEY}={value}; migrate does not change a recorded "
+            f"visibility: run `modelb-axi release-workflow --visibility {requested}`")
 
 
 def with_visibility_line(text: str, value: str) -> str:
@@ -2476,7 +2479,7 @@ class MigrateVisibilityTest(_RegistryCase):
         self.set_key(".env", VISIBILITY_KEY, "private")
         before = self.state()
         rc, axi, err = self.migrate_sandboxed("--visibility", "public")
-        self.assert_refused(rc, axi, err, visibility_refusal("private"))
+        self.assert_refused(rc, axi, err, visibility_refusal("private", "public"))
         self.assertEqual(self.state(), before, "§S2: a refusal writes nothing")
         self.assertEqual((logged_lines(self.gh_log), self.git_remote_calls()), ([], []))
 
