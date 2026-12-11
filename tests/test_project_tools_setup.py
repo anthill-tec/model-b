@@ -172,6 +172,83 @@ def _bullet_units(section: str) -> list[str]:
     return [re.sub(r"[`*]", "", " ".join(u)) for u in units]
 
 
+#: CR-MDB-107 §S2.1 (AC2): the List bullet's findings, each a stable name.
+LIST_LIMIT = "the listing passes limit=200"
+LIST_PAGED = "a → more line names the next offset, and the listing is made again from it"
+LIST_BOUND = "the category is kept to 10 facts"
+LIST_SHORT = ("a listing short of its total with no → more line is reported to the user, "
+              "with lean-ctx update and a session restart")
+LIST_NO_EXPORT = "action=export named"
+#: CR-MDB-107 §S2.2, §S4.3 (AC2, AC5): the Rewrite-first bullet's findings.
+REWRITE_UPDATED = "a rewrite that changes a fact's text answers Updated"
+REWRITE_CONFIRMED = ("on Confirmed, action=remove and then action=remember, which answers "
+                     "Remembered")
+REWRITE_OTHER = "any other answer is reported to the user"
+REWRITE_RECONFIRM = "the re-confirmation of a restored fact answers Confirmed"
+REWRITE_NO_EXPORT = "the Rewrite-first bullet names no export"
+
+#: A rewrite that changes a fact's text (CR-MDB-107 §S4.3): the scope of its answer's check.
+_CHANGED_TEXT = r"\bchang\w*\b[^.]{0,20}\bfact's text\b"
+
+
+def list_bullet_findings(section: str, category: str) -> list[str]:
+    """What the lean-ctx section's List bullet lacks of CR-MDB-107 §S2.1 (AC2), for
+    ``category``: each check holds within the one bullet that lists the category with
+    ``action=recall``. Empty when it carries them all; each finding is a stable name."""
+    units = _bullet_units(section)
+    cat = re.escape(category)
+    listing = [u for u in units
+               if "action=recall" in u and re.search(rf"category={cat}(?![\w-])", u)]
+
+    def lacks(*patterns: str) -> bool:
+        return not any(all(re.search(p, u) for p in patterns) for u in listing)
+
+    findings = []
+    if lacks(r"(?<![\w-])limit=200\b"):
+        findings.append(LIST_LIMIT)
+    if lacks(r"→ more\b[^.\n]{0,20}\boffset=", r"\bagain\b[^.]{0,30}\boffset\b"):
+        findings.append(LIST_PAGED)
+    if lacks(r"\b(?:kept to|at most|no more than)\s+10\s+facts\b"):
+        findings.append(LIST_BOUND)
+    if lacks(r"\bfewer\b[^.]{0,60}\btotal\b[^.]{0,40}\bno → more\b",
+             r"\breport\w*\b[^.;:]{0,20}\bto the user\b", r"(?<![\w-])lean-ctx update\b",
+             r"\brestart\b"):
+        findings.append(LIST_SHORT)
+    if any(re.search(r"(?<![\w-])action=export\b", u) for u in units):
+        findings.append(LIST_NO_EXPORT)
+    return findings
+
+
+def rewrite_check_findings(section: str) -> list[str]:
+    """What the lean-ctx section's Rewrite-first bullet lacks of CR-MDB-107 §S2.2 and §S4.3
+    (AC2, AC5): scoped to a rewrite that changes a fact's text, it answers ``Updated``; on
+    ``Confirmed``, ``action=remove`` and then ``action=remember``, which answers
+    ``Remembered``; any other answer is reported to the user; the re-confirmation of a
+    restored fact answers ``Confirmed``; and it names no export. Empty when it carries them
+    all; each finding is a stable name."""
+    units = _bullet_units(section)
+
+    def lacks(*patterns: str) -> bool:
+        return not any(all(re.search(p, u) for p in patterns) for u in units)
+
+    findings = []
+    if lacks(_CHANGED_TEXT + r"[^.]{0,40}\bUpdated\b"):
+        findings.append(REWRITE_UPDATED)
+    if lacks(_CHANGED_TEXT, r"\bConfirmed\b[^.]{0,80}(?<![\w-])action=remove\b[^.]{0,80}"
+                            r"(?<![\w-])action=remember\b[^.]{0,60}\bRemembered\b"):
+        findings.append(REWRITE_CONFIRMED)
+    if lacks(_CHANGED_TEXT, r"(?i:\breport\w*)\b[^.]{0,10}\bany other answer\b[^.]{0,20}"
+                            r"\bto the user\b|\bany other answer\b[^.]{0,40}\breported\b"
+                            r"[^.]{0,20}\bto the user\b"):
+        findings.append(REWRITE_OTHER)
+    if lacks(r"(?i:\bre-?confirm\w*)\b[^.]{0,30}\brestored fact\b[^.]{0,80}\bConfirmed\b"):
+        findings.append(REWRITE_RECONFIRM)
+    if any(re.search(r"\brestored facts?\b.{0,160}\bbelow 30 ?%", u)
+           and re.search(r"(?i)\bexport", u) for u in units):
+        findings.append(REWRITE_NO_EXPORT)
+    return findings
+
+
 def pointer_findings(section: str, category: str) -> list[str]:
     """What the ``AGENTS.md`` lean-ctx section lacks of CR-MDB-088 §S2's bullets 2–5
     (AC-S2 "What it carries", "Order", "Roles", "The CLI"), for ``category``; empty when it
@@ -206,11 +283,14 @@ def pointer_findings(section: str, category: str) -> list[str]:
     listing = first(r"action=recall", rf"category={cat}(?![\w-])")
     if listing is None:
         findings.append("listing with action=recall")
-    if first(r"\bshowing\b") is None:
-        findings.append("showing")
-    if first(r"action=export", r"\bprompts? the user\b") is None:
-        findings.append("export, and reading its file prompts the user")
-    if first(r"action=remember") is None:
+    # MIGRATED at CR-MDB-107 (§S2.1, AC2): the "showing" and "export, and reading its file
+    # prompts the user" findings (CR-MDB-088 §S2) move to the category listed whole — see
+    # :func:`list_bullet_findings`.
+    findings.extend(list_bullet_findings(section, category))
+    # MIGRATED at CR-MDB-107 (§S4.3): the kept restored fact is rewritten with `action=remember`
+    # under its key; the bullet now names `action=remember` twice, so the bare tool form no
+    # longer tells the two apart (was first(r"action=remember")).
+    if first(r"action=remember\b[^.;]{0,20}\bunder its key\b") is None:
         findings.append("action=remember")
     if first(r"\brestored facts?\b.{0,160}\bbelow 30 ?%") is None:
         findings.append("restored facts are those below 30% confidence")
@@ -228,6 +308,8 @@ def pointer_findings(section: str, category: str) -> list[str]:
     ]
     if not rewrite_first:
         findings.append("order: the kept restored facts rewritten before the other writes")
+    # CR-MDB-107 §S2.2, §S4.3 (AC2, AC5): the Rewrite-first bullet checks a rewrite's answer.
+    findings.extend(rewrite_check_findings(section))
     if first(r"\bTrack\b[^.]{0,20}\bnever restores?\b") is None:
         findings.append("a Track never restores")
     if first(r"\bTrack\b[^.]{0,20}\bonly lists?\b") is None:
@@ -686,6 +768,45 @@ class LeanCtxPointerTest(_ProjectCase):
         section = scaffold._render_lean_ctx_section("kb-render")
         self.assertEqual(len(_lean_ctx_sections(section)), 1, section)
         self.assertEqual(pointer_findings(section, "kb-render"), [], section)
+
+    def _root_and_sub_sections(self) -> dict[str, str]:
+        """The lean-ctx section of the root's and of sub-project ``a``'s ``AGENTS.md``, from
+        one sandboxed monorepo ``init``."""
+        self.write_install(self.verdicts())
+        target = self.root / "mono"
+        self.init_ok(target, repo_shape="monorepo:a")
+        return {rel: self._section(self.read(target / rel)) for rel in ("AGENTS.md", "a/AGENTS.md")}
+
+    def test_init_renders_the_list_bullet_listing_the_category_whole_root_and_sub(self):
+        """CR-MDB-107 §S2.1 (AC2): the List bullet lists with ``action=recall``,
+        ``category=<category>`` and ``limit=200``, lists again from the ``offset`` the
+        ``→ more`` line names, keeps the category to 10 facts, and reports a listing short of
+        its total with no ``→ more`` line, naming ``lean-ctx update`` and a session restart. The
+        section names no ``action=export``."""
+        for rel, section in self._root_and_sub_sections().items():
+            with self.subTest(agents_md=rel):
+                self.assertEqual(list_bullet_findings(section, DERIVED_CATEGORY), [], section)
+                self.assertNotIn("action=export", section)
+                listing = [u for u in _bullet_units(section) if "action=recall" in u]
+                self.assertEqual(len(listing), 1, f"one bullet lists the category; {section!r}")
+                self.assertIn(f"category={DERIVED_CATEGORY}", listing[0])
+                self.assertIn("limit=200", listing[0])
+
+    def test_init_renders_the_rewrite_first_bullet_checking_a_rewrites_answer_root_and_sub(self):
+        """CR-MDB-107 §S2.2, §S4.3 (AC2, AC5): scoped to a rewrite that changes a fact's
+        text, the Rewrite-first bullet names ``Updated``; on ``Confirmed``, ``action=remove``
+        and then ``action=remember``, which must answer ``Remembered``; any other answer is
+        reported to the user; the re-confirmation of a restored fact answers ``Confirmed``. It
+        names no export."""
+        for rel, section in self._root_and_sub_sections().items():
+            with self.subTest(agents_md=rel):
+                self.assertEqual(rewrite_check_findings(section), [], section)
+                rewrite = [u for u in _bullet_units(section) if re.search(_CHANGED_TEXT, u)]
+                self.assertEqual(len(rewrite), 1, f"one bullet checks a rewrite; {section!r}")
+                for word in ("Updated", "Confirmed", "action=remove", "action=remember",
+                             "Remembered"):
+                    self.assertIn(word, rewrite[0])
+                self.assertNotRegex(rewrite[0], r"(?i)\bexport")
 
     # MIGRATED at CR-MDB-103 (§S3.2, §S4.2):
     # test_the_renderer_puts_the_reach_bullet_after_the_tool_form_bullet_with_since_base
@@ -1324,16 +1445,21 @@ GOOD_POINTER = """\
   through an archive shared between projects, so a scoped restore can still bring in another
   project's facts under the same or a containing name; such a fact is removed at
   reconciliation and reported. Never restore unscoped. A Track never restores.
-- **List.** List the category with `action=recall` and `category=kb-cat`. The answer says
-  `showing <n>/<total>`. When `<n>` is less than `<total>`, the listing is incomplete:
-  `action=export` writes the whole store to a file it names, and the rest is read from there;
-  reading it prompts the user. A Track only lists.
-- **Rewrite first.** The restored facts are those the listing (or the export) shows below 30%
-  confidence. Decide each fact's outcome first; then, before any other write, rewrite each
-  restored fact that is kept with `action=remember` under its key; only then make the
-  reconciliation's removals and other rewrites. A fact a rewrite archives again is restored
-  by its key, with `action=restore`, `store=facts` and `query="kb-cat <key>"`, and
-  rewritten at once. Every `remember` and `remove` archives each fact still below the store's
+- **List.** List the category with `action=recall`, `category=kb-cat` and `limit=200`.
+  While the answer ends with `→ more: … offset=<n>`, list again with that `offset`. The
+  category is kept to 10 facts. When the answer shows fewer facts than its total and has no
+  `→ more` line, report it to the user: on lean-ctx older than 3.12.5, with the remediation
+  `lean-ctx update` and then a session restart; otherwise, as facts the store withheld.
+  A Track only lists.
+- **Rewrite first.** The restored facts are those the listing shows below 30% confidence.
+  Decide each fact's outcome first; then, before any other write, rewrite each restored fact
+  that is kept with `action=remember` under its key; only then make the reconciliation's
+  removals and other rewrites. A rewrite that changes a fact's text must answer `Updated`. An
+  answer `Confirmed` may have kept the old text: remove the fact with `action=remove`, then
+  remember it again with `action=remember`, which must answer `Remembered`. Report any other
+  answer to the user. Re-confirming a restored fact rewrites the same text, so its answer is
+  `Confirmed`. A fact a rewrite archives again is restored by its key, with `action=restore`,
+  `store=facts` and `query="kb-cat <key>"`, and rewritten at once. Every `remember` and `remove` archives each fact still below the store's
   0.3 archive threshold, and `action=feedback` does not lift a fact over that threshold.
 """ + GOOD_PROJECT_CONFIG_NOTE
 
@@ -1349,19 +1475,35 @@ class LeanCtxPointerDetectorTest(unittest.TestCase):
         "substring scope and another project's facts removed": (
             "such a fact is removed at\n  reconciliation and reported", "such a fact is kept"),
         "restore by key": ('`query="kb-cat <key>"`', "`query=kb-cat`"),
-        "listing with action=recall": ("`action=recall` and `category=kb-cat`",
-                                       "`action=recall` and `query=kb-cat`"),
-        "showing": ("The answer says\n  `showing <n>/<total>`.", "The answer counts."),
-        "export, and reading its file prompts the user": (
-            "reading it prompts the user", "read it freely"),
+        # MIGRATED at CR-MDB-107 (§S2.1): the anchor follows the listing's three arguments.
+        "listing with action=recall": ("`action=recall`, `category=kb-cat`",
+                                       "`action=recall`, `query=kb-cat`"),
+        # MIGRATED at CR-MDB-107 (§S2.1): the "showing" and "export, and reading its file prompts
+        # the user" mutations go with their findings; the List bullet's and the Rewrite-first
+        # bullet's findings (§S2, §S4.3) are each lost by their one mutation.
+        LIST_LIMIT: (", `category=kb-cat` and `limit=200`", " and `category=kb-cat`"),
+        LIST_PAGED: ("While the answer ends with `→ more: … offset=<n>`, list again with that "
+                     "`offset`. ", ""),
+        LIST_BOUND: ("kept to 10 facts", "kept small"),
+        LIST_SHORT: ("`lean-ctx update` and then a session restart", "an upgrade"),
+        LIST_NO_EXPORT: ("withheld.\n  A Track only lists.",
+                         "withheld; `action=export` writes the rest to a file.\n  A Track only "
+                         "lists."),
+        REWRITE_UPDATED: ("must answer `Updated`", "is written"),
+        REWRITE_CONFIRMED: ("which must answer `Remembered`", "which writes it"),
+        REWRITE_OTHER: (" Report any other\n  answer to the user.", ""),
+        REWRITE_RECONFIRM: ("so its answer is\n  `Confirmed`", "so its answer is\n  `Updated`"),
+        REWRITE_NO_EXPORT: ("those the listing shows below 30%",
+                            "those the listing (or the export) shows below 30%"),
         "action=remember": ("with `action=remember` under its key", "under its key"),
         "restored facts are those below 30% confidence": ("below 30%", "below half"),
         "feedback does not lift a fact over the threshold": (
             "`action=feedback` does not lift a fact over that threshold",
             "`action=feedback` re-confirms it"),
         "order: the kept restored facts rewritten before the other writes": (
-            "then, before any other write, rewrite each\n  restored fact that is kept with "
-            "`action=remember` under its key; only then make the\n  reconciliation's removals and "
+            # MIGRATED at CR-MDB-107 (§S2.2): the anchor follows the bullet's new line breaks.
+            "then, before any other write, rewrite each restored fact\n  that is kept with "
+            "`action=remember` under its key; only then make the reconciliation's\n  removals and "
             "other rewrites.",
             "then make the reconciliation's removals and other rewrites; only then, before any "
             "other write, rewrite each restored fact that is kept with `action=remember`."),
@@ -1461,6 +1603,49 @@ class LeanCtxPointerDetectorTest(unittest.TestCase):
         lookalike = GOOD_POINTER.replace("`store=facts`", "`restore=facts`", 1)
         self.assertIn("scoped restore repeated until it restores nothing",
                       pointer_findings(lookalike, "kb-cat"))
+
+    def test_each_part_of_the_short_listing_report_is_needed(self):
+        """CR-MDB-107 §S2.1: the report, its remediation and the restart each count alone."""
+        for old, new in (("report it to the user", "carry on"),
+                         ("`lean-ctx update`", "an update"),
+                         (" and then a session restart", ""),
+                         ("has no\n  `→ more` line", "has a\n  `→ more` line")):
+            with self.subTest(cut=old):
+                self.assertEqual(GOOD_POINTER.count(old), 1, f"cut anchor {old!r}")
+                self.assertEqual(pointer_findings(GOOD_POINTER.replace(old, new), "kb-cat"),
+                                 [LIST_SHORT])
+
+    def test_a_listing_that_never_lists_again_from_the_offset_is_found(self):
+        """CR-MDB-107 §S2.1: naming the ``→ more`` line is not enough; the listing is made
+        again from its ``offset``."""
+        old = "list again with that `offset`"
+        self.assertEqual(GOOD_POINTER.count(old), 1)
+        self.assertEqual(pointer_findings(GOOD_POINTER.replace(old, "stop"), "kb-cat"),
+                         [LIST_PAGED])
+
+    def test_the_list_checks_hold_only_in_the_bullet_that_lists_the_category(self):
+        """CR-MDB-107 §S2.1: ``limit=200`` in another bullet than the listing is a finding."""
+        moved = GOOD_POINTER.replace(", `category=kb-cat` and `limit=200`",
+                                     " and `category=kb-cat`").replace(
+            "- **Restore.**", "- Pass `limit=200`.\n- **Restore.**")
+        self.assertEqual(pointer_findings(moved, "kb-cat"), [LIST_LIMIT])
+
+    def test_an_unscoped_rewrite_check_is_found(self):
+        """CR-MDB-107 §S4.3: without the rewrite that changes a fact's text, the answers it
+        checks have no scope."""
+        old = "A rewrite that changes a fact's text must answer `Updated`."
+        self.assertEqual(GOOD_POINTER.count(old), 1)
+        self.assertEqual(pointer_findings(GOOD_POINTER.replace(old, ""), "kb-cat"),
+                         [REWRITE_UPDATED, REWRITE_CONFIRMED, REWRITE_OTHER])
+
+    def test_remove_after_remember_is_not_the_confirmed_check(self):
+        """CR-MDB-107 §S4.3: on ``Confirmed`` the fact is removed, then remembered."""
+        old = ("remove the fact with `action=remove`, then\n  remember it again with "
+               "`action=remember`")
+        self.assertEqual(GOOD_POINTER.count(old), 1)
+        swapped = GOOD_POINTER.replace(old, "remember it again with `action=remember`, then\n  "
+                                            "remove the old one with `action=remove`")
+        self.assertEqual(pointer_findings(swapped, "kb-cat"), [REWRITE_CONFIRMED])
 
     def test_another_categorys_query_is_not_this_ones(self):
         other = GOOD_POINTER.replace("`query=kb-cat`", "`query=kb-cat-old`")

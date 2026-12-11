@@ -97,7 +97,9 @@ CONTRACT_REFRESH_PINS = {
         # MIGRATED at CR-MDB-092 (§S3.3, §S8.1): (e) cites its source path, `ledger_cmd.rs`.
         "(e)": (r"\bdaemon\b", r"\bdisagree", r"ledger_cmd\.rs", r"\bto file\b"),
         "(f)": (r"\bapply_confidence_decay\b", r"\bcompound", r"\bto file\b"),
-        "(g)": (r"\brecall_facts_limit\b", r"\bshowing\b", r"\bglobal-only\b", r"\bto file\b"),
+        # MIGRATED at CR-MDB-107 (§S3.4): the "(g)" pin (global-only `recall_facts_limit`,
+        # `showing`, "to file" in one unit) is removed, not rewritten — a prose pin on the request
+        # lean-ctx 3.12.5 closed (PRD D6).
         # MIGRATED at CR-MDB-092 (§S3.3, §S8.1): (h) cites its source paths, `engine.rs` and
         # `output_policy.rs`.
         "(h)": (r"\bis_test_runner_command\b", r"\bverbatim\b", r"engine\.rs", r"output_policy\.rs",
@@ -284,12 +286,6 @@ Status: to file.
 Decay compounds on every lifecycle run (`apply_confidence_decay`,
 `rust/src/core/memory_lifecycle.rs`). Ask: decay once per interval. Status: to file.
 
-### (g) The listing limit
-A category listing is capped by the global-only `recall_facts_limit`, with no per-call or
-per-project limit, though it reports `showing <n>/<total>` (`handle_recall`,
-`rust/src/tools/ctx_knowledge/remember.rs`); only the listed facts are protected from decay.
-Ask: a per-call or per-project limit. Status: to file.
-
 ### (h) Declared test clients
 The Crucible clients are not in `is_test_runner_command` (`rust/src/shell/compress/engine.rs`;
 `classify`, `rust/src/shell/output_policy.rs`), and `excluded_commands` is a prefix match.
@@ -335,7 +331,7 @@ CONTRACT_REFRESH_CUTS = {
     "(d)": ("shell labels (`ignite_high_salience`, ", "shell labels ("),
     "(e)": ("ledger disagrees with the file, and", "ledger differs from the file, and"),
     "(f)": ("Decay compounds on every", "Decay applies on every"),
-    "(g)": ("the global-only `recall_facts_limit`", "the global `recall_facts_limit`"),
+    # MIGRATED at CR-MDB-107 (§S3.4): the "(g)" cut removed with its pin.
     "(h)": ("Ask: a verbatim class for declared", "Ask: a class for declared"),
     "(i)": ("(`SessionState::load_latest`)", "(the latest session)"),
     "(k)": ("reports the extension's `toolProfile`, not", "reports the extension's setting, not"),
@@ -622,7 +618,8 @@ class LeanCtxContractRefreshTest(unittest.TestCase):
             "version", "extension version", "served surface", "ctx_edit", "fresh full", "budgets",
             # MIGRATED at CR-MDB-103 (§S4.2): "sub-agents" removed with its pin.
             "routeShell", "profile line", "ledger writers", "machine-wide", "pressure",
-            "(a) closed", "(b) closed", "(c)", "(d)", "(e)", "(f)", "(g)", "(h)",
+            # MIGRATED at CR-MDB-107 (§S3.4): "(g)" removed with its pin.
+            "(a) closed", "(b) closed", "(c)", "(d)", "(e)", "(f)", "(h)",
             "(i)", "(k)", "(l)"])
         self.assertNotIn("(j)", _all_refresh_pin_names())
 

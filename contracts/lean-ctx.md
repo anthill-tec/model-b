@@ -2,7 +2,8 @@
 
 **Owner:** LEAN-CTX project (upstream tool provider; `lean-ctx` engine and the `pi-lean-ctx`
 Pi extension).
-**Status:** FINDINGS — (a) and (b) closed by lean-ctx 3.11.4's answers; the others are recorded
+**Status:** FINDINGS — (a) and (b) closed by lean-ctx 3.11.4's answers, and (g) by lean-ctx
+3.12.5's (lean-ctx#2248); the others are recorded
 under § Filed requests / gaps for filing (§S3).
 
 ## Current state
@@ -134,15 +135,15 @@ resolves to on lean-ctx, and what a session must know when using it.
 
 ### Knowledge verbs Model B relies on
 
-Model B relies on five knowledge verbs, and no others, each with its `ctx_knowledge` form:
+Model B relies on four knowledge verbs, and no others, each with its `ctx_knowledge` form:
 - remember (`remember`) — record one short fact under the category with a stable kebab-case
   key; the same key supersedes the earlier fact;
-- list a category (`recall` + `category`): at most the listing limit, with `showing <n>/<total>`;
+- list a category (`recall` + `category` + `limit`), paged with `offset`: while the answer has
+  a `→ more: … offset=<n>` line, list again with that `offset`;
 - restore (`restore`, `store=facts`, `query=<category>`, repeated until it restores nothing)
   — bring the category's archived facts back (bootstrap runs it before listing), and restore by
   key (`restore`, `store=facts`, `query="<category> <key>"`);
-- remove (`remove`) — delete a fact once the repo tracks it (the GC rule);
-- export (`export`) — the fallback for an incomplete listing.
+- remove (`remove`) — delete a fact once the repo tracks it (the GC rule).
 
 ### Setup path
 
@@ -169,11 +170,17 @@ the root and its sub-projects keep their execution knowledge together.
 - The store holds lean-ctx's automatic captures in their own rooms beside the project's
   category; they are not the project's facts and are never loaded.
 
-The new pitfalls, each citing its lean-ctx 3.11.4 source path and symbol:
-- **The listing limit.** A listing shows at most `memory.knowledge.recall_facts_limit` facts (10).
-  The key is global-only, not settable in a project's `.lean-ctx.toml`. The listing says
-  `showing <n>/<total>`, and only the listed facts are retrieved. Source: `handle_recall`,
-  `rust/src/tools/ctx_knowledge/remember.rs`.
+The new pitfalls, each citing its source path and symbol: lean-ctx 3.11.4's, except the listing
+pitfall's, which cites lean-ctx 3.12.17:
+- **The listing limit.** Since lean-ctx 3.12.5, a listing shows `limit` facts (default
+  `memory.knowledge.recall_facts_limit`, 10, settable in a project's `.lean-ctx.toml`). Its header
+  names the window, `showing <n>/<total>` (`<from>-<to>` past offset 0). While facts remain, the
+  answer has a `→ more: recall category=<c> offset=<next> (<k> remaining)` line naming the
+  next offset. A fact the context gateway withholds is not shown, and no `→ more` line names it.
+  Every fact a window returns counts as recalled, so a whole listing protects every fact from
+  decay. Sources: `RecallWindow`, `recall_local`
+  (`rust/crates/lean-ctx-server/src/tools/ctx_knowledge/remember.rs`) and `format_facts_window`
+  (`rust/crates/lean-ctx-server/src/tools/ctx_knowledge/search.rs`).
 - **Decay.** A fact retrieved or confirmed within the last day does not decay. Every other fact
   decays on every lifecycle run, compounding, and every `remember` and `remove` runs the
   lifecycle. A restore runs none. Source: `apply_confidence_decay`,
@@ -198,13 +205,19 @@ The new pitfalls, each citing its lean-ctx 3.11.4 source path and symbol:
 - **The archive is bounded and shared.** It keeps 16 files (`DEFAULT_MAX_ARCHIVE_FILES`,
   `rust/src/core/memory_archive.rs`) in the
   root shared by every unprotected project, and each archiving lifecycle run adds one, so other
-  projects' activity can prune this project's archived facts. A restore is best-effort; the
-  one-listing bound is the prevention.
+  projects' activity can prune this project's archived facts. A restore is best-effort; listing
+  the whole category at every load is the prevention.
 - **Re-confirmation.** A same-key rewrite re-confirms (the confidence goes to the midpoint).
   `feedback` does not change confidence. Source: `handle_feedback`,
   `rust/src/tools/ctx_knowledge/mod.rs`.
-- **Export.** It writes a JSON file of the whole store, and retrieves nothing. Source:
-  `handle_export`, `rust/src/tools/ctx_knowledge/mod.rs`.
+  - A same-key `remember` confirms instead of superseding when the two texts share more than 80%
+    of their words, and keeps the old text unless the new one is longer; it answers `Confirmed`
+    either way, and a superseding write answers `Updated`. Sources: `string_similarity`
+    (`rust/src/core/knowledge/ranking.rs`), `ProjectKnowledge::remember`
+    (`rust/src/core/knowledge/core.rs`).
+  - A `remember` under a key with no live fact passes admission: it can answer `Skipped` and
+    store nothing, or `Merged [<c>] <k> into existing [<c>/<other key>]` and fold the text into
+    another key's fact. A new fact answers `Remembered`.
 - **The cap.** The 200-fact cap is shared with automatic captures. `auto_capture` is global-only.
   Source: `KnowledgePolicy`, `rust/src/core/memory_policy.rs`.
 - **Rehydration.** A category listing that finds no current fact rehydrates at most 3 archived
@@ -223,8 +236,7 @@ The new pitfalls, each citing its lean-ctx 3.11.4 source path and symbol:
 automatic captures.
 
 The levers apply through the bridge process's resolved project root (normally the git top
-level, so a monorepo's root file). A user who wants a larger category raises the global
-`recall_facts_limit` themselves.
+level, so a monorepo's root file).
 
 Where the levers are set, and what the project file does:
 - `modelb-axi init` writes the levers to the project root's `.lean-ctx.toml`, under a first-line
@@ -296,7 +308,10 @@ Decay compounds on every lifecycle run (`apply_confidence_decay`,
 A category listing is capped by the global-only `recall_facts_limit`, with no per-call or
 per-project limit, though it reports `showing <n>/<total>` (`handle_recall`,
 `rust/src/tools/ctx_knowledge/remember.rs`); only the listed facts are protected from decay.
-Ask: a per-call or per-project limit. Status: to file.
+Ask: a per-call or per-project limit.
+
+**Closed.** lean-ctx 3.12.5's answer (lean-ctx#2248): `limit` and `offset` on a category
+listing, and a project-level `recall_facts_limit`.
 
 ### (h) Declared test clients
 The Crucible clients are not in `is_test_runner_command` (`rust/src/shell/compress/engine.rs`;

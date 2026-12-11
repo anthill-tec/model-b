@@ -1,6 +1,9 @@
 # CR-MDB-107 — The knowledge category is listed whole; the export fallback retires
 
-**Status:** PENDING. Filed 2026-11-14 as a seed, by the user's ruling answering Crucible #1617. Specified
+**Status:** COMPLETED (plan 288, cycles 421–424; cycle 422 had no RED, by the spec; VERIFY 423 approved with S1, N1
+and N2, all fixed by the user's ruling in FIX cycle 424; editable-install run and pre-merge gate 5671 tests, 14,704
+results, 0 failed, 1 pending; empty `HOME` 5661 tests, 18 skips, the home left empty; clean runner 5597 tests, 0 failed,
+33 skips; coverage 9152/9838, 93.0%, no drop; merge approved by the user 2026-12-11). Filed 2026-11-14 as a seed, by the user's ruling answering Crucible #1617. Specified
 2026-12-11 from the gap analysis and the user's rulings R1–R3, recorded in PRD D5.
 Pre-review: ran (CR-MDB-107-SPEC-REVIEW, FOLD-FIRST, P1–P10, all folded 2026-12-11). The CR changes
 `contracts/lean-ctx.md`, and its gap analysis needed the user's rulings.
@@ -34,7 +37,7 @@ read the export with a script of its own. Model B filed request (g) upstream.
 The gap analysis and the pre-review measured, on lean-ctx 3.12.17:
 
 - **lean-ctx answered (g) in 3.12.5.** A category listing takes `limit` (1–200) and `offset`. The answer's header
-  reads `showing <n>/<total>` (`<from>-<to>` past offset 0). While facts remain, the answer ends with a line
+  reads `showing <n>/<total>` (`<from>-<to>` past offset 0). While facts remain, the answer has a line
   `→ more: recall category=<c> offset=<next> (<k> remaining)` (`format_facts_window`,
   `rust/crates/lean-ctx-server/src/tools/ctx_knowledge/search.rs`). Every fact a window returns counts as recalled,
   so a whole listing protects every fact from decay, whatever the category's size. Through Pi's bridge: `limit=200`
@@ -89,7 +92,7 @@ The gap analysis and the pre-review measured, on lean-ctx 3.12.17:
 ### §S2 — The scaffolded `AGENTS.md` section (`_render_lean_ctx_section`)
 
 1. **The List bullet:** list the category with `action=recall`, `category=<category>` and `limit=200`. While the
-   answer ends with `→ more: … offset=<n>`, list again with that `offset`. The category is kept to 10 facts. When
+   answer has `→ more: … offset=<n>`, list again with that `offset`. The category is kept to 10 facts. When
    the answer shows fewer facts than its total and has no `→ more` line, report it to the user: on lean-ctx older
    than 3.12.5 with the remediation `lean-ctx update`, then a session restart; otherwise as withheld facts. A
    Track only lists. The export sentences go.
@@ -148,7 +151,7 @@ The gap analysis and the pre-review measured, on lean-ctx 3.12.17:
 ## Acceptance criteria
 
 - **AC1:** `orchestration-common` § Memory (the three bullets of §S1.1–4) and `bootstrap` Step 0.6 state §S1. Neither
-  names the export or the one-listing bound. (Reviewed, not tested: prose.)
+  names an export fallback or the one-listing bound. (Reviewed, not tested: prose.)
 - **AC2:** `init` renders, for the root and for a monorepo sub-project, the lean-ctx section with §S2's List bullet:
   `limit=200`, the `→ more` line and its `offset`, the 10-fact bound, and the report with `lean-ctx update` and a
   restart. It names no `action=export`, and the Rewrite-first bullet names no export. Tested from `init`'s output.
