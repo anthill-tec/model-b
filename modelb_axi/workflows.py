@@ -183,8 +183,12 @@ def _test_jobs(source_dir: Path, stacks: list[str]) -> list[str]:
         if part is None:
             raise ValueError(f"stack {stack!r} has no release-workflow test job; "
                              f"known: {', '.join(_TEST_PARTS)}")
+        command = _HERMETIC_COMMANDS.get(stack)
+        if command is None:
+            raise ValueError(f"stack {stack!r} has a release-workflow test job but no hermetic "
+                             f"test command; known: {', '.join(_HERMETIC_COMMANDS)}")
         jobs.append(_fill(_read(source_dir, f"release/{part}.yml"), {
-            "STACK": stack, "HERMETIC": _hermetic(source_dir, _HERMETIC_COMMANDS.get(stack))}))
+            "STACK": stack, "HERMETIC": _hermetic(source_dir, command)}))
     return jobs
 
 
@@ -205,11 +209,9 @@ _HERMETIC_COMMANDS = {
 }
 
 
-def _hermetic(source_dir: Path, command: str | None) -> str:
+def _hermetic(source_dir: Path, command: str) -> str:
     """The shared hermetic steps (CR-MDB-114 §S1.2–§S1.5) around a stack's test ``command``,
-    pinned to :data:`CRUCIBLE_AXI_VERSION`; empty for a stack with no hermetic command yet."""
-    if command is None:
-        return ""
+    pinned to :data:`CRUCIBLE_AXI_VERSION`."""
     return _fill(_read(source_dir, "release/hermetic.yml"), {
         "CRUCIBLE_AXI_VERSION": CRUCIBLE_AXI_VERSION, "HERMETIC_COMMAND": command})
 

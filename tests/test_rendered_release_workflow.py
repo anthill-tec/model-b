@@ -1523,6 +1523,21 @@ class HermeticPinTest(unittest.TestCase):
         self._assert_every_install_step_names("0.5.0")
 
 
+class HermeticCommandLookupTest(unittest.TestCase):
+    """CR-MDB-114 §S1/AC1 — a stack with a test job but no hermetic test command is refused,
+    naming the stack, rather than rendered as a test job that runs no tests."""
+
+    def test_a_stack_with_a_test_job_but_no_command_is_refused_naming_it(self):
+        module = workflows_module()
+        for stack in HERMETIC_STACKS:
+            with self.subTest(stack=stack), mock.patch.dict(module._HERMETIC_COMMANDS):
+                del module._HERMETIC_COMMANDS[stack]
+                with self.assertRaises(ValueError) as caught:
+                    render_files([stack], ["github-assets"])
+                self.assertIn(f"stack {stack!r} has a release-workflow test job but no "
+                              "hermetic test command", str(caught.exception))
+
+
 class RenderedArduinoTargetTest(unittest.TestCase):
     """CR-MDB-084 §S6.3 — an ``arduino:<file>:<MACRO>`` target is versioned and publishes
     nothing: it is in ``create-release``'s check line and the rehearsal's stamp line exactly in
