@@ -2493,6 +2493,22 @@ class MigrateVisibilityTest(_RegistryCase):
         self.assertEqual(self.state(), before)
         self.assertEqual(self.env_of(), before_env)
 
+    def test_an_invalid_recorded_key_is_refused_writing_nothing(self):
+        # As a recorded mode is: the rule's refusal, named by the key and .env; no targets
+        # recorded, so the render would not catch it.
+        self.add_origin()
+        self.set_key(".env", "RELEASE_TARGETS", None)
+        for value in ("Public", "internal"):
+            with self.subTest(recorded=value):
+                self.set_key(".env", VISIBILITY_KEY, value)
+                before = self.state()
+                rc, axi, err = self.migrate_sandboxed()
+                self.assert_refused(
+                    rc, axi, err,
+                    f"{VISIBILITY_KEY} (.env): value {value!r} must be public or private")
+                self.assertEqual(self.state(), before, "§S2: a refusal writes nothing")
+                self.assertEqual(logged_lines(self.gh_log), [], "a recorded key runs no gh")
+
     def test_a_dry_run_settles_and_reports_and_writes_nothing(self):
         self.add_origin()
         self.absent()

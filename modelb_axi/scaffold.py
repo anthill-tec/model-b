@@ -3744,8 +3744,8 @@ def _settle_mode(root: Path, recorded: str | None, orchestrator: str | None,
 def _settle_migrate_visibility(root: Path, recorded: str | None,
                                flag: str | None) -> tuple[dict, str | None]:
     """The visibility a ``migrate`` run uses, its source and any default warning (CR-MDB-115
-    §S2): an invalid ``--visibility`` refused first; a recorded value used and never changed
-    by a differing ``--visibility``; else the value settled as §S1 does. Raises
+    §S2): an invalid ``--visibility`` refused first; a recorded value validated, used and never
+    changed by a differing ``--visibility``; else the value settled as §S1 does. Raises
     :class:`ScaffoldError`."""
     if flag is not None:
         try:
@@ -3754,6 +3754,11 @@ def _settle_migrate_visibility(root: Path, recorded: str | None,
             raise ScaffoldError(
                 f"{PROJECT_VISIBILITY_KEY} (--visibility): value {flag!r} {exc}") from exc
     if recorded:
+        try:
+            recorded = _check_visibility(recorded)
+        except ValueError as exc:
+            raise ScaffoldError(
+                f"{PROJECT_VISIBILITY_KEY} (.env): value {recorded!r} {exc}") from exc
         if flag is not None and flag != recorded:
             raise ScaffoldError(
                 f".env records {PROJECT_VISIBILITY_KEY}={recorded}; migrate does not change a "
