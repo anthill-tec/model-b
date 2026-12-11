@@ -1338,7 +1338,7 @@ full regression on every merge: the every-N count and its storage are dropped. A
 | **NEW — CR-MDB-079** | §D25: `bun.toml` general to every Bun project. |
 | **NEW — CR-MDB-080** | §D25: the `go` generated stack, after Crucible's `go-crucible.py`. |
 | **NEW — CR-MDB-083** | §D26: the test-scope ladder in the sub-agent procedure, the generated definitions, the stack files, the `crucible` skill and the brief rules; each stack's verbs from its Crucible client. |
-| **NEW — CR-MDB-115** | §D26 amended 2026-11-27: the scoped gate and VERIFY, the regression cadence by visibility, coverage at the full regressions, visibility recorded at `init`, CI on develop pushes for a public project. Rescoped 2026-12-06: no scoped gate or VERIFY set; gains when to start scoping and design for module boundaries. |
+| **NEW — CR-MDB-115** | §D26 amended 2026-11-27: the scoped gate and VERIFY, the regression cadence by visibility, coverage at the full regressions, visibility recorded at `init`, CI on develop pushes for a public project. Rescoped 2026-12-06: no scoped gate or VERIFY set; gains when to start scoping and design for module boundaries. Rescoped 2026-12-11 (R1–R4): no every-N count; visibility settled from `--visibility`, else `gh`, else private; `develop` added to a public project's release workflow; bootstrap's visibility check; fix-forward. |
 | **083** (amended 2026-12-06) | §D26: each cycle tests only what it needs; VERIFY limited to the feature and its criteria. |
 | **NEW — CR-MDB-119** | §D26 amended 2026-12-06: scope probing before a path-to-suite map is declared. |
 
