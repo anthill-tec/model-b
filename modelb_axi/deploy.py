@@ -276,7 +276,7 @@ def deploy_assets(
                 # directly by harness wiring); hand-modified skips and
                 # unmanaged files are left byte-AND-mode untouched.
                 shutil.copymode(src, dest)
-        # CR-MDB-022 §S4: the eight adopted workflow tools, once,
+        # CR-MDB-022 §S4: the nine adopted workflow tools, once,
         # user-scope — NO per-harness symlink (see the store constant).
         for src in _tool_scripts(asset_root):
             rel_path = TOOL_SCRIPTS_STORE_RELDIR / src.name
