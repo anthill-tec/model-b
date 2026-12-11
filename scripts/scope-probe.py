@@ -318,10 +318,16 @@ def _check_env_file(project: Path) -> dict:
 
 
 def _check_gate_args(gate_args: list) -> None:
+    """Refuse an owned flag, whole or abbreviated (the clients' argparse accepts any
+    unambiguous prefix of a long flag), in its ``--x`` and ``--x=`` forms."""
     for arg in gate_args:
+        head = arg.split("=", 1)[0]
+        if not head.startswith("--") or len(head) <= 2:
+            continue
         for flag in OWNED_FLAGS:
-            if arg == flag or arg.startswith(flag + "="):
-                raise UsageError(f"gate arg {flag} is set by this tool and may not be passed")
+            if flag.startswith(head):
+                shown = flag if head == flag else f"{head} (an abbreviation of {flag})"
+                raise UsageError(f"gate arg {shown} is set by this tool and may not be passed")
 
 
 # --------------------------------------------------------------------------- probing

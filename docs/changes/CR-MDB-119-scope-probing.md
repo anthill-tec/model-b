@@ -74,7 +74,8 @@ stdlib only, encoding its own envelope with the `toon.py` beside it. Its header 
   usage error.
 - `--out` defaults to a new temp directory. `--only` takes one name.
 - Arguments after `--` go to every gate. One that repeats a flag the tool owns (`--scope`, `--agent`, `--project-dir`,
-  `--reports`, `--log`, `--suites`, `--release`, `--cycle`) is a usage error.
+  `--reports`, `--log`, `--suites`, `--release`, `--cycle`) is a usage error, whole or abbreviated (any prefix of
+  one, as `--x` or `--x=`: the clients accept unambiguous prefixes; added at FIX 438).
 
 **The spec file,** Crucible's format: one probe per line, tab-separated, `#` comments and blank lines skipped:
 `<name> <expected> <path> [<path> …]`. `<expected>` is a comma-separated suite list or `FULL:<reason>`, the reason

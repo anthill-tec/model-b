@@ -910,6 +910,22 @@ class ScopeProbePreflightTest(_ScopeProbeCase):
                 result = self._probe(("app", "test:unit", "src/app.py"), gate_args=gate_args)
                 self._assert_refused(result, *(() if flag in tool_flags else (flag,)))
 
+    def test_a_gate_arg_abbreviating_an_owned_flag_is_refused(self):
+        # The clients' argparse takes any unambiguous prefix of a long flag (their
+        # pre-merge-gate --help reports "--skip" as an ambiguous option).
+        for gate_args, abbr, flag in ((("--project", "/elsewhere"), "--project", "--project-dir"),
+                                      (("--age", "someone"), "--age", "--agent"),
+                                      (("--rep=x",), "--rep", "--reports"),
+                                      (("--sco",), "--sco", "--scope")):
+            with self.subTest(arg=gate_args[0]):
+                result = self._probe(("app", "test:unit", "src/app.py"), gate_args=gate_args)
+                self._assert_refused(result, f"{abbr} (an abbreviation of {flag})")
+
+    def test_a_gate_arg_abbreviating_no_owned_flag_is_passed_through(self):
+        result = self._probe(("app", "test:client-unit,test:unit", "src/app.py"),
+                             gate_args=("--skip-l",))
+        self.assertEqual(self._one_call(result)["argv"][-1], "--skip-l")
+
 
 # ====================================================================== AC3: --stack
 
