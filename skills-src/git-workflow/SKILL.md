@@ -379,8 +379,9 @@ upload nothing and keep `X.Y.Z`.
 The release workflow's test jobs run the suite in every run: each push to a release or hotfix
 branch, each push to `master`, each published release. They run on the stack's floor
 interpreter, on a fresh runner, with full history. They run outside any agent session, the one
-place the suite runs without the stack's Crucible client. Every publish job (the rehearsal
-included) needs the test jobs, because a dependency gates only within one run. No CI on
+place the suite runs without the stack's Crucible client. They run their tests through Crucible's
+hermetic runner, behind a tripwire, still without the stack's Crucible client. Every publish job
+(the rehearsal included) needs the test jobs, because a dependency gates only within one run. No CI on
 `develop` or pull requests.
 
 ## Multi-Account Pushing (dual remote: origin + mirror)
