@@ -176,6 +176,10 @@ Worktrees apply when `ORCHESTRATION_MODE` in the project's `.env` is `multi:<N>`
 - **The rule binds every agent, orchestrators included.**
 - **A runner log a client writes with `--log` is not an envelope:** searching it for a failure stays allowed. `--log` keeps that runner log beside the run, and does not take the run's output off the console.
 
+## Learning a tool by running it (NON-NEGOTIABLE)
+- An axi CLI, a harness extension's tool or an MCP tool is learned by calling it and following what it answers (its `--help`, and its envelope's `error`, `help[]` and `warnings`); its source, its checkout and its installed package directory are never read; a tool that is not installed is reported to the user.
+- **The rule binds every project's orchestrator and the agents it dispatches;** a brief you write never sends an agent to a tool's source.
+
 ## Workflow gates
 - Never skip RED in a CR's cycles: RED binds every RED→GREEN cycle, and a chore has none (RED = a real failing test; a compile failure IS a RED). A refactor or an extraction has a real RED — the test or harness change, and tests for the extracted code's consumption contract — captured and reported, unless the user granted a refactor cycle (§ Cycle discipline).
 - Never merge without explicit approval — present VERIFY findings and WAIT.
