@@ -1,0 +1,30 @@
+      - name: Install Crucible's hermetic runner
+        run: uv tool run --from "crucible-axi==@@CRUCIBLE_AXI_VERSION@@" --python 3.14 crucible-axi install --target-dir "$RUNNER_TEMP/crucible" --no-service
+      - name: Allow unprivileged user namespaces (the hermetic runner)
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Deliberate trip — a probe to 3849 fails the hermetic runner
+        run: |
+          set +e
+          log="$RUNNER_TEMP/hermetic/trip"
+          python3 "$RUNNER_TEMP/crucible/clients/_crucible_hermetic.py" \
+            --log-dir "$log" --port 3849 -- \
+            curl -sS -o /dev/null http://127.0.0.1:3849/hermetic-trip-probe
+          status=$?
+          set -e
+          if [ "$status" -ne 99 ]; then
+            echo "::error::the hermetic runner exited $status, not the tripwire's code 99"
+            exit 1
+          fi
+          if ! grep -q '^HIT .* port=3849 ' "$log/tripwire.log" \
+              || ! grep -q '| GET /hermetic-trip-probe ' "$log/tripwire.log"; then
+            echo "::error::the tripwire log names no port=3849 hit of the probe"
+            exit 1
+          fi
+      - name: Run the tests (hermetic)
+        run: |
+          python3 "$RUNNER_TEMP/crucible/clients/_crucible_hermetic.py" \
+            --log-dir "$RUNNER_TEMP/hermetic/test" --port 3849 -- \
+            @@HERMETIC_COMMAND@@

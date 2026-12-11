@@ -17,6 +17,25 @@
 # nothing publishes. Re-run the failed jobs; a real failure is fixed on
 # a hotfix branch.
 #
+# Hermetic tests: each test job runs its tests through Crucible's
+# hermetic runner, behind a tripwire on port 3849; a deliberate trip
+# first proves the runner fires. Every step that needs the network
+# runs before it. crucible-axi is pinned; a newer one arrives when the
+# workflow is rendered again.
+#
+# Two limits. python warms only uv's build backend: a suite that
+# builds with pip, or installs its package with runtime dependencies
+# inside the run, gets nothing offline. maven builds and tests once
+# online before the hermetic run, so its job takes the suite's time
+# twice; the wrapper's distribution and the local repository live
+# under $RUNNER_TEMP, as the runner's empty HOME hides ~/.m2.
+#
+# arduino: an optional executable .github/scripts/ci-setup runs first,
+# outside the hermetic runner, for anything that needs the network. It
+# names its stores for the later steps through $GITHUB_ENV and
+# $GITHUB_PATH; a variable it exports in its own process does not
+# reach them.
+#
 # One-time setup:
 @@SETUP@@
 

@@ -84,6 +84,12 @@ from pathlib import Path
 
 from tests import test_package_publishing as publishing
 from tests._helpers import (
+    HERMETIC_HEADER,
+    HERMETIC_HEADER_AFTER,
+    HERMETIC_HEADER_BEFORE,
+    PYTHON_HERMETIC_COMMAND,
+    cache_build_backend_step,
+    hermetic_steps,
     install_project_step,
     workflow_job,
     workflow_job_key,
@@ -873,7 +879,9 @@ HEADER_PHRASES = (
 )
 #: CR-MDB-068 §S7 — Model B's header loses its project-specific lines: no account, package name or
 #: Model B document is named (lower-cased, as :func:`_header` reads it).
-HEADER_PROJECT_WORDS = ("anthill", "modelb", "model b", "pi-package", "crucible", "docs/",
+# MIGRATED at CR-MDB-114 (§S5): "crucible" is dropped — the header names Crucible's hermetic
+# runner and the crucible-axi pin.
+HEADER_PROJECT_WORDS = ("anthill", "modelb", "model b", "pi-package", "docs/",
                         "release-automation")
 #: CR-MDB-070 §S5 — what the header no longer says: the tag push and the second workflow are gone.
 HEADER_RETIRED = ("when a release tag is pushed", "ci.yml")
@@ -1185,7 +1193,14 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish --provenance --access public
 """.replace("@PIN", "@" + _SHA).replace(
-    "      - name: Run the tests\n", install_project_step() + "      - name: Run the tests\n")
+    # MIGRATED at CR-MDB-114 (§S1, §S3, §S3.1): the install step, the cache step and the hermetic
+    # steps, the suite inside the runner (was: the install step, then the suite run bare).
+    "      - name: Run the tests\n        run: python -m unittest discover -s tests -t .\n",
+    install_project_step() + cache_build_backend_step()
+    + hermetic_steps(PYTHON_HERMETIC_COMMAND)).replace(
+    # MIGRATED at CR-MDB-114 (§S5): the header's hermetic paragraphs.
+    HERMETIC_HEADER_BEFORE + HERMETIC_HEADER_AFTER,
+    HERMETIC_HEADER_BEFORE + HERMETIC_HEADER + HERMETIC_HEADER_AFTER)
 
 
 class _ReleaseSource:

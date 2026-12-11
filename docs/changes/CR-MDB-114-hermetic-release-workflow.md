@@ -1,6 +1,9 @@
 # CR-MDB-114 — The rendered release workflow runs each test job hermetically, through Crucible's hermetic runner
 
-**Status:** PENDING. Filed 2026-11-27 as a seed, by the user's ruling on Crucible's request #1702, which #1621
+**Status:** COMPLETED (plan 289, cycles 425–429; VERIFY 428 approved with S1 and N1–N3, all fixed by the user's
+ruling in FIX cycle 429; editable-install run and pre-merge gate 5710 tests, 15,610 results, 0 failed, 1 pending; empty
+`HOME` 5700 tests, 18 skips, the home left empty; clean runner 5636 tests, 0 failed, 33 skips; coverage 9160/9846,
+93.0%, no drop; merge approved by the user 2026-12-11). Filed 2026-11-27 as a seed, by the user's ruling on Crucible's request #1702, which #1621
 promised. Specified 2026-12-11 from the gap analysis and the user's rulings R1–R6. Pre-review: ran
 (CR-MDB-114-SPEC-REVIEW, FOLD-FIRST, P1–P11, all folded 2026-12-11). It was due because the CR changes the rendered
 workflow other projects run and its gap analysis needed the user's rulings.
@@ -209,7 +212,8 @@ libraries, which otherwise go under the hidden `HOME`). A variable it exports in
 later steps.
 
 `init`'s Setup task for arduino adds: "an optional executable `.github/scripts/ci-setup` runs first, outside the
-hermetic runner, for anything that needs the network; it names its stores through `$GITHUB_ENV`". `release-check`
+hermetic runner, for anything that needs the network; it names its stores through `$GITHUB_ENV` and `$GITHUB_PATH`".
+`release-check`
 is unchanged: `ci-setup` is optional.
 
 ### §S5 — The header and the git-workflow skill
@@ -263,7 +267,8 @@ read the runner step.
   wrapped run is asserted on the render (AC1). `init`'s arduino Setup task names `ci-setup` and `$GITHUB_ENV`,
   tested on `init`'s output.
 - **AC5:** Model B's `release.yml` equals the render, and `test_ci_workflow`'s migrated checks pass on it. Tested.
-- **AC6:** the header states §S5, and the git-workflow skill carries its sentence. (Reviewed.)
+- **AC6:** the header states §S5, asserted exactly on `workflows.render`'s output. The git-workflow skill carries
+  its sentence (reviewed).
 - **AC7:** no test job gains an `if:` or a `needs`, and every publish job still needs every test job. Tested by the
   existing checks.
 

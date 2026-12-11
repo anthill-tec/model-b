@@ -99,7 +99,8 @@ Design (proposed at RED, approved by the orchestrator):
     a fault; a targets table (target, rehearsal, publish, environment/secret) has one row per
     target the renderer renders (:func:`targets_table_faults`); shell variables are lower-case;
     ``### Rehearsal and CI``'s table is per target, never per stack; the skill shows no stack's
-    test command (:func:`skill_test_command_faults`); the project-name checks spare the two
+    test command (``skill_test_command_faults``, MIGRATED at CR-MDB-114 §S5: removed, a prose
+    pin); the project-name checks spare the two
     release-workflow commands (:func:`named_project_faults`). Retired: ``SNIPPET_TERMS``,
     ``SNIPPET_ELEMENTS``, ``release_job_snippet()``, ``checkout_pin_faults()``.
 (H) CR-MDB-068 §S8 — the guide: a ``modelb-axi init`` command in a marked region passes
@@ -1446,23 +1447,12 @@ def targets_table_faults(sec: str) -> list[str]:
     return out
 
 
-#: CR-MDB-068 §S8 — where the rendered workflow's per-stack test jobs come from.
-WORKFLOW_PARTS = REPO_ROOT / "workflows-src" / "release"
-_RUN_THE_TESTS = re.compile(r"^\s*- name: Run the tests\n\s*run: (\S[^\n]*)$", re.M)
-
-
-def stack_test_commands() -> list[str]:
-    """Each stack's one-line test command, as the renderer's ``test-*.yml`` parts run it (the
-    ``run:`` of their ``Run the tests`` step) — derived, never hand-copied (CR-MDB-068 §S8)."""
-    return [m.group(1).strip() for path in sorted(WORKFLOW_PARTS.glob("test-*.yml"))
-            for m in _RUN_THE_TESTS.finditer(path.read_text(encoding="utf-8"))]
-
-
-def skill_test_command_faults(text: str) -> list[str]:
-    """CR-MDB-068 §S8: the skill shows no stack's test command anywhere (whitespace collapsed):
-    ``names the test command <cmd>`` once per :func:`stack_test_commands` entry ``text`` holds."""
-    flat = " ".join(text.split())
-    return [f"names the test command {cmd!r}" for cmd in stack_test_commands() if cmd in flat]
+# MIGRATED at CR-MDB-114 (§S5): WORKFLOW_PARTS, _RUN_THE_TESTS, stack_test_commands and
+# skill_test_command_faults are removed, with the two tests that used them (PRD D6: a prose pin on
+# a text this CR changes is removed, not re-pinned). The gate kept the git-workflow skill's
+# release-workflow prose from naming a test command, read from each workflows-src part's one-line
+# "Run the tests" step and counted at four; §S1.5 wraps each command in the hermetic runner's
+# block step, so the derivation no longer finds them. The skill's wording is reviewed (AC6).
 
 
 def publish_job_faults(text: str) -> list[str]:
@@ -3491,8 +3481,8 @@ class ReleaseDocsTest(unittest.TestCase):
     def test_git_workflow_releases_carries_the_targets_table(self):
         self.assertEqual(release_step_faults(_read(GIT_WORKFLOW_SKILL), TARGETS_TABLE), [])
 
-    def test_git_workflow_skill_shows_no_stack_test_command(self):
-        self.assertEqual(skill_test_command_faults(_read(GIT_WORKFLOW_SKILL)), [])
+    # MIGRATED at CR-MDB-114 (§S5): test_git_workflow_skill_shows_no_stack_test_command is
+    # removed, a prose pin on the release-workflow paragraph §S5 extends (PRD D6).
 
     def test_git_workflow_releases_names_the_packaging_entries_of_the_six_stacks(self):
         self.assertEqual(release_step_faults(_read(GIT_WORKFLOW_SKILL), PACKAGING_ENTRIES), [])
@@ -4921,22 +4911,8 @@ class InstallGuideCheckerProofTest(unittest.TestCase):
             "\n## Next\n", "\n| `rust` | the release body only |\n\n## Next\n")), [],
             "a stack row outside ### Rehearsal and CI is not the rehearsal table's")
 
-    def test_skill_test_command_gate_both_ways(self):
-        commands = stack_test_commands()
-        self.assertEqual(len(commands), 4, f"one per test-*.yml Run the tests step: {commands}")
-        self.assertIn("cargo test --workspace --locked", commands)
-        clean = CONFORMING_RELEASES
-        self.assertEqual(skill_test_command_faults(clean), [])
-        for command in commands:
-            with self.subTest(command=command):
-                named = clean + f"\nThe job runs `{command}`.\n"
-                self.assertEqual(skill_test_command_faults(named),
-                                 [f"names the test command {command!r}"])
-        wrapped = clean + "\nIt runs `cargo test\n--workspace --locked`.\n"
-        self.assertEqual(skill_test_command_faults(wrapped),
-                         ["names the test command 'cargo test --workspace --locked'"],
-                         "a command wrapped across lines is still shown")
-        self.assertEqual(skill_test_command_faults(clean + "\nThe `cargo` toolchain.\n"), [])
+    # MIGRATED at CR-MDB-114 (§S5): test_skill_test_command_gate_both_ways is removed with the
+    # gate it proved (see skill_test_command_faults' removal note).
 
     def test_the_project_name_gate_spares_the_release_workflow_commands_only(self):
         body = ("## Releases\n\n1. Set the version in its single source, then `uv build`.\n"

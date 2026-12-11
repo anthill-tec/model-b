@@ -38,6 +38,10 @@ ACTION_PINS: dict[str, tuple[str, str]] = {
     "rust-lang/crates-io-auth-action": ("c6f97d42243bad5fab37ca0427f495c86d5b1a18", "v1.0.5"),
 }
 
+#: The ``crucible-axi`` version every rendered "Install Crucible's hermetic runner" step names
+#: (CR-MDB-114 §S2), read at render time: a newer one arrives when the workflow is rendered.
+CRUCIBLE_AXI_VERSION = "0.5.0"
+
 #: The rendered files, by project-relative path.
 RELEASE_YML = ".github/workflows/release.yml"
 STAMP_SCRIPT = ".github/scripts/stamp_version.py"
@@ -179,8 +183,37 @@ def _test_jobs(source_dir: Path, stacks: list[str]) -> list[str]:
         if part is None:
             raise ValueError(f"stack {stack!r} has no release-workflow test job; "
                              f"known: {', '.join(_TEST_PARTS)}")
-        jobs.append(_fill(_read(source_dir, f"release/{part}.yml"), {"STACK": stack}))
+        command = _HERMETIC_COMMANDS.get(stack)
+        if command is None:
+            raise ValueError(f"stack {stack!r} has a release-workflow test job but no hermetic "
+                             f"test command; known: {', '.join(_HERMETIC_COMMANDS)}")
+        jobs.append(_fill(_read(source_dir, f"release/{part}.yml"), {
+            "STACK": stack, "HERMETIC": _hermetic(source_dir, command)}))
     return jobs
+
+
+#: The maven stacks' offline ``verify`` against the local repository the online step filled
+#: (CR-MDB-114 §S3, R5).
+_MAVEN_HERMETIC_COMMAND = ('env MAVEN_USER_HOME="$RUNNER_TEMP/m2-user" ./mvnw -B -o '
+                           '-Dmaven.repo.local="$RUNNER_TEMP/m2" verify')
+
+#: Each hermetic stack's test command inside Crucible's hermetic runner (CR-MDB-114 §S3).
+_HERMETIC_COMMANDS = {
+    "python": ('env UV_CACHE_DIR="$RUNNER_TEMP/uv-cache" UV_OFFLINE=1 '
+               "python -m unittest discover -s tests -t ."),
+    "bun": "bun test",
+    "rust": "cargo test --workspace --locked --offline",
+    "quarkus": _MAVEN_HERMETIC_COMMAND,
+    "java": _MAVEN_HERMETIC_COMMAND,
+    "arduino": ".github/scripts/ci-test",
+}
+
+
+def _hermetic(source_dir: Path, command: str) -> str:
+    """The shared hermetic steps (CR-MDB-114 §S1.2–§S1.5) around a stack's test ``command``,
+    pinned to :data:`CRUCIBLE_AXI_VERSION`."""
+    return _fill(_read(source_dir, "release/hermetic.yml"), {
+        "CRUCIBLE_AXI_VERSION": CRUCIBLE_AXI_VERSION, "HERMETIC_COMMAND": command})
 
 
 def _rehearse_steps(source_dir: Path, parsed: list[tuple[str, str]], build: str) -> str:

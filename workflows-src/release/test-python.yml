@@ -21,5 +21,14 @@
           if [ -n "$target" ]; then
             python -m pip install -e "$target"
           fi
-      - name: Run the tests
-        run: python -m unittest discover -s tests -t .
+      - name: Cache the build backend
+        run: |
+          if python -c '
+          import pathlib, sys, tomllib
+          path = pathlib.Path("pyproject.toml")
+          data = tomllib.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+          sys.exit(0 if "build-system" in data else 1)
+          '; then
+            UV_CACHE_DIR="$RUNNER_TEMP/uv-cache" uv build --out-dir "$RUNNER_TEMP/warm-build"
+          fi
+@@HERMETIC@@

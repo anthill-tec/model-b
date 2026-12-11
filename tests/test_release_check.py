@@ -965,6 +965,16 @@ class ReleaseCheckPrerequisiteTest(_CheckCase):
         self.make_project(FULL_STACKS, FULL_TARGETS)
         self.assert_ready(self.check())
 
+    def test_an_arduino_project_without_ci_setup_is_ready_and_no_item_names_it(self):
+        # CR-MDB-114 §S4: ci-setup is optional, so it is no prerequisite; release-check is
+        # unchanged and never reports it.
+        self.make_project(("arduino",), ())
+        self.assertFalse((self.project / ".github" / "scripts" / "ci-setup").exists(),
+                         "fixture: no ci-setup")
+        run = self.check()
+        self.assert_ready(run)
+        self.assertEqual([item for item in self.items(run) if "ci-setup" in self.text(item)], [])
+
 class ReleaseCheckNoTestJobTest(_CheckCase):
     """§S5 — a target no test job builds is missing."""
 
