@@ -1256,8 +1256,8 @@ _PATH_PATTERN_MAPS = ("external_directory_read", "external_directory_write")
 class ProjectPolicyMatchesToolsTest(_ProjectCase):
     """\u00a7S8 "The permission policy" (finding a): with lean-ctx absent or
     unknown the project's Pi permission policy allows ``bash`` and names no
-    ``ctx_*`` tool; with lean-ctx present it allows the lean-ctx tools and
-    not ``bash``, as today."""
+    ``ctx_*`` tool; with lean-ctx present it allows the lean-ctx tools less the
+    ask-set's wrapping tools, and ``bash`` (CR-MDB-121 §S1)."""
 
     def _policy(self, verdict, name: str) -> tuple[str, dict]:
         self.write_install(self.verdicts(lean_ctx=verdict) if verdict != "no-caps" else None)
@@ -1289,9 +1289,16 @@ class ProjectPolicyMatchesToolsTest(_ProjectCase):
 
     def test_present_lean_ctx_keeps_todays_policy(self):
         _text, permission = self._policy("detected", "proj")
+        # MIGRATED at CR-MDB-121 (§S1): ctx_call, lean_ctx and ctx_execute join the ask-set (R5),
+        # and the lean-ctx rendering allows bash (R3), which the shell gate makes decide
+        # ctx_shell's commands.
+        wrapping = ("ctx_call", "lean_ctx", "ctx_execute")
         for tool in _row("lean-ctx")["tools"]:
-            self.assertEqual(permission.get(tool), "allow", tool)
-        self.assertNotEqual(permission.get(PI_BUILTIN_SHELL), "allow")
+            if tool in wrapping:
+                self.assertNotIn(tool, permission, tool)
+            else:
+                self.assertEqual(permission.get(tool), "allow", tool)
+        self.assertEqual(permission.get(PI_BUILTIN_SHELL), "allow")
 
 
 class MemorySlicesMatchToolsTest(_ProjectCase):

@@ -2801,7 +2801,9 @@ def _gp_approved(*, lean_ctx: bool, absent=()) -> set:
     policy = _permission_policy()
     tools = set(policy.BUILTIN_FILE_TOOLS) | set(policy.SOL_PI_TOOLS) | {GP_TODO_TOOL}
     if lean_ctx:
-        tools |= _row_tools("lean-ctx")
+        # MIGRATED at CR-MDB-121 (§S1, R5; ruling 2026-12-12): the lean-ctx row less the three
+        # tools that wrap a shell command, which no generated definition lists or allows.
+        tools |= _row_tools("lean-ctx") - set(SHELL_WRAPPING_TOOLS)
     else:
         tools.add(agents_mod.BUILTIN_SHELL)
     for requirement_id in GP_CAPABILITIES:
@@ -2944,6 +2946,38 @@ class GeneralPurposeBuiltinFormTest(unittest.TestCase):
                       _render_gp(self, templates, lean_ctx=True, tools=_gp_verdicts()))
         with self.assertRaises(agents_mod.AgentRenderError):
             _render_gp(self, templates, lean_ctx=False, tools=_gp_verdicts())
+
+
+#: CR-MDB-121 §S1 (R5): lean-ctx's tools that nest or wrap a shell command where the policy's
+#: ``shellTools`` cannot reach; every one asks, so no generated definition lists or allows it.
+SHELL_WRAPPING_TOOLS = ("ctx_call", "lean_ctx", "ctx_execute")
+
+
+class GeneratedDefinitionsShellWrappingToolsTest(unittest.TestCase):
+    """CR-MDB-121 §S1 (R5; ruling 2026-12-12, every allowed tool that runs a shell command is
+    gated, the agent definitions included): no definition ``init`` and ``agents`` render — the
+    twenty phase definitions and the general-purpose one, in either form — lists ``ctx_call``,
+    ``lean_ctx`` or ``ctx_execute`` in its ``tools:`` or keys it in its ``permission:``."""
+
+    def _rendered(self, lean_ctx: bool) -> dict[str, str]:
+        rendered = dict(agents_mod.render_definitions(
+            list(STACKS), ["pi"], TEMPLATES_DIR, STACKS_DIR, lean_ctx=lean_ctx))
+        self.assertEqual(len(rendered), len(STACKS) * len(ROLES),
+                         f"precondition: the twenty phase definitions; {sorted(rendered)!r}")
+        rendered[GENERAL_PURPOSE_NAME] = _render_gp(self, lean_ctx=lean_ctx,
+                                                    tools=_gp_verdicts())
+        return rendered
+
+    def test_no_generated_definition_lists_or_allows_a_shell_wrapping_tool(self):
+        for lean_ctx in (True, False):
+            for name, text in sorted(self._rendered(lean_ctx).items()):
+                with self.subTest(lean_ctx=lean_ctx, definition=name):
+                    tools, permission, _keys = _gp_lists(text)
+                    self.assertTrue(tools, f"precondition: a tools: line; {name}")
+                    self.assertEqual(
+                        sorted(set(SHELL_WRAPPING_TOOLS) & (set(tools) | set(permission))), [],
+                        "CR-MDB-121 §S1 (R5): ctx_call, lean_ctx and ctx_execute are neither "
+                        "listed nor allowed")
 
 
 class GeneralPurposeVerdictsTest(unittest.TestCase):

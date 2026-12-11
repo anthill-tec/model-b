@@ -178,7 +178,9 @@ class _AgentsVerbPolicyCase(unittest.TestCase):
         """The current render's marker line over a hand-edited body."""
         first, _, rest = self.expected_policy(True).partition("\n")
         data = json.loads(rest)
-        data["permission"]["bash"] = "allow"
+        # MIGRATED at CR-MDB-121 (§S1): the render allows bash itself now, so the hand edit
+        # changes the fallback instead.
+        data["permission"]["*"] = "deny"
         edited = f"{first}\n{json.dumps(data, indent=2)}\n"
         self.assertEqual(permission_policy.ownership_state(edited), agents.OWNED_HAND_MODIFIED,
                          "fixture precondition: a hand-modified policy")
@@ -367,7 +369,9 @@ class AgentsVerbAllowsTheProcessAndWebToolsTest(_AgentsVerbPolicyCase):
     def test_a_hand_modified_policy_without_the_three_is_skipped_until_forced(self):
         first, _, rest = self.policy_without_the_three().partition("\n")
         data = json.loads(rest)
-        data["permission"]["bash"] = "allow"
+        # MIGRATED at CR-MDB-121 (§S1): the render allows bash itself now, so the hand edit
+        # changes the fallback instead.
+        data["permission"]["*"] = "deny"
         edited = f"{first}\n{json.dumps(data, indent=2)}\n"
         self.assertEqual(permission_policy.ownership_state(edited), agents.OWNED_HAND_MODIFIED,
                          "fixture precondition: a hand-modified policy")
