@@ -79,7 +79,8 @@ unchanged and now reach the gated shells' commands.
 In the lean-ctx rendering, `init`, `agents` and `migrate` place an owned `.pi/extensions/` file (Model B's ownership
 marker, `place_owned`) that removes `bash` from the session's active tools at `session_start` (R6). Without lean-ctx
 they do not place it, and an intact copy is removed. A hand-modified copy is reported and left, as for every owned
-file. RED proves it beside pi-lens and inside a sub-agent session.
+file. A hermetic test proves it in a sandboxed Pi session; VERIFY checks it beside the installed
+pi-lens and inside a sub-agent session, in a sandbox (the suite cannot load the real packages; decided at RED 440).
 
 ### §S3 — The rule's "known gap" sentence and the documented commands
 
