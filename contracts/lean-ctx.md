@@ -138,8 +138,8 @@ resolves to on lean-ctx, and what a session must know when using it.
 Model B relies on four knowledge verbs, and no others, each with its `ctx_knowledge` form:
 - remember (`remember`) — record one short fact under the category with a stable kebab-case
   key; the same key supersedes the earlier fact;
-- list a category (`recall` + `category` + `limit`), paged with `offset`: while the answer ends
-  with a `→ more: … offset=<n>` line, list again with that `offset`;
+- list a category (`recall` + `category` + `limit`), paged with `offset`: while the answer has
+  a `→ more: … offset=<n>` line, list again with that `offset`;
 - restore (`restore`, `store=facts`, `query=<category>`, repeated until it restores nothing)
   — bring the category's archived facts back (bootstrap runs it before listing), and restore by
   key (`restore`, `store=facts`, `query="<category> <key>"`);
@@ -175,7 +175,7 @@ pitfall's, which cites lean-ctx 3.12.17:
 - **The listing limit.** Since lean-ctx 3.12.5, a listing shows `limit` facts (default
   `memory.knowledge.recall_facts_limit`, 10, settable in a project's `.lean-ctx.toml`). Its header
   names the window, `showing <n>/<total>` (`<from>-<to>` past offset 0). While facts remain, the
-  answer ends with a `→ more: recall category=<c> offset=<next> (<k> remaining)` line naming the
+  answer has a `→ more: recall category=<c> offset=<next> (<k> remaining)` line naming the
   next offset. A fact the context gateway withholds is not shown, and no `→ more` line names it.
   Every fact a window returns counts as recalled, so a whole listing protects every fact from
   decay. Sources: `RecallWindow`, `recall_local`

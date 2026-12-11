@@ -34,7 +34,7 @@ read the export with a script of its own. Model B filed request (g) upstream.
 The gap analysis and the pre-review measured, on lean-ctx 3.12.17:
 
 - **lean-ctx answered (g) in 3.12.5.** A category listing takes `limit` (1–200) and `offset`. The answer's header
-  reads `showing <n>/<total>` (`<from>-<to>` past offset 0). While facts remain, the answer ends with a line
+  reads `showing <n>/<total>` (`<from>-<to>` past offset 0). While facts remain, the answer has a line
   `→ more: recall category=<c> offset=<next> (<k> remaining)` (`format_facts_window`,
   `rust/crates/lean-ctx-server/src/tools/ctx_knowledge/search.rs`). Every fact a window returns counts as recalled,
   so a whole listing protects every fact from decay, whatever the category's size. Through Pi's bridge: `limit=200`
@@ -89,7 +89,7 @@ The gap analysis and the pre-review measured, on lean-ctx 3.12.17:
 ### §S2 — The scaffolded `AGENTS.md` section (`_render_lean_ctx_section`)
 
 1. **The List bullet:** list the category with `action=recall`, `category=<category>` and `limit=200`. While the
-   answer ends with `→ more: … offset=<n>`, list again with that `offset`. The category is kept to 10 facts. When
+   answer has `→ more: … offset=<n>`, list again with that `offset`. The category is kept to 10 facts. When
    the answer shows fewer facts than its total and has no `→ more` line, report it to the user: on lean-ctx older
    than 3.12.5 with the remediation `lean-ctx update`, then a session restart; otherwise as withheld facts. A
    Track only lists. The export sentences go.

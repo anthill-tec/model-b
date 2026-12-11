@@ -1363,7 +1363,7 @@ def _render_lean_ctx_section(category: str) -> str:
         "archived facts. A Track never restores.\n"
         # CR-MDB-107 §S2: the listing read whole, page by page.
         "- **List.** List the category with `action=recall`, "
-        f"`category={category}` and `limit=200`. While the answer ends with "
+        f"`category={category}` and `limit=200`. While the answer has "
         "`→ more: … offset=<n>`, list again with that `offset`. The "
         "category is kept to 10 facts. When the answer shows fewer facts than "
         "its total and has no `→ more` line, report it to the user: on "
