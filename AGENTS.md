@@ -9,7 +9,7 @@ Project-level contract for every agent/session in this repo. `CLAUDE.md` is a sy
 - **Skill bundles** (`skills-src/`) — Markdown instruction packs consumed by agent harnesses.
 - **Generated sub-agent definitions** (`generator/`) — 16 stack×role TDD agents rendered from templates.
 - **Portable lifecycle hooks** (`hooks-src/`) — one neutral schema compiled into per-harness wiring.
-- **`modelb_axi`** — the `modelb-axi` CLI: universal installer (deploys the above into a user's harness dirs) + project scaffolder (`init`), and `modelb-axi release-check`, a read-only verb that reports a project's release readiness (its rendered workflow, version sources, prerequisites and, through `gh`, its environments and secrets), and `modelb-axi migrate`, which brings a governed project up to the installed Model B (re-rendering what `agents` and `release-workflow` render, offline and without a commit).
+- **`modelb_axi`** — the `modelb-axi` CLI: universal installer (deploys the above into a user's harness dirs) + project scaffolder (`init`), and `modelb-axi release-check`, a read-only verb that reports a project's release readiness (its rendered workflow, version sources, prerequisites and, through `gh`, its environments and secrets), and `modelb-axi migrate`, which brings a governed project up to the installed Model B (re-rendering what `agents` and `release-workflow` render, without a commit; offline, except that it reads the origin and runs `gh` to settle `PROJECT_VISIBILITY` when the key is absent and no `--visibility` is given).
 
 Design contract: `docs/research/PRD-model-b-rationalization.md` (decisions **D1–D10**). Evidence base: `audits/2026-07-20-*.md` + `docs/research/DN-rationalization-plan-review.md`. Ontology: `docs/research/DN-model-b-language.md` (LOCKED, see Workflow Rules). Everything is authored repo-locally and reaches a user's machine only through Model B's CLI: the installer (D9/D10) writes the user-scope set under `~/.agents`, and `init` and `agents` render the per-project bundles into the project.
 
@@ -39,7 +39,8 @@ MIGRATE (`modelb-axi migrate`, scaffold.run_migrate) — a governed project to t
   read + validate .env (stacks, RELEASE_TARGETS, mode, hook-script store) -> every render in memory
   -> .env repairs -> agents renders -> marked hook wiring -> release workflow -> .gitignore block
   -> Pi trust -> MODELB_VERSION LAST -> axi.envelope("migrate", ok, ...) on stdout
-  # offline, no commit; --dry-run plans every write and writes nothing
+  # no commit; offline unless PROJECT_VISIBILITY is absent and no --visibility is given
+  # (then it reads the origin and runs gh); --dry-run plans every write and writes nothing
 ```
 
 Key invariants:
@@ -97,6 +98,7 @@ ruff check                           # exit 0 = clean; the pre-merge gate's firs
 There is **no** Makefile/justfile. Ruff is configured, as a development tool, with the rule set pinned in `pyproject.toml`; no formatter or type checker is. `ruff check` is the only lint command; beyond its rules, match surrounding style by hand. One workflow runs on GitHub, `.github/workflows/release.yml`:
 
 - its test job runs the suite on every release, hotfix and `master` push and every published release, on a clean runner, outside any agent session;
+- Model B is public, so the test job also runs on every `develop` push, and there only the test jobs run;
 - it rehearses the release on release and hotfix pushes (the stamped dev version to TestPyPI, the npm dry-run publish, the notes check);
 - it creates the release from the `master` push (recovery: dispatch the workflow on `master`);
 - it publishes to PyPI and npm on the release event, every publish gated on the tests;

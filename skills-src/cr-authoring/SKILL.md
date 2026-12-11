@@ -137,9 +137,11 @@ skill's queue-verbs section) — never in a table in a file.
 - A CR introducing a design concept not yet in the PRD: UPDATE the PRD section first, then cite it via `**Design reference:**`. Don't inline new design rationale in the CR.
 - PRD revisions surfaced mid-cycle commit on the feature branch.
 - **NO CR-breakdown section in a PRD** (user directive 2026-06-12) — decomposition into CRs is the orchestrator's recommendation, approved at wave-open, captured as CRs filed on the board, never pre-written into the design contract.
+- **Design for module boundaries.** A scoped test run is only as good as the boundaries it follows. One stack-independent way to draw them is domain-driven design's strategic layer: name the bounded contexts and a context map in the PRD or DN; unit tests stay within a context, integration tests sit at its edges, and contract tests run between contexts.
 
 ## DN conventions
 - A DN captures a design decision/rationale/spike too large or cross-cutting for a single CR. Reference the DN from the CR(s) it informs.
+- A DN that draws or moves a module boundary names the bounded contexts it touches and updates the context map (see § PRD conventions).
 - **Investigation sub-phase output is a findings document, NOT code edits** — write findings into the CR spec under a new `### S{N} Findings` section; code fixes ship in the subsequent implementation sub-phase.
 
 ## docs/ layout

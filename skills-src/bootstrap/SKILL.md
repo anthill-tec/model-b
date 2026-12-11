@@ -123,6 +123,17 @@ Read — in this order:
      key is absent or its value differs, tell the user to run `modelb-axi migrate` at the
      project root, and continue. Say only that the versions differ: the check is equality,
      never an order.
+   - **Project visibility** — `PROJECT_VISIBILITY` in the root `.env`: `public` or `private`.
+     When the key is absent, tell the user to run `modelb-axi migrate` at the project root, and
+     continue. Otherwise, at the project root, run
+     `gh repo view "$(git remote get-url origin)" --json visibility --jq .visibility` and map its
+     answer: `PUBLIC` is `public`; `PRIVATE` and `INTERNAL` are `private`. When `gh` cannot
+     answer (an origin it cannot resolve, an SSH host alias included, or any failure), note that
+     the check was skipped, and continue. When the two differ and `RELEASE_TARGETS` is recorded,
+     bootstrap **stops**: tell the user to run
+     `modelb-axi release-workflow --visibility <the repository's>` and commit the re-rendered
+     workflow (going public adds the develop test run; going private removes it). With no
+     `RELEASE_TARGETS`, nothing is rendered: note the mismatch, and continue.
 3. **The root project's stack skills' orchestrator references** —
    `references/orchestration.md` in each `.agents/skills/<name>/` that has one, whatever the
    skill's name; open the ones relevant to what you are about to do. A project with none notes
@@ -134,11 +145,11 @@ Read — in this order:
    there. Nothing is read from `docs/memory/`.
 
 **Fallback** — a project with no `.env` registry, or a missing key other than
-`WORKFLOW_ORCHESTRATOR` and `MODELB_VERSION`: take the same value from the project's
+`WORKFLOW_ORCHESTRATOR`, `MODELB_VERSION` and `PROJECT_VISIBILITY`: take the same value from the project's
 `AGENTS.md`; a value found in neither, ask the user once. `WORKFLOW_ORCHESTRATOR` has no
-fallback: its absence stops bootstrap, as above. Nor has `MODELB_VERSION`: a missing one is
-never taken from `AGENTS.md` or asked for, because the version check names
-`modelb-axi migrate`. A project with no stack-skill orchestration reference is noted and
+fallback: its absence stops bootstrap, as above. Nor have `MODELB_VERSION` and
+`PROJECT_VISIBILITY`: a missing one is never taken from `AGENTS.md` or asked for, because its
+check names `modelb-axi migrate`. A project with no stack-skill orchestration reference is noted and
 skipped; otherwise nothing here is an error. `KNOWLEDGE_CATEGORY`
 follows it too: the project's `AGENTS.md` names the category, else the user is asked once.
 
