@@ -2352,6 +2352,12 @@ def _emit_plan(
                 target, force_managed=force_managed, report=policy_report,
                 lean_ctx=tools.get("lean-ctx") == TOOL_PRESENT,
             )
+            # CR-MDB-121 §S2: beside the policy, the owned extension that
+            # removes Pi's `bash`, in a lean-ctx project only.
+            permission_policy.place_no_bash_extension(
+                target, force_managed=force_managed, report=policy_report,
+                lean_ctx=tools.get("lean-ctx") == TOOL_PRESENT,
+            )
         finally:
             emitted.extend(policy_report.get("written", []))
             if ownership is not None:
@@ -3110,6 +3116,12 @@ def _place_agents_renders(root: Path, stacks: list[str], harnesses: list[str],
     # `init` places it; reported beside the agent files.
     if "pi" in harnesses:
         permission_policy.place_project_policy(
+            root, force_managed=force_managed, report=report, lean_ctx=lean_ctx,
+            dry_run=dry_run,
+        )
+        # CR-MDB-121 §S2: beside it, the owned extension that removes Pi's
+        # `bash` with lean-ctx; without it an intact copy is removed.
+        permission_policy.place_no_bash_extension(
             root, force_managed=force_managed, report=report, lean_ctx=lean_ctx,
             dry_run=dry_run,
         )
