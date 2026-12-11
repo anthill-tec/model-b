@@ -48,7 +48,7 @@ Gap analysis and pre-review (2026-12-11), from the clients' `--help`, the manife
 - **R6 — fixtures from Crucible** (P2). The stub client's envelopes are recorded copies of real 0.5.0 `--scope`
   envelopes, requested in #1848. RED waits for them.
 - **R7 — learning a tool by running it** (widened into this CR). Every project's orchestrator and phase agents call an
-  axi CLI or a harness extension's tool directly and follow what it answers; they never read its source, its checkout
+  axi CLI, a harness extension's tool or an MCP tool directly and follow what it answers; they never read its source, its checkout
   or its installed package directory. It is a top-level rule, placed where every agent that uses tools reads it.
 
 ## Scope
@@ -152,7 +152,7 @@ The skill names no project, no CR id and no lean-ctx tool.
 
 ### §S4 — Learning a tool by running it (R7; a top-level rule for every agent)
 
-**The rule,** one sentence, the same wherever it appears: an axi CLI or a harness extension's tool is learned by
+**The rule,** one sentence, the same wherever it appears: an axi CLI, a harness extension's tool or an MCP tool is learned by
 calling it and following what it answers (its `--help`, and its envelope's `error`, `help[]` and `warnings`); its
 source, its checkout and its installed package directory are never read; a tool that is not installed is reported to
 the user.
