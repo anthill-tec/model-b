@@ -11,3 +11,8 @@ stacks = ["quarkus", "java"]
 
 [skills.arduino-stack]
 stacks = ["arduino"]
+
+# CR-MDB-119 §S2: the orchestrator's skill for probing a declared gate-scope map, for the
+# stacks the scope-probe tool drives (R3).
+[skills.scope-probing]
+stacks = ["python", "bun", "rust", "quarkus", "java"]

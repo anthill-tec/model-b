@@ -1453,7 +1453,10 @@ def _render_agents_md(
     CR-MDB-120 §S2.4: a stack's line also names the per-project bundles
     ``bundle_names`` (stack -> its rendered bundles) gives it.
 
-    CR-MDB-106 §S2: ``key_done``/``meta_done`` pass to the Setup section."""
+    CR-MDB-106 §S2: ``key_done``/``meta_done`` pass to the Setup section.
+
+    CR-MDB-119 §S4: the Workflow rules carry the rule for learning a tool by
+    running it, as a top-level rule."""
     orchestrator = _workflow_orchestrator(mode, token)
     sandesh_line = (
         f"- Sandesh project: `{sandesh_project}` (`SANDESH_PROJECT`; addresses "
@@ -1506,6 +1509,11 @@ def _render_agents_md(
         "- Register the project on the Crucible board with `modelb-axi init "
         "--register`; a project scaffolded without it, or whose registration "
         "failed, completes it from the Setup section below.\n"
+        "- An axi CLI, a harness extension's tool or an MCP tool is learned by "
+        "calling it and following what it answers (its `--help`, and its "
+        "envelope's `error`, `help[]` and `warnings`); its source, its checkout "
+        "and its installed package directory are never read; a tool that is not "
+        "installed is reported to the user.\n"
         "\n"
         + _render_setup_section(mode, sandesh_project or "", tools, token, stacks,
                                 release_setup or (), no_commit=no_commit,
