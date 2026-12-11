@@ -1,6 +1,9 @@
 # CR-MDB-106 — `init --register` registers the project on the board
 
-**Status:** PENDING. Filed 2026-11-13 as a seed, by the user's ruling answering Crucible #1611.
+**Status:** COMPLETED (plan 287, cycles 417–420; VERIFY 419 approved with S1 and N1–N6, of which S1, N1–N3 and N5–N6
+were fixed by the user's ruling in FIX cycle 420; editable-install run and pre-merge gate 5667 tests, 14,726 results, 0
+failed, 1 pending; empty `HOME` 5657 tests, 18 skips, the home left empty; clean runner 5593 tests, 0 failed, 33 skips;
+coverage 9152/9838, 93.0%, no drop; merge approved by the user 2026-12-11). Filed 2026-11-13 as a seed, by the user's ruling answering Crucible #1611.
 Specified 2026-12-11 from the gap analysis and the user's ruling R1, recorded in PRD D3.1.
 Pre-review: ran (CR-MDB-106-SPEC-REVIEW, FOLD-FIRST, P1–P14, all folded 2026-12-11). The CR builds on another
 project's surface, Crucible's `project-create`, and its gap analysis needed the user's ruling.
