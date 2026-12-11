@@ -1309,6 +1309,12 @@ amendment where they differ): the pre-merge gate stays full; scoping moves to th
 - **Scope probing** (#1839 §4): a project measures, before it declares a path-to-suite map, which suites each
   path actually reaches, and declares its cross-stack couplings. CR-MDB-119 carries it.
 
+**AMENDED 2026-12-11 (user rulings R1–R4, CR-MDB-115's gap analysis; superseding the amendments above where they
+differ): no every-N count.** Every pre-merge gate is full and measures coverage, so a private project already runs a
+full regression on every merge: the every-N count and its storage are dropped. A public project's release workflow adds
+`develop` to its push branches, so a develop push runs only the test jobs. Visibility comes from `--visibility`, else
+`gh`, else `private`; bootstrap compares it through `gh` and skips the check when `gh` cannot answer.
+
 ## Consequences per CR
 
 | CR | What this DN changes |
