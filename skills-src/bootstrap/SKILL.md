@@ -133,7 +133,10 @@ Read — in this order:
      bootstrap **stops**: tell the user to run
      `modelb-axi release-workflow --visibility <the repository's>` and commit the re-rendered
      workflow (going public adds the develop test run; going private removes it). With no
-     `RELEASE_TARGETS`, nothing is rendered: note the mismatch, and continue.
+     `RELEASE_TARGETS`, nothing is rendered: note the mismatch, and continue. When the project
+     is `public`, read the latest develop run with
+     `gh-axi run list --workflow release.yml --branch develop --limit 1`; when it is red, tell
+     the user before any merge: develop is fixed forward first (orchestration-common).
 3. **The root project's stack skills' orchestrator references** —
    `references/orchestration.md` in each `.agents/skills/<name>/` that has one, whatever the
    skill's name; open the ones relevant to what you are about to do. A project with none notes
