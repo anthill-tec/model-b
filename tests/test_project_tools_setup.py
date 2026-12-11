@@ -60,7 +60,14 @@ from unittest import mock
 from modelb_axi import agents, scaffold
 from modelb_axi.requirements import REQUIREMENTS, STACK_TOOLCHAINS
 from tests import test_init_tool_verdicts as _verdicts
-from tests._helpers import decode_axi, md_section, parse_env_file, run_module
+from tests._helpers import (
+    NO_BASH_EXTENSION_REL,
+    decode_axi,
+    md_section,
+    no_bash_extension_problems,
+    parse_env_file,
+    run_module,
+)
 from tests.pi_capability_sandbox import AGENT_DIR_ENV
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -1299,6 +1306,128 @@ class ProjectPolicyMatchesToolsTest(_ProjectCase):
             else:
                 self.assertEqual(permission.get(tool), "allow", tool)
         self.assertEqual(permission.get(PI_BUILTIN_SHELL), "allow")
+
+
+# ---------------------------------------------------------------------------
+# CR-MDB-121 §S2 (AC2) — the owned extension that removes Pi's `bash`
+# ---------------------------------------------------------------------------
+
+class InitPlacesTheNoBashExtensionTest(_ProjectCase):
+    """CR-MDB-121 §S2: ``init`` places the owned ``.pi/extensions/`` extension that removes Pi's
+    ``bash`` in a lean-ctx project, reporting it in ``emitted``, and never without lean-ctx."""
+
+    def test_with_lean_ctx_init_places_the_owned_extension_and_reports_it_emitted(self):
+        self.write_install(self.verdicts())
+        target = self.root / "proj"
+        axi, _ = self.init_ok(target)
+        text = self.read(target / NO_BASH_EXTENSION_REL)
+        self.assertEqual(no_bash_extension_problems(text), [],
+                         "§S2: Model B's marker over a body that removes exactly bash")
+        self.assertEqual((axi.get("emitted") or []).count(NO_BASH_EXTENSION_REL), 1,
+                         f"§S2: init reports the extension it wrote; axi={axi!r}")
+
+    def test_without_lean_ctx_init_places_no_extension(self):
+        for verdict in ("absent", "unknown", None, NO_CAPS):
+            with self.subTest(lean_ctx=verdict):
+                self.write_install(None if verdict == NO_CAPS else self.verdicts(lean_ctx=verdict))
+                target = self.root / f"proj-{verdict}"
+                axi, _ = self.init_ok(target)
+                self.assertTrue((target / ".pi" / "agents").is_dir(),
+                                "fixture precondition: a Pi project was rendered")
+                self.assertFalse((target / NO_BASH_EXTENSION_REL).exists(),
+                                 "§S2: without lean-ctx init places no extension")
+                self.assertNotIn(NO_BASH_EXTENSION_REL, axi.get("emitted") or [])
+
+
+#: The observer the Pi session test loads with ``-e``: a command that writes the session's
+#: active tools, as JSON, to the file ``MDB_TOOLS_OUT`` names (a test fixture, never rendered).
+_ACTIVE_TOOLS_OBSERVER = """\
+import { writeFileSync } from "node:fs";
+export default function (pi) {
+  pi.registerCommand("mdb-active-tools", {
+    description: "test observer: write the active tools",
+    handler: async () => {
+      writeFileSync(process.env.MDB_TOOLS_OUT, JSON.stringify(pi.getActiveTools()));
+    },
+  });
+}
+"""
+
+
+class PiSessionDropsBashWithTheExtensionTest(_ProjectCase):
+    """CR-MDB-121 §S2 (AC2): "a Pi session in a trusted sandbox project with the extension
+    lists no ``bash``". The extension ``init`` renders for a lean-ctx project is copied into a
+    fresh project, trusted in a temp ``PI_CODING_AGENT_DIR``, and a real ``pi --mode rpc``
+    session runs there, offline, with no session file, MCP, skills, context files, prompt
+    templates or themes, and a sandbox ``HOME``. A fixture observer extension (``-e``) registers
+    a command that writes ``getActiveTools()``; the session's active tools are the same
+    session's without the extension, less ``bash`` alone. No fake can prove it: the point is
+    that Pi itself loads the file and honours ``setActiveTools``. Skips in ``setUpClass`` when
+    ``pi`` or ``node`` is absent, as the loader-driven classes of ``test_pi_hook_runtime`` do."""
+
+    #: The ``pi`` binary on ``PATH``, resolved in ``setUpClass``.
+    pi_bin: str = ""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        found = {tool: shutil.which(tool) for tool in ("node", "pi")}
+        for tool, path in found.items():
+            if path is None:
+                raise unittest.SkipTest(
+                    f"pi session test: {tool} is not installed (no `{tool}` on PATH)")
+        cls.pi_bin = str(found["pi"])
+
+    def session_tools(self, project: Path, name: str) -> list:
+        """The active tools of a Pi session in ``project``, trusted in a fresh agent dir."""
+        agent_dir = self.root / f"{name}-agent"
+        home = self.root / f"{name}-home"
+        observer = self.root / f"{name}-observer" / "observer.ts"
+        out = self.root / f"{name}-tools.json"
+        for directory in (agent_dir, home, observer.parent):
+            directory.mkdir(parents=True)
+        observer.write_text(_ACTIVE_TOOLS_OBSERVER, encoding="utf-8")
+        (agent_dir / "trust.json").write_text(json.dumps({str(project): True}) + "\n",
+                                               encoding="utf-8")
+        env = {"PATH": os.environ.get("PATH", ""), "HOME": str(home),
+               AGENT_DIR_ENV: str(agent_dir), "PI_OFFLINE": "1", "MDB_TOOLS_OUT": str(out)}
+        for key in ("HOME", AGENT_DIR_ENV, "MDB_TOOLS_OUT"):
+            self.assertTrue(env[key].startswith(str(self.root)), f"sandbox guard: {key}")
+        result = subprocess.run(
+            [self.pi_bin, "--mode", "rpc", "--no-session", "--offline", "--no-mcp",
+             "--no-skills", "--no-context-files", "--no-prompt-templates", "--no-themes",
+             "-e", str(observer)],
+            cwd=str(project), env=env, capture_output=True, text=True, timeout=120,
+            input=json.dumps({"type": "prompt", "message": "/mdb-active-tools"}) + "\n",
+        )
+        responses = [json.loads(line) for line in result.stdout.splitlines()
+                     if line.startswith("{")]
+        self.assertEqual([(r.get("command"), r.get("success")) for r in responses
+                          if r.get("type") == "response"], [("prompt", True)],
+                         f"the observer command ran; rc={result.returncode} "
+                         f"stdout={result.stdout!r} stderr={result.stderr!r}")
+        self.assertTrue(out.is_file(), f"the observer wrote the tools; stderr={result.stderr!r}")
+        return json.loads(out.read_text(encoding="utf-8"))
+
+    def test_a_trusted_session_with_the_extension_lists_no_bash_and_keeps_read(self):
+        self.write_install(self.verdicts())
+        rendered = self.root / "rendered"
+        self.init_ok(rendered)
+        text = self.read(rendered / NO_BASH_EXTENSION_REL)
+
+        control = self.root / "control"
+        control.mkdir()
+        before = self.session_tools(control, "control")
+        self.assertIn("bash", before, "fixture precondition: without the extension Pi has bash")
+
+        project = self.root / "pi-project"
+        (project / NO_BASH_EXTENSION_REL).parent.mkdir(parents=True)
+        (project / NO_BASH_EXTENSION_REL).write_text(text, encoding="utf-8")
+        tools = self.session_tools(project, "session")
+        self.assertNotIn("bash", tools, "AC2: the session lists no bash")
+        self.assertIn("read", tools, "AC2: read stays")
+        self.assertEqual(tools, [t for t in before if t != "bash"],
+                         "§S2: the extension removes exactly bash")
 
 
 class MemorySlicesMatchToolsTest(_ProjectCase):
