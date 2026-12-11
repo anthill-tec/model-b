@@ -600,6 +600,19 @@ class ReleaseWorkflowVisibilityTest(_VerbCase):
         self.assertEqual(sorted(axi.get("unchanged") or []), sorted([STAMP, SECTION]))
         self.assert_files(["python"], [], "public")
 
+    def test_a_new_value_is_placed_directly_after_release_targets(self):
+        # As init and migrate place it; the key line is removed first, so the verb adds it.
+        self.set_env_key(VISIBILITY_KEY, None)
+        lines = self.env_text().splitlines(keepends=True)
+        targets_at = [i for i, ln in enumerate(lines) if ln.startswith("RELEASE_TARGETS=")]
+        self.assertEqual(len(targets_at), 1, "init records RELEASE_TARGETS once")
+        self.assertLess(targets_at[0], len(lines) - 1, "a line follows RELEASE_TARGETS")
+        self.verb_ok("--visibility", "public")
+        expected = lines[:targets_at[0] + 1] + [f"{VISIBILITY_KEY}=public\n"] \
+            + lines[targets_at[0] + 1:]
+        self.assertEqual(self.env_text().splitlines(keepends=True), expected,
+                         "§S2: the line goes directly after RELEASE_TARGETS, nothing else moves")
+
     def test_the_flag_changes_a_recorded_value_and_re_renders(self):
         self.verb_ok("--visibility", "public")
         axi = self.verb_ok("--visibility", "private")

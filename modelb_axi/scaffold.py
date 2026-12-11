@@ -3450,7 +3450,11 @@ def run_release_workflow(args: argparse.Namespace, home: Path,
         if requested is not None:
             _set_env_value(env_path, RELEASE_TARGETS_KEY, value)
         if visibility["source"] != "recorded":
-            _set_env_value(env_path, PROJECT_VISIBILITY_KEY, visibility["value"])
+            # As init and migrate place it: in place, else directly after RELEASE_TARGETS.
+            env_lines = _read_env_lines(env_path)
+            placed = _with_visibility_line(env_lines, visibility["value"])
+            if placed != env_lines:
+                atomic_write(env_path, "".join(placed).encode("utf-8"))
     except OSError as exc:
         print(f"modelb-axi: error: {exc}", file=sys.stderr)
         print(envelope(
