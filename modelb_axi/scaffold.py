@@ -2527,7 +2527,9 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
     # --dry-run included; emission writes only this text.
     release_targets = _release_targets(registry.get(RELEASE_TARGETS_KEY, ""))
     try:
-        release_texts = workflows.render(stacks, release_targets, _workflow_sources(home))
+        # CR-MDB-115 §S3: private until §S1's settle step settles init's value.
+        release_texts = workflows.render(stacks, release_targets, _workflow_sources(home),
+                                         visibility=_DEFAULT_VISIBILITY)
     except (ScaffoldError, OSError, ValueError) as exc:
         message = f"the release workflow cannot be rendered: {exc}"
         print(f"modelb-axi: error: {message}", file=sys.stderr)
@@ -3355,6 +3357,24 @@ def _release_registry(root: Path, requested: str | None,
     return stacks, value
 
 
+#: CR-MDB-115 §S1: the root-``.env`` key recording the project's visibility, ``public`` or
+#: ``private``, by which the release workflow is rendered (§S3).
+PROJECT_VISIBILITY_KEY = "PROJECT_VISIBILITY"
+#: CR-MDB-115 §S3: the values :func:`workflows.render` takes for ``visibility``.
+_VISIBILITIES = ("public", "private")
+#: The visibility a project recording none is rendered by, until §S1's settle step.
+_DEFAULT_VISIBILITY = "private"
+
+
+def _recorded_visibility(root: Path) -> str | None:
+    """The ``PROJECT_VISIBILITY`` recorded in the root ``.env`` of ``root``, or None when absent or
+    empty (CR-MDB-115 §S2). Read straight from the file, offline: no ``gh`` runs for it."""
+    env_path = root / ".env"
+    if not env_path.is_file():
+        return None
+    return _read_env_value(env_path, PROJECT_VISIBILITY_KEY) or None
+
+
 def run_release_workflow(args: argparse.Namespace, home: Path,
                          project_root: Path | None = None) -> int:
     """Entry for the ``release-workflow`` subcommand (CR-MDB-068 §S6): re-render
@@ -3369,8 +3389,13 @@ def run_release_workflow(args: argparse.Namespace, home: Path,
     root = project_root if project_root is not None else Path.cwd()
     env_path = root / ".env"
     requested = getattr(args, "release_targets", None)
+    visibility_flag = getattr(args, "visibility", None)
     force_managed = bool(getattr(args, "force_managed", False))
     try:
+        if visibility_flag is not None and visibility_flag not in _VISIBILITIES:
+            raise ScaffoldError(
+                f"--visibility: value {visibility_flag!r} is not one of: "
+                f"{', '.join(_VISIBILITIES)}")
         if not env_path.is_file():
             raise ScaffoldError(
                 f"no .env in {root}; run `modelb-axi release-workflow` from the root "
@@ -3381,8 +3406,17 @@ def run_release_workflow(args: argparse.Namespace, home: Path,
             "pass --release-targets <csv> (or \"\" for no target) to render and "
             "record where a release publishes")
         targets = _release_targets(value)
+        # CR-MDB-115 §S2: the flag, else the recorded value, else private (not recorded here;
+        # §S1's settle step records a settled value).
+        if visibility_flag is not None:
+            visibility = {"value": visibility_flag, "source": "flag"}
+        elif (recorded := _recorded_visibility(root)) is not None:
+            visibility = {"value": recorded, "source": "recorded"}
+        else:
+            visibility = {"value": _DEFAULT_VISIBILITY, "source": "default"}
         try:
-            texts = workflows.render(stacks, targets, _workflow_sources(home))
+            texts = workflows.render(stacks, targets, _workflow_sources(home),
+                                     visibility=visibility["value"])
         except (OSError, ValueError) as exc:
             raise ScaffoldError(f"the release workflow cannot be rendered: {exc}") from exc
     except ScaffoldError as exc:
@@ -3397,6 +3431,8 @@ def run_release_workflow(args: argparse.Namespace, home: Path,
         _place_release_files(root, texts, force_managed, report)
         if requested is not None:
             _set_env_value(env_path, RELEASE_TARGETS_KEY, value)
+        if visibility_flag is not None:
+            _set_env_value(env_path, PROJECT_VISIBILITY_KEY, visibility_flag)
     except OSError as exc:
         print(f"modelb-axi: error: {exc}", file=sys.stderr)
         print(envelope(
@@ -3414,6 +3450,7 @@ def run_release_workflow(args: argparse.Namespace, home: Path,
         stacks=stacks,
         targets=targets,
         force_managed=force_managed,
+        visibility=visibility,
         **report,
     ))
     return 0
@@ -3816,7 +3853,9 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
             if registry["release_targets"] is not None:
                 targets = _release_targets(registry["release_targets"])
                 try:
-                    release_texts = workflows.render(stacks, targets, _workflow_sources(home))
+                    release_texts = workflows.render(
+                        stacks, targets, _workflow_sources(home),
+                        visibility=_recorded_visibility(root) or _DEFAULT_VISIBILITY)
                 except (OSError, ValueError) as exc:
                     raise ScaffoldError(
                         f"the release workflow cannot be rendered: {exc}") from exc
@@ -4473,7 +4512,10 @@ def run_release_check(args: argparse.Namespace, home: Path,
             "(\"\" for no target)")
         targets = _release_targets(value)
         try:
-            texts = workflows.render(stacks, targets, _workflow_sources(home))
+            # CR-MDB-115 §S2: the recorded visibility, else private; no gh runs for it.
+            texts = workflows.render(
+                stacks, targets, _workflow_sources(home),
+                visibility=_recorded_visibility(root) or _DEFAULT_VISIBILITY)
         except (OSError, ValueError) as exc:
             raise ScaffoldError(f"the release workflow cannot be rendered: {exc}") from exc
     except ScaffoldError as exc:

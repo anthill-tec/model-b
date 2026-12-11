@@ -241,6 +241,14 @@ def _add_release_workflow_parser(subparsers) -> None:
             "RELEASE_TARGETS"
         ),
     )
+    cmd.add_argument(
+        "--visibility", metavar="public|private", default=None,
+        help=(
+            "render the workflow for the project's visibility and record it as "
+            "PROJECT_VISIBILITY (CR-MDB-115); a public project's workflow also runs on "
+            "every develop push. Default: the recorded value, else private"
+        ),
+    )
     # Global flags accepted after the subcommand too; SUPPRESS keeps a
     # pre-subcommand value from being clobbered by a subparser default.
     cmd.add_argument(
