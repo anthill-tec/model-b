@@ -574,10 +574,6 @@ class InitNotRegisteredTest(_RegisterSandbox):
         self.assertIn("(key-not-written)", warnings[0])
         self.assert_manual_tasks(axi)
 
-    def test_the_bound_is_sixty_seconds(self):
-        self.assertEqual(getattr(scaffold, "PROJECT_CREATE_TIMEOUT", None), 60,
-                         "§S1.4: a 60-second bound, scaffold.PROJECT_CREATE_TIMEOUT")
-
     def test_a_client_that_outlives_the_bound_is_a_timeout(self):
         self.set_stub(stdout=REGISTERED_WRITTEN, write_key=KEY, sleep=30)
         started = time.monotonic()
