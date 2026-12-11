@@ -567,11 +567,11 @@ class ScopeProbeWorktreeTest(_ScopeProbeCase):
     def test_each_path_gets_one_line_its_type_tolerates_and_a_missing_path_is_created(self):
         paths = ["src/app.py", "Makefile", "web/app.ts", "crates/core/src/lib.rs",
                  "docs/guide.md", "config/settings.json", "Cargo.lock", "assets/logo.dat",
-                 "new/deep/mod.py"]
+                 "new/deep/mod.py", "src/block.py", "web/clock.ts", "go.sum", "pnpm-lock.yaml"]
         result = self._probe(("table", "test:client-unit,test:unit", *paths))
         call = self._one_call(result)
         self.assertEqual(sorted(call["status"]),
-                         sorted([f" M {p}" for p in paths[:-1]] + ["?? new/deep/mod.py"]))
+                         sorted(f" M {p}" if p in BASE_FILES else f"?? {p}" for p in paths))
         changed = call["changed"]
         self.assertEqual(sorted(changed), sorted(paths))
 
@@ -583,14 +583,15 @@ class ScopeProbeWorktreeTest(_ScopeProbeCase):
             self.assertTrue(extra.endswith("\n"), f"{rel} gains one line: {extra!r}")
             return extra[:-1]
 
-        hashed = [appended(rel) for rel in ("src/app.py", "Makefile", "new/deep/mod.py")]
+        hashed = [appended(rel) for rel in ("src/app.py", "Makefile", "new/deep/mod.py",
+                                            "src/block.py")]
         for line in hashed:
             self.assertTrue(line.startswith("#"), line)
         tag = hashed[0][1:].strip()
         self.assertNotEqual(tag, "")
         for line in hashed:
             self.assertEqual(line[1:].strip(), tag)
-        for rel in ("web/app.ts", "crates/core/src/lib.rs"):
+        for rel in ("web/app.ts", "crates/core/src/lib.rs", "web/clock.ts"):
             line = appended(rel)
             self.assertTrue(line.startswith("//"), line)
             self.assertEqual(line[2:].strip(), tag)
@@ -598,7 +599,7 @@ class ScopeProbeWorktreeTest(_ScopeProbeCase):
         if markup is None:
             self.fail(f"docs/guide.md gains a markup comment: {changed['docs/guide.md']!r}")
         self.assertEqual(markup.group(1), tag)
-        for rel in ("config/settings.json", "Cargo.lock"):
+        for rel in ("config/settings.json", "Cargo.lock", "go.sum", "pnpm-lock.yaml"):
             self.assertEqual(appended(rel), "", f"{rel} gains a bare newline")
         self.assertEqual(appended("assets/logo.dat"), tag, "any other type gains the tag alone")
 

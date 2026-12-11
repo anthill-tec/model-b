@@ -61,6 +61,9 @@ TAG = "scope-probe"
 HASH_SUFFIXES = (".py", ".sh", ".toml", ".yml", ".yaml", ".txt", ".cfg", ".ini")
 SLASH_SUFFIXES = (".ts", ".tsx", ".js", ".mjs", ".rs", ".java", ".kt")
 MARKUP_SUFFIXES = (".md", ".html", ".xml")
+#: The files that take a bare newline: JSON and lockfiles, matched by suffix or by name.
+BARE_SUFFIXES = (".json", ".lock", ".lockb")
+BARE_NAMES = ("go.sum", "pnpm-lock.yaml")
 SUMMARY_HEADER = "probe\texpected\tactual\tverdict\tsecs\n"
 #: The --help text: this module's docstring.
 _HELP = __doc__ or ""
@@ -325,7 +328,7 @@ def _check_gate_args(gate_args: list) -> None:
 def _comment_line(rel: str) -> str:
     name = rel.rsplit("/", 1)[-1]
     lower = name.lower()
-    if lower.endswith((".json", ".lock", ".lockb")) or "lock." in lower or "-lock" in lower:
+    if lower.endswith(BARE_SUFFIXES) or lower in BARE_NAMES:
         return ""
     if name == "Makefile" or lower.endswith(HASH_SUFFIXES):
         return f"# {TAG}"
