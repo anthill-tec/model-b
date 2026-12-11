@@ -1,6 +1,9 @@
 # CR-MDB-119 — Scope probing, and learning a tool by running it
 
-**Status:** PENDING. Filed 2026-12-06 as a seed by the user's ruling on Crucible's #1839 §4. Specified 2026-12-11 from
+**Status:** COMPLETED (plan 291, cycles 435–438; VERIFY 437 found no defects; S1–S3 and N1–N3 fixed by the user's
+ruling in FIX cycle 438; editable-install run and pre-merge gate 5868 tests, 16,516 results, 0 failed, 1 pending; empty
+`HOME` 5858 tests, 18 skips, the home left empty; clean runner 5794 tests, 0 failed, 33 skips; coverage 9708/10457,
+92.8%, the drop from 93.1% approved by the user; merge approved by the user 2026-12-11). Filed 2026-12-06 as a seed by the user's ruling on Crucible's #1839 §4. Specified 2026-12-11 from
 the gap analysis and the user's rulings R1–R7. Pre-review: ran (CR-MDB-119-SPEC-REVIEW, FOLD-FIRST, P1–P12, all folded
 2026-12-11). It was due because the CR adds a deployed tool script that drives another project's client surface and a
 rendered skill, and its gap analysis needed the user's rulings.
