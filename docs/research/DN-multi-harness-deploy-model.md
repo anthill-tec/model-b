@@ -1385,7 +1385,8 @@ Implemented by CR-MDB-089. Amended by CR-MDB-121 (2026-12-12): the policy gates 
   per-project policy. Two gaps close: the `worktree` row's tools (`modelb_worktree_enter`,
   `modelb_worktree_exit`, Model B's own Pi package) join the allowed rows, and pi-lens becomes a
   recommended third-party requirement row (code intelligence) whose tools the policy allows. The installer
-  names its remediation and never installs it. `bash` stays on ask.
+  names its remediation and never installs it. `bash` stays on ask (superseded 2026-12-12 by CR-MDB-121: see
+  the first bullet).
 - **Model B trusts the project root it renders into, on Pi.** `init` and `agents` record
   `"<project root>": true` in Pi's `trust.json`: an atomic write that leaves every other entry as it is;
   an existing `false` for that exact root is reported and left unless `--force-managed`. A closer
