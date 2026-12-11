@@ -264,7 +264,8 @@ read the runner step.
   wrapped run is asserted on the render (AC1). `init`'s arduino Setup task names `ci-setup` and `$GITHUB_ENV`,
   tested on `init`'s output.
 - **AC5:** Model B's `release.yml` equals the render, and `test_ci_workflow`'s migrated checks pass on it. Tested.
-- **AC6:** the header states §S5, and the git-workflow skill carries its sentence. (Reviewed.)
+- **AC6:** the header states §S5, asserted exactly on `workflows.render`'s output. The git-workflow skill carries
+  its sentence (reviewed).
 - **AC7:** no test job gains an `if:` or a `needs`, and every publish job still needs every test job. Tested by the
   existing checks.
 
