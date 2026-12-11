@@ -188,10 +188,19 @@ def _test_jobs(source_dir: Path, stacks: list[str]) -> list[str]:
     return jobs
 
 
+#: The maven stacks' offline ``verify`` against the local repository the online step filled
+#: (CR-MDB-114 §S3, R5).
+_MAVEN_HERMETIC_COMMAND = ('env MAVEN_USER_HOME="$RUNNER_TEMP/m2-user" ./mvnw -B -o '
+                           '-Dmaven.repo.local="$RUNNER_TEMP/m2" verify')
+
 #: Each hermetic stack's test command inside Crucible's hermetic runner (CR-MDB-114 §S3).
 _HERMETIC_COMMANDS = {
     "python": ('env UV_CACHE_DIR="$RUNNER_TEMP/uv-cache" UV_OFFLINE=1 '
                "python -m unittest discover -s tests -t ."),
+    "bun": "bun test",
+    "rust": "cargo test --workspace --locked --offline",
+    "quarkus": _MAVEN_HERMETIC_COMMAND,
+    "java": _MAVEN_HERMETIC_COMMAND,
 }
 
 

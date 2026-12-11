@@ -4,5 +4,7 @@
       - uses: @@USES:actions/checkout@@
         with:
           fetch-depth: 0
-      - name: Run the tests
-        run: cargo test --workspace --locked
+      - name: Fetch the locked dependencies
+        run: cargo fetch --locked
+      - uses: @@USES:astral-sh/setup-uv@@
+@@HERMETIC@@
