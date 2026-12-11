@@ -89,7 +89,9 @@ one of the gate's own (`full-glob`, `unmapped`, `all-ignored`, `no-narrowable-su
 - the main tree's `.env` missing, not ignored by git, or with an empty `CRUCIBLE_PROJECT_KEY`.
 
 **Each probe:**
-1. `base` is `[gate.scope].base` in `base`'s committed `crucible.toml`, default `develop`.
+1. `base` starts as `[gate.scope].base` in the `crucible.toml` committed at `HEAD` (`git show HEAD:crucible.toml`),
+   default `develop`; the working copy's `crucible.toml` never steers it. When that `base`'s own committed table names
+   another `base`, that one is used (corrected at FIX 438).
 2. `git worktree add --detach <tmp> <base>`; the main tree's `.env` is copied in. Nothing else is copied or linked
    (no `.venv`, `node_modules` or `target/`).
 3. Each path gets one appended line its type tolerates, Crucible's table: `#` for `.py .sh .toml .yml .yaml .txt .cfg

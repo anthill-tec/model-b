@@ -557,6 +557,13 @@ class ScopeProbeWorktreeTest(_ScopeProbeCase):
         self.assertEqual(call["head"], trunk)
         self.assertIsNone(call["branch"])
 
+    def test_an_uncommitted_base_in_the_working_copy_does_not_steer_the_base(self):
+        (self.repo / "crucible.toml").write_text(_crucible_toml(base="nowhere"), encoding="utf-8")
+        result = self._probe(("app", "test:client-unit,test:unit", "src/app.py"))
+        self.assertEqual(result.returncode, 0, self._output(result))
+        self.assertEqual(self._one_call(result)["head"], self.develop)
+        self.assertEqual(len(self._axi(result)["warnings"]), 1, "the drifted map is warned about")
+
     def test_only_the_env_file_is_copied_into_the_worktree(self):
         result = self._probe(("app", "test:client-unit,test:unit", "src/app.py"))
         call = self._one_call(result)

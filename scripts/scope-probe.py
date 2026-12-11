@@ -276,19 +276,13 @@ def _scope_table(project: Path, rev: str):
 
 
 def _resolve_base(project: Path) -> str:
-    """`[gate.scope].base` in base's committed crucible.toml, default develop: the
-    candidate comes from the main tree's crucible.toml, then base's own table decides."""
+    """The starting base is `[gate.scope].base` in the crucible.toml committed at HEAD
+    (default develop), never the working copy's; when that base's own committed table names
+    another base, that one is used."""
     base = DEFAULT_BASE
-    local = project / "crucible.toml"
-    if local.is_file():
-        try:
-            data = tomllib.loads(local.read_text(encoding="utf-8"))
-        except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
-            raise UsageError(f"cannot parse {local}: {exc}") from exc
-        table = (data.get("gate") or {}).get("scope") if isinstance(data.get("gate"), dict) \
-            else None
-        if isinstance(table, dict) and table.get("base"):
-            base = str(table["base"])
+    table = _scope_table(project, "HEAD")
+    if table is not None and table.get("base"):
+        base = str(table["base"])
     _verify_rev(project, base)
     table = _scope_table(project, base)
     if table is not None and table.get("base") and str(table["base"]) != base:
