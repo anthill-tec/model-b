@@ -97,6 +97,17 @@ TOOL_LEARNING_RULE = (
     "installed is reported to the user."
 )
 
+#: CR-MDB-121 §S3 (AC3) — the sentence that replaces "lean-ctx's shell is not path-checked (a known
+#: gap)" in the tool rules ``init`` renders into a project's ``AGENTS.md``: the gated shells, and a
+#: command's variables set by prefix or ``ctx_shell``'s arguments rather than through ``env`` or
+#: ``timeout``. Compared on text passed through :func:`one_spaced`.
+SHELL_GATE_RULE = (
+    "`ctx_shell` and `process` are checked as shells: their commands meet the same folder checks "
+    "as the file tools. A command sets a variable with a `NAME=value` prefix, or passes "
+    "`ctx_shell`'s `env` and `timeout` arguments, rather than running through `env` or `timeout`, "
+    "which would ask."
+)
+
 
 def one_spaced(text: str) -> str:
     """``text`` with every whitespace run collapsed to one space, backticks and all else kept, so a

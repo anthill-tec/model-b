@@ -62,9 +62,11 @@ from modelb_axi.requirements import REQUIREMENTS, STACK_TOOLCHAINS
 from tests import test_init_tool_verdicts as _verdicts
 from tests._helpers import (
     NO_BASH_EXTENSION_REL,
+    SHELL_GATE_RULE,
     decode_axi,
     md_section,
     no_bash_extension_problems,
+    one_spaced,
     parse_env_file,
     run_module,
 )
@@ -112,6 +114,14 @@ OVERRIDES = (None, "shared-kb")
 #: stack's ``<stack>.python3`` state is non-present and at least as bad as the
 #: row's own (ties included).
 PYTHON3_DEFAULT_REMEDIATION = "uv python install --default 3.14"
+
+#: CR-MDB-121 §S3 — the sentence the shell-gate rule replaces, whitespace collapsed.
+OLD_SHELL_GAP_SENTENCE = "lean-ctx's shell is not path-checked (a known gap)."
+#: CR-MDB-105 §S2.3 — the built-in-read rule the replaced sentence closed; it stands (CR-MDB-121
+#: R8). Whitespace collapsed.
+BUILTIN_READ_RULE = (
+    "Outside the project folder, read with the built-in `read`, `grep`, `find` and `ls`."
+)
 
 # MIGRATED at CR-MDB-103 (§S3.2, §S4.2): REACH_FINDING and REACH_PATTERNS (CR-MDB-092 §S8.4: the
 # scaffolded reach bullet's ctx_graph, ctx_callgraph, standard, general-purpose and tools:) are
@@ -814,6 +824,39 @@ class LeanCtxPointerTest(_ProjectCase):
                              "Remembered"):
                     self.assertIn(word, rewrite[0])
                 self.assertNotRegex(rewrite[0], r"(?i)\bexport")
+
+    def _root_and_sub_agents_md(self) -> dict[str, str]:
+        """The whole ``AGENTS.md`` of the root and of sub-project ``a``, from one sandboxed
+        monorepo ``init`` with lean-ctx present."""
+        self.write_install(self.verdicts())
+        target = self.root / "mono"
+        self.init_ok(target, repo_shape="monorepo:a")
+        return {rel: self.read(target / rel) for rel in ("AGENTS.md", "a/AGENTS.md")}
+
+    def test_init_renders_the_shell_gate_rule_in_the_lean_ctx_section_root_and_sub(self):
+        """CR-MDB-121 §S3 (AC3): the tool rules ``init`` renders carry
+        :data:`SHELL_GATE_RULE` exactly, once, in the lean-ctx section — compared with every
+        whitespace run collapsed, as a markdown render may wrap it."""
+        for rel, text in self._root_and_sub_agents_md().items():
+            with self.subTest(agents_md=rel):
+                section = one_spaced(self._section(text))
+                self.assertEqual(section.count(SHELL_GATE_RULE), 1,
+                                 f"AC3: the lean-ctx section carries the shell-gate sentence "
+                                 f"once; {section!r}")
+                self.assertEqual(one_spaced(text).count(SHELL_GATE_RULE), 1,
+                                 f"AC3: {rel} carries the sentence nowhere else")
+
+    def test_init_renders_no_known_gap_sentence_about_the_shell_root_and_sub(self):
+        """CR-MDB-121 §S3 (AC3): the rendered ``AGENTS.md`` no longer says lean-ctx's shell is
+        unchecked, the sentence matched with every whitespace run collapsed; the built-in-read
+        rule it closed (CR-MDB-105 §S2.3, R8) stands."""
+        for rel, text in self._root_and_sub_agents_md().items():
+            with self.subTest(agents_md=rel):
+                flat = one_spaced(text)
+                self.assertNotIn(OLD_SHELL_GAP_SENTENCE, flat,
+                                 f"AC3: {rel} still carries the known-gap sentence")
+                self.assertIn(BUILTIN_READ_RULE, flat,
+                              f"§S3 (R8): {rel} keeps the built-in-read rule")
 
     # MIGRATED at CR-MDB-103 (§S3.2, §S4.2):
     # test_the_renderer_puts_the_reach_bullet_after_the_tool_form_bullet_with_since_base
