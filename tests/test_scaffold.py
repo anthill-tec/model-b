@@ -1736,6 +1736,7 @@ class InitRefusesToOverwriteTest(_ExistingTargetCase):
             ".env.local": "MY_SECRET=local-only\n",
             "hooks/README.md": "# Our hooks\n\nWritten by hand.\n",
             f"hooks/instances/{command}.toml": 'event = "ours"\n',
+            f".pi/extensions/{command}.ts": "// our own Pi extension\n",
             ".env": f"{_OWN_ENV_KEY_LINE}CRUCIBLE_PROJECT_KEY={_CARRIED_PROJECT_KEY}\n",
         }
         # A monorepo sub-project's AGENTS.md and .env are replaced by a plain write as the
@@ -1828,6 +1829,14 @@ class InitKeepsWhatItMergesTest(_ExistingTargetCase):
             target, _axi = self.kept("hooks/README.md", marked)
             self.assertNotEqual((target / "hooks" / "README.md").read_text(encoding="utf-8"),
                                 marked, "a marked hook file is rendered again, as before")
+
+        command = _scaffold._hook_instances([_verdicts.STACK], "solo")[0]["command"]
+        with self.subTest(file=f".pi/extensions/{command}.ts with Model B's marker"):
+            rel = f".pi/extensions/{command}.ts"
+            marked = _hooks.marked(rel, "// an older Pi extension\n")
+            target, _axi = self.kept(rel, marked)
+            self.assertNotEqual((target / rel).read_text(encoding="utf-8"), marked,
+                                "a marked Pi wiring file is rendered again, as before")
 
 
 class InitInAnExistingRepositoryTest(_ExistingTargetCase):

@@ -2541,9 +2541,10 @@ def _hook_file_unowned(path: Path, rel: str) -> bool:
 
 
 def _init_collisions(target: Path, stacks: list[str], mode: str,
-                     sub_projects: list[str]) -> list[str]:
+                     sub_projects: list[str], *, pi_wired: bool = True) -> list[str]:
     """Every file under ``target`` that ``init`` would overwrite without an ownership check
-    (CR-MDB-123 §S2.1, R1): ``AGENTS.md``, ``.env.local``, an unmarked hook file, and a
+    (CR-MDB-123 §S2.1, R1): ``AGENTS.md``, ``.env.local``, an unmarked hook file (each hook's
+    Pi wiring ``.pi/extensions/<command>.ts`` too, when ``pi_wired``), and a
     ``.env`` holding a key ``init`` does not carry over; each sub-project's ``AGENTS.md``
     and ``.env`` likewise. The files ``init`` keeps or places under the ownership rules
     (§S2.2) are never named. Relative paths, in the order ``init`` writes them."""
@@ -2557,8 +2558,11 @@ def _init_collisions(target: Path, stacks: list[str], mode: str,
     for rel in (".env.local", "AGENTS.md"):
         if present(rel):
             collisions.append(rel)
-    hook_rels = [f"{_HOOK_INSTANCES_DIR}/{instance['command']}.toml"
-                 for instance in _hook_instances(stacks, mode)] + ["hooks/README.md"]
+    instances = _hook_instances(stacks, mode)
+    hook_rels = [f"{_HOOK_INSTANCES_DIR}/{instance['command']}.toml" for instance in instances]
+    if pi_wired:
+        hook_rels += [f".pi/extensions/{instance['command']}.ts" for instance in instances]
+    hook_rels.append("hooks/README.md")
     for rel in hook_rels:
         if present(rel) and _hook_file_unowned(target / rel, rel):
             collisions.append(rel)
@@ -2670,7 +2674,8 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
     target = Path(args.target).expanduser()
     # CR-MDB-123 §S2.1/§S2.4: a file init would overwrite is refused before the first
     # write, the dry run alike, naming every such file.
-    collisions = _init_collisions(target, stacks, args.mode, sub_projects)
+    collisions = _init_collisions(target, stacks, args.mode, sub_projects,
+                                  pi_wired=any(h in HARNESS_ROSTER_IDS for h in harnesses))
     if collisions:
         message = _collision_refusal(target, collisions)
         print(f"modelb-axi: error: {message}", file=sys.stderr)

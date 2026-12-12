@@ -48,7 +48,8 @@ CR-MDB-052's gap analysis reproduced four `init` and release-workflow defects:
 ### §S2 — No silent overwrite (item 18; R1, R2)
 
 1. **What is refused.** Before its first write, `init` refuses when any file it would overwrite already exists:
-   `AGENTS.md`, `.env.local`, an unmarked hook file (`hooks/README.md`, `hooks/instances/*.toml`), and a `.env`
+   `AGENTS.md`, `.env.local`, an unmarked hook file (`hooks/README.md`, `hooks/instances/*.toml`, and each hook's Pi wiring
+   `.pi/extensions/<command>.ts`, judged by the ownership check `hooks.py` uses), and a `.env`
    holding keys other than the ones `init` carries over (`CRUCIBLE_PROJECT_KEY`, `ARDUINO_CRUCIBLE_PROJECT_DIR`,
    `CRUCIBLE_MAVEN_DIR`); in a monorepo, each sub-project's `AGENTS.md` and `.env` likewise. The refusal names every
    such file. (Measured at RED 448: these are the files `init` writes without an ownership check.)
