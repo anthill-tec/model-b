@@ -1645,8 +1645,9 @@ class CrucibleKeySetupNoticeTest(unittest.TestCase):
 
 class RenderedValueHygieneTest(unittest.TestCase):
     """§S2 "Values" (C4 FIX F8) — no rendered value carries a control
-    character, and SANDESH_PROJECT holds only letters, digits, `_`, `-`, `.`;
-    each refusal happens before anything is written."""
+    character, and SANDESH_PROJECT matches Sandesh's own rule, ``[A-Za-z][A-Za-z0-9_]*``
+    (MIGRATED at CR-MDB-123 §S1: was letters, digits, `_`, `-`, `.`); each refusal happens
+    before anything is written."""
 
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(prefix="r43-values-"))
@@ -1683,16 +1684,50 @@ class RenderedValueHygieneTest(unittest.TestCase):
                 self._refused("SANDESH_PROJECT", sandesh_project=value)
 
     def test_a_derived_sandesh_project_with_an_illegal_character_suggests_the_override(self):
-        warnings = self._refused("SANDESH_PROJECT", name="My#Project")
+        # MIGRATED at CR-MDB-123 (§S1): the name was "My#Project", whose default now drops
+        # the `#` and derives the valid "MyProject"; a default that starts with a digit is the
+        # derived value still refused, and the refusal still names the flag and the name.
+        warnings = self._refused("SANDESH_PROJECT", name="1st#Project")
         self.assertIn("--sandesh-project", warnings)
-        self.assertIn("My#Project", warnings)
+        self.assertIn("1st#Project", warnings)
+
+    def test_a_hyphenated_name_derives_the_sandesh_id_without_the_hyphen(self):
+        # CR-MDB-123 §S1 / AC1: the default is the name with every character outside
+        # [A-Za-z0-9_] removed, so `SoL-Pi` records the id Sandesh accepts.
+        target = self.root / "sol-pi"
+        rc, axi, err = _run_init_in_process(self.env, self.home, target, name="SoL-Pi")
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err[-800:]!r}")
+        env = parse_env_file(target / ".env")
+        self.assertEqual((env.get("SANDESH_PROJECT"), env.get("SANDESH_ADDRESS")),
+                         ("SoLPi", "Mainline - SoLPi"), f".env={env!r}")
+        self.assertEqual(env.get("PROJECT_NAME"), "SoL-Pi", "the name itself is kept")
+
+    def test_an_explicit_sandesh_id_outside_sandeshs_rule_is_refused_naming_the_rule(self):
+        # CR-MDB-123 §S1 / AC1: `-` and `.`, a leading `_` and a leading digit are refused
+        # before the first write, by Sandesh's own rule.
+        for value in ("SoL-Pi", "Sol.Pi", "_abc", "1abc"):
+            with self.subTest(value=value):
+                warnings = self._refused("SANDESH_PROJECT", sandesh_project=value)
+                self.assertIn("[A-Za-z][A-Za-z0-9_]*", warnings,
+                              f"§S1: the refusal states the rule; warnings={warnings!r}")
+
+    def test_a_default_sandesh_id_that_is_empty_or_starts_with_a_digit_is_refused(self):
+        # CR-MDB-123 §S1 / AC1: `1st-proj` defaults to `1stproj`, `---` to the empty id; each
+        # is refused before the first write, naming --sandesh-project.
+        for name in ("1st-proj", "---"):
+            with self.subTest(name=name):
+                warnings = self._refused("SANDESH_PROJECT", name=name)
+                self.assertIn("--sandesh-project", warnings,
+                              f"§S1: the refusal names the override; warnings={warnings!r}")
 
     def test_legal_values_still_render(self):
+        # MIGRATED at CR-MDB-123 (§S1): the explicit id was "Foo.Bar-1_x", which Sandesh's rule
+        # refuses; the legal value keeps the letters, digits and underscores.
         target = self.root / "ok"
         rc, axi, err = _run_init_in_process(
-            self.env, self.home, target, sandesh_project="Foo.Bar-1_x")
+            self.env, self.home, target, sandesh_project="Foo_Bar1_x")
         self.assertEqual(rc, 0, f"stderr={err[-800:]!r}")
-        self.assertEqual(parse_env_file(target / ".env").get("SANDESH_PROJECT"), "Foo.Bar-1_x")
+        self.assertEqual(parse_env_file(target / ".env").get("SANDESH_PROJECT"), "Foo_Bar1_x")
         target = self.root / "derived"
         rc, axi, err = _run_init_in_process(self.env, self.home, target)
         self.assertEqual(rc, 0, f"stderr={err[-800:]!r}")

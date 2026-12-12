@@ -96,6 +96,9 @@ NO_SCHEMA_REMEDIATION = requirement("crucible")["remediation"]
 
 TARGETS_DEFAULT = '\n[targets.default]\nframework = "nextest"\n'
 
+#: A Crucible project key a target's ``.env`` holds -- a key ``init`` carries over (CR-MDB-106).
+_HELD_PROJECT_KEY = "019f0000-0000-7000-8000-0000000000d1"
+
 
 def pkg(data: dict) -> str:
     """``data`` in ``package.json``'s standard form: two-space indent, final newline."""
@@ -1229,7 +1232,9 @@ class ArduinoFirmwareDirectoryVerbsTest(_ArduinoCase):
         self.assert_declaration(axi, written=[FIRMWARE_FILE])
 
     def test_init_keeps_the_firmware_directory_in_the_env_it_rewrites_for_a_later_migrate(self):
-        self.write(".env", f"PROJECT_ACRONYM=OLD\n{FIRMWARE_DIR_KEY}=fw\n")
+        # MIGRATED at CR-MDB-123 (§S2): the root .env held PROJECT_ACRONYM=OLD too, a key init
+        # does not carry over, so init now refuses it; the .env holds the carried key alone.
+        self.write(".env", f"{FIRMWARE_DIR_KEY}=fw\n")
         self.write("fw/.env", "PROJECT_ACRONYM=FW\n")
         self.write("fw/tests/native/Makefile", STREAM_MAKEFILE)
         self.with_schema()
@@ -1244,7 +1249,9 @@ class ArduinoFirmwareDirectoryVerbsTest(_ArduinoCase):
         self.assert_declaration(axi, written=[FIRMWARE_FILE])
 
     def test_init_adds_no_firmware_directory_to_an_env_that_held_none_or_an_empty_one(self):
-        for before in ("PROJECT_ACRONYM=OLD\n", f"{FIRMWARE_DIR_KEY}=\n"):
+        # MIGRATED at CR-MDB-123 (§S2): the .env that held none held PROJECT_ACRONYM=OLD, which
+        # init now refuses; it holds another carried key instead.
+        for before in (f"CRUCIBLE_PROJECT_KEY={_HELD_PROJECT_KEY}\n", f"{FIRMWARE_DIR_KEY}=\n"):
             with self.subTest(before=before):
                 shutil.rmtree(self.target, ignore_errors=True)
                 self.write(".env", before)
@@ -1777,7 +1784,9 @@ class MavenDirectoryVerbsTest(_MavenCase):
                              base=scaffold.CRUCIBLE_TOML_TEXT)
 
     def test_init_carries_the_maven_directory_into_the_env_it_writes_after_the_registry(self):
-        self.write(".env", f"PROJECT_ACRONYM=OLD\n{MAVEN_DIR_KEY}=backend\n")
+        # MIGRATED at CR-MDB-123 (§S2): the .env held PROJECT_ACRONYM=OLD too, a key init does
+        # not carry over, so init now refuses it; it holds the carried key alone.
+        self.write(".env", f"{MAVEN_DIR_KEY}=backend\n")
         self.write("backend/pom.xml", E2E_POM)
         self.with_schema()
         self.init_ok("quarkus")
@@ -1791,7 +1800,9 @@ class MavenDirectoryVerbsTest(_MavenCase):
         # A regression pin on §S1.1's "it never adds the variable": an init that wrote the key
         # for every Maven project, or carried an empty value, fails it.
         self.with_schema()
-        for before in ("PROJECT_ACRONYM=OLD\n", f"{MAVEN_DIR_KEY}=\n"):
+        # MIGRATED at CR-MDB-123 (§S2): the .env that held none held PROJECT_ACRONYM=OLD, which
+        # init now refuses; it holds another carried key instead.
+        for before in (f"CRUCIBLE_PROJECT_KEY={_HELD_PROJECT_KEY}\n", f"{MAVEN_DIR_KEY}=\n"):
             with self.subTest(before=before):
                 shutil.rmtree(self.target, ignore_errors=True)
                 self.write(".env", before)

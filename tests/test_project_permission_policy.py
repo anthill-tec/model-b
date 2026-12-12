@@ -1568,6 +1568,10 @@ class PermissionPolicyOwnershipTest(_InitSandbox):
                 POLICY_REL, decode_axi(result.stdout).get("emitted") or [],
                 "CR-MDB-033 §S4: a skipped file is not listed as emitted",
             )
+            # MIGRATED at CR-MDB-123 (§S2): the forced run was a second init over the first
+            # run's scaffold, which init now refuses (its AGENTS.md, .env.local and hook
+            # files); it runs on a target seeded with the same hand-edited policy.
+            target = self._seed("hand-edited-forced", edited)
             forced = self.run_init(target, force_managed=True)
             self.assert_ok(forced)
             # MIGRATED at CR-MDB-094 (§S5): compared with the render for this target.
@@ -1578,8 +1582,10 @@ class PermissionPolicyOwnershipTest(_InitSandbox):
 
         with self.subTest(rule="unmarked -> never written"):
             unmarked = '{\n  "permission": {\n    "*": "ask"\n  }\n}\n'
-            target = self._seed("unmarked", unmarked)
             for force in (False, True):
+                # MIGRATED at CR-MDB-123 (§S2): one seeded target per run; the second run was
+                # an init over the first run's scaffold, which init now refuses.
+                target = self._seed(f"unmarked-{force}", unmarked)
                 result = self.run_init(target, force_managed=force)
                 self.assert_ok(result)
                 self.assertEqual(
