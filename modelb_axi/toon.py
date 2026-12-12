@@ -369,7 +369,8 @@ def _field_name(token: str, number: int) -> str:
 
 def _read_fields(content: str, index: int, number: int) -> tuple:
     """The table's field names from the ``{…}`` opening at ``content[index]``,
-    and the index just past its closing brace. A nested group raises."""
+    and the index just past its closing brace. A nested group or a repeated
+    field name raises."""
     tokens: list[str] = []
     start = cursor = index + 1
     while cursor < len(content):
@@ -382,6 +383,9 @@ def _read_fields(content: str, index: int, number: int) -> tuple:
         if char == "}":
             tokens.append(content[start:cursor])
             names = [] if tokens == [""] else [_field_name(t, number) for t in tokens]
+            repeated = sorted({name for name in names if names.count(name) > 1})
+            if repeated:
+                raise _fail(number, f"duplicate field name {repeated[0]!r}: {content!r}")
             return names, cursor + 1
         if char == _DELIMITER:
             tokens.append(content[start:cursor])

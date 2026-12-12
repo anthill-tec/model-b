@@ -1531,6 +1531,8 @@ class ToonUnsupportedFormRaisesTest(_ModelBCodecTestCase):
             ("root", "a: 1\nb: 2\na: 3", 3),
             ("nested object", "o:\n  x: 1\n  x: 2", 3),
             ("list item object", "k[1]:\n  - x: 1\n    x: 2", 3),
+            ("table field name", "a: 1\nt[1]{x,x}:\n  1,2", 2),
+            ("quoted table field name", 'a: 1\nt[1]{x,"x"}:\n  1,2', 2),
         ))
 
     def test_an_escape_outside_the_spec_raises(self):
