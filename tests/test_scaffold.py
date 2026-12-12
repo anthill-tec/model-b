@@ -1610,6 +1610,9 @@ _OWN_AGENTS_MD = "# Our project\n\nOur own agent rules, written by hand.\n"
 #: A key outside the three `init` carries over (CR-MDB-106/110/111), so `init` would drop it.
 _OWN_ENV_KEY_LINE = "MY_OWN_SETTING=keep-me\n"
 
+#: The monorepo sub-project of the sub-project cases.
+_SUB_PROJECT = "svc"
+
 #: A Crucible project key in the form the board issues.
 _CARRIED_PROJECT_KEY = "019f0000-0000-7000-8000-000000000123"
 
@@ -1735,12 +1738,19 @@ class InitRefusesToOverwriteTest(_ExistingTargetCase):
             f"hooks/instances/{command}.toml": 'event = "ours"\n',
             ".env": f"{_OWN_ENV_KEY_LINE}CRUCIBLE_PROJECT_KEY={_CARRIED_PROJECT_KEY}\n",
         }
-        for rel, text in cases.items():
-            with self.subTest(file=rel):
-                target = self.seeded(f"overwrite-{len(os.listdir(self.root))}", {rel: text})
-                before = _target_state(target)
-                rc, axi, err = self.init(target)
-                self.assert_refused(target, rc, axi, err, before, (rel,))
+        # A monorepo sub-project's AGENTS.md and .env are replaced by a plain write as the
+        # root's are, so they are refused too (user ruling on §S2.1, R1).
+        sub_cases = {
+            f"{_SUB_PROJECT}/AGENTS.md": _OWN_AGENTS_MD,
+            f"{_SUB_PROJECT}/.env": _OWN_ENV_KEY_LINE,
+        }
+        for shape, files in (("standalone", cases), (f"monorepo:{_SUB_PROJECT}", sub_cases)):
+            for rel, text in files.items():
+                with self.subTest(file=rel):
+                    target = self.seeded(f"overwrite-{len(os.listdir(self.root))}", {rel: text})
+                    before = _target_state(target)
+                    rc, axi, err = self.init(target, repo_shape=shape)
+                    self.assert_refused(target, rc, axi, err, before, (rel,))
 
     def test_the_refusal_names_every_file_init_would_overwrite(self):
         files = {"AGENTS.md": _OWN_AGENTS_MD, ".env.local": "MY_SECRET=local-only\n",
@@ -1800,6 +1810,13 @@ class InitKeepsWhatItMergesTest(_ExistingTargetCase):
                  env.get("CRUCIBLE_MAVEN_DIR"), env.get("PROJECT_TOKEN")),
                 (_CARRIED_PROJECT_KEY, "fw", "svc", _verdicts.TOKEN),
                 "§S2.2: the carried keys are carried into the registry init writes")
+
+        with self.subTest(file="a sub-project .env holding only carried keys"):
+            rel = f"{_SUB_PROJECT}/.env"
+            target, _axi = self.kept(rel, f"CRUCIBLE_PROJECT_KEY={_CARRIED_PROJECT_KEY}\n",
+                                     repo_shape=f"monorepo:{_SUB_PROJECT}")
+            self.assertEqual(_parse_env_file(target / rel).get("PROJECT_TOKEN"),
+                             _verdicts.TOKEN, "the sub-project registry is written")
 
         with self.subTest(file=".lean-ctx.toml with Model B's marker"):
             target, _axi = self.kept(".lean-ctx.toml", _lean_ctx_config.render_config())
