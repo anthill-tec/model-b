@@ -1,6 +1,9 @@
 # CR-MDB-124 — Every agent cleans up its temporary files
 
-**Status:** PENDING. Specified 2026-12-12 from the seed filed the same day (the user's ruling; PRD D6, amended
+**Status:** COMPLETED (plan 296, cycles 456–458; VERIFY 457 FIX_REQUIRED, F1, N1 and N2 fixed by the user's ruling
+in FIX cycle 458; S1 filed as CR-MDB-125; editable-install run and pre-merge gate 6007 tests, 16,974 results, 0 failed,
+1 skip; empty `HOME` 5997 tests, 18 skips, the home left empty; clean runner 5931 tests, 0 failed, 34 skips; coverage
+9966/10714, 93.0%; merge approved by the user 2026-12-12). Specified 2026-12-12 from the seed filed the same day (the user's ruling; PRD D6, amended
 2026-12-12). Pre-review: none — no trigger: a rule placed as CR-MDB-119 §S4 placed one, and a close-out step.
 **Type:** feature (a rule in the rendered agent material)
 **Priority:** P1 — release 1.0.0, wave 2 (board-authoritative: read `queue`).
@@ -53,17 +56,19 @@ directories included, and never a copy of a test file") beside it.
 
 ### §S2 — Where it stands
 
-- the `AGENTS.md` that `init` renders, under `## Workflow rules`, as a top-level rule;
-- the five generator templates, so all 21 agent definitions; in `verify.md.tmpl` it replaces the incidental-write
-  clause's `/tmp` half;
+- the `AGENTS.md` that `init` renders, under `## Workflow rules`, in the tool-learning bullet (a bullet of its own
+  would take the largest render past PRD criterion 1's 100 lines; settled at GREEN 456);
+- the five generator templates, so all 21 agent definitions; in `verify.md.tmpl` the incidental-write clause becomes
+  "no incidental write (scratch, notes) lands in it or anywhere else in the repository" (VERIFY 457 F1);
 - Model B's own `AGENTS.md`, § Runtime/Tooling Preferences;
-- `orchestration-common.md` § Worktree isolation and `sub-agent-procedure.md`, replacing their scratch bullets.
+- `orchestration-common.md` § Worktree isolation and `sub-agent-procedure.md`, replacing their scratch bullets; each
+  keeps its clause that scratch never goes in the worktree or the repository.
 
 ### §S3 — The close-out removes the test reports
 
 `orchestration-common.md` § Close-out gains a step after `cr-close`: the orchestrator removes `test-reports/<agent>/`
-for each agent id that ran for the CR (its RED, GREEN, VERIFY, FIX and spec pre-review agents); the board holds their
-runs. The orchestrator's own folder stays (its next run empties it). Model B's own `AGENTS.md` close-out summary says
+for each agent id that ran for the CR (its RED, GREEN, VERIFY, FIX and spec pre-review agents), and each private
+`--reports` directory a parallel agent used; the board holds their runs. The orchestrator's own folder stays (its next run empties it). Model B's own `AGENTS.md` close-out summary says
 the same.
 
 ## Acceptance criteria

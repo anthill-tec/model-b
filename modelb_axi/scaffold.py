@@ -1524,6 +1524,10 @@ def _render_agents_md(
     CR-MDB-119 §S4: the Workflow rules carry the rule for learning a tool by
     running it, as a top-level rule.
 
+    CR-MDB-124 §S1/§S2: the tool-learning rule's bullet also carries the rule
+    for who removes a temporary file (one bullet keeps the file within its
+    line budget).
+
     CR-MDB-123 §S3.2: ``production_branch`` passes to the Setup section's git flow task."""
     orchestrator = _workflow_orchestrator(mode, token)
     sandesh_line = (
@@ -1581,7 +1585,10 @@ def _render_agents_md(
         "calling it and following what it answers (its `--help`, and its "
         "envelope's `error`, `help[]` and `warnings`); its source, its checkout "
         "and its installed package directory are never read; a tool that is not "
-        "installed is reported to the user.\n"
+        "installed is reported to the user. Scratch files go under `/tmp`; a temporary file or folder created "
+        "anywhere else is removed by whoever created it as soon as its purpose "
+        "is met, and one a sub-agent creates to pass its findings to the "
+        "orchestrator is removed by the orchestrator once it has read it.\n"
         "\n"
         + _render_setup_section(mode, sandesh_project or "", tools, token, stacks,
                                 release_setup or (), no_commit=no_commit,

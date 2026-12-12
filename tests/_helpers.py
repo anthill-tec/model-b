@@ -103,6 +103,15 @@ TOOL_LEARNING_RULE = (
     "installed is reported to the user."
 )
 
+#: CR-MDB-124 §S1 (AC1) — who removes a temporary file: one sentence, the same wherever it appears
+#: (the rendered project ``AGENTS.md`` and every generated agent definition, §S2). Compared on
+#: text passed through :func:`one_spaced`, since a markdown render may wrap it across lines.
+CLEANUP_RULE = (
+    "Scratch files go under `/tmp`; a temporary file or folder created anywhere else is removed by "
+    "whoever created it as soon as its purpose is met, and one a sub-agent creates to pass its "
+    "findings to the orchestrator is removed by the orchestrator once it has read it."
+)
+
 #: CR-MDB-121 §S3 (AC3) — the sentence that replaces "lean-ctx's shell is not path-checked (a known
 #: gap)" in the tool rules ``init`` renders into a project's ``AGENTS.md``: the gated shells, and a
 #: command's variables set by prefix or ``ctx_shell``'s arguments rather than through ``env`` or

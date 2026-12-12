@@ -26,6 +26,10 @@ calling it and following what it answers (its `--help`, and its envelope's `erro
 its source, its checkout and its installed package directory are never read; a tool that is not installed is
 reported to the user.
 
+**Temporary files.** Scratch files go under `/tmp`; a temporary file or folder created anywhere else is removed
+by whoever created it as soon as its purpose is met, and one a sub-agent creates to pass its findings to the
+orchestrator is removed by the orchestrator once it has read it.
+
 **Multi-step work** is tracked with `update_plan`. A large result handed back as a handle is recalled with
 `obs_recall`, page by page.
 

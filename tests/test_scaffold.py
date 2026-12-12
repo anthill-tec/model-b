@@ -47,6 +47,7 @@ from modelb_axi import requirements as _requirements
 from modelb_axi import scaffold as _scaffold
 from tests import test_init_tool_verdicts as _verdicts
 from tests._helpers import (
+    CLEANUP_RULE,
     CR_ID_PATTERN,
     GITIGNORE_BLOCK_PATHS,
     HOOKS_README_OPENING,
@@ -602,6 +603,25 @@ class InitEmissionSoloRunTest(unittest.TestCase):
         self.assertEqual(
             one_spaced(content).count(TOOL_LEARNING_RULE), 1,
             f"CR-MDB-119 §S4: AGENTS.md states the rule once, in its Workflow rules; got content={content!r}",
+        )
+
+    def test_agents_md_workflow_rules_carry_the_cleanup_rule_once(self):
+        """CR-MDB-124 §S1/§S2/AC1: the project `AGENTS.md` init renders carries the rule for who
+        removes a temporary file, exactly, as a top-level rule of its Workflow rules, and states it
+        exactly once in the whole file (whitespace runs collapsed, since markdown may wrap it)."""
+        content = (self._target / "AGENTS.md").read_text(encoding="utf-8")
+        rules = _md_section(content, "## Workflow rules")
+        self.assertIn(
+            "grouping of CRs", rules,
+            f"precondition: the Workflow rules section was read; got section={rules!r}",
+        )
+        self.assertIn(
+            CLEANUP_RULE, one_spaced(rules),
+            f"CR-MDB-124 §S2/AC1: the Workflow rules carry the sentence exactly; got section={rules!r}",
+        )
+        self.assertEqual(
+            one_spaced(content).count(CLEANUP_RULE), 1,
+            f"CR-MDB-124 AC1: AGENTS.md states the rule exactly once; got content={content!r}",
         )
 
     def test_no_docs_memory_and_no_stack_notes_for_python(self):
