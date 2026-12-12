@@ -175,7 +175,8 @@ class ScaffoldedAgentsMdLineBudgetTest(unittest.TestCase):
     ``multi:3`` project. Each stack token adds a Setup line, a skill-freeze line and
     capability-contract lines; ``multi`` adds a line over ``solo``; a monorepo adds nothing to
     the root file. Measured 2026-12-13 (CR-MDB-125's gap analysis, develop ``eb4e96d``): 102
-    lines for this input, over the budget, before CR-MDB-125 §S1 shortened the render."""
+    lines for this input, over the budget, before CR-MDB-125 §S1 shortened the render; 95
+    lines after it (measured 2026-12-13, CR-MDB-125 GREEN ``e9cbc09``)."""
 
     @classmethod
     def setUpClass(cls):
