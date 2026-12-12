@@ -1127,9 +1127,14 @@ class SetupTasksNameRemediationTest(_ProjectCase):
         text = self._setup_section(target)
         self.assertNotIn(_row("crucible")["remediation"], text,
                          "a present Crucible's task is unchanged")
-        agents_md = self.read(target / "AGENTS.md")
-        self.assertIn(f"- Sandesh project: `{SANDESH_ID}`", agents_md,
-                      "§S5: the identity section's Sandesh pointer stays")
+        # MIGRATED at CR-MDB-125 (§S1): the Sandesh project and address are one identity bullet,
+        # in a form the spec leaves open (pinned by tests.test_scaffold's
+        # ScaffoldedAgentsMdMergedBulletsTest); was the literal "- Sandesh project: `<id>`".
+        identity = md_section(self.read(target / "AGENTS.md"), "## Identity & naming")
+        pointers = [ln for ln in identity.splitlines() if ln.startswith("- ")
+                    and f"`{SANDESH_ID}`" in ln and "SANDESH_PROJECT" in ln]
+        self.assertEqual(len(pointers), 1,
+                         f"§S5: the identity section's Sandesh pointer stays; {identity!r}")
 
     def test_a_present_sandesh_task_names_no_remediation(self):
         self.write_install(self.verdicts())
