@@ -100,6 +100,8 @@ SCHEMA_KEYS = frozenset({
     "KNOWLEDGE_CATEGORY", "SANDESH_ADDRESS", "RELEASE_TARGETS", "MODELB_VERSION",
     # MIGRATED at CR-MDB-115 (§S1): the optional ask key PROJECT_VISIBILITY joins them.
     "PROJECT_VISIBILITY",
+    # MIGRATED at CR-MDB-123 (§S3.1): the derived root key PRODUCTION_BRANCH joins them.
+    "PRODUCTION_BRANCH",
 })
 # MIGRATED at CR-MDB-068 C3 RED (§S8): SKILL_LISTED_KEYS (SCHEMA_KEYS minus RELEASE_TARGETS,
 # the C1 RED stopgap) is retired — the model-b skill's §4.1 list names every schema key.
