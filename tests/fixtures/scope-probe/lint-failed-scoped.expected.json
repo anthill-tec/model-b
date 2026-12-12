@@ -1,0 +1,43 @@
+{
+  "axi": {
+    "verb": "pre-merge-gate",
+    "ok": false,
+    "tier": "compile",
+    "events": [
+      "evt-1797003259209-6"
+    ],
+    "stage": "lint",
+    "exit": 1,
+    "linter": "ruff",
+    "errors": 1,
+    "lints": 0,
+    "help": [
+      "fix what ruff reported (or --skip-lint to bypass)",
+      "re-run pre-merge-gate --agent <agentId>",
+      "status"
+    ],
+    "scopeSelection": {
+      "scope": "scoped",
+      "reason": null,
+      "base": "develop",
+      "changedPaths": 1,
+      "suites": {
+        "test:client-unit": [
+          "tests/client/unit/**"
+        ]
+      },
+      "full": [],
+      "unmapped": []
+    },
+    "context": {
+      "projectKey": "019f6228-63a7-7000-b3d4-ebe7f5dbe6c6",
+      "agentId": "vidushi-CRU"
+    },
+    "warnings": [
+      {
+        "code": "lint-gate-abort",
+        "detail": "pre-merge-gate stopped at its fail-fast lint stage -- ruff failed; the tests never ran, so this gate says NOTHING about the test suite"
+      }
+    ]
+  }
+}

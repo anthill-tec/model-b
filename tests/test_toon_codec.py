@@ -76,6 +76,7 @@ their client as a subprocess is sanctioned and is asserted as PERMITTED below.
 
 import ast
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -94,6 +95,11 @@ WORKTREE_FLOW = SCRIPTS_DIR / "worktree-flow.py"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 GENERATOR_BUILD = REPO_ROOT / "generator" / "build.py"
 MODELB_TOON = REPO_ROOT / "modelb_axi" / "toon.py"
+
+#: CR-MDB-119's recorded Crucible 0.5.0 `pre-merge-gate --scope` envelopes, one `axi:` block each,
+#: and beside each its `<name>.expected.json`: the reference decoder's (`@toon-format/toon` 4.1.1)
+#: output for it (CR-MDB-122 AC1).
+SCOPE_PROBE_FIXTURES = REPO_ROOT / "tests" / "fixtures" / "scope-probe"
 
 #: Crucible's spec-conformant port, used as an out-of-process oracle only. It ships beside the
 #: installed clients, resolved through ``~/.crucible/crucible-clients.json`` (CR-MDB-032 S1).
@@ -1039,6 +1045,45 @@ class ToonEnvelopeS3Test(unittest.TestCase):
                     f"of {value!r} from:\n{wire}",
                 )
 
+        # CR-MDB-122 AC1 and AC4's Crucible halves live in this oracle-gated test, so the
+        # installed-decoder skips stay the ones AGENTS.md counts.
+        self._assert_recorded_envelopes_decode_as_crucibles_decoder_reads_them()
+        self._assert_quoted_keys_survive_crucibles_decoder(codec)
+
+    def _assert_recorded_envelopes_decode_as_crucibles_decoder_reads_them(self):
+        """CR-MDB-122 AC1: each recorded envelope decodes, through Model B's codec, to what
+        Crucible's installed decoder reads from it."""
+        envelopes = _scope_probe_envelopes()
+        self.assertNotEqual(envelopes, [], f"no *.envelope under {SCOPE_PROBE_FIXTURES}")
+        for envelope in envelopes:
+            with self.subTest(oracle_fixture=envelope.stem):
+                text = envelope.read_text(encoding="utf-8")
+                theirs = _oracle_decode(text)
+                ours = _decode_or_fail(text, f"CR-MDB-122 AC1 ({envelope.name})")
+                self.assertEqual(
+                    ours, theirs,
+                    f"CR-MDB-122 AC1: Model B's decoder must read {envelope.name} exactly as "
+                    f"Crucible's installed decoder does",
+                )
+
+    def _assert_quoted_keys_survive_crucibles_decoder(self, codec):
+        """CR-MDB-122 AC4: Model B's encoding of a non-identifier key, in every §S4
+        position, decodes back to the same dict through Crucible's installed decoder."""
+        with self.subTest(oracle="quoted keys (§S4)"):
+            wire = codec.encode(QUOTED_KEY_PAYLOAD)
+            try:
+                theirs = _oracle_decode(wire)
+            except OracleRejected as exc:
+                raise AssertionError(
+                    f"CR-MDB-122 AC4: Crucible's installed decoder REJECTED Model B's "
+                    f"encoding of non-identifier keys ({exc}); emitted:\n{wire}"
+                ) from exc
+            self.assertEqual(
+                theirs, QUOTED_KEY_PAYLOAD,
+                f"CR-MDB-122 AC4: Crucible's installed decoder must read every "
+                f"non-identifier key back unchanged from:\n{wire}",
+            )
+
     def test_s3_empty_list_headers_are_left_alone(self):
         """§S3/AC3 — `status`'s envelope is entirely `[0]` headers and already
         decodes. Asserted through the SUBPROCESS oracle so it is meaningful
@@ -1123,6 +1168,358 @@ class ToonEnvelopeS3Test(unittest.TestCase):
             "§S3/AC7: `worktree-flow.py status` must "
             "emit stdout Model B's own decoder accepts on a project with "
             "no ChangeSet DB:\n" + "\n".join(rejected),
+        )
+
+
+# ------------------------------------------------------------------------------------------
+# CR-MDB-122 — the decoder reads every TOON 4.1 shape Crucible's envelopes use (§S1, §S2),
+# refuses the forms it does not support (§S3), and the encoder quotes a non-identifier key
+# (§S4).
+# ------------------------------------------------------------------------------------------
+
+#: CR-MDB-122 §S4: a non-identifier key (outside `[A-Za-z_][A-Za-z0-9_.]*`) in every position —
+#: a field, a nested object and the keys inside it, an array key, an empty array's key, a table
+#: key and a table column — beside identifier keys, which stay bare.
+QUOTED_KEY_PAYLOAD = {
+    "axi": {
+        "verb": "probe",
+        "a:b": 1,
+        "x y": {"p-q": "v", "#h": 2},
+        "arr[1]": [1, 2],
+        "e,mpty": [],
+        "t-1": [{"c:1": 1, "d": "x"}, {"c:1": 2, "d": "y"}],
+        'quote"key': "q",
+        "1st": True,
+        "dotted.ok_1": 3,
+    }
+}
+
+#: The wire §S4 and R4 give for :data:`QUOTED_KEY_PAYLOAD`: each non-identifier key JSON-quoted,
+#: identifier keys bare, and `key[0]:` still the empty-array form.
+QUOTED_KEY_WIRE = "\n".join((
+    "axi:",
+    "  verb: probe",
+    '  "a:b": 1',
+    '  "x y":',
+    '    "p-q": v',
+    '    "#h": 2',
+    '  "arr[1]"[2]: 1,2',
+    '  "e,mpty"[0]:',
+    '  "t-1"[2]{"c:1",d}:',
+    "    1,x",
+    "    2,y",
+    '  "quote\\"key": q',
+    '  "1st": true',
+    "  dotted.ok_1: 3",
+))
+
+
+def _scope_probe_envelopes() -> list:
+    return sorted(SCOPE_PROBE_FIXTURES.glob("*.envelope"))
+
+
+def _codec():
+    """Model B's codec; a missing one is a test FAILURE, not an attribute error."""
+    if CODEC is None:
+        raise AssertionError(f"{_rel(MODELB_TOON)} does not exist")
+    return CODEC
+
+
+def _decode_or_fail(text: str, why: str):
+    """Model B's ``decode`` of ``text``; any exception it raises is turned into a test FAILURE
+    naming ``why``, so a shape the codec cannot read yet fails rather than errors."""
+    codec = _codec()
+    try:
+        return codec.decode(text)
+    except Exception as exc:
+        raise AssertionError(
+            f"{why}: decode raised {type(exc).__name__}: {exc} on:\n{text}"
+        ) from exc
+
+
+def _names_line(message: str, text: str, line_no: int) -> bool:
+    """True when ``message`` names line ``line_no`` of ``text``: by its 1-based number
+    (`line 3`, `Line 3:`), or by quoting the line itself."""
+    offending = text.split("\n")[line_no - 1].strip()
+    return bool(re.search(rf"\bline {line_no}\b", message, re.IGNORECASE)) or offending in message
+
+
+class ToonRecordedEnvelopeDecodeTest(unittest.TestCase):
+    """CR-MDB-122 AC1: the five recorded Crucible 0.5.0 envelopes decode to the reference
+    decoder's output, committed beside each as ``<name>.expected.json``."""
+
+    def test_each_recorded_envelope_decodes_to_the_reference_decoders_output(self):
+        envelopes = _scope_probe_envelopes()
+        self.assertNotEqual(envelopes, [], f"no *.envelope under {SCOPE_PROBE_FIXTURES}")
+        for envelope in envelopes:
+            with self.subTest(fixture=envelope.stem):
+                expected_path = envelope.with_name(f"{envelope.stem}.expected.json")
+                expected = json.loads(expected_path.read_text(encoding="utf-8"))
+                decoded = _decode_or_fail(
+                    envelope.read_text(encoding="utf-8"), f"CR-MDB-122 AC1 ({envelope.name})"
+                )
+                self.assertEqual(
+                    decoded, expected,
+                    f"CR-MDB-122 AC1: {envelope.name} must decode to {expected_path.name}, "
+                    "the reference decoder's output",
+                )
+
+
+class ToonQuotedKeyDecodeTest(unittest.TestCase):
+    """CR-MDB-122 §S1: a double-quoted key ends at its closing quote, in every position, and
+    quoted keys and values use TOON §7.1's escapes."""
+
+    def _assert_decodes(self, cases):
+        for label, text, expected in cases:
+            with self.subTest(shape=label):
+                self.assertEqual(
+                    _decode_or_fail(text, f"CR-MDB-122 §S1 ({label})"), expected,
+                    f"CR-MDB-122 §S1 ({label}): decoded wrongly from:\n{text}",
+                )
+
+    def test_a_quoted_key_keeps_its_colon_brackets_braces_and_commas(self):
+        self._assert_decodes((
+            ("scalar field", '"a:b": 1', {"a:b": 1}),
+            ("structural characters", '"x[1]{y},z": v', {"x[1]{y},z": "v"}),
+            ("a key starting with a hash is not a comment", '"#k": 1', {"#k": 1}),
+            ("nested object", '"n:1":\n  x: 1\n  "y:2": 2', {"n:1": {"x": 1, "y:2": 2}}),
+            ("inline array", '"a:b"[2]: 1,2', {"a:b": [1, 2]}),
+            ("empty array, canonical", '"a:b": []', {"a:b": []}),
+            ("empty array, legacy header", '"a:b"[0]:', {"a:b": []}),
+            ("list array header", '"a:b"[2]:\n  - x\n  - y', {"a:b": ["x", "y"]}),
+            ("table header and quoted column", '"t-1"[1]{"c:1",d}:\n  1,2',
+             {"t-1": [{"c:1": 1, "d": 2}]}),
+            ("comma and brace inside a quoted column", 't[1]{"a,b","c}d"}:\n  1,2',
+             {"t": [{"a,b": 1, "c}d": 2}]}),
+            ("the scope-probe suite map",
+             'suites:\n  "test:client-unit"[1]: tests/client/unit/**\n'
+             '  "test:unit"[1]: tests/unit/**',
+             {"suites": {"test:client-unit": ["tests/client/unit/**"],
+                         "test:unit": ["tests/unit/**"]}}),
+        ))
+
+    def test_a_quoted_key_is_the_first_field_on_a_list_item_hyphen_line(self):
+        self._assert_decodes((
+            ("scalar first field", 'k[1]:\n  - "a:b": 1\n    c: 2',
+             {"k": [{"a:b": 1, "c": 2}]}),
+            ("inline array first field", 'k[1]:\n  - "a:b"[2]: 1,2\n    c: 2',
+             {"k": [{"a:b": [1, 2], "c": 2}]}),
+            ("table first field", 'k[1]:\n  - "t:1"[1]{x,"y:z"}:\n      1,2\n    b: 3',
+             {"k": [{"t:1": [{"x": 1, "y:z": 2}], "b": 3}]}),
+        ))
+
+    def test_quoted_keys_and_values_use_the_spec_escapes(self):
+        self._assert_decodes((
+            ("escapes in a key and a value",
+             '"a\\"b\\\\c": "x\\\\y\\nz\\r\\t\\u00e9\\""',
+             {'a"b\\c': 'x\\y\nz\r\t\u00e9"'}),
+            ("escaped quote in a table column and an array key",
+             '"q\\"1"[1]{"c\\"d",e}:\n  "v\\tw",2',
+             {'q"1': [{'c"d': "v\tw", "e": 2}]}),
+            ("a value escape alone", 'a: "line\\nbreak"', {"a": "line\nbreak"}),
+        ))
+
+
+class ToonListItemDecodeTest(unittest.TestCase):
+    """CR-MDB-122 §S2: an array written as `- ` lines decodes each item — an object whose first
+    field sits on the hyphen line, a bare `-`, a primitive, or a keyless inner array — and its
+    declared length counts items, not lines. The empty block, `key: []` and the legacy bare-item
+    list keep decoding as they do today."""
+
+    def _assert_decodes(self, cases):
+        for label, text, expected in cases:
+            with self.subTest(shape=label):
+                self.assertEqual(
+                    _decode_or_fail(text, f"CR-MDB-122 §S2 ({label})"), expected,
+                    f"CR-MDB-122 §S2 ({label}): decoded wrongly from:\n{text}",
+                )
+
+    def test_an_object_item_has_its_first_field_on_the_hyphen_line_and_siblings_at_plus_two(self):
+        self._assert_decodes((
+            ("two objects", "k[2]:\n  - a: 1\n    b: x\n  - a: 2\n    b: y",
+             {"k": [{"a": 1, "b": "x"}, {"a": 2, "b": "y"}]}),
+            ("a sibling opens its own scope at plus four", "k[1]:\n  - a: 1\n    o:\n      x: 1",
+             {"k": [{"a": 1, "o": {"x": 1}}]}),
+            ("nested under a field", "r:\n  k[1]:\n    - a: 1\n      b: 2",
+             {"r": {"k": [{"a": 1, "b": 2}]}}),
+        ))
+
+    def test_a_scope_the_first_field_opens_sits_at_plus_four(self):
+        self._assert_decodes((
+            ("nested object", "k[1]:\n  - a:\n      x: 1\n    b: 2",
+             {"k": [{"a": {"x": 1}, "b": 2}]}),
+            ("list array", "k[1]:\n  - a[2]:\n      - 1\n      - 2\n    b: 2",
+             {"k": [{"a": [1, 2], "b": 2}]}),
+            ("table", "k[1]:\n  - t[2]{x,y}:\n      1,2\n      3,4\n    b: 3",
+             {"k": [{"t": [{"x": 1, "y": 2}, {"x": 3, "y": 4}], "b": 3}]}),
+            ("a line at plus two is a sibling, not the first field's child",
+             "k[1]:\n  - a:\n    x: 1", {"k": [{"a": {}, "x": 1}]}),
+        ))
+
+    def test_a_bare_hyphen_is_an_empty_object(self):
+        self._assert_decodes((
+            ("bare hyphen then an object", "k[2]:\n  -\n  - a: 1", {"k": [{}, {"a": 1}]}),
+        ))
+
+    def test_a_hyphen_line_is_a_primitive_unless_an_unquoted_colon_or_header_follows(self):
+        self._assert_decodes((
+            ("quoted primitive against a quoted-key object", 'k[2]:\n  - "a:b"\n  - "a:b": 1',
+             {"k": ["a:b", {"a:b": 1}]}),
+            ("typed primitives", 'k[4]:\n  - 1\n  - true\n  - hello\n  - "4"',
+             {"k": [1, True, "hello", "4"]}),
+        ))
+
+    def test_a_keyless_header_on_a_hyphen_line_is_an_inner_array(self):
+        self._assert_decodes((
+            ("inline and empty inner arrays", "k[3]:\n  - [2]: 1,2\n  - []\n  - [0]:",
+             {"k": [[1, 2], [], []]}),
+            ("an inner list at plus two", "k[1]:\n  - [2]:\n    - a: 1\n    - 3",
+             {"k": [[{"a": 1}, 3]]}),
+            ("inner lists, recursively", "k[2]:\n  - [1]:\n    - [2]:\n      - x\n      - y\n  - z",
+             {"k": [[["x", "y"]], "z"]}),
+        ))
+
+    def test_extra_spaces_after_the_hyphen_are_tolerated(self):
+        self._assert_decodes((
+            ("object and primitive", "k[2]:\n  -   a: 1\n    b: 2\n  -  x",
+             {"k": [{"a": 1, "b": 2}, "x"]}),
+        ))
+
+    def test_the_declared_length_counts_items_not_lines(self):
+        self._assert_decodes((
+            ("two items over four lines", "k[2]:\n  - a: 1\n    b: 2\n    c: 3\n  - a: 4",
+             {"k": [{"a": 1, "b": 2, "c": 3}, {"a": 4}]}),
+        ))
+        for label, text in (
+            ("three declared, two items on three lines", "k[3]:\n  - a: 1\n    b: 2\n  - a: 3"),
+            ("one declared, two items", "k[1]:\n  - a: 1\n  - a: 2"),
+        ):
+            with self.subTest(mismatch=label):
+                with self.assertRaises(ValueError, msg=f"CR-MDB-122 §S2: {label}:\n{text}"):
+                    _codec().decode(text)
+
+    def test_the_empty_block_empty_array_and_legacy_bare_items_decode_as_before(self):
+        self._assert_decodes((
+            ("empty text", "", {}),
+            ("blank lines only", "\n  \n", {}),
+            ("empty nested block", "suites:\nfull: []", {"suites": {}, "full": []}),
+            ("canonical empty array", "key: []", {"key": []}),
+            ("legacy empty-array header", "key[0]:", {"key": []}),
+            ("legacy bare-item list", "k[2]:\n  x\n  y", {"k": ["x", "y"]}),
+        ))
+
+
+class ToonUnsupportedFormRaisesTest(unittest.TestCase):
+    """CR-MDB-122 §S3: each form the decoder does not support raises ``ValueError`` naming the
+    line, instead of decoding to something else."""
+
+    def _assert_raises_naming_line(self, cases):
+        for label, text, line_no in cases:
+            with self.subTest(form=label):
+                with self.assertRaises(
+                    ValueError, msg=f"CR-MDB-122 §S3 ({label}) must raise on:\n{text}"
+                ) as ctx:
+                    _codec().decode(text)
+                message = str(ctx.exception)
+                self.assertTrue(
+                    _names_line(message, text, line_no),
+                    f"CR-MDB-122 §S3 ({label}): the ValueError must name line {line_no}; "
+                    f"got {message!r} for:\n{text}",
+                )
+
+    def test_a_bracket_declaring_another_delimiter_raises(self):
+        self._assert_raises_naming_line((
+            ("pipe", "a: 1\nk[2|]: x|y", 2),
+            ("tab", "a: 1\nk[2\t]: x\ty", 2),
+            ("pipe table", "a: 1\nt[1|]{x|y}:\n  1|2", 2),
+        ))
+
+    def test_a_pipe_inside_a_quoted_value_does_not_raise(self):
+        for label, text, expected in (
+            ("scalar", 'a: "x|y"', {"a": "x|y"}),
+            ("inline array item", 'k[2]: "p|q",r', {"k": ["p|q", "r"]}),
+            ("table cell", 't[1]{a,b}:\n  "x|y",2', {"t": [{"a": "x|y", "b": 2}]}),
+        ):
+            with self.subTest(position=label):
+                self.assertEqual(_decode_or_fail(text, f"CR-MDB-122 §S3 ({label})"), expected)
+
+    def test_a_keyed_table_raises(self):
+        self._assert_raises_naming_line((
+            ("comma", "a: 1\nk[2:]{x,y}:\n  p: 1,2\n  q: 3,4", 2),
+            ("pipe", "a: 1\nk[2:|]{x|y}:\n  p: 1|2\n  q: 3|4", 2),
+            ("tab", "a: 1\nk[2:\t]{x\ty}:\n  p: 1\t2\n  q: 3\t4", 2),
+        ))
+
+    def test_a_nested_field_group_raises(self):
+        self._assert_raises_naming_line((
+            ("nested group", "a: 1\nk[1]{x,y{z}}:\n  1,2", 2),
+        ))
+
+    def test_a_comment_line_raises(self):
+        self._assert_raises_naming_line((
+            ("root comment", "a: 1\n# note: x\nb: 2", 2),
+            ("indented comment", "o:\n  # note: x\n  y: 1", 2),
+        ))
+
+    def test_a_root_array_keyless_header_or_primitive_raises(self):
+        self._assert_raises_naming_line((
+            ("root inline array", "[2]: 1,2", 1),
+            ("root list array", "[2]:\n  - 1\n  - 2", 1),
+            ("root table", "[1]{a,b}:\n  1,2", 1),
+            ("root empty header", "[0]:", 1),
+            ("root quoted primitive", '"a: b"', 1),
+            ("root number", "42", 1),
+        ))
+
+    def test_a_line_indented_deeper_than_its_scope_allows_raises(self):
+        self._assert_raises_naming_line((
+            ("under a scalar field", "a: 1\n  b: 2", 2),
+            ("inside a nested object", "a:\n  b: 1\n      c: 2", 3),
+            ("a list item's sibling at plus four", "k[1]:\n  - a: 1\n      b: 2", 3),
+        ))
+
+    def test_a_duplicate_sibling_key_raises(self):
+        self._assert_raises_naming_line((
+            ("root", "a: 1\nb: 2\na: 3", 3),
+            ("nested object", "o:\n  x: 1\n  x: 2", 3),
+            ("list item object", "k[1]:\n  - x: 1\n    x: 2", 3),
+        ))
+
+    def test_an_escape_outside_the_spec_raises(self):
+        self._assert_raises_naming_line((
+            ("unknown escape in a value", 'a: 1\nb: "x\\qy"', 2),
+            ("solidus escape", 'a: 1\nb: "x\\/y"', 2),
+            ("backspace escape", 'a: 1\nb: "x\\by"', 2),
+            ("form-feed escape in an array item", 'a: 1\nk[1]: "x\\fy"', 2),
+            ("lone surrogate", 'a: 1\nb: "\\ud800"', 2),
+            ("unknown escape in a key", 'a: 1\n"k\\qk": 1', 2),
+        ))
+
+    def test_a_character_after_a_closing_quote_raises(self):
+        self._assert_raises_naming_line((
+            ("scalar value", 'a: 1\nb: "x" y', 2),
+            ("key", 'a: 1\n"k"z: 1', 2),
+            ("inline array item", 'a: 1\nk[2]: "x"y,z', 2),
+            ("table cell", 'a: 1\nt[1]{p,q}:\n  "x"y,2', 3),
+        ))
+
+
+class ToonQuotedKeyEncodeTest(unittest.TestCase):
+    """CR-MDB-122 §S4: the encoder JSON-quotes every key outside `[A-Za-z_][A-Za-z0-9_.]*` — a
+    field key, an array or table key and a table column — and the text it writes decodes back
+    to the same dict. `key[0]:` stays its empty-array form (R4)."""
+
+    def test_a_non_identifier_key_is_quoted_in_every_position(self):
+        self.assertEqual(
+            _codec().encode(QUOTED_KEY_PAYLOAD), QUOTED_KEY_WIRE,
+            "CR-MDB-122 §S4: each non-identifier key must be JSON-quoted, identifier keys bare",
+        )
+
+    def test_a_non_identifier_key_round_trips_through_model_bs_decoder(self):
+        wire = _codec().encode(QUOTED_KEY_PAYLOAD)
+        self.assertEqual(
+            _decode_or_fail(wire, "CR-MDB-122 AC4"), QUOTED_KEY_PAYLOAD,
+            f"CR-MDB-122 AC4: every non-identifier key must survive the round trip; wire:\n{wire}",
         )
 
 

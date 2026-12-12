@@ -1,0 +1,93 @@
+{
+  "axi": {
+    "verb": "pre-merge-gate",
+    "ok": true,
+    "tier": "regression",
+    "events": [
+      "evt-1797003093663-2",
+      "evt-1797003093844-4"
+    ],
+    "run": {
+      "passed": 4,
+      "failed": 0,
+      "pending": 0,
+      "total": 4,
+      "files": 4
+    },
+    "suites": [
+      {
+        "suite": "unit",
+        "stack": "rust",
+        "gated": true,
+        "tier": "unit",
+        "client": "rust-crucible.py",
+        "passed": 1,
+        "failed": 0,
+        "pending": 0,
+        "total": 1,
+        "files": 1,
+        "outcome": "pass"
+      },
+      {
+        "suite": "integration",
+        "stack": "rust",
+        "gated": true,
+        "tier": "integration",
+        "client": "rust-crucible.py",
+        "passed": 3,
+        "failed": 0,
+        "pending": 0,
+        "total": 3,
+        "files": 3,
+        "outcome": "pass"
+      }
+    ],
+    "scope": "scoped",
+    "help": [
+      "cycle-done <id>",
+      "status"
+    ],
+    "scopeSelection": {
+      "scope": "scoped",
+      "reason": null,
+      "base": "develop",
+      "changedPaths": 1,
+      "suites": {
+        "unit": [],
+        "integration": []
+      },
+      "full": [],
+      "unmapped": [],
+      "units": {
+        "unit": {
+          "nxd": [
+            "crates/nxd/src/lib.rs"
+          ]
+        },
+        "integration": {
+          "nxd": [
+            "crates/nxd/src/lib.rs"
+          ]
+        }
+      },
+      "ranWhole": {
+        "integration": "ran whole: the crates the change reaches (nxd) and their dependents hold no test this suite runs, since `cargo nextest list -E 'rdeps(nxd)' -P integration` names none, so narrowing it would fail on nextest's \"no tests to run\""
+      }
+    },
+    "context": {
+      "projectKey": "01a265bb-24bb-7100-b756-48e01afa9339",
+      "board": "http://127.0.0.1:51413",
+      "agentId": "scope-envelope-rust-agent"
+    },
+    "warnings": [
+      {
+        "code": "no-cycle",
+        "detail": "this run has no cycle attribution — its agent is bound to no cycle and no --cycle was supplied, so the stored run cannot be traced to the cycle it belongs to; supply `--cycle <id>` now (nothing backfills a stored run's cycle) or leave it project-scoped deliberately"
+      },
+      {
+        "code": "unit-check-not-declared",
+        "detail": "pre-merge-gate skipped its unit-check stage: nothing is declared in a [unit-check] table"
+      }
+    ]
+  }
+}
