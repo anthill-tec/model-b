@@ -188,7 +188,9 @@ _USES = re.compile(r"^\s*(?:-\s+)?uses:\s*([\w.-]+/[\w./-]+)@([0-9a-f]{40})\s+#\
 #: CR-MDB-114 §S3 — bun's network step (the existing one, its name kept) and test command.
 BUN_INSTALL_STEP = "Install the locked dependencies"
 BUN_INSTALL_RUN = ("bun install --frozen-lockfile",)
-BUN_HERMETIC_COMMAND = "bun test"
+# MIGRATED at CR-MDB-123 (§S4): bun's tests run under the client's 30-second timeout (was
+# "bun test").
+BUN_HERMETIC_COMMAND = "bun test --timeout 30000"
 #: CR-MDB-114 §S3 — rust's network step and test command.
 RUST_FETCH_STEP = "Fetch the locked dependencies"
 RUST_FETCH_RUN = ("cargo fetch --locked",)
@@ -1033,6 +1035,16 @@ class RenderedTestJobsTest(_RenderSource, unittest.TestCase):
     def test_bun_installs_frozen_then_runs_bun_test_through_the_hermetic_runner(self):
         self._assert_row("bun", ["oven-sh/setup-bun"], (BUN_INSTALL_STEP, BUN_INSTALL_RUN),
                          BUN_HERMETIC_COMMAND)
+
+    def test_the_bun_job_runs_bun_test_under_the_clients_30_second_timeout(self):
+        # CR-MDB-123 §S4 (AC4): the hermetic step's command is `bun test --timeout 30000`, the
+        # timeout the bun client gives its own runs.
+        for stacks, targets, job in self._jobs("bun"):
+            with self.subTest(stacks=stacks, targets=targets):
+                steps = workflow_steps(job)
+                self.assertEqual(steps[-1]["name"], HERMETIC_TESTS_STEP)
+                self.assertEqual(steps[-1]["run"][-1], "  bun test --timeout 30000",
+                                 "§S4: the rendered test-bun job carries --timeout 30000")
 
     # MIGRATED at CR-MDB-114 (§S1, §S3): `cargo fetch --locked` first, then the tests offline in
     # the runner (the runner's toolchain still: no setup action). Was

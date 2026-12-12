@@ -41,13 +41,18 @@ from pathlib import Path
 from unittest import mock
 
 import modelb_axi
+from modelb_axi import hooks as _hooks
+from modelb_axi import lean_ctx_config as _lean_ctx_config
 from modelb_axi import requirements as _requirements
+from modelb_axi import scaffold as _scaffold
+from tests import test_init_tool_verdicts as _verdicts
 from tests._helpers import (
     CR_ID_PATTERN,
     GITIGNORE_BLOCK_PATHS,
     HOOKS_README_OPENING,
     TOOL_LEARNING_RULE,
     declaration_schema_fixture,
+    git_repo,
     gitignore_block,
     hook_instance_text,
     hook_marker_line,
@@ -1586,6 +1591,356 @@ class NoCommitPolicyTest(unittest.TestCase):
                 staged.stdout.strip(), "",
                 f"S4: --no-commit must leave nothing staged (no partial commit); got staged={staged.stdout!r}",
             )
+
+
+# ---------------------------------------------------------------------------
+# CR-MDB-123 §S2 (R1, R2) -- no silent overwrite, and an existing repository's HEAD unmoved
+# ---------------------------------------------------------------------------
+
+#: A git identity for the commit `init` makes in a repository it creates, so the run never
+#: depends on the host's git configuration.
+_INIT_GIT_IDENTITY_ENV = {
+    "GIT_AUTHOR_NAME": "Fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+    "GIT_COMMITTER_NAME": "Fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
+}
+
+#: An unmarked `AGENTS.md` -- a project's own, which `init` would replace.
+_OWN_AGENTS_MD = "# Our project\n\nOur own agent rules, written by hand.\n"
+
+#: A key outside the three `init` carries over (CR-MDB-106/110/111), so `init` would drop it.
+_OWN_ENV_KEY_LINE = "MY_OWN_SETTING=keep-me\n"
+
+#: The monorepo sub-project of the sub-project cases.
+_SUB_PROJECT = "svc"
+
+#: A Crucible project key in the form the board issues.
+_CARRIED_PROJECT_KEY = "019f0000-0000-7000-8000-000000000123"
+
+
+def _target_state(target: Path) -> dict:
+    """Everything under ``target`` a refused ``init`` must leave as it was: each file outside
+    ``.git`` and its bytes and, in a repository, ``HEAD``, every ref, the commit count and the
+    working-tree status."""
+    files = {p.relative_to(target).as_posix(): p.read_bytes() for p in sorted(target.rglob("*"))
+             if p.is_file() and ".git" not in p.relative_to(target).parts}
+    state: dict = {"files": files}
+    if (target / ".git").exists():
+        state["head"] = repo_git(target, "symbolic-ref", "HEAD")
+        state["refs"] = repo_git(target, "for-each-ref", "--format=%(refname) %(objectname)")
+        state["commits"] = repo_git(target, "rev-list", "--all", "--count")
+        state["status"] = repo_git(target, "status", "--porcelain", "--untracked-files=all")
+    return state
+
+
+def _envelope_strings(value) -> list[str]:
+    """Every string an envelope holds, at any depth -- its warnings, notes and fields."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [s for item in value.values() for s in _envelope_strings(item)]
+    if isinstance(value, list):
+        return [s for item in value for s in _envelope_strings(item)]
+    return []
+
+
+class _ExistingTargetCase(_verdicts._InitSandboxCase):
+    """The CR-MDB-045 in-process init sandbox, every tool recorded present, with a git identity
+    on every run."""
+
+    def setUp(self):
+        super().setUp()
+        self.write_install(_verdicts._complete_verdicts("detected"))
+
+    def init(self, target: Path, **fields):
+        return self.run_init(target, env=_INIT_GIT_IDENTITY_ENV, **fields)
+
+    def seeded(self, label: str, files: dict) -> Path:
+        """A plain directory (no repository) holding ``files``."""
+        target = self.root / label
+        target.mkdir()
+        for rel, text in files.items():
+            path = target / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        return target
+
+    def assert_refused(self, target: Path, rc: int, axi: dict, err: str, before: dict,
+                       names: tuple) -> str:
+        """A refusal before any write: a non-zero exit, an ``ok: false`` envelope naming each
+        of ``names``, and ``target`` exactly as it was. Returns the refusal text."""
+        self.assertNotEqual(rc, 0, f"§S2.1: init refuses; axi={axi!r} stderr={err[-800:]!r}")
+        self.assertIs(axi.get("ok"), False, f"§S2.1: an error envelope; axi={axi!r}")
+        text = " ".join(str(w) for w in axi.get("warnings", []))
+        for rel in names:
+            self.assertIn(rel, text, f"§S2.1: the refusal names {rel}; warnings={text!r}")
+        self.assertEqual(_target_state(target), before,
+                         "§S2.1: refused before the first write -- nothing written, HEAD unmoved, "
+                         "no commit")
+        self.assertEqual(axi.get("emitted") or [], [], f"nothing emitted; axi={axi!r}")
+        return text
+
+
+class InitRefusesToOverwriteTest(_ExistingTargetCase):
+    """CR-MDB-123 §S2.1/§S2.3/§S2.4 (AC2; R1) -- before its first write, `init` refuses a
+    target holding a file it would overwrite, names every such file, and points a governed
+    project to `modelb-axi migrate` and any other to moving the files aside; the dry-run
+    refuses the same way."""
+
+    def own_repository(self, label: str, env_text: str | None = None) -> Path:
+        """A git repository on ``main`` whose commit holds an unmarked ``AGENTS.md``; with
+        ``env_text``, an (untracked) root ``.env`` holding it."""
+        target = git_repo(self.root / label, {"AGENTS.md": _OWN_AGENTS_MD,
+                                              "README.md": "# Ours\n"})
+        if env_text is not None:
+            (target / ".env").write_text(env_text, encoding="utf-8")
+        return target
+
+    def test_a_repository_with_its_own_agents_md_and_no_env_is_told_to_move_it_aside(self):
+        target = self.own_repository("own-agents")
+        before = _target_state(target)
+        for no_commit in (False, True):
+            with self.subTest(no_commit=no_commit):
+                rc, axi, err = self.init(target, no_commit=no_commit)
+                text = self.assert_refused(target, rc, axi, err, before, ("AGENTS.md",))
+                self.assertRegex(text, r"(?i)\bmove\b",
+                                 f"§S2.3: an ungoverned repository is told to move the file "
+                                 f"aside; warnings={text!r}")
+                self.assertEqual(
+                    (target / "AGENTS.md").read_text(encoding="utf-8"), _OWN_AGENTS_MD)
+
+    def test_a_governed_project_is_refused_and_pointed_to_migrate(self):
+        target = self.own_repository("governed", env_text="PROJECT_STACKS=python\n")
+        before = _target_state(target)
+        rc, axi, err = self.init(target, no_commit=False)
+        text = self.assert_refused(target, rc, axi, err, before, ("AGENTS.md", ".env"))
+        self.assertIn("modelb-axi migrate", text,
+                      f"§S2.3: a root .env recording PROJECT_STACKS points to migrate; "
+                      f"warnings={text!r}")
+
+    def test_the_dry_run_refuses_exactly_as_the_real_run_does(self):
+        for label, env_text in (("dry-own", None), ("dry-governed", "PROJECT_STACKS=python\n")):
+            with self.subTest(target=label):
+                target = self.own_repository(label, env_text=env_text)
+                before = _target_state(target)
+                dry_rc, dry, dry_err = self.init(target, dry_run=True, no_commit=False)
+                self.assert_refused(target, dry_rc, dry, dry_err, before, ("AGENTS.md",))
+                rc, real, err = self.init(target, no_commit=False)
+                self.assert_refused(target, rc, real, err, before, ("AGENTS.md",))
+                self.assertEqual((dry_rc, dry.get("warnings")), (rc, real.get("warnings")),
+                                 "§S2.4: the dry-run reports the same refusal and exits the same "
+                                 "way")
+
+    def test_each_file_init_would_overwrite_is_refused(self):
+        command = _scaffold._hook_instances([_verdicts.STACK], "solo")[0]["command"]
+        cases = {
+            ".env.local": "MY_SECRET=local-only\n",
+            "hooks/README.md": "# Our hooks\n\nWritten by hand.\n",
+            f"hooks/instances/{command}.toml": 'event = "ours"\n',
+            f".pi/extensions/{command}.ts": "// our own Pi extension\n",
+            ".env": f"{_OWN_ENV_KEY_LINE}CRUCIBLE_PROJECT_KEY={_CARRIED_PROJECT_KEY}\n",
+        }
+        # A monorepo sub-project's AGENTS.md and .env are replaced by a plain write as the
+        # root's are, so they are refused too (user ruling on §S2.1, R1).
+        sub_cases = {
+            f"{_SUB_PROJECT}/AGENTS.md": _OWN_AGENTS_MD,
+            f"{_SUB_PROJECT}/.env": _OWN_ENV_KEY_LINE,
+        }
+        for shape, files in (("standalone", cases), (f"monorepo:{_SUB_PROJECT}", sub_cases)):
+            for rel, text in files.items():
+                with self.subTest(file=rel):
+                    target = self.seeded(f"overwrite-{len(os.listdir(self.root))}", {rel: text})
+                    before = _target_state(target)
+                    rc, axi, err = self.init(target, repo_shape=shape)
+                    self.assert_refused(target, rc, axi, err, before, (rel,))
+
+    def test_the_refusal_names_every_file_init_would_overwrite(self):
+        files = {"AGENTS.md": _OWN_AGENTS_MD, ".env.local": "MY_SECRET=local-only\n",
+                 "hooks/README.md": "# Our hooks\n"}
+        target = self.seeded("several", files)
+        before = _target_state(target)
+        rc, axi, err = self.init(target)
+        self.assert_refused(target, rc, axi, err, before, tuple(files))
+
+
+class InitKeepsWhatItMergesTest(_ExistingTargetCase):
+    """CR-MDB-123 §S2.2 (AC2; R1) -- a file `init` keeps, merges or owns by its marker draws no
+    refusal and is handled as before. A regression pin: each case passes today."""
+
+    def kept(self, rel: str, text: str, **fields) -> tuple[Path, dict]:
+        target = self.seeded(f"kept-{len(os.listdir(self.root))}", {rel: text})
+        rc, axi, err = self.init(target, **fields)
+        self.assertEqual((rc, axi.get("ok")), (0, True),
+                         f"§S2.2: an existing {rel} is no reason to refuse; axi={axi!r} "
+                         f"stderr={err[-800:]!r}")
+        self.assertTrue((target / "AGENTS.md").is_file(), "the scaffold is written")
+        return target, axi
+
+    def test_each_kept_file_draws_no_refusal_and_is_handled_as_before(self):
+        own_lean_ctx = "# my own lean-ctx settings\n[memory.knowledge]\nmax_facts = 300\n"
+        byte_kept = {
+            ".envrc": "source_env_if_exists .envrc.private\n",
+            "CHANGELOG.md": "# Changelog\n\nOur own history.\n",
+            "package.json": '{"name": "ours", "private": true}\n',
+            ".lean-ctx.toml": own_lean_ctx,
+        }
+        for rel, text in byte_kept.items():
+            with self.subTest(file=rel):
+                target, _axi = self.kept(rel, text)
+                self.assertEqual((target / rel).read_text(encoding="utf-8"), text,
+                                 f"§S2.2: {rel} is kept byte for byte")
+
+        with self.subTest(file=".gitignore"):
+            target, _axi = self.kept(".gitignore", "node_modules/\n")
+            self.assertTrue((target / ".gitignore").read_text(encoding="utf-8").startswith(
+                "node_modules/\n"), "§S2.2: .gitignore keeps its lines and is appended to")
+
+        with self.subTest(file="crucible.toml"):
+            own = '[gate]\nskip = ["push", "pr", "ci"]\n'
+            target, _axi = self.kept("crucible.toml", own)
+            data = tomllib.loads((target / "crucible.toml").read_text(encoding="utf-8"))
+            self.assertEqual(data.get("gate"), {"skip": ["push", "pr", "ci"]},
+                             "§S2.2: crucible.toml keeps its tables")
+
+        with self.subTest(file=".env holding only carried keys"):
+            carried = (f"CRUCIBLE_PROJECT_KEY={_CARRIED_PROJECT_KEY}\n"
+                       "ARDUINO_CRUCIBLE_PROJECT_DIR=fw\nCRUCIBLE_MAVEN_DIR=svc\n")
+            target, _axi = self.kept(".env", carried)
+            env = _parse_env_file(target / ".env")
+            self.assertEqual(
+                (env.get("CRUCIBLE_PROJECT_KEY"), env.get("ARDUINO_CRUCIBLE_PROJECT_DIR"),
+                 env.get("CRUCIBLE_MAVEN_DIR"), env.get("PROJECT_TOKEN")),
+                (_CARRIED_PROJECT_KEY, "fw", "svc", _verdicts.TOKEN),
+                "§S2.2: the carried keys are carried into the registry init writes")
+
+        with self.subTest(file="a sub-project .env holding only carried keys"):
+            rel = f"{_SUB_PROJECT}/.env"
+            target, _axi = self.kept(rel, f"CRUCIBLE_PROJECT_KEY={_CARRIED_PROJECT_KEY}\n",
+                                     repo_shape=f"monorepo:{_SUB_PROJECT}")
+            env = _parse_env_file(target / rel)
+            self.assertEqual(env.get("PROJECT_TOKEN"),
+                             _verdicts.TOKEN, "the sub-project registry is written")
+            # Strengthened at CR-MDB-123 FIX 451 (approved): the carried key survives.
+            self.assertEqual(env.get("CRUCIBLE_PROJECT_KEY"), _CARRIED_PROJECT_KEY,
+                             "§S2.2: the sub-project's carried key is carried into its registry")
+
+        with self.subTest(file="an arduino firmware sub-project's fw/.env holding the key"):
+            target = self.seeded(f"kept-{len(os.listdir(self.root))}", {
+                ".env": "ARDUINO_CRUCIBLE_PROJECT_DIR=fw\n",
+                "fw/.env": f"CRUCIBLE_PROJECT_KEY={_CARRIED_PROJECT_KEY}\n",
+            })
+            rc, axi, err = self.init(target, stacks="arduino", repo_shape="monorepo:fw")
+            self.assertEqual((rc, axi.get("ok")), (0, True),
+                             f"§S2.2: axi={axi!r} stderr={err[-800:]!r}")
+            self.assertEqual(
+                (_parse_env_file(target / "fw" / ".env").get("CRUCIBLE_PROJECT_KEY"),
+                 _parse_env_file(target / ".env").get("ARDUINO_CRUCIBLE_PROJECT_DIR")),
+                (_CARRIED_PROJECT_KEY, "fw"),
+                "§S2.2: fw/.env keeps its project key, the root its firmware directory")
+
+        with self.subTest(file=".lean-ctx.toml with Model B's marker"):
+            target, _axi = self.kept(".lean-ctx.toml", _lean_ctx_config.render_config())
+            self.assertEqual((target / ".lean-ctx.toml").read_text(encoding="utf-8"),
+                             _lean_ctx_config.render_config())
+
+        with self.subTest(file="hooks/README.md with Model B's marker"):
+            marked = _hooks.marked("hooks/README.md", "# An older hooks report\n")
+            target, _axi = self.kept("hooks/README.md", marked)
+            self.assertNotEqual((target / "hooks" / "README.md").read_text(encoding="utf-8"),
+                                marked, "a marked hook file is rendered again, as before")
+
+        command = _scaffold._hook_instances([_verdicts.STACK], "solo")[0]["command"]
+        with self.subTest(file=f".pi/extensions/{command}.ts with Model B's marker"):
+            rel = f".pi/extensions/{command}.ts"
+            marked = _hooks.marked(rel, "// an older Pi extension\n")
+            target, _axi = self.kept(rel, marked)
+            self.assertNotEqual((target / rel).read_text(encoding="utf-8"), marked,
+                                "a marked Pi wiring file is rendered again, as before")
+
+
+class InitInAnExistingRepositoryTest(_ExistingTargetCase):
+    """CR-MDB-123 §S2.5 (AC2; R2) -- in a repository it did not create, `init` writes the
+    scaffold, commits nothing and leaves `HEAD` where it was; its envelope says so and gives
+    the commands that commit the scaffold on a new `develop` branch."""
+
+    def setUp(self):
+        super().setUp()
+        self.target = git_repo(self.root / "existing", {"README.md": "# Ours\n"})
+        self.head_sha = repo_git(self.target, "rev-parse", "HEAD")
+
+    def assert_head_unmoved(self) -> None:
+        self.assertEqual(repo_git(self.target, "symbolic-ref", "HEAD"), "refs/heads/main",
+                         "§S2.5: HEAD stays on main")
+        self.assertEqual(repo_git(self.target, "rev-parse", "HEAD"), self.head_sha,
+                         "§S2.5: main gains no commit")
+        self.assertEqual(repo_git(self.target, "rev-list", "--all", "--count"), "1",
+                         "§S2.5: init makes no commit on any branch")
+        self.assertEqual(repo_git(self.target, "branch", "--list", "develop"), "",
+                         "§S2.5: develop is left for the user's commands to create")
+
+    def test_init_commits_nothing_and_leaves_head_on_main(self):
+        rc, axi, err = self.init(self.target, no_commit=False)
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err[-800:]!r}")
+        self.assertIn("AGENTS.md", axi.get("emitted") or [], "R2: init reports what it wrote")
+        self.assertTrue((self.target / "AGENTS.md").is_file())
+        self.assert_head_unmoved()
+        strings = _envelope_strings(axi)
+        self.assertTrue(
+            any(re.search(r"(?i)\b(no|not|nothing|without)\b[^.]*\bcommit", s) for s in strings),
+            f"§S2.5: the envelope says init made no commit; envelope={axi!r}")
+        self.assertTrue(
+            # Re-seeded at CR-MDB-123 FIX 451 (approved): `checkout -B` also takes a develop
+            # that `git flow init -d` already made.
+            any(re.search(r"git checkout -B develop", s) for s in strings),
+            f"§S2.5: the envelope gives the command that commits on a new develop branch; "
+            f"envelope={axi!r}")
+        self.assertTrue(any(re.search(r"\bgit commit\b", s) for s in strings),
+                        f"§S2.5: and the commit command; envelope={axi!r}")
+
+    def test_no_commit_leaves_head_where_it_was(self):
+        rc, axi, err = self.init(self.target, no_commit=True)
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err[-800:]!r}")
+        self.assertTrue((self.target / "AGENTS.md").is_file())
+        self.assert_head_unmoved()
+
+    def test_the_commit_commands_commit_on_develop_whether_or_not_it_exists(self):
+        # CR-MDB-123 FIX 451 (S3): AGENTS.md's git-flow task may have run `git flow init -d`,
+        # which makes develop, before the user runs the envelope's commands.
+        for develop_exists in (False, True):
+            with self.subTest(develop_exists=develop_exists):
+                target = git_repo(self.root / f"cmds-{develop_exists}", {"README.md": "# Ours\n"})
+                rc, axi, err = self.init(target, no_commit=False)
+                self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err[-800:]!r}")
+                if develop_exists:
+                    repo_git(target, "branch", "develop")
+                for command in axi.get("commit_commands") or []:
+                    result = subprocess.run(
+                        shlex.split(command), cwd=target, capture_output=True, text=True,
+                        env={**os.environ, **_INIT_GIT_IDENTITY_ENV}, timeout=60,
+                        stdin=subprocess.DEVNULL)
+                    self.assertEqual(result.returncode, 0, f"{command!r}: {result.stderr!r}")
+                self.assertEqual(repo_git(target, "symbolic-ref", "HEAD"), "refs/heads/develop")
+                self.assertEqual(repo_git(target, "rev-list", "--count", "HEAD"), "2",
+                                 "the scaffold commit on top of main's history")
+                self.assertEqual(repo_git(target, "status", "--porcelain"), "",
+                                 "the scaffold is committed")
+
+
+class InitInANewRepositoryTest(_ExistingTargetCase):
+    """CR-MDB-123 §S2.5 (AC2; R2) -- a repository `init` creates still gets the scaffold commit,
+    on `develop`. A regression pin: it passes today."""
+
+    def test_a_new_directory_gets_the_scaffold_commit_on_develop(self):
+        for label, make in (("absent", False), ("empty", True)):
+            with self.subTest(target=label):
+                target = self.root / f"new-{label}"
+                if make:
+                    target.mkdir()
+                rc, axi, err = self.init(target, no_commit=False)
+                self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err[-800:]!r}")
+                self.assertEqual(repo_git(target, "symbolic-ref", "HEAD"), "refs/heads/develop")
+                self.assertEqual(repo_git(target, "rev-list", "--count", "HEAD"), "1")
+                self.assertEqual(repo_git(target, "log", "-1", "--format=%s"),
+                                 f"chore: scaffold {_verdicts.NAME} via modelb-axi init")
 
 
 # ---------------------------------------------------------------------------

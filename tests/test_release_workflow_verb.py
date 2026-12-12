@@ -29,6 +29,10 @@ Class map:
   (MIGRATED at CR-MDB-115 cycle 2, §S2) a value settled as §S1 does — ``gh`` for a GitHub origin,
   else ``private`` — and recorded; the envelope's ``visibility: {value, source}``; an invalid
   flag value refused. The settling runs use ``tests._helpers.gh_sandbox_bin``'s ``PATH``.
+- ``OnProductionBranchProofTest`` / ``ReleaseWorkflowProductionBranchTest`` -- CR-MDB-123 §S3.2
+  (AC3): the verb re-renders from the recorded ``PRODUCTION_BRANCH``; ``main`` names ``main`` in
+  every place the production branch is meant and ``master`` nowhere, ``master`` renders today's
+  workflow byte for byte.
 - ``AgentsStacksWarnsOfTheReleaseWorkflowTest`` — ``modelb-axi agents --stacks`` warns, once,
   naming ``.github/workflows/release.yml`` and ``modelb-axi release-workflow``, when a managed
   ``release.yml`` exists, and leaves it byte for byte; no warning without ``--stacks``, without a
@@ -62,20 +66,24 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from modelb_axi import cli, scaffold
+from modelb_axi import agents, cli, scaffold, workflows
 from tests import test_project_setup_section as _setup
 from tests._helpers import (
+    DEFAULT_PRODUCTION_BRANCH,
     GH_NOT_FOUND,
     GH_VISIBILITY_ARGV,
     GH_VISIBILITY_CALL,
     GIT_ISOLATION_ENV,
+    PRODUCTION_BRANCH_KEY,
     VISIBILITY_DEFAULT_WARNING,
     VISIBILITY_ORIGIN,
     GhFixtureAnswers,
     decode_axi,
     gh_sandbox_bin,
     gh_visibility_answer,
+    git_repo,
     logged_lines,
+    on_production_branch,
     repo_git,
 )
 from tests.pi_capability_sandbox import AGENT_DIR_ENV
@@ -712,6 +720,120 @@ class ReleaseWorkflowVisibilityTest(GhFixtureAnswers, _VerbCase):
                          f"§S6: an I/O error exits 3; stderr={err!r}")
         self.assertEqual(self.env_text(), before,
                          "§S2: .env is written after the files are placed, as RELEASE_TARGETS is")
+
+
+# ------------------------------------------------------------------ the production branch ----
+
+#: CR-MDB-123 §S3.2 -- targets whose publish jobs carry the guard, so every place that names the
+#: production branch is rendered.
+GUARDED_TARGETS = ["pypi", "github-assets"]
+#: CR-MDB-123 §S3.2 -- each place that names the production branch, as rendered for ``main``:
+#: the push triggers by visibility, ``create-release``'s ref, the guard's four places and the
+#: header's comments.
+MAIN_PLACES = (
+    "      github.ref == 'refs/heads/main' &&\n",
+    "      - name: Guard - a version tag on main's history\n",
+    "          git fetch --no-tags origin main\n",
+    '          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then\n',
+    '            echo "::error::refusing to publish: $GITHUB_SHA is not on origin/main"\n',
+    "# - A main push runs the tests and create-release, which releases the\n",
+    "# the workflow on main.\n",
+)
+MAIN_PUSH_BRANCHES = {
+    "private": '    branches: [main, "release/**", "hotfix/**"]\n',
+    "public": '    branches: [develop, main, "release/**", "hotfix/**"]\n',
+}
+
+
+class OnProductionBranchProofTest(unittest.TestCase):
+    """``tests._helpers.on_production_branch``, proved on the default render: ``master`` gives the
+    text back byte for byte; ``main`` gives an intact marked text naming no ``master``."""
+
+    def test_master_is_the_identity(self):
+        text = render_files(["python"], GUARDED_TARGETS)[RELEASE_YML]
+        self.assertEqual(on_production_branch(text, DEFAULT_PRODUCTION_BRANCH), text)
+
+    def test_main_is_an_intact_render_naming_main_and_no_master(self):
+        text = on_production_branch(render_files(["python"], GUARDED_TARGETS)[RELEASE_YML], "main")
+        self.assertEqual(workflows.ownership_state(text), agents.OWNED_INTACT)
+        self.assertNotIn("master", text)
+        for line in (*MAIN_PLACES, MAIN_PUSH_BRANCHES["private"]):
+            with self.subTest(line=line):
+                self.assertIn(line, text)
+
+
+class ReleaseWorkflowProductionBranchTest(_VerbCase):
+    """CR-MDB-123 §S3.2 (AC3; R3) -- the verb re-renders from the root ``.env``'s recorded
+    ``PRODUCTION_BRANCH``: ``main`` names ``main`` in every place the production branch is meant
+    and ``master`` nowhere; ``master`` renders today's workflow byte for byte; the verb never
+    rewrites the recorded line."""
+
+    def setUp(self):
+        super().setUp()
+        self.set_env_key("RELEASE_TARGETS", ",".join(GUARDED_TARGETS))
+
+    def release_text(self) -> str:
+        return (self.target / RELEASE_YML).read_text(encoding="utf-8")
+
+    def test_a_recorded_main_names_main_in_every_place_and_master_nowhere(self):
+        for visibility in ("private", "public"):
+            with self.subTest(visibility=visibility):
+                self.set_env_key(VISIBILITY_KEY, visibility)
+                self.set_env_key(PRODUCTION_BRANCH_KEY, "main")
+                self.drop_github()
+                self.verb_ok()
+                text = self.release_text()
+                self.assertEqual(
+                    text, on_production_branch(
+                        self.expected(["python"], GUARDED_TARGETS, visibility)[RELEASE_YML], "main"),
+                    "§S3.2: the render for main -- every master of today's render is main")
+                self.assertNotIn("master", text, "AC3: no master anywhere in release.yml")
+                self.assertIn(MAIN_PUSH_BRANCHES[visibility], text, "§S3.2: the push triggers")
+                for line in MAIN_PLACES:
+                    with self.subTest(place=line):
+                        self.assertIn(line, text, "§S3.2: each place names main")
+                self.assertEqual(self.key_lines(PRODUCTION_BRANCH_KEY),
+                                 [f"{PRODUCTION_BRANCH_KEY}=main\n"],
+                                 "§S3: the verb reads the line and never rewrites it")
+
+    def test_a_recorded_main_rewrites_the_master_render_and_keeps_the_scripts(self):
+        self.verb_ok()
+        self.assertNotIn("refs/heads/main", self.release_text(), "fixture: today's render")
+        self.set_env_key(PRODUCTION_BRANCH_KEY, "main")
+        axi = self.verb_ok()
+        self.assertEqual((axi.get("written"), sorted(axi.get("unchanged") or [])),
+                         ([RELEASE_YML], sorted([STAMP, SECTION])),
+                         "§S3.2: only release.yml names the production branch")
+        self.assertEqual(self.release_text(), on_production_branch(
+            self.expected(["python"], GUARDED_TARGETS)[RELEASE_YML], "main"))
+
+    def test_a_recorded_master_renders_todays_workflow_byte_for_byte(self):
+        self.set_env_key(PRODUCTION_BRANCH_KEY, DEFAULT_PRODUCTION_BRANCH)
+        self.drop_github()
+        self.verb_ok()
+        self.assert_files(["python"], GUARDED_TARGETS)
+        self.assertNotIn("refs/heads/main", self.release_text())
+
+    def test_with_no_line_a_main_repository_is_derived_warned_of_and_never_recorded(self):
+        # CR-MDB-123 FIX 451 (VERIFY S1): no recorded line -- the verb renders by the branch
+        # derived from the repository, writes no line, and a warning says so.
+        shutil.rmtree(self.target / ".git")
+        git_repo(self.target)  # a main repository: main exists, master does not
+        repo_git(self.target, "commit", "-q", "--allow-empty", "-m", "fixture")
+        self.set_env_key(VISIBILITY_KEY, "private")
+        self.set_env_key(PRODUCTION_BRANCH_KEY, None)
+        self.drop_github()
+        env_before = self.env_text()
+        axi = self.verb_ok()
+        self.assertEqual(self.release_text(), on_production_branch(
+            self.expected(["python"], GUARDED_TARGETS)[RELEASE_YML], "main"),
+            "§S3.2: rendered by the derived main")
+        warnings = [w for w in axi.get("warnings") or []
+                    if f"records no {PRODUCTION_BRANCH_KEY}" in str(w)]
+        self.assertEqual(len(warnings), 1, f"one warning; axi={axi!r}")
+        for part in ("derived 'main'", "modelb-axi migrate"):
+            self.assertIn(part, warnings[0])
+        self.assertEqual(self.env_text(), env_before, "the derived value is written nowhere")
 
 
 # ------------------------------------------------------------------ agents --stacks ----

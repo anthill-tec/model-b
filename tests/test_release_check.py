@@ -86,11 +86,15 @@ from unittest import mock
 from modelb_axi import cli, scaffold, workflows
 from tests import _helpers
 from tests._helpers import (
+    DEFAULT_PRODUCTION_BRANCH,
+    PRODUCTION_BRANCH_KEY,
     SSH_FAILS,
     SSH_NO_HOSTNAME,
     decode_axi,
     exec_wrapper,
     gh_stub_source,
+    on_production_branch,
+    repo_git,
     ssh_stub_source,
     write_executable,
 )
@@ -413,11 +417,14 @@ class _CheckCase(unittest.TestCase):
         self.serial += 1
         self.project = root = self.root / f"proj-{self.serial}"
         root.mkdir()
+        # MIGRATED at CR-MDB-123 (VERIFY S1): the line a current init records, so the render
+        # is by the recorded branch and nothing is derived (was: no PRODUCTION_BRANCH line).
         (root / ".env").write_text(
             "PROJECT_NAME=Widget\n"
             f"PROJECT_STACKS={','.join(stacks)}\n"
             f"RELEASE_TARGETS={','.join(targets)}\n"
-            + ("" if visibility is None else f"{VISIBILITY_KEY}={visibility}\n"),
+            + ("" if visibility is None else f"{VISIBILITY_KEY}={visibility}\n")
+            + f"{PRODUCTION_BRANCH_KEY}={DEFAULT_PRODUCTION_BRANCH}\n",
             encoding="utf-8")
         texts = workflows.render(list(stacks),
                                  list(targets if rendered_for is None else rendered_for),
@@ -874,6 +881,80 @@ class ReleaseCheckVisibilityTest(_CheckCase):
         before = self.tree_state()
         self.check()
         self.assertEqual(self.tree_state(), before, "§S5: release-check never records a value")
+
+
+class ReleaseCheckProductionBranchTest(_CheckCase):
+    """CR-MDB-123 §S3.3 (AC3) -- ``release-check`` reports the recorded ``PRODUCTION_BRANCH``
+    (an envelope ``production_branch`` field, or an item naming the production branch: the spec
+    fixes the value reported, not its field) and compares ``release.yml`` with the render for
+    it."""
+
+    def recorded(self, branch: str, rendered: str | None = None) -> None:
+        """A ready project recording ``branch``, its ``release.yml`` rendered for ``rendered``
+        (default: ``branch``)."""
+        self.make_project(visibility="private")
+        self.set_env_key(PRODUCTION_BRANCH_KEY, branch)
+        path = self.project / workflows.RELEASE_YML
+        path.write_text(on_production_branch(path.read_text(encoding="utf-8"), rendered or branch),
+                        encoding="utf-8")
+
+    def reports(self, run: Run) -> list[str]:
+        """Every place the envelope reports the production branch."""
+        found = ([str(run.axi["production_branch"])] if "production_branch" in run.axi else [])
+        return found + [self.text(i) for i in self.items(run)
+                        if re.search(r"(?i)production[ _]branch", self.text(i))]
+
+    def assert_reports(self, run: Run, branch: str, other: str) -> None:
+        reports = self.reports(run)
+        self.assertTrue(reports, f"§S3.3: release-check reports the value; axi={run.axi!r}")
+        for report in reports:
+            with self.subTest(report=report):
+                self.assertTrue(whole_word(branch, report), f"§S3.3: it reports {branch}")
+                self.assertFalse(whole_word(other, report), f"§S3.3: and not {other}")
+
+    def test_a_recorded_main_with_the_main_render_is_ready_and_reported(self):
+        self.recorded("main")
+        run = self.check()
+        self.assert_ready(run)
+        self.assert_reports(run, "main", DEFAULT_PRODUCTION_BRANCH)
+
+    def test_a_recorded_master_is_reported(self):
+        self.recorded(DEFAULT_PRODUCTION_BRANCH)
+        run = self.check()
+        self.assert_ready(run)
+        self.assert_reports(run, DEFAULT_PRODUCTION_BRANCH, "main")
+
+    def test_a_recorded_main_with_the_master_render_is_stale(self):
+        self.recorded("main", rendered=DEFAULT_PRODUCTION_BRANCH)
+        run = self.check()
+        item = self.assert_only_missing(run, workflows.RELEASE_YML)
+        self.assertIn(RERENDER, item["detail"], "§S5: run `modelb-axi release-workflow`")
+
+    def test_it_writes_nothing_for_the_production_branch(self):
+        self.recorded("main")
+        before = self.tree_state()
+        self.check()
+        self.assertEqual(self.tree_state(), before, "§S3.3: release-check only reports")
+
+    def test_with_no_line_a_main_repository_is_derived_warned_of_and_nothing_written(self):
+        # CR-MDB-123 FIX 451 (VERIFY S1): no recorded line -- the branch is derived from the
+        # repository by the rule init and migrate share, never written; a warning says so.
+        self.recorded("main")
+        self.set_env_key(PRODUCTION_BRANCH_KEY, None)
+        repo_git(self.project, "symbolic-ref", "HEAD", "refs/heads/main")
+        repo_git(self.project, "-c", "user.name=F", "-c", "user.email=f@example.invalid",
+                 "commit", "-q", "--allow-empty", "-m", "fixture")
+        before = self.tree_state()
+        run = self.check()
+        self.assert_ready(run)
+        self.assert_reports(run, "main", DEFAULT_PRODUCTION_BRANCH)
+        warnings = [str(w) for w in run.axi.get("warnings") or []]
+        self.assertEqual(len(warnings), 1, f"one warning; axi={run.axi!r}")
+        for part in (f"records no {PRODUCTION_BRANCH_KEY}", "derived 'main'",
+                     "modelb-axi migrate"):
+            self.assertIn(part, warnings[0])
+        self.assertEqual(self.tree_state(), before, "§S3.3: the derived value is written nowhere")
+
 
 class ReleaseCheckVersionTest(_CheckCase):
     """§S5 — each versioned target's version, read by ``stamp_version.py read``."""

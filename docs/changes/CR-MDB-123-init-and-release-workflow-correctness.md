@@ -1,6 +1,9 @@
 # CR-MDB-123 — `init` and the release workflow: a valid Sandesh id, no silent overwrite, the real production branch
 
-**Status:** PENDING. Split from CR-MDB-052 §S4 on 2026-12-12 (items 17–20), after CR-MDB-052's pre-review measured
+**Status:** COMPLETED (plan 294, cycles 448–451; VERIFY 450 FIX_REQUIRED, F1, F2 and S1–S3 fixed by the user's
+ruling in FIX cycle 451; editable-install run and pre-merge gate 5963 tests, 16,859 results, 0 failed, 1 skip; empty `HOME` 5953 tests,
+18 skips, the home left empty; clean runner 5887 tests, 0 failed, 34 skips; coverage 9875/10643, 92.8%, a 0.06-point
+drop approved by the user; merge approved by the user 2026-12-12). Split from CR-MDB-052 §S4 on 2026-12-12 (items 17–20), after CR-MDB-052's pre-review measured
 15–16 points against the cap of 13. Gap analysis: CR-MDB-052's (`/tmp/mdb052g/report.md`, folded there). Pre-review:
 ran — CR-MDB-052's (P1–P8, folded here with the user's rulings).
 **Type:** fix (`modelb_axi` scaffold, workflows and registry; `workflows-src`)
@@ -48,10 +51,15 @@ CR-MDB-052's gap analysis reproduced four `init` and release-workflow defects:
 ### §S2 — No silent overwrite (item 18; R1, R2)
 
 1. **What is refused.** Before its first write, `init` refuses when any file it would overwrite already exists:
-   `AGENTS.md`, `.env.local`, the hook files, `.lean-ctx.toml`, and a `.env` holding keys other than the ones `init`
-   carries over (the Crucible project key, the Arduino and Maven dirs). The refusal names every such file.
-2. **What is kept.** `.gitignore` (appended), `.envrc`, `CHANGELOG.md`, `crucible.toml`, `package.json`, a carried-
-   over `.env`, and files carrying Model B's ownership marker are handled as today.
+   `AGENTS.md`, `.env.local`, an unmarked hook file (`hooks/README.md`, `hooks/instances/*.toml`, and each hook's Pi wiring
+   `.pi/extensions/<command>.ts`, judged by the ownership check `hooks.py` uses), and a `.env`
+   holding keys other than the ones `init` carries over (`CRUCIBLE_PROJECT_KEY`, `ARDUINO_CRUCIBLE_PROJECT_DIR`,
+   `CRUCIBLE_MAVEN_DIR`); in a monorepo, each sub-project's `AGENTS.md` and `.env` likewise. The refusal names every
+   such file. (Measured at RED 448: these are the files `init` writes without an ownership check.)
+2. **What is kept.** `.gitignore` (appended), `.envrc`, `CHANGELOG.md`, `crucible.toml`, `package.json`, a `.env`
+   holding only carried keys (root or sub-project; each keeps them in the `.env` init writes), `.lean-ctx.toml` (an unmarked one is left alone and reported unmanaged), every file
+   placed under the ownership rules (policy, agents, skills, release files), and a hook file carrying Model B's
+   marker are handled as today.
 3. **Where it points.** A governed project (a root `.env` that records `PROJECT_STACKS`, the test `migrate` uses) is
    pointed to `modelb-axi migrate`. Any other repository is told to move the named files aside and run `init` again.
 4. **The dry-run** reports the same refusal and exits the same way.
@@ -66,6 +74,8 @@ CR-MDB-052's gap analysis reproduced four `init` and release-workflow defects:
 2. **Every render reads it.** `release.yml`'s push triggers and `create-release`'s ref; the four places in
    `guard.yml`; the workflow header's comments; and the git-flow setup task `init` runs.
 3. **`migrate`** adds a missing line, derived by the same rule, and reports it. **`release-check`** reports the value.
+   With no line, `release-workflow` and `release-check` render by the value that rule derives, write nothing, and
+   warn, pointing to `modelb-axi migrate` to record it.
 
 ### §S4 — The bun test timeout (item 20)
 

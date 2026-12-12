@@ -137,12 +137,12 @@ readers = ["Crucible stack clients (~/.crucible/clients/<stack>-crucible.py)", "
 
 [[key]]
 name = "SANDESH_PROJECT"
-description = "The Sandesh project id exactly as Sandesh knows it (case- and space-sensitive)."
+description = "The Sandesh project id exactly as Sandesh knows it (case-sensitive), matching Sandesh's rule [A-Za-z][A-Za-z0-9_]*; derived as PROJECT_NAME with every character outside [A-Za-z0-9_] removed."
 required = true
 file = ".env"
 scope = "root+sub"
 source = "derive"
-rule = "remove_whitespace"
+rule = "sandesh_id"
 inputs = ["PROJECT_NAME"]
 override = "--sandesh-project"
 validate = "sandesh_id"
@@ -172,6 +172,18 @@ rule = "sandesh_address"
 inputs = ["SANDESH_PROJECT"]
 validate = "non_empty"
 readers = ["bootstrap skill (the role's address)", "shutdown skill (stops and unregisters the address)", "Sandesh's Pi extension, sandesh-pi (the wake watcher's default address, from the environment)"]
+
+[[key]]
+name = "PRODUCTION_BRANCH"
+description = "The project's production branch, the one the release workflow releases from: git flow's gitflow.branch.master when set, else main when a main branch exists and master does not, else master."
+required = true
+file = ".env"
+scope = "root"
+source = "derive"
+rule = "production_branch"
+inputs = ["target"]
+validate = "production_branch"
+readers = ["modelb-axi init, migrate, release-workflow and release-check (render the release workflow)", "modelb-axi init (the Setup section's git flow task)"]
 
 [[key]]
 name = "MODELB_VERSION"
