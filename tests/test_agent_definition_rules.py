@@ -60,6 +60,7 @@ import unittest
 
 from modelb_axi.agents import load_stack_params, neutral_definition
 from tests._helpers import (  # MIGRATED at CR-MDB-093 (§S4): retired_phrases moved here.
+    CLEANUP_RULE,
     REPO_ROOT,
     TOOL_LEARNING_RULE,
     one_spaced,
@@ -592,6 +593,31 @@ class ToolLearningRuleTest(unittest.TestCase):
     def test_every_definition_rendered_into_a_project_carries_the_rule(self):
         with rendered_project_agents(_stacks()) as rendered:
             self.assert_every_definition_carries_the_rule(
+                sorted(rendered.glob("*.md")), "a project's rendered .pi/agents/")
+
+
+class CleanupRuleTest(unittest.TestCase):
+    """CR-MDB-124 §S1/§S2/AC1 — every generated agent definition carries the rule for who removes a
+    temporary file exactly once (:data:`tests._helpers.CLEANUP_RULE`, compared with whitespace runs
+    collapsed): each committed ``generator/agents/*.md`` (every stack x role and
+    ``general-purpose.md``), and each definition ``modelb-axi agents`` renders into a project."""
+
+    def assert_every_definition_carries_the_rule_once(self, files, why: str):
+        self.assertNotEqual(files, [], f"precondition: {why} has definitions to read")
+        self.assertIn("general-purpose.md", [p.name for p in files],
+                      f"precondition: {why} holds the general-purpose definition")
+        counts = {p.name: one_spaced(read_text(p)).count(CLEANUP_RULE) for p in files}
+        self.assertEqual({name: n for name, n in counts.items() if n != 1}, {},
+                         f"CR-MDB-124 AC1: {why} definitions not carrying the rule exactly once "
+                         "(name: occurrences)")
+
+    def test_every_committed_generated_definition_carries_the_rule_once(self):
+        self.assert_every_definition_carries_the_rule_once(
+            sorted((GENERATOR_DIR / "agents").glob("*.md")), "generator/agents/")
+
+    def test_every_definition_rendered_into_a_project_carries_the_rule_once(self):
+        with rendered_project_agents(_stacks()) as rendered:
+            self.assert_every_definition_carries_the_rule_once(
                 sorted(rendered.glob("*.md")), "a project's rendered .pi/agents/")
 
 
