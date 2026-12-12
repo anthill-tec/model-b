@@ -883,11 +883,17 @@ def _render_env(schema: list[dict], registry: dict, *, sub: bool = False,
     after that, as written, so a value the step refuses stays refused
     (CR-MDB-111 §S1.1). A non-empty ``project_key`` — the ``CRUCIBLE_PROJECT_KEY``
     value it holds — is carried over in the key's own registry line, so a later
-    ``project-create`` finds the project by it (CR-MDB-106 §S2.3)."""
-    if project_key:
+    ``project-create`` finds the project by it (CR-MDB-106 §S2.3). A sub-project's
+    ``.env`` carries the three values its own existing ``.env`` holds; its registry has no
+    ``CRUCIBLE_PROJECT_KEY`` row, so that key is carried after the rows (CR-MDB-123 §S2.2)."""
+    carried = ""
+    if project_key and sub:
+        carried = f"{PROJECT_KEY_KEY}={project_key}\n"
+    elif project_key:
         registry = {**registry, PROJECT_KEY_KEY: project_key}
-    carried = (f"{test_declaration.ARDUINO_DIR_VARIABLE}={_quoted_env_value(firmware_dir)}\n"
-               if firmware_dir else "")
+    if firmware_dir:
+        carried += (f"{test_declaration.ARDUINO_DIR_VARIABLE}="
+                    f"{_quoted_env_value(firmware_dir)}\n")
     if maven_dir:
         carried += f"{test_declaration.MAVEN_DIR_VARIABLE}={maven_dir}\n"
     return (
@@ -2463,7 +2469,10 @@ def _emit_plan(
 
     # §S3 monorepo: per-sub-project registry + override.
     for sub in sub_projects:
-        write(f"{sub}/.env", _render_env(schema, registry, sub=True))
+        write(f"{sub}/.env", _render_env(schema, registry, sub=True,
+                                          firmware_dir=_firmware_dir_value(target / sub),
+                                          maven_dir=_maven_dir_value(target / sub),
+                                          project_key=_project_key_value(target / sub)))
         write_envrc(f"{sub}/.envrc")
         write(f"{sub}/AGENTS.md",
               _render_sub_agents_md(name, sub, token, acronym, knowledge_category))

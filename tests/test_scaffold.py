@@ -1816,8 +1816,26 @@ class InitKeepsWhatItMergesTest(_ExistingTargetCase):
             rel = f"{_SUB_PROJECT}/.env"
             target, _axi = self.kept(rel, f"CRUCIBLE_PROJECT_KEY={_CARRIED_PROJECT_KEY}\n",
                                      repo_shape=f"monorepo:{_SUB_PROJECT}")
-            self.assertEqual(_parse_env_file(target / rel).get("PROJECT_TOKEN"),
+            env = _parse_env_file(target / rel)
+            self.assertEqual(env.get("PROJECT_TOKEN"),
                              _verdicts.TOKEN, "the sub-project registry is written")
+            # Strengthened at CR-MDB-123 FIX 451 (approved): the carried key survives.
+            self.assertEqual(env.get("CRUCIBLE_PROJECT_KEY"), _CARRIED_PROJECT_KEY,
+                             "§S2.2: the sub-project's carried key is carried into its registry")
+
+        with self.subTest(file="an arduino firmware sub-project's fw/.env holding the key"):
+            target = self.seeded(f"kept-{len(os.listdir(self.root))}", {
+                ".env": "ARDUINO_CRUCIBLE_PROJECT_DIR=fw\n",
+                "fw/.env": f"CRUCIBLE_PROJECT_KEY={_CARRIED_PROJECT_KEY}\n",
+            })
+            rc, axi, err = self.init(target, stacks="arduino", repo_shape="monorepo:fw")
+            self.assertEqual((rc, axi.get("ok")), (0, True),
+                             f"§S2.2: axi={axi!r} stderr={err[-800:]!r}")
+            self.assertEqual(
+                (_parse_env_file(target / "fw" / ".env").get("CRUCIBLE_PROJECT_KEY"),
+                 _parse_env_file(target / ".env").get("ARDUINO_CRUCIBLE_PROJECT_DIR")),
+                (_CARRIED_PROJECT_KEY, "fw"),
+                "§S2.2: fw/.env keeps its project key, the root its firmware directory")
 
         with self.subTest(file=".lean-ctx.toml with Model B's marker"):
             target, _axi = self.kept(".lean-ctx.toml", _lean_ctx_config.render_config())

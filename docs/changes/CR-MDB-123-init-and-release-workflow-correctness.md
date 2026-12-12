@@ -54,7 +54,7 @@ CR-MDB-052's gap analysis reproduced four `init` and release-workflow defects:
    `CRUCIBLE_MAVEN_DIR`); in a monorepo, each sub-project's `AGENTS.md` and `.env` likewise. The refusal names every
    such file. (Measured at RED 448: these are the files `init` writes without an ownership check.)
 2. **What is kept.** `.gitignore` (appended), `.envrc`, `CHANGELOG.md`, `crucible.toml`, `package.json`, a `.env`
-   holding only carried keys, `.lean-ctx.toml` (an unmarked one is left alone and reported unmanaged), every file
+   holding only carried keys (root or sub-project; each keeps them in the `.env` init writes), `.lean-ctx.toml` (an unmarked one is left alone and reported unmanaged), every file
    placed under the ownership rules (policy, agents, skills, release files), and a hook file carrying Model B's
    marker are handled as today.
 3. **Where it points.** A governed project (a root `.env` that records `PROJECT_STACKS`, the test `migrate` uses) is
