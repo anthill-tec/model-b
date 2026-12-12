@@ -11,7 +11,8 @@ schema-driven registry, `modelb_axi/project_schema.toml`)
 
 ## Scope (seed — the follow-ups gathered here)
 
-1. **Re-running `init` with the commit step fails** (CR-MDB-048 VERIFY F7). On an already-scaffolded
+1. **Struck 2026-12-12: moved to CR-MDB-123 §S2** (the user's ruling at CR-MDB-052's pre-review). **Re-running
+   `init` with the commit step fails** (CR-MDB-048 VERIFY F7). On an already-scaffolded
    project `init` exits 3, and in the measured run it had already committed before failing (it fails
    on `git checkout -b develop`). Decide what a re-run commits, and make a failure leave no commit.
 2. **A required key with `when` is demanded when its tool is absent.** A `when`-conditional key
@@ -21,7 +22,8 @@ schema-driven registry, `modelb_axi/project_schema.toml`)
    against what actually reads the key today.
 4. **The token-vs-acronym label rule.** Which identifiers derive from `PROJECT_TOKEN` and which from
    `PROJECT_ACRONYM` is stated inconsistently; settle the rule and make the schema and renderers follow it.
-5. **`init` silently overwrites an existing project** (measured 2026-10-03 in a `/tmp` sandbox). Run on
+5. **Struck 2026-12-12: moved to CR-MDB-123 §S2** (the user's ruling at CR-MDB-052's pre-review). **`init`
+   silently overwrites an existing project** (measured 2026-10-03 in a `/tmp` sandbox). Run on
    a repository with a hand-written `AGENTS.md` and a `.env` carrying an extra key, `init` exited 0,
    replaced both (the extra key and the hand-written rules were lost), and committed, with no warning.
    The ownership rules (managed markers) cover only the rendered agents, hooks and permission policy.

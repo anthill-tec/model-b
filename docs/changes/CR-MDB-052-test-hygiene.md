@@ -1,9 +1,11 @@
-# CR-MDB-052 — Test hygiene: a flaky oracle, a dead branch, the ledger query and worktree-flow's status in a submodule
+# CR-MDB-052 — Test hygiene, shipped-text lint and two tool fixes
 
 **Status:** PENDING. Specified 2026-12-12 from the seed (filed 2026-10-02, items added to 2026-11-08). Pre-review:
-due — it changes `init`'s behaviour on an existing repository and the release workflow's branch.
-**Points:** 13 (the user's ruling at the gap analysis, 2026-12-12).
-**Type:** test/skill hygiene, tool fixes (`worktree-flow.py`, `gate-lock.sh`), `init` and release-workflow fixes
+ran — the seed reached `init` and the release workflow (FOLD-FIRST; P1–P15 folded 2026-12-12; §S4 split to
+CR-MDB-123).
+**Points:** 8 (13 at the gap analysis; the pre-review measured 15–16, over the cap of 13, so the user split it,
+2026-12-12).
+**Type:** test/skill hygiene, tool fixes (`worktree-flow.py`, `gate-lock.sh`)
 **Priority:** P2 — release 1.0.0, wave 2: the release's test-hygiene CR, the last CR before the
 release starts.
 **Depends on:** none (board-authoritative: read `queue`, not this line)
@@ -21,16 +23,22 @@ near-duplicate helpers, and one meta-test taking 37 s (11% of the suite). Markdo
 the shipped skills, 1432 of them line length.
 
 **Rulings (user, 2026-12-12).**
-- **R1:** one CR, 13 points (the user declined a three-way split).
-- **R2 (item 18):** `init` refuses a target that is not a Model B project when a file it would write already exists,
-  names the files and points to `migrate`; its dry-run reports the same. No override flag.
+- **R1:** one CR, 13 points (the user declined a three-way split). *Superseded at the pre-review:* split in two;
+  §S4 (items 17–20) became CR-MDB-123, 8 points each.
+- **R2 (item 18):** moved to CR-MDB-123 with its pre-review rulings.
 - **R3 (item 14):** only the structural markdownlint rules count; line length, table-column style and inline HTML
   are turned off in a config; the `crucible-report-*` bundles are excluded.
-- **R4 (item 15):** outside a git repository, the gate lock keeps the shared `/tmp` lock.
+- **R4 (item 15):** outside a git repository, the gate lock keeps the shared `/tmp` lock (it already does; only the
+  dead older-git branch goes).
 - **R5 (item 7):** fix the 16 real findings; the import-order gate covers every test module; ruff stays off for
   `tests/` otherwise. Near-duplicate helpers move to `tests/_helpers.py`; no near-duplicate gate is added.
 - **Orchestrator's calls (D6):** item 1 is hardened (a temp fixture repo), not closed; item 3 lists the open
   statuses.
+- **Pre-review corrections (no ruling; P9–P15):** `query ledger` takes one status per call; the markdownlint config
+  applies only from the repository root; item 11(b) pins `tools/` outside the sdist; the import-order gate uses its
+  own rule (three modules fail it, one of them not one of ruff's ten); `# noqa` in `tests/` does nothing because
+  ruff skips `tests/`; the timing and one-copy checks are review items; the gate lock is owned by
+  `test_tooling_detachment`; the submodule fixture needs `-c protocol.file.allow=always`.
 
 ## Scope
 
@@ -42,83 +50,72 @@ the shipped skills, 1432 of them line length.
 3. **Item 4.** `test_package_publishing`'s `uv build` runs with `UV_CACHE_DIR` in a temp dir.
 4. **Item 5.** `IsolatedWheelBuildGateTest` detects a `build_wheel` binding and a `build` call through the AST, not
    literal strings.
-5. **Item 6.** `test_tooling_detachment`'s two wire-contract `/tmp` lock paths carry `# noqa: S108` with the reason.
+5. **Item 6.** Nothing to change in `tests/` (ruff skips it). The `int()` guard in `scaffold.py`'s Sandesh-id
+   rendering is reviewed and either justified in a comment or removed.
 6. **Item 7 (R5).**
    - The 16 findings are fixed: ten import-order hits, three quoted annotations (`test_declaration_verbs`), an unused
      `json` (`test_scaffold`), B009 (`test_project_trust`) and B905 (`test_stack_reference_material`).
-   - `test_suite_hygiene`'s import-order check covers every `tests/test_*.py`, not a listed set.
+   - `test_suite_hygiene`'s import-order check (its own rule, `_import_order_violations`) covers every
+     `tests/test_*.py`, not a listed set; the three modules it fails today are fixed.
    - The near-copies move to `tests/_helpers.py`: `_load_build_module`, `_load_hook_module`,
      `_marker_table_parity_findings`, `strip_line_comments`, `_write_tree`, `_fenced`, `_run_module`, `_fmt`, the
      `answer_with` method, and the fake `uv` and `sandesh` scripts. Where two copies differ, the helper takes the
      difference as a parameter.
    - `SkillBundleGuardsMetaTest.test_s5_no_test_asserts_ratified_out_artifacts_exist` reads a call's source segment
-     only for the calls it can match (37 s → about 2 s). The client-`--help` test caches its output per verb.
+     only for the calls it can match (37 s today). The client-`--help` test caches its output per verb.
 7. **Item 8.** `RELEASE_WORKFLOW_COMMANDS_RE` and its test are renamed to what they cover (the `modelb-axi` render
    commands).
 8. **Item 10.** A check rejects a `head` or `tail` code span in the read-whole rule's places.
-9. **Item 11.** One assertion pins `tools/` outside the wheel and inside the sdist's `only-include`.
+9. **Item 11.** One assertion pins `tools/` outside both the wheel and the sdist's `only-include`.
 
 ### §S2 — Shipped text
 
-1. **Item 3.** The code-health skill's outstanding-findings query names the open statuses (`PROPOSED`, `APPROVED`,
-   `IN_PROGRESS`) in the form the tool's own `--help` accepts; `STRUCK` is dropped where no script writes it.
+1. **Item 3.** The code-health skill's outstanding-findings query runs `query ledger <status>` once per open status
+   (`PROPOSED`, `APPROVED`, `IN_PROGRESS`): the filter takes one value. `STRUCK` is dropped from the lifecycle text
+   (no script writes it; an aborted or superseded slice returns its rows to `APPROVED`).
 2. **Item 9.** `AGENTS.md`'s overview says 20 stack×role agents plus `general-purpose`. **Item 11(c):** its skip list
    adds "develop not resolvable" beside the shallow clone.
-3. **Item 14 (R3).** A `.markdownlint-cli2.jsonc` at the root turns off MD013, MD060 and MD033 and ignores the
-   `crucible-report-*` bundles; the structural findings in `skills-src/` (about 200: MD032, MD022, MD031, MD040,
-   MD058, MD026, MD041) are fixed.
+3. **Item 14 (R3).** A `.markdownlint-cli2.jsonc` at the repository root turns off MD013, MD060 and MD033 and
+   ignores the `crucible-report-*` bundles; it applies when the lint runs from the root. The structural findings in
+   `skills-src/` (186 in 12 files: MD032, MD022, MD031, MD040, MD058, MD026, MD041) are fixed. A heading that loses
+   its trailing colon keeps every test's section lookup working (`test_gap_analysis_reach_and_pre_review` finds
+   "Verdicts:").
 4. **Item 16.** Every `.env` read in the skills, the `init` render and the generated text names the built-in `read`;
    `contracts/lean-ctx.md` states that lean-ctx refuses secret paths such as `.env`.
+5. **Incidental (pre-review).** In `generator/templates/builtin-tools.toml`, the read rule's list of commands never
+   run through `bash` names `tail` where it repeats `ls`; the agents are re-rendered.
 
 ### §S3 — Tools
 
 1. **Item 12.** `worktree-flow status` run in a submodule shows the integration row: the main entry's git dir is
-   mapped to the working tree before comparing. A submodule fixture test covers it.
+   mapped to the working tree before comparing. A submodule fixture test covers it; the fixture uses
+   `git -c protocol.file.allow=always submodule add`.
 2. **Item 15 (R4).** `gate-lock.sh`'s older-git branch is removed; outside a git repository it keeps the shared `/tmp`
    lock; `contracts/gate-lock.md` says so.
 
-### §S4 — `init` and the release workflow
-
-1. **Item 17.** `init`'s default Sandesh project id is the name with every character outside `[A-Za-z0-9_]` removed,
-   and must start with a letter; an explicit `--sandesh-project` is validated against the same rule before the first
-   write.
-2. **Item 18 (R2).** `init` refuses, before the first write, a target that is not a Model B project when any file it
-   would write already exists (`.gitignore`, which it appends to, excepted), naming the files and pointing to
-   `migrate`; `--dry-run` reports the same refusal. `init` moves `HEAD` to `develop` only in a repository it created.
-3. **Item 19.** The release workflow's production branch is read from `gitflow.branch.master`, else the repository's
-   default branch, else `master`, and rendered in every place that names it (`release.yml`'s triggers and refs,
-   `guard.yml`'s fetch); `release-check` reports it.
-4. **Item 20.** `test-bun` runs `bun test --timeout 30000`.
-
 ## Acceptance criteria
 
-- **AC1 (§S1):** each item's change is in place; the widened import-order gate passes on every module; the moved
-  helpers exist once; the meta-test's run time falls below 5 s. Asserted by the tests themselves and by
-  `test_suite_hygiene`.
-- **AC2 (§S2):** the markdownlint config exists, and `markdownlint-cli2` over `skills-src/` with it reports nothing
-  (run by VERIFY, not by the suite); the code-health query and the `.env` reads are as stated (reviewed).
+- **AC1 (§S1):** each item's change is in place and the widened import-order gate passes on every module. Asserted by
+  the tests themselves and by `test_suite_hygiene`. The moved helpers and the meta-test's time are reviewed.
+- **AC2 (§S2):** `markdownlint-cli2` run from the repository root over `skills-src/` reports nothing (run by VERIFY,
+  not by the suite); the code-health query, the `.env` reads and the template line are as stated (reviewed; the
+  existing pins in `test_code_health_skill` are re-seeded).
 - **AC3 (§S3):** a submodule fixture's `status` envelope has the integration row; `gate-lock.sh` outside git takes
-  the `/tmp` lock. Asserted.
-- **AC4 (§S4):** a sandboxed `init` of an invalid name gets a valid default id or a refusal before any write; `init`
-  into a non-Model-B repository holding an `AGENTS.md` refuses, names it and points to `migrate`, and its dry-run
-  does too; `HEAD` is unmoved in an existing repository; a repository whose git-flow production branch is `main`
-  gets `main` in every rendered place; `test-bun` carries the timeout. Asserted.
+  the `/tmp` lock and has no older-git branch. Asserted.
 
 ## Test scope
 
 `test_toon_codec`, `test_installer_prune`, `test_package_publishing`, `test_tooling_detachment`,
 `test_suite_hygiene`, `test_skill_bundle_guards_meta`, `test_skill_bundle_guards`, `test_install_guide`,
 `test_axi_envelope_read_whole`, `test_coverage_gate`, `test_code_health_skill`, `test_worktree_flow`,
-`test_gate_lock` (or the module that owns it), `test_scaffold`, `test_init_release_workflow`,
-`test_release_workflow_verb`, `test_release_check`, `test_migrate`, every module whose helper moves, the docs gate,
-and `test_suite_hermeticity`.
+`test_gap_analysis_reach_and_pre_review`, `test_generator_role_contract`, `test_agent_definition_rules`, every module
+that reads an edited skill file, every module whose helper moves, the docs gate, and `test_suite_hermeticity`.
 
 ## Cycles
 
 1. Tests (§S1; AC1).
 2. Shipped text and tools (§S2, §S3; AC2, AC3).
-3. `init` and the release workflow (§S4; AC4).
-4. VERIFY.
+3. VERIFY.
 
 ## Seed (filed 2026-10-02 to 2026-11-08; kept for the record)
 
