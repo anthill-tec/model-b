@@ -1,6 +1,9 @@
 # CR-MDB-123 — `init` and the release workflow: a valid Sandesh id, no silent overwrite, the real production branch
 
-**Status:** PENDING. Split from CR-MDB-052 §S4 on 2026-12-12 (items 17–20), after CR-MDB-052's pre-review measured
+**Status:** COMPLETED (plan 294, cycles 448–451; VERIFY 450 FIX_REQUIRED, F1, F2 and S1–S3 fixed by the user's
+ruling in FIX cycle 451; editable-install run and pre-merge gate 5963 tests, 16,859 results, 0 failed, 1 skip; empty `HOME` 5953 tests,
+18 skips, the home left empty; clean runner 5887 tests, 0 failed, 34 skips; coverage 9875/10643, 92.8%, a 0.06-point
+drop approved by the user; merge approved by the user 2026-12-12). Split from CR-MDB-052 §S4 on 2026-12-12 (items 17–20), after CR-MDB-052's pre-review measured
 15–16 points against the cap of 13. Gap analysis: CR-MDB-052's (`/tmp/mdb052g/report.md`, folded there). Pre-review:
 ran — CR-MDB-052's (P1–P8, folded here with the user's rulings).
 **Type:** fix (`modelb_axi` scaffold, workflows and registry; `workflows-src`)
