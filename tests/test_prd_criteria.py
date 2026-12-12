@@ -8,9 +8,9 @@ criteria executable and pins the PRD text that CR-MDB-035 reconciles (§S1-§S4)
   ``skills-src/**/*.md`` and ``generator/templates/*`` resolves to a file under
   ``skills-src/`` — the installer deploys ``skills-src/`` to ``~/.agents/skills/``, so an
   unresolved citation is a dangling instruction in every deployed skill or agent.
-- **Criterion 1 (always-loaded context).** The ``AGENTS.md`` that ``init`` scaffolds for all
-  five stacks in ``multi:3`` mode is at most 100 lines. Driven through the real ``init`` entry
-  in a sandbox (``HOME``, ``MODELB_HOME``, ``XDG_DATA_HOME``, ``PI_CODING_AGENT_DIR`` and
+- **Criterion 1 (always-loaded context).** The ``AGENTS.md`` that ``init`` scaffolds for the
+  largest input it accepts (all six stack tokens, ``multi:3``, a monorepo; CR-MDB-125 §S2) is
+  at most 100 lines. Driven through the real ``init`` entry in a sandbox (``HOME``, ``MODELB_HOME``, ``XDG_DATA_HOME``, ``PI_CODING_AGENT_DIR`` and
   ``--target``/``--modelb-home`` all temporary).
 - **The PRD text.** §3 and §4 name no ``CLAUDE.md``, ``chezmoi``, ``Claude Code``, ``Hermes``,
   ``OpenCode`` or ``~/.claude``/``$HOME/.claude`` path outside a dated amendment note (matched
@@ -156,21 +156,27 @@ class ReferenceLibraryCitationsResolveTest(unittest.TestCase):
 
 # ------------------------------------------------------------------ criterion 1 AGENTS.md ----
 
-ALL_STACKS = ("arduino", "bun", "python", "quarkus", "rust")
+# MIGRATED at CR-MDB-125 (§S2): every stack token ``init`` accepts — the five generated stacks
+# and ``java`` — so the measured input is the largest; was the five generated stacks only.
+ALL_STACKS = ("arduino", "bun", "python", "quarkus", "rust", "java")
+#: The largest ``--mode`` and ``--repo-shape`` the budget test renders (CR-MDB-125 §S2).
+LARGEST_MODE = "multi:3"
+LARGEST_REPO_SHAPE = "monorepo:fw,web"
 AGENTS_MD_LINE_LIMIT = 100
 
 
 class ScaffoldedAgentsMdLineBudgetTest(unittest.TestCase):
-    """PRD §4 criterion 1 — the project ``AGENTS.md`` that ``init`` scaffolds for the five
-    generated stacks in ``multi:3`` mode is at most 100 lines. Real ``init`` entry, fully
-    sandboxed.
+    """PRD §4 criterion 1 — the project ``AGENTS.md`` that ``init`` scaffolds for the largest
+    input it accepts is at most 100 lines. Real ``init`` entry, fully sandboxed.
 
-    This is not the largest possible input: the file grows by one skill-freeze line per
-    ``--stacks`` token (``java``, which renders no agents of its own, adds a sixth), and neither
-    the mode nor the track count changes its length. Measured 2026-09-25: 47 lines here, 48 with
-    all six known stack tokens, the same in ``solo``, ``multi:99`` and a monorepo. The budget
-    therefore leaves roughly half its lines as margin, far more than the one line per stack
-    token that separates this input from the largest one."""
+    MIGRATED at CR-MDB-125 (§S2): the input is the largest ``init`` accepts — all six stack
+    tokens (``arduino,bun,python,quarkus,rust,java``), ``--mode multi:3`` and
+    ``--repo-shape monorepo:fw,web`` — where it was the five generated stacks in a standalone
+    ``multi:3`` project. Each stack token adds a Setup line, a skill-freeze line and
+    capability-contract lines; ``multi`` adds a line over ``solo``; a monorepo adds nothing to
+    the root file. Measured 2026-12-13 (CR-MDB-125's gap analysis, develop ``eb4e96d``): 102
+    lines for this input, over the budget, before CR-MDB-125 §S1 shortened the render; 95
+    lines after it (measured 2026-12-13, CR-MDB-125 GREEN ``e9cbc09``)."""
 
     @classmethod
     def setUpClass(cls):
@@ -184,7 +190,7 @@ class ScaffoldedAgentsMdLineBudgetTest(unittest.TestCase):
         cls.result = _run_module(
             "--yes", "init",
             "--name", "Budget", "--token", "budget", "--acronym", "BDG",
-            "--mode", "multi:3", "--repo-shape", "standalone",
+            "--mode", LARGEST_MODE, "--repo-shape", LARGEST_REPO_SHAPE,
             "--stacks", ",".join(ALL_STACKS), "--owner", "tester",
             "--target", str(cls.target), "--modelb-home", str(modelb_home), "--no-commit",
             env_overrides={
@@ -202,20 +208,27 @@ class ScaffoldedAgentsMdLineBudgetTest(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls._sandbox, ignore_errors=True)
 
-    def test_init_for_all_five_stacks_in_multi_mode_succeeds_and_writes_agents_md(self):
+    # MIGRATED at CR-MDB-125 (§S2): was
+    # test_init_for_all_five_stacks_in_multi_mode_succeeds_and_writes_agents_md; the input is now
+    # all six stack tokens, multi:3, as a monorepo.
+    def test_init_for_the_largest_input_succeeds_and_writes_agents_md(self):
         self.assertEqual(self.result.returncode, 0,
                          f"precondition: init must succeed; stderr={self.result.stderr[-2000:]!r}")
         self.assertTrue(self.text.strip(), "init must write a non-empty AGENTS.md")
         missing = [s for s in ALL_STACKS if s not in self.text]
         self.assertEqual(missing, [],
-                         "the measured AGENTS.md must be the all-stacks one (each stack named)")
+                             "the measured AGENTS.md must be the all-stacks one (each stack named)")
+        for sub in ("fw", "web"):
+            self.assertTrue((self.target / sub / "AGENTS.md").is_file(),
+                            f"the measured project must be the monorepo: {sub}/AGENTS.md")
 
     def test_scaffolded_agents_md_is_at_most_100_lines(self):
         lines = len(self.text.splitlines())
         self.assertGreater(lines, 0, "no AGENTS.md was scaffolded — nothing was measured")
         self.assertLessEqual(lines, AGENTS_MD_LINE_LIMIT,
                              f"criterion 1: the scaffolded AGENTS.md is {lines} lines "
-                             f"(all five stacks, multi:3); the budget is {AGENTS_MD_LINE_LIMIT}")
+                             f"(all six stack tokens, {LARGEST_MODE}, {LARGEST_REPO_SHAPE}); "
+                             f"the budget is {AGENTS_MD_LINE_LIMIT}")
 
 
 # ------------------------------------------------------------------ PRD scans ----

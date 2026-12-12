@@ -2756,6 +2756,193 @@ class CapabilityContractPython3LineTest(unittest.TestCase):
                           "required; java, arduino toolchain", "present", None)
 
 
+#: Every stack token ``init`` accepts, in the order the largest project selects them.
+_SIX_STACKS = ("arduino", "bun", "python", "quarkus", "rust", "java")
+#: The ``crucible-client`` row's remediation, read from the requirements data.
+_CLIENT_REMEDIATION = next(r["remediation"] for r in _requirements.REQUIREMENTS
+                           if r["id"] == "crucible-client")
+#: A ``crucible-client`` line's label: the stacks' clients and the row's policy.
+_CLIENT_LABEL_RE = re.compile(r"^- `crucible-client` \([^)]*\bclients?\b[^)]*\brecommended\): ")
+
+
+def _bullets(section: str) -> list[str]:
+    """The bullets of ``section``: each line opening ``- ``, with every following line that is
+    neither blank, a heading nor another bullet joined to it by a space."""
+    bullets: list[str] = []
+    open_bullet = False
+    for line in section.splitlines():
+        if line.startswith("- "):
+            bullets.append(line)
+            open_bullet = True
+        elif open_bullet and line.strip() and not line.startswith("#"):
+            bullets[-1] += " " + line.strip()
+        else:
+            open_bullet = False
+    return bullets
+
+
+def _plain(text: str) -> str:
+    """``text`` as content words: lower-cased, backticks and ``**`` dropped, whitespace
+    collapsed -- so a fact is matched whatever its formatting."""
+    return re.sub(r"\s+", " ", text.replace("**", "").replace("`", "")).strip().lower()
+
+
+def _client_lines(contract: str) -> list[str]:
+    """The capability contract's ``crucible-client`` lines."""
+    return [ln for ln in contract.splitlines() if ln.startswith("- `crucible-client` ")]
+
+
+def _stacks_named(line: str) -> list[str]:
+    """The stack tokens ``line`` names, as whole words, in :data:`_SIX_STACKS` order."""
+    return [s for s in _SIX_STACKS if re.search(rf"(?<![\w-]){s}(?![\w-])", line)]
+
+
+class ScaffoldedAgentsMdMergedBulletsTest(_verdicts._InitSandboxCase):
+    """CR-MDB-125 §S1 / AC2, through the real in-process ``init``: the render that fits the
+    100-line budget merges the run-context rule into the board bullet before it, writes the
+    Sandesh project and address as one identity bullet, and writes one ``crucible-client``
+    capability line for every group of stacks whose clients share a verdict and remediation --
+    and every fact the old lines held is still rendered. Verdicts are seeded the way
+    ``tests.test_init_tool_verdicts`` seeds them, through ``install.toml``'s ``[capabilities]``."""
+
+    def _capabilities(self, clients: dict) -> dict:
+        verdicts = _verdicts._complete_verdicts("detected")
+        for stack, verdict in clients.items():
+            verdicts[f"{stack}.client"] = verdict
+        return verdicts
+
+    def _agents_md(self, name: str, clients: dict | None = None,
+                   stacks=_SIX_STACKS, mode: str = "multi:3") -> str:
+        if clients is None:
+            clients = dict.fromkeys(stacks, "detected")
+        self.write_install(self._capabilities(clients))
+        target = self.root / name
+        rc, axi, err = self.run_init(target, stacks=",".join(stacks), mode=mode)
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"init must succeed; stderr={err!r}")
+        return (target / "AGENTS.md").read_text(encoding="utf-8")
+
+    # -- the board bullet carries the run context ------------------------------------------
+
+    def test_the_run_context_rule_sits_in_the_board_bullet_and_no_bullet_of_its_own(self):
+        for mode in ("solo", "multi:3"):
+            with self.subTest(mode=mode):
+                rules = _bullets(_md_section(self._agents_md(f"rules-{mode[:5]}", mode=mode),
+                                             "## Workflow rules"))
+                self.assertEqual([b for b in rules if b.startswith("- Run context")], [],
+                                 f"§S1.1: no separate Run context bullet; rules={rules!r}")
+                board = [b for b in rules if "crucible board" in _plain(b)
+                         and "execution state" in _plain(b)]
+                self.assertEqual(len(board), 1, f"one board bullet; rules={rules!r}")
+                carrying = [b for b in rules if "cycle context" in _plain(b)]
+                self.assertEqual(carrying, board,
+                                 f"§S1.1: the run context is in the board bullet, and only "
+                                 f"there; rules={rules!r}")
+
+    def test_the_merged_board_bullet_keeps_every_fact_of_both_old_bullets(self):
+        rules = _bullets(_md_section(self._agents_md("board-facts"), "## Workflow rules"))
+        board = [b for b in rules if "crucible board" in _plain(b)
+                 and "execution state" in _plain(b)]
+        self.assertEqual(len(board), 1, f"one board bullet; rules={rules!r}")
+        text = _plain(board[0])
+        # The old board bullet: the board holds the queue and the execution state (plans,
+        # cycles, milestones); docs/changes/ holds the specs. The old Run context bullet:
+        # workflow cycle context is attached by the tooling at ingest time; cycle identifiers
+        # are never hand-exported into the environment or into this file.
+        for fact in ("crucible board", "queue", "execution state", "plans", "cycles",
+                     "milestones", "docs/changes/", "specs",
+                     "workflow cycle context", "tooling", "ingest time",
+                     "never hand-export cycle identifiers", "environment", "this file"):
+            with self.subTest(fact=fact):
+                self.assertIn(fact, text, f"§S1: the board bullet keeps {fact!r}; {board[0]!r}")
+
+    # -- one Sandesh identity bullet ---------------------------------------------------------
+
+    def test_the_sandesh_project_and_address_are_one_bullet_with_every_fact(self):
+        derived, token = _verdicts.DERIVED_CHANNEL, _verdicts.TOKEN
+        for mode in ("solo", "multi:3"):
+            with self.subTest(mode=mode):
+                identity = _bullets(_md_section(
+                    self._agents_md(f"sandesh-{mode[:5]}", mode=mode), "## Identity & naming"))
+                sandesh = [b for b in identity if "sandesh" in _plain(b)]
+                self.assertEqual(len(sandesh), 1,
+                                 f"§S1.2: one Sandesh bullet; identity={identity!r}")
+                bullet = sandesh[0]
+                # The old Sandesh project bullet: the id, SANDESH_PROJECT, and the Mainline and
+                # Track addresses. The old Sandesh address bullet: SANDESH_ADDRESS in .env is
+                # the Mainline address, loaded by direnv through .envrc, and a Track's launch
+                # overrides it.
+                for fact in (f"`{derived}`", "SANDESH_PROJECT", "SANDESH_ADDRESS", ".env",
+                             f"Mainline - {derived}", f"Track <N> - {derived}", "direnv",
+                             ".envrc", f"WORKFLOW_ORCHESTRATOR=track<N>-{token}",
+                             f'SANDESH_ADDRESS="Track <N> - {derived}"'):
+                    with self.subTest(mode=mode, fact=fact):
+                        self.assertIn(fact, bullet,
+                                      f"§S1.2: the Sandesh bullet keeps {fact!r}; {bullet!r}")
+
+    # -- the crucible-client lines, one per verdict group ------------------------------------
+
+    def test_clients_that_agree_are_one_crucible_client_line_naming_every_stack(self):
+        for verdict, state in (("detected", "present"), ("absent", "absent")):
+            with self.subTest(verdict=verdict):
+                contract = _md_section(
+                    self._agents_md(f"agree-{verdict}", dict.fromkeys(_SIX_STACKS, verdict)),
+                    "## Harness capability contract")
+                lines = _client_lines(contract)
+                self.assertEqual(len(lines), 1,
+                                 f"§S1.3: one crucible-client line; contract={contract!r}")
+                line = lines[0]
+                self.assertEqual(_stacks_named(line), list(_SIX_STACKS),
+                                 f"§S1.3: the line names every stack; {line!r}")
+                self.assertRegex(line, _CLIENT_LABEL_RE)
+                self.assertRegex(line, rf"\): {state}\b", f"the shared state; {line!r}")
+                if state == "present":
+                    self.assertNotIn(_CLIENT_REMEDIATION, line, "no remediation when present")
+                else:
+                    self.assertEqual(line.count(_CLIENT_REMEDIATION), 1,
+                                     f"the remediation, once; {line!r}")
+
+    def test_two_verdicts_split_the_clients_into_one_line_per_group(self):
+        clients = dict.fromkeys(_SIX_STACKS, "absent")
+        clients["python"] = clients["rust"] = "detected"
+        contract = _md_section(self._agents_md("split-two", clients),
+                               "## Harness capability contract")
+        lines = _client_lines(contract)
+        self.assertEqual(len(lines), 2, f"§S1.3: one line per group; contract={contract!r}")
+        present = [ln for ln in lines if re.search(r"\): present\b", ln)]
+        absent = [ln for ln in lines if re.search(r"\): absent\b", ln)]
+        self.assertEqual((len(present), len(absent)), (1, 1), lines)
+        self.assertEqual(_stacks_named(present[0]), ["python", "rust"], present[0])
+        self.assertNotIn(_CLIENT_REMEDIATION, present[0], "no remediation when present")
+        self.assertEqual(_stacks_named(absent[0]), ["arduino", "bun", "quarkus", "java"],
+                         absent[0])
+        self.assertEqual(absent[0].count(_CLIENT_REMEDIATION), 1, absent[0])
+        for line in lines:
+            self.assertRegex(line, _CLIENT_LABEL_RE)
+
+    def test_three_verdicts_give_three_lines_and_every_stack_once(self):
+        clients = {"arduino": "detected", "bun": "absent", "python": "unknown",
+                   "quarkus": "absent", "rust": "detected", "java": "unknown"}
+        contract = _md_section(self._agents_md("split-three", clients),
+                               "## Harness capability contract")
+        lines = _client_lines(contract)
+        self.assertEqual(len(lines), 3, f"§S1.3: one line per group; contract={contract!r}")
+        groups = {}
+        for line in lines:
+            state = re.search(r"\): (present|absent|unknown)\b", line)
+            if state is None:
+                self.fail(f"a crucible-client line names its state; {line!r}")
+            groups[state.group(1)] = _stacks_named(line)
+        self.assertEqual(groups, {"present": ["arduino", "rust"], "absent": ["bun", "quarkus"],
+                                  "unknown": ["python", "java"]}, lines)
+
+    def test_unselected_stacks_are_not_named_on_the_client_line(self):
+        contract = _md_section(self._agents_md("two-stacks", stacks=("python", "rust")),
+                               "## Harness capability contract")
+        lines = _client_lines(contract)
+        self.assertEqual(len(lines), 1, f"one crucible-client line; contract={contract!r}")
+        self.assertEqual(_stacks_named(lines[0]), ["python", "rust"], lines[0])
+
+
 class RegistryKeyDocPropagationTest(unittest.TestCase):
     """§S5 AC -- the repo-local `skills-src/model-b/SKILL.md` documents
     the full `.env` registry key set incl. REPO_OWNER and the scaffold

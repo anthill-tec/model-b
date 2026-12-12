@@ -364,6 +364,10 @@ HEADER_SLOT_LINE_RE = re.compile(r"Design contract|Evidence base|Ontology")
 #: MIGRATED at CR-MDB-106 (§S3.5, AC6): no rendered Workflow rule opens with either, so the
 #: registration rule no longer says registrations are manual.
 RETIRED_RULE_PREFIXES = ("- Queue (`docs/changes/README.md`)", "- Registrations are manual")
+#: MIGRATED at CR-MDB-125 (§S1): the Run context bullet joins the board bullet before it, so no
+#: rendered Workflow rule opens with it; its facts are pinned in that bullet by
+#: tests.test_scaffold's ScaffoldedAgentsMdMergedBulletsTest.
+MERGED_RULE_PREFIX = "- Run context"
 
 
 #: The scaffolded agent-naming line's opening, as ``_render_agents_md`` renders it today.
@@ -1362,8 +1366,12 @@ class _Shared:
                              "§S2/AC: AGENTS.md outside the identity section, the Setup section, "
                              "the header-slot lines and the Workflow rules is today's")
             remaining_rules = iter(a_rules.splitlines())
+            # MIGRATED at CR-MDB-125 (§S1): the Run context bullet is merged into the board
+            # bullet, so it is left out of the in-order comparison, and its content is checked
+            # below: in one rendered rule, never a bullet of its own.
             kept_rules = [ln for ln in g_rules.splitlines()
-                          if ln.strip() and not ln.startswith(RETIRED_RULE_PREFIXES)]
+                          if ln.strip() and not ln.startswith(RETIRED_RULE_PREFIXES)
+                          and not ln.startswith(MERGED_RULE_PREFIX)]
             self.assertEqual(
                 [ln for ln in kept_rules if not any(ln == seen for seen in remaining_rules)], [],
                 f"CR-MDB-048 §S2: today's other Workflow rules are kept, in order; got {a_rules!r}")
@@ -1371,6 +1379,17 @@ class _Shared:
             # rules, the "Registrations are manual" one included.
             self.assertEqual([ln for ln in a_rules.splitlines() if ln.startswith(RETIRED_RULE_PREFIXES)],
                              [], f"CR-MDB-106 §S3.5: no retired Workflow rule; got {a_rules!r}")
+            # MIGRATED at CR-MDB-125 (§S1): the run context is one rendered rule's content, the
+            # board bullet's, and no rule opens with the old Run context label.
+            carrying = [ln for ln in a_rules.splitlines()
+                        if "cycle context" in ln and "ingest time" in ln
+                        and "never hand-export cycle identifiers" in ln]
+            self.assertEqual(len(carrying), 1, f"CR-MDB-125 §S1: the run context is kept, in one "
+                             f"rule; got {a_rules!r}")
+            self.assertIn("Crucible board", carrying[0],
+                          f"CR-MDB-125 §S1: the run context sits in the board bullet; got {a_rules!r}")
+            self.assertEqual([ln for ln in a_rules.splitlines() if ln.startswith(MERGED_RULE_PREFIX)],
+                             [], f"CR-MDB-125 §S1: no separate Run context rule; got {a_rules!r}")
             # MIGRATED at CR-MDB-046 C4 FIX (§S4): the Skill-freeze stack line no longer calls
             # the agents frozen; it keeps GOLDEN_STACK_LINE_PREFIX (the stack's own bullet since
             # CR-MDB-085 §S1.5, which drops its stack-skill clause), is pinned phrase-level by
