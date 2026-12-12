@@ -267,6 +267,10 @@ The `~/.claude` user space grew organically into 24 memory files, ~50 skills, 29
   - **Scoping comes first:** once CR-MDB-119 (scope probing) has merged, Model B applies the scoped runs to its own suite (CR-MDB-083, CR-MDB-115 and CR-MDB-119 together).
   - **The prune follows,** as a chore on develop (the 2026-12-06 amendment): a read-only survey classifying every guard test (Crucible's codes G1–G6, T and B, each with a disposition of DELETE, REWRITE or MOVE), the user's approval of the list, then the removal of exactly that list, the suite green throughout.
 
+  **AMENDED 2026-12-12 (user ruling, after the orchestrator left scratch in `~/.cache`): every agent cleans up its temporary files.**
+  - **A generic rule for every agent,** orchestrator and sub-agent alike, in every project: scratch goes under `/tmp`; a temporary file or folder created anywhere else is removed by whoever created it as soon as its purpose is met.
+  - **CR-MDB-124 ships it** where every agent reads its rules, as CR-MDB-119 did the tool-learning rule. Until it merges, the orchestrator applies the rule and states it in every brief.
+
 ### D7 — Crucible V2 client contract (AXI)
 - **Ownership (corrected 2026-07-20): ALL `*-crucible.py` client implementation is the CRUCIBLE project's responsibility.** Model B requests it (Sandesh thread #1322/#1325), tracks it as an external dependency, and documents/consumes what Crucible ships. Model B implements no client code.
 - The contract Model B tracks: `bun-crucible.py` is the reference implementation; its plan/cycle verbs (`plan-file`, `cycle-activate`, `cycle-done`, `cr-close`) are universal V2 API (live-verified: `/api/v2/plans` active); every client emits a TOON-AXI envelope on stdout (`{axi:{verb,ok,…,context,warnings[]}}`) with the human line on stderr, with no-cycle-id/no-wave guards, an `append-cycle` verb, and golden fixtures.
