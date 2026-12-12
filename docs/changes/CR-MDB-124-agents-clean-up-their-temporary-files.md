@@ -53,7 +53,8 @@ directories included, and never a copy of a test file") beside it.
 
 ### §S2 — Where it stands
 
-- the `AGENTS.md` that `init` renders, under `## Workflow rules`, as a top-level rule;
+- the `AGENTS.md` that `init` renders, under `## Workflow rules`, in the tool-learning bullet (a bullet of its own
+  would take the largest render past PRD criterion 1's 100 lines; settled at GREEN 456);
 - the five generator templates, so all 21 agent definitions; in `verify.md.tmpl` it replaces the incidental-write
   clause's `/tmp` half;
 - Model B's own `AGENTS.md`, § Runtime/Tooling Preferences;
