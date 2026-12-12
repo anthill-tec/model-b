@@ -103,8 +103,9 @@ TOOL_LEARNING_RULE = (
 #: command's variables set by prefix or ``ctx_shell``'s arguments rather than through ``env`` or
 #: ``timeout``. Compared on text passed through :func:`one_spaced`.
 SHELL_GATE_RULE = (
-    "`ctx_shell` and `process` are checked as shells: their commands meet the same folder checks "
-    "as the file tools. A command sets a variable with a `NAME=value` prefix, or passes "
+    "`ctx_shell` and `process` are checked as shells, like `bash`: a path a command reads needs a "
+    "folder where reading is allowed, and a path it writes needs a folder where writing is "
+    "allowed. A command sets a variable with a `NAME=value` prefix, or passes "
     "`ctx_shell`'s `env` and `timeout` arguments, rather than running through `env` or `timeout`, "
     "which would ask."
 )
