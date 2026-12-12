@@ -564,6 +564,8 @@ def decode(text: str) -> dict:
         if not raw.strip():
             continue
         content = raw.lstrip(" ")
+        if content.startswith("\t"):
+            raise _fail(number, f"a tab in indentation is not TOON: {raw.strip()!r}")
         if content.startswith("#"):
             raise _fail(number, f"a '#' comment line is not TOON: {raw.strip()!r}")
         lines.append((number, len(raw) - len(content), content.rstrip()))

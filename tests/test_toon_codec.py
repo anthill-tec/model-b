@@ -1526,6 +1526,13 @@ class ToonUnsupportedFormRaisesTest(_ModelBCodecTestCase):
             ("a list item's sibling at plus four", "k[1]:\n  - a: 1\n      b: 2", 3),
         ))
 
+    def test_a_tab_in_indentation_raises(self):
+        self._assert_raises_naming_line((
+            ("a tab alone", "a:\n\tb: 1", 2),
+            ("a tab after spaces", "a:\n  \tb: 1", 2),
+            ("a tab before a list item", "k[1]:\n\t- x", 2),
+        ))
+
     def test_a_duplicate_sibling_key_raises(self):
         self._assert_raises_naming_line((
             ("root", "a: 1\nb: 2\na: 3", 3),
