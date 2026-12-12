@@ -13,8 +13,8 @@ Class map:
 - ``PiOnlyInstallWritesNothingClaudeShapedS4Test`` — §S4: a REAL Pi-only sandboxed install (the
   ``test_deployed_asset_freshness`` e2e fixture, reused by subclassing) leaves no
   ``<target-root>/.claude`` and no manifest entry under ``.claude/``.
-- ``ImportOrderDetectorS5Test`` / ``ImportOrderS5Test`` — §S5: the listed import blocks are sorted
-  by the rule below, and the rule's detector bites.
+- ``ImportOrderDetectorS5Test`` / ``ImportOrderS5Test`` — §S5: every test module's import block is
+  sorted by the rule below (CR-MDB-052 §S1 item 6), and the rule's detector bites.
 - ``StyleBacklogS5Test`` — §S5: the textual style items with a precise pattern — no
   ``"…".format(…)`` in ``test_client_verb_sweep``, no directly nested ``with`` in
   ``test_installer_correctness``, and no un-chained ``raise`` inside an ``except`` handler in
@@ -53,7 +53,8 @@ twice inside ONE file is not a cross-module duplicate. ``tests/_helpers.py`` is 
 other file, so a helper hoisted there and left behind in its old module still fails.
 
 §S5 import-order rule (``_import_order_violations``) — stdlib-only, isort-profile-compatible, applied
-to the backlog's listed files only (the whole repo does not pass it today; see the RED report).
+to every ``tests/test_*.py`` and ``generator/build.py`` (MIGRATED at CR-MDB-052 §S1 item 6; was: the
+backlog's listed files only).
 The TOP-OF-FILE import block is the run of consecutive ``import``/``from … import`` statements in
 the module body, after an optional module docstring. Each statement is in a section:
 ``0`` ``from __future__``; ``1`` stdlib (top-level name in ``sys.stdlib_module_names`` — so
@@ -276,16 +277,12 @@ class PiOnlyInstallWritesNothingClaudeShapedS4Test(freshness._InstalledMachineCa
 
 FIRST_PARTY = frozenset({"modelb_axi", "tests", "generator"})
 
-#: The backlog's unsorted-import-block files (CR-MDB-032 Context, "Hygiene backlog").
-IMPORT_ORDER_FILES = (
-    "tests/test_package_publishing.py",
-    "tests/test_hooks.py",
-    "tests/test_agent_generator.py",
-    "tests/test_rust_stack_generator.py",
-    "tests/test_installer_correctness.py",
-    "tests/test_installer.py",
-    "generator/build.py",
-)
+#: The files the rule binds. MIGRATED at CR-MDB-052 (§S1 item 6, R5): every ``tests/test_*.py``
+#: (was: the CR-MDB-032 backlog's seven listed files), plus ``generator/build.py`` from that list;
+#: ruff stays off for ``tests/``, so this rule is the one that binds the test tree there.
+IMPORT_ORDER_FILES = tuple(
+    sorted(p.relative_to(REPO_ROOT).as_posix() for p in TESTS_DIR.glob("test_*.py"))
+) + ("generator/build.py",)
 
 
 def _import_section(node: ast.Import | ast.ImportFrom) -> int:
@@ -392,9 +389,10 @@ class ImportOrderDetectorS5Test(unittest.TestCase):
 
 
 class ImportOrderS5Test(unittest.TestCase):
-    """§S5 — every import block the backlog lists is sorted by the module-docstring rule."""
+    """§S5, widened by CR-MDB-052 §S1 item 6 — every test module's import block (and
+    ``generator/build.py``'s) is sorted by the module-docstring rule."""
 
-    def test_s5_listed_import_blocks_are_sorted(self):
+    def test_s5_every_test_module_import_block_is_sorted(self):
         violations = {}
         for rel in IMPORT_ORDER_FILES:
             problems = _import_order_violations((REPO_ROOT / rel).read_text(encoding="utf-8"))

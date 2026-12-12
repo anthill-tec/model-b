@@ -801,6 +801,51 @@ _CHECK_MUTATIONS = (
      "the module defines its own build_wheel"),
 )
 
+#: CR-MDB-052 §S1 item 5: ``(label, old, new, fault)`` — each fault written in a form a
+#: literal-string match misses (another quoting or spacing of ``-m build``, an implicitly
+#: concatenated flag, an ``async def``, an assignment, a shadowing import); the AST still finds it.
+_AST_CHECK_MUTATIONS = (
+    ("-m build in single quotes", _INSIDE_THE_CHECK,
+     "        argv = [sys.executable, '-m', 'build', '--wheel']\n" + _INSIDE_THE_CHECK,
+     'the module names "-m", "build"'),
+    ("-m build split across two lines", _INSIDE_THE_CHECK,
+     '        argv = [sys.executable, "-m",\n                "build"]\n' + _INSIDE_THE_CHECK,
+     'the module names "-m", "build"'),
+    ("-m build inside one command string", _INSIDE_THE_CHECK,
+     '        command = "python3 -m  build --wheel"\n' + _INSIDE_THE_CHECK,
+     'the module names "-m", "build"'),
+    ("-m build as call arguments", _INSIDE_THE_CHECK,
+     '        run(sys.executable, "-m", "build")\n' + _INSIDE_THE_CHECK,
+     'the module names "-m", "build"'),
+    ("find_spec in single quotes", _INSIDE_THE_CHECK,
+     "        spec = importlib.util.find_spec('build')\n" + _INSIDE_THE_CHECK,
+     'the module names find_spec("build")'),
+    ("--no-isolation by implicit concatenation", _INSIDE_THE_CHECK,
+     '        argv = ["--no" "-isolation"]\n' + _INSIDE_THE_CHECK,
+     "the module names --no-isolation"),
+    ("an async def build_wheel", "\nclass WheelTest",
+     "\nasync def build_wheel(source, out_dir):\n    return out_dir\n\n\nclass WheelTest",
+     "the module defines its own build_wheel"),
+    ("an assigned build_wheel", "\nclass WheelTest",
+     "\nbuild_wheel = lambda source, out_dir: out_dir\n\n\nclass WheelTest",
+     "the module defines its own build_wheel"),
+    ("a shadowing import", "\nREPO_ROOT = ",
+     "from tests._helpers import read_text as build_wheel\n\nREPO_ROOT = ",
+     "the module defines its own build_wheel"),
+)
+
+#: CR-MDB-052 §S1 item 5: ``(label, old, new)`` — prose and look-alikes the AST spares: a comment
+#: or a docstring naming every marker, and ``-m`` running another module.
+_AST_SPARED = (
+    ("a comment naming every marker", _INSIDE_THE_CHECK,
+     '        # never --no-isolation, find_spec("build") or "-m", "build"\n' + _INSIDE_THE_CHECK),
+    ("a docstring naming every marker", _INSIDE_THE_CHECK,
+     '        """Never --no-isolation, find_spec("build") or "-m", "build"."""\n'
+     + _INSIDE_THE_CHECK),
+    ("-m running another module", _INSIDE_THE_CHECK,
+     '        argv = [sys.executable, "-m", "unittest", "build"]\n' + _INSIDE_THE_CHECK),
+)
+
 
 class IsolatedWheelBuildCheckerProofTest(unittest.TestCase):
     """CR-MDB-069 §S1 — the structural gate's checker, proved on sample source both ways."""
@@ -814,6 +859,20 @@ class IsolatedWheelBuildCheckerProofTest(unittest.TestCase):
                 self.assertEqual(_CONFORMING_CHECK_SOURCE.count(old), 1, f"{old!r} must occur once")
                 source = _CONFORMING_CHECK_SOURCE.replace(old, new)
                 self.assertEqual(isolated_wheel_build_faults(source, _SAMPLE_CHECK), [fault])
+
+    def test_each_fault_written_another_way_bites_exactly_once(self):
+        for label, old, new, fault in _AST_CHECK_MUTATIONS:
+            with self.subTest(mutation=label):
+                self.assertEqual(_CONFORMING_CHECK_SOURCE.count(old), 1, f"{old!r} must occur once")
+                source = _CONFORMING_CHECK_SOURCE.replace(old, new)
+                self.assertEqual(isolated_wheel_build_faults(source, _SAMPLE_CHECK), [fault])
+
+    def test_prose_and_look_alikes_naming_the_markers_are_spared(self):
+        for label, old, new in _AST_SPARED:
+            with self.subTest(sample=label):
+                self.assertEqual(_CONFORMING_CHECK_SOURCE.count(old), 1, f"{old!r} must occur once")
+                source = _CONFORMING_CHECK_SOURCE.replace(old, new)
+                self.assertEqual(isolated_wheel_build_faults(source, _SAMPLE_CHECK), [])
 
     def test_a_skip_in_another_check_does_not_count(self):
         source = _CONFORMING_CHECK_SOURCE.replace(

@@ -79,11 +79,13 @@ def normalise(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().lower()
 
 
-def units(text: str) -> list[str]:
+def units(text: str, transform=normalise) -> list[str]:
     """The normalised units of ``text``'s body (its frontmatter left out): a paragraph, a
     top-level list item with its nested items and wrapped lines, a heading, a table row, a whole
     fenced block. A paragraph whose last line ends in ``:`` is a lead-in: the list after it joins
-    its unit, up to the next paragraph, heading, table row or fence."""
+    its unit, up to the next paragraph, heading, table row or fence. ``transform`` maps each
+    unit's raw text (default :func:`normalise`; CR-MDB-052 §S1 item 10 passes the identity to
+    keep a unit's code spans)."""
     _frontmatter, body = split_frontmatter(text)
     out: list[str] = []
     current: list[str] = []
@@ -93,7 +95,7 @@ def units(text: str) -> list[str]:
 
     def flush():
         if current:
-            out.append(normalise("\n".join(current)))
+            out.append(transform("\n".join(current)))
             current.clear()
 
     for line in body.splitlines():
@@ -114,7 +116,7 @@ def units(text: str) -> list[str]:
             continue
         if _HEADING_LINE.match(line) or line.lstrip().startswith("|"):
             flush()
-            out.append(normalise(line))
+            out.append(transform(line))
             lead_in = after_blank = False
             continue
         item = _LIST_ITEM.match(line)

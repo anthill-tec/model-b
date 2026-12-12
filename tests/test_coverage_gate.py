@@ -67,6 +67,7 @@ Stdlib only.
 """
 
 import ast
+import copy
 import hashlib
 import re
 import shutil
@@ -406,6 +407,59 @@ OLD_AGENTS = GOOD_AGENTS.replace(GOOD_TESTING, OLD_TESTING)
 
 # ------------------------------------------------------------------- §S1 ----
 
+def _names_tools(entry: str) -> bool:
+    return entry.rstrip("/") == "tools" or entry.startswith("tools/")
+
+
+def tools_shipping_faults(config: dict) -> list[str]:
+    """CR-MDB-052 §S1 item 11 (CR-MDB-073 VERIFY): ``tools/`` is repo-only — no entry of the
+    wheel's ``packages`` or ``force-include`` and no entry of the sdist's ``only-include`` names
+    it (empty = it ships in neither)."""
+    targets = config.get("tool", {}).get("hatch", {}).get("build", {}).get("targets", {})
+    wheel = targets.get("wheel", {})
+    sdist = targets.get("sdist", {})
+    places = (("the wheel's packages", wheel.get("packages", [])),
+              ("the wheel's force-include", list(wheel.get("force-include", {}))),
+              ("the sdist's only-include", sdist.get("only-include", [])))
+    return [f"{place} names {entry!r}" for place, entries in places for entry in entries
+            if _names_tools(entry)]
+
+
+class ToolsShippingDetectorTest(unittest.TestCase):
+    """CR-MDB-052 §S1 item 11 — :func:`tools_shipping_faults`, both ways on synthetic config."""
+
+    CONFORMING = {"tool": {"hatch": {"build": {"targets": {
+        "wheel": {"packages": ["modelb_axi"], "force-include": {"scripts": "modelb_axi/_assets/scripts"}},
+        "sdist": {"only-include": ["modelb_axi", "scripts", "tools-guide.md"]},
+    }}}}}
+
+    def _with(self, target: str, key: str, value) -> dict:
+        config = copy.deepcopy(self.CONFORMING)
+        config["tool"]["hatch"]["build"]["targets"][target][key] = value
+        return config
+
+    def test_a_config_shipping_no_tools_passes(self):
+        self.assertEqual(tools_shipping_faults(self.CONFORMING), [])
+
+    def test_tools_in_the_sdist_only_include_bites(self):
+        config = self._with("sdist", "only-include", ["modelb_axi", "tools"])
+        self.assertEqual(tools_shipping_faults(config), ["the sdist's only-include names 'tools'"])
+
+    def test_a_file_under_tools_in_the_sdist_only_include_bites(self):
+        config = self._with("sdist", "only-include", ["tools/coverage-check.py"])
+        self.assertEqual(tools_shipping_faults(config),
+                         ["the sdist's only-include names 'tools/coverage-check.py'"])
+
+    def test_tools_in_the_wheel_force_include_bites(self):
+        config = self._with("wheel", "force-include", {"tools/": "modelb_axi/_assets/tools"})
+        self.assertEqual(tools_shipping_faults(config),
+                         ["the wheel's force-include names 'tools/'"])
+
+    def test_tools_in_the_wheel_packages_bites(self):
+        config = self._with("wheel", "packages", ["modelb_axi", "tools"])
+        self.assertEqual(tools_shipping_faults(config), ["the wheel's packages names 'tools'"])
+
+
 class CoverageConfigTest(unittest.TestCase):
     """§S1 — ``pyproject.toml``'s two coverage tables, exactly."""
 
@@ -427,6 +481,10 @@ class CoverageConfigTest(unittest.TestCase):
         roots = list(self.config["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"])
         self.assertEqual(roots, ["skills-src", "generator", "scripts", "hooks-src", "workflows-src"],
                          "§S1/§S2: tools/ is repo-only and never ships in the wheel")
+
+    def test_tools_is_outside_both_the_wheel_and_the_sdist_only_include(self):
+        self.assertEqual(tools_shipping_faults(self.config), [],
+                         "CR-MDB-052 §S1 item 11: tools/ is repo-only, in neither artifact")
 
 
 class CovSourceDetectorTest(unittest.TestCase):
