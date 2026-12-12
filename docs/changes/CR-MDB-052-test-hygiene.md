@@ -1,6 +1,9 @@
 # CR-MDB-052 — Test hygiene, shipped-text lint and two tool fixes
 
-**Status:** PENDING. Specified 2026-12-12 from the seed (filed 2026-10-02, items added to 2026-11-08). Pre-review:
+**Status:** COMPLETED (plan 293, cycles 444–447; VERIFY 446 FIX_REQUIRED, S1–S3 fixed by the user's ruling in FIX
+cycle 447; editable-install run and pre-merge gate 5923 tests, 16,739 results, 0 failed, 1 pending; empty `HOME` 5913
+tests, 18 skips, the home left empty; clean runner 5847 tests, 0 failed, 34 skips; coverage 9755/10507, 92.8%, a
+0.002-point drop approved by the user; merge approved by the user 2026-12-12). Specified 2026-12-12 from the seed (filed 2026-10-02, items added to 2026-11-08). Pre-review:
 ran — the seed reached `init` and the release workflow (FOLD-FIRST; P1–P15 folded 2026-12-12; §S4 split to
 CR-MDB-123).
 **Points:** 8 (13 at the gap analysis; the pre-review measured 15–16, over the cap of 13, so the user split it,
