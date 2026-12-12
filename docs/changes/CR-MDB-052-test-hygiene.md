@@ -50,8 +50,9 @@ the shipped skills, 1432 of them line length.
 3. **Item 4.** `test_package_publishing`'s `uv build` runs with `UV_CACHE_DIR` in a temp dir.
 4. **Item 5.** `IsolatedWheelBuildGateTest` detects a `build_wheel` binding and a `build` call through the AST, not
    literal strings.
-5. **Item 6.** Nothing to change in `tests/` (ruff skips it). The `int()` guard in `scaffold.py`'s Sandesh-id
-   rendering is reviewed and either justified in a comment or removed.
+5. **Item 6.** Nothing to change in `tests/` (ruff skips it). The `int()` the analyzer flagged in `scaffold.py`
+   (`_check_orchestration_mode`) is reviewed: it runs only after `isascii()` and `isdigit()`, as its docstring
+   states, so it stays (reviewed at cycle 444).
 6. **Item 7 (R5).**
    - The 16 findings are fixed: ten import-order hits, three quoted annotations (`test_declaration_verbs`), an unused
      `json` (`test_scaffold`), B009 (`test_project_trust`) and B905 (`test_stack_reference_material`).
