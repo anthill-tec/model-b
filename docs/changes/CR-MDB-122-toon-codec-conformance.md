@@ -91,6 +91,9 @@ Each of these raises `ValueError` naming the line, instead of decoding to someth
 The encoder quotes, with JSON string escapes, every key outside `[A-Za-z_][A-Za-z0-9_.]*`: a field key, an array or
 table key, and a table column name. `key[0]:` stays the empty-array form (R4).
 
+The encoder writes only §7.1's escapes, in keys and values alike: any other control character is written `\uXXXX`,
+so everything it emits decodes back (found at GREEN 452: `json.dumps` writes `\b` and `\f`; moved to cycle 2).
+
 ### §S5 — `scope-probe.py` decodes through the codec
 
 The tool decodes the envelope's `axi:` block (from the last line that begins `axi:` to the first line after it that is
