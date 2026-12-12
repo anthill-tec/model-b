@@ -1396,6 +1396,30 @@ export default function (pi) {
 }
 """
 
+#: The observer for a tools change after ``session_start``: a command that re-adds ``bash`` with
+#: ``setActiveTools``, as pi-subagents sets a child's tools, and an ``agent_start`` handler that
+#: writes the tools the agent starts with (FIX 443, VERIFY F2; a test fixture, never rendered).
+_READD_BASH_OBSERVER = """\
+import { writeFileSync } from "node:fs";
+export default function (pi) {
+  pi.registerCommand("mdb-add-bash", {
+    description: "test fixture: re-add bash to the active tools",
+    handler: async () => {
+      pi.setActiveTools([...pi.getActiveTools(), "bash"]);
+    },
+  });
+  pi.on("agent_start", async () => {
+    writeFileSync(process.env.MDB_TOOLS_OUT, JSON.stringify(pi.getActiveTools()));
+  });
+}
+"""
+
+#: A model for the agent to start with: a provider whose URL is port 9, which ``fetch`` refuses
+#: as a bad port, so the agent starts and its request fails without a socket being opened.
+_UNREACHABLE_MODELS = {"providers": {"fake": {
+    "baseUrl": "http://127.0.0.1:9/v1", "api": "openai-completions", "apiKey": "x",
+    "models": [{"id": "m"}]}}}
+
 
 class PiSessionDropsBashWithTheExtensionTest(_ProjectCase):
     """CR-MDB-121 §S2 (AC2): "a Pi session in a trusted sandbox project with the extension
@@ -1421,17 +1445,22 @@ class PiSessionDropsBashWithTheExtensionTest(_ProjectCase):
                     f"pi session test: {tool} is not installed (no `{tool}` on PATH)")
         cls.pi_bin = str(found["pi"])
 
-    def session_tools(self, project: Path, name: str) -> list:
-        """The active tools of a Pi session in ``project``, trusted in a fresh agent dir."""
+    def session_tools(self, project: Path, name: str, *, observer_src: str = _ACTIVE_TOOLS_OBSERVER,
+                      messages: tuple = ("/mdb-active-tools",), models: dict | None = None,
+                      extra_args: tuple = ()) -> list:
+        """The active tools of a Pi session in ``project``, trusted in a fresh agent dir, as
+        ``observer_src`` writes them after ``messages`` are prompted in turn."""
         agent_dir = self.root / f"{name}-agent"
         home = self.root / f"{name}-home"
         observer = self.root / f"{name}-observer" / "observer.ts"
         out = self.root / f"{name}-tools.json"
         for directory in (agent_dir, home, observer.parent):
             directory.mkdir(parents=True)
-        observer.write_text(_ACTIVE_TOOLS_OBSERVER, encoding="utf-8")
+        observer.write_text(observer_src, encoding="utf-8")
         (agent_dir / "trust.json").write_text(json.dumps({str(project): True}) + "\n",
                                                encoding="utf-8")
+        if models is not None:
+            (agent_dir / "models.json").write_text(json.dumps(models) + "\n", encoding="utf-8")
         env = {"PATH": os.environ.get("PATH", ""), "HOME": str(home),
                AGENT_DIR_ENV: str(agent_dir), "PI_OFFLINE": "1", "MDB_TOOLS_OUT": str(out)}
         for key in ("HOME", AGENT_DIR_ENV, "MDB_TOOLS_OUT"):
@@ -1439,14 +1468,14 @@ class PiSessionDropsBashWithTheExtensionTest(_ProjectCase):
         result = subprocess.run(
             [self.pi_bin, "--mode", "rpc", "--no-session", "--offline", "--no-mcp",
              "--no-skills", "--no-context-files", "--no-prompt-templates", "--no-themes",
-             "-e", str(observer)],
+             *extra_args, "-e", str(observer)],
             cwd=str(project), env=env, capture_output=True, text=True, timeout=120,
-            input=json.dumps({"type": "prompt", "message": "/mdb-active-tools"}) + "\n",
+            input="".join(json.dumps({"type": "prompt", "message": m}) + "\n" for m in messages),
         )
         responses = [json.loads(line) for line in result.stdout.splitlines()
                      if line.startswith("{")]
         self.assertEqual([(r.get("command"), r.get("success")) for r in responses
-                          if r.get("type") == "response"], [("prompt", True)],
+                          if r.get("type") == "response"], [("prompt", True)] * len(messages),
                          f"the observer command ran; rc={result.returncode} "
                          f"stdout={result.stdout!r} stderr={result.stderr!r}")
         self.assertTrue(out.is_file(), f"the observer wrote the tools; stderr={result.stderr!r}")
@@ -1471,6 +1500,25 @@ class PiSessionDropsBashWithTheExtensionTest(_ProjectCase):
         self.assertIn("read", tools, "AC2: read stays")
         self.assertEqual(tools, [t for t in before if t != "bash"],
                          "§S2: the extension removes exactly bash")
+
+    def test_bash_re_added_after_session_start_is_gone_when_the_agent_starts(self):
+        """VERIFY F2 (FIX 443): pi-subagents sets a child's tools after ``session_start``, so a
+        later ``setActiveTools`` that re-adds ``bash`` is removed again at
+        ``before_agent_start``: the agent starts without it, the rest kept."""
+        self.write_install(self.verdicts())
+        rendered = self.root / "rendered"
+        self.init_ok(rendered)
+        project = self.root / "pi-project"
+        (project / NO_BASH_EXTENSION_REL).parent.mkdir(parents=True)
+        (project / NO_BASH_EXTENSION_REL).write_text(
+            self.read(rendered / NO_BASH_EXTENSION_REL), encoding="utf-8")
+        base = self.session_tools(project, "base")
+        tools = self.session_tools(
+            project, "agent", observer_src=_READD_BASH_OBSERVER,
+            messages=("/mdb-add-bash", "hello"), models=_UNREACHABLE_MODELS,
+            extra_args=("--model", "fake/m"))
+        self.assertNotIn("bash", base, "fixture precondition: session_start removed bash")
+        self.assertEqual(tools, base, "§S2: the agent starts without the re-added bash")
 
 
 class MemorySlicesMatchToolsTest(_ProjectCase):

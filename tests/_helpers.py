@@ -54,7 +54,8 @@ ORCHESTRATION_TEMPLATE_MOVES = {
 SCOPE_PROBING_SKILL_REL = ".agents/skills/scope-probing/SKILL.md"
 
 #: CR-MDB-121 §S2 — the owned project extension that removes Pi's built-in ``bash`` from the
-#: session's active tools at ``session_start``, placed by ``init``, ``agents`` and ``migrate`` in a
+#: session's active tools at ``session_start`` and again at ``before_agent_start`` (pi-subagents sets a
+#: child's tools after ``session_start``; FIX 443, VERIFY F2), placed by ``init``, ``agents`` and ``migrate`` in a
 #: lean-ctx project only.
 NO_BASH_EXTENSION_REL = ".pi/extensions/modelb-no-bash.ts"
 #: Model B's first-line ownership marker for a ``.ts`` file: a ``//`` comment naming Model B and
@@ -67,8 +68,8 @@ _OTHER_TOOL_RE = re.compile(r"""["'`](read|write|edit|grep|find|ls|process|ctx_\
 
 def no_bash_extension_problems(text: str) -> list[str]:
     """What keeps ``text`` from being CR-MDB-121 §S2's extension, empty when it is one: the first
-    line is Model B's ``//`` ownership marker over the sha256 of the rest, and the rest, at
-    ``session_start``, sets the active tools to ``getActiveTools()`` without a quoted ``bash``,
+    line is Model B's ``//`` ownership marker over the sha256 of the rest, and the rest, at both
+    ``session_start`` and ``before_agent_start``, sets the active tools to ``getActiveTools()`` without a quoted ``bash``,
     naming no other tool. The content is asserted, never its formatting."""
     problems = []
     first, _, rest = text.partition("\n")
@@ -77,7 +78,7 @@ def no_bash_extension_problems(text: str) -> list[str]:
         problems.append(f"the first line is not Model B's `//` ownership marker: {first!r}")
     elif match.group(1) != sha256_text(rest):
         problems.append("the marker's digest is not the sha256 of the rest of the file")
-    for needle in ("session_start", "setActiveTools", "getActiveTools"):
+    for needle in ("session_start", "before_agent_start", "setActiveTools", "getActiveTools"):
         if needle not in rest:
             problems.append(f"the body names no `{needle}`")
     if re.search(r"""["'`]bash["'`]""", rest) is None:
