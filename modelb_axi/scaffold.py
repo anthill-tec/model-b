@@ -1308,8 +1308,8 @@ def _render_capability_contract(
     line names the tool and its state, and the remediation where it is not
     present. A toolchain probe of the same name as an always-scoped row
     (``python3``) is merged into that row's line, which takes the worse of
-    their states: each tool appears once. Unselected stacks are not
-    mentioned.
+    their states. The Crucible clients are grouped by state, one line per
+    group. Unselected stacks are not mentioned.
 
     CR-MDB-125 §S1: the ``crucible-client`` row writes one line per group of
     selected stacks whose clients share a state, naming the group's stacks
