@@ -1043,9 +1043,14 @@ class ToonEnvelopeS3Test(unittest.TestCase):
         """§S3/AC3 — `status`'s envelope is entirely `[0]` headers and already
         decodes. Asserted through the SUBPROCESS oracle so it is meaningful
         TODAY, then through Model B's codec so the cycle cannot regress it.
-        A change to the empty form would be churn, not a fix."""
+        A change to the empty form would be churn, not a fix.
+
+        CR-MDB-052 §S1 item 1: `status` runs on a temp fixture repository, never on the live
+        one, so its output no longer depends on the repository's worktrees or dirty state at
+        run time."""
         self._require_oracle()
-        result = _run_worktree_flow(REPO_ROOT, ("status",))
+        with tempfile.TemporaryDirectory(prefix="mdb052-wf-status-") as tmp:
+            result = _run_worktree_flow(_queue_only_project(Path(tmp)), ("status",))
         self.assertEqual(
             result.returncode, 0,
             f"status must exit 0, got {result.returncode}; "
