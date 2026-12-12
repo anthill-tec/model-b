@@ -116,6 +116,7 @@ CR-MDB-056 §S2/§S5 AMENDMENT (C1 RED) — the hand-run-and-ingest path is remo
   words, never with the command in a code span.
 """
 
+import concurrent.futures
 import re
 import subprocess
 import sys
@@ -722,6 +723,8 @@ CLIENT_KEYS = ("arduino", "bun", "mvn", "python", "rust")
 FLAG_RE = re.compile(r"(?<![\w-])--[a-z][a-z0-9-]*")
 CODE_SPAN_RE = re.compile(r"`([^`]+)`")
 HELP_TIMEOUT_S = 60
+#: CR-MDB-052 §S1 item 7: the `--help` reads run this many at a time.
+HELP_WORKERS = 8
 
 
 def _installed_clients():
@@ -764,17 +767,32 @@ class _ReleasedHelp:
             self._verbs[key] = frozenset(match.group(1).split(",")) if match else frozenset()
         return self._verbs[key]
 
+    def _read_flags(self, key, verb):
+        if verb not in self.verbs(key):
+            return None
+        code, out = self._help(key, verb)
+        usage = out.split("\n\n", 1)[0] if code == 0 else ""
+        return frozenset(FLAG_RE.findall(usage)) if usage else None
+
     def flags(self, key, verb):
         """The flags `verb --help` of client `key` declares in its usage block,
         or None when the client has no such verb."""
         if (key, verb) not in self._flags:
-            if verb not in self.verbs(key):
-                self._flags[(key, verb)] = None
-            else:
-                code, out = self._help(key, verb)
-                usage = out.split("\n\n", 1)[0] if code == 0 else ""
-                self._flags[(key, verb)] = frozenset(FLAG_RE.findall(usage)) if usage else None
+            self._flags[(key, verb)] = self._read_flags(key, verb)
         return self._flags[(key, verb)]
+
+    def prefetch(self, pairs):
+        """CR-MDB-052 §S1 item 7: read the usage of every ``(client, verb)`` in ``pairs`` into
+        the per-verb cache :meth:`flags` reads, on worker threads (each spawn is a whole
+        interpreter start). Every client's verb list is read first, so no two threads fill
+        one entry; a pair already read is not read again."""
+        for key in sorted({key for key, _verb in pairs}):
+            self.verbs(key)
+        todo = sorted(pair for pair in set(pairs) if pair not in self._flags)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=HELP_WORKERS) as pool:
+            read = pool.map(lambda pair: self._read_flags(*pair), todo)
+            for pair, flags in zip(todo, read, strict=True):
+                self._flags[pair] = flags
 
 
 def _flag_spans(text):
@@ -803,7 +821,7 @@ def _released_flag_findings(text, rel, help_):
     """Every flag `text` gives a client verb that the installed client's
     `--help` for that verb does not declare, as 'rel: client verb --flag: span'."""
     known = set().union(*(help_.verbs(k) for k in CLIENT_KEYS))
-    findings = []
+    checks = []
     for span, keys in _flag_spans(text):
         tokens = " ".join(span.split()).split(" ")
         if tokens and tokens[0] == "python3":
@@ -815,6 +833,13 @@ def _released_flag_findings(text, rel, help_):
         if not tokens or tokens[0] not in known:
             continue
         verb, flags = tokens[0], FLAG_RE.findall(" ".join(tokens[1:]))
+        # CR-MDB-052 §S1 item 7: a span giving its verb no flag can hold no finding, so its
+        # usage is never read.
+        if flags:
+            checks.append((span, verb, flags, keys))
+    help_.prefetch({(key, verb) for _span, verb, _flags, keys in checks for key in keys})
+    findings = []
+    for span, verb, flags, keys in checks:
         for key in keys:
             declared = help_.flags(key, verb)
             for flag in flags:
