@@ -27,6 +27,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from tests._helpers import FAKE_UV_SCRIPT as _FAKE_UV
 from tests._helpers import (
     NO_MISTAKES_OUTPUT_REMEDIATION,
     PI_LENS_TOOLS,
@@ -62,12 +63,6 @@ DISPATCH_PKG = TIER1_PACKAGES["dispatch"]
 LEAN_CTX_PKG = TIER1_PACKAGES["lean-ctx"]
 PERMISSIONS_PKG = TIER1_PACKAGES["permissions"]
 
-_FAKE_UV = (
-    "#!/bin/sh\n"
-    'if [ "$1" = "tool" ] && [ "$2" = "install" ]; then exit 0; fi\n'
-    'echo "uv 0.0.0-fake"\n'
-    "exit 0\n"
-)
 # MIGRATED at CR-MDB-047 C1 RED (§S1 version floor): a fake standing for a
 # present Sandesh answers `--version` with the floor version.
 _FAKE_SANDESH = fake_sandesh()

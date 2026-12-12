@@ -54,7 +54,6 @@ import argparse
 import ast
 import contextlib
 import io
-import json
 import os
 import shutil
 import subprocess
@@ -72,6 +71,7 @@ from tests._helpers import (
     GIT_ISOLATION_ENV,
     VISIBILITY_DEFAULT_WARNING,
     VISIBILITY_ORIGIN,
+    GhFixtureAnswers,
     decode_axi,
     gh_sandbox_bin,
     gh_visibility_answer,
@@ -543,7 +543,7 @@ class ReleaseWorkflowRefusalsTest(_VerbCase):
 
 # ------------------------------------------------------------------ visibility ----
 
-class ReleaseWorkflowVisibilityTest(_VerbCase):
+class ReleaseWorkflowVisibilityTest(GhFixtureAnswers, _VerbCase):
     """CR-MDB-115 §S2/AC4 — ``--visibility`` records a value and re-renders; without it the
     recorded value is rendered, else ``private``; the envelope carries ``visibility``."""
 
@@ -557,9 +557,6 @@ class ReleaseWorkflowVisibilityTest(_VerbCase):
         self.gh_fixture = self.stub / "gh.json"
         self.bin = gh_sandbox_bin(self.stub / "bin", gh_log=self.gh_log,
                                   gh_fixture=self.gh_fixture)
-
-    def answer_with(self, reply: dict) -> None:
-        self.gh_fixture.write_text(json.dumps({"*": reply}), encoding="utf-8")
 
     def sandboxed(self, *args: str) -> tuple[int, dict, str]:
         """The verb from the project with ``PATH`` the gh sandbox's one directory."""

@@ -79,6 +79,8 @@ import unittest
 from pathlib import Path
 
 from modelb_axi import deploy
+from tests._helpers import FAKE_SANDESH_SCRIPT as _FAKE_SANDESH_SCRIPT
+from tests._helpers import FAKE_UV_SCRIPT as _FAKE_UV_SCRIPT
 from tests._helpers import write_executable as _write_fake_executable
 from tests._helpers import write_interpreter_fixture
 from tests.pi_capability_sandbox import with_agent_dir
@@ -174,26 +176,6 @@ FORBIDDEN_REAL_HOME_TOKENS = tuple(
         ("~/.", "agents"),
         ("chez", "moi"),
     )
-)
-
-# MIGRATED at CR-MDB-064 C2 RED (§S7): every installer run here writes its fake `uv`
-# through the shared installer fixture (`write_interpreter_fixture`), which puts a
-# `python3` at the 3.14 floor beside it (the interpreter is required, CR-MDB-064 §S2)
-# and answers `uv python find --system '>=3.14'`.
-_FAKE_UV_SCRIPT = (
-    "#!/bin/sh\n"
-    'if [ "$1" = "tool" ] && [ "$2" = "install" ]; then\n'
-    "    exit 0\n"
-    "fi\n"
-    'echo "uv 0.0.0-fake"\n'
-    "exit 0\n"
-)
-# MIGRATED at CR-MDB-047 C1 RED (§S1 version floor): a fake standing for a
-# present Sandesh answers `--version` like the real CLI, at the 0.4.0 floor.
-_FAKE_SANDESH_SCRIPT = (
-    "#!/bin/sh\n"
-    'echo "sandesh 0.4.0"\n'
-    "exit 0\n"
 )
 
 

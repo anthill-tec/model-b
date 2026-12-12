@@ -36,10 +36,12 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from tests._helpers import FAKE_SANDESH_SCRIPT as _FAKE_SANDESH_SCRIPT
+from tests._helpers import FAKE_UV_SCRIPT_WITH_INSTALL_MARKER as _FAKE_UV_SCRIPT
 from tests._helpers import decode_envelope as _decode_envelope
+from tests._helpers import run_module, write_interpreter_fixture
 from tests._helpers import write_executable as _write_fake_executable
-from tests._helpers import write_interpreter_fixture
-from tests.pi_capability_sandbox import shared_home_without_crucible, with_agent_dir
+from tests.pi_capability_sandbox import shared_home_without_crucible
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PYPROJECT_TOML = REPO_ROOT / "pyproject.toml"
@@ -92,47 +94,13 @@ def _run_module(*args, env_overrides=None, timeout=15, stdin=subprocess.DEVNULL)
     and no test may read the real ``~/.pi``.
 
     CR-MDB-032 \u00a7S2: ``HOME`` and ``PATH`` are pinned to the module
-    sandbox (``_sandbox_home_and_path``) unless the caller pins its own."""
-    env = dict(os.environ)
-    existing_pp = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = str(REPO_ROOT) + (os.pathsep + existing_pp if existing_pp else "")
-    env["HOME"], env["PATH"] = _sandbox_home_and_path()
-    env.update(with_agent_dir(env_overrides))
-    cmd = [sys.executable, "-m", "modelb_axi", *args]
-    return subprocess.run(
-        cmd, capture_output=True, text=True, timeout=timeout, stdin=stdin, env=env,
-    )
+    sandbox (``_sandbox_home_and_path``) unless the caller pins its own.
 
-
-# Fake `uv` fixture: `uv tool install <pkg>` writes an invocation marker
-# (when $FAKE_UV_INSTALL_MARKER is set) instead of touching the network;
-# any other invocation (e.g. `--version`) just exits 0.
-# MIGRATED at CR-MDB-064 C2 RED (§S7): every installer run here writes its fake `uv`
-# through the shared installer fixture (`write_interpreter_fixture`), which puts a
-# `python3` at the 3.14 floor beside it (the interpreter is required, CR-MDB-064 §S2)
-# and answers `uv python find --system '>=3.14'`.
-_FAKE_UV_SCRIPT = (
-    "#!/bin/sh\n"
-    'if [ "$1" = "tool" ] && [ "$2" = "install" ]; then\n'
-    '    if [ -n "$FAKE_UV_INSTALL_MARKER" ]; then\n'
-    '        printf \'%s\\n\' "$*" > "$FAKE_UV_INSTALL_MARKER"\n'
-    "    fi\n"
-    "    exit 0\n"
-    "fi\n"
-    'echo "uv 0.0.0-fake"\n'
-    "exit 0\n"
-)
-
-# Fake `sandesh` fixture: presence on PATH is all that's needed for
-# detection-truthfulness tests -- it is never actually invoked for
-# anything besides being *found*.
-# MIGRATED at CR-MDB-047 C1 RED (§S1 version floor): a fake standing for a
-# present Sandesh answers `--version` like the real CLI, at the 0.4.0 floor.
-_FAKE_SANDESH_SCRIPT = (
-    "#!/bin/sh\n"
-    'echo "sandesh 0.4.0"\n'
-    "exit 0\n"
-)
+    CR-MDB-052 §S1 item 7: the shared ``run_module``, given this module's sandbox
+    ``HOME``/``PATH`` as its ``env_defaults``."""
+    home, path = _sandbox_home_and_path()
+    return run_module(*args, env_overrides=env_overrides, timeout=timeout, stdin=stdin,
+                      env_defaults={"HOME": home, "PATH": path})
 
 
 def _fake_uv_script_placing_sandesh(bin_dir: str) -> str:

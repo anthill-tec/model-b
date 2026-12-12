@@ -48,6 +48,8 @@ from pathlib import Path
 from unittest import mock
 
 from modelb_axi import requirements as _requirements
+from tests._helpers import FAKE_SANDESH_SCRIPT as _FAKE_SANDESH
+from tests._helpers import FAKE_UV_SCRIPT as _FAKE_UV
 from tests._helpers import (
     NO_MISTAKES_OUTPUT_REMEDIATION,
     NO_MISTAKES_OUTPUT_TOOL,
@@ -64,6 +66,7 @@ from tests._helpers import (
     permission_pattern_action,
     retired_trust_claims,
     sha256_text,
+    strip_line_comments,
     write_interpreter_fixture,
 )
 from tests.pi_capability_sandbox import (
@@ -139,13 +142,6 @@ def expected_allow_tools() -> set[str]:
     tools |= set(CR095_ALLOWED_TOOLS)
     tools -= set(SANDESH_ASK_TOOLS)
     return tools | set(BUILTIN_FILE_TOOLS) | set(FIXED_WORKFLOW_TOOLS)
-
-
-def strip_line_comments(text: str) -> str:
-    """Drop whole-line ``//`` comments, as the package's loader does."""
-    return "\n".join(
-        line for line in text.splitlines() if not line.lstrip().startswith("//")
-    )
 
 
 def split_marker(text: str) -> tuple[str, str]:
@@ -1689,15 +1685,6 @@ class InitPolicyOwnershipSurfaceTest(_InitSandbox):
 # 2026-09-24): no install envelope carries it; the global config is unread.
 # ---------------------------------------------------------------------------
 
-_FAKE_UV = (
-    "#!/bin/sh\n"
-    'if [ "$1" = "tool" ] && [ "$2" = "install" ]; then exit 0; fi\n'
-    'echo "uv 0.0.0-fake"\n'
-    "exit 0\n"
-)
-# MIGRATED at CR-MDB-047 C1 RED (§S1 version floor): a fake standing for a
-# present Sandesh answers `--version` like the real CLI, at the 0.4.0 floor.
-_FAKE_SANDESH = "#!/bin/sh\necho 'sandesh 0.4.0'\nexit 0\n"
 
 #: The two envelope fields CR-MDB-038 §S3 removes.
 RETIRED_GLOBAL_FIELDS = ("global_permission_policy", "global_permission_missing_tools")

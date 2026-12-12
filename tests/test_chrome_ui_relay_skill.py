@@ -50,14 +50,18 @@ Hermetic: reads repository files only; nothing runs ``chrome-devtools-axi`` or `
 nothing touches a browser. Stdlib only.
 """
 
+import functools
 import re
 import unittest
 
 from modelb_axi import deploy
-from tests._helpers import REPO_ROOT, read_text, split_frontmatter
+from tests._helpers import REPO_ROOT, fenced, read_text, split_frontmatter
 from tests.test_client_path_anchoring import _count_tools
 from tests.test_raw_runner_guard import _QUOTE, _blocks, _code_spans, _governed
 from tests.test_skill_frontmatter import frontmatter_violations
+
+#: CR-MDB-052 §S1 item 7: the shared fenced block, led by this module's paragraph.
+_fenced = functools.partial(fenced, lead="A call:")
 
 BUNDLE = "chrome-ui-relay"
 SKILL_MD = REPO_ROOT / "skills-src" / BUNDLE / "SKILL.md"
@@ -1075,10 +1079,6 @@ class PipedOutputGateTest(_RealSkillCase):
 #: A fenced call carrying every token of ``CALL_TOKENS`` — the conforming half of gate 3's proof.
 _FULL_CALL = ("CHROME_DEVTOOLS_AXI_AUTO_CONNECT=1 CHROME_DEVTOOLS_AXI_SESSION=<PROJECT_TOKEN> "
               "CHROME_DEVTOOLS_AXI_BRIDGE_TIMEOUT_MS=120000 npx -y chrome-devtools-axi pages")
-
-
-def _fenced(*lines: str) -> str:
-    return "A call:\n\n```bash\n" + "\n".join(lines) + "\n```\n"
 
 
 class BridgeWaitTokensGateTest(_RealSkillCase):

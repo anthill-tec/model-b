@@ -73,7 +73,9 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from tests._helpers import decode_axi, write_interpreter_fixture
+from tests._helpers import FAKE_SANDESH_SCRIPT as _FAKE_SANDESH
+from tests._helpers import FAKE_UV_SCRIPT as _FAKE_UV
+from tests._helpers import decode_axi, strip_line_comments, write_interpreter_fixture
 from tests.pi_capability_sandbox import (
     AGENT_DIR_ENV,
     make_home,
@@ -144,16 +146,6 @@ _INIT_FLAGS = (
 )
 TDD_ROLES = ("red", "green", "verify", "fix")
 POLICY_REL = Path(".pi") / "extensions" / "pi-permission-system" / "config.json"
-
-_FAKE_UV = (
-    "#!/bin/sh\n"
-    'if [ "$1" = "tool" ] && [ "$2" = "install" ]; then exit 0; fi\n'
-    'echo "uv 0.0.0-fake"\n'
-    "exit 0\n"
-)
-# MIGRATED at CR-MDB-047 C1 RED (§S1 version floor): a fake standing for a
-# present Sandesh answers `--version` like the real CLI, at the 0.4.0 floor.
-_FAKE_SANDESH = "#!/bin/sh\necho 'sandesh 0.4.0'\nexit 0\n"
 
 
 # ---------------------------------------------------------------------------
@@ -346,10 +338,11 @@ class UvBuildCacheTest(unittest.TestCase):
         def fake_run(argv, **kwargs):
             cache = Path(kwargs["env"]["UV_CACHE_DIR"])
             seen.update(argv=argv, cache=cache, existed=cache.is_dir(),
-                        home=kwargs["env"].get("HOME"))
+                        sentinel=kwargs["env"].get("MODELB_UV_CACHE_SENTINEL"))
             return subprocess.CompletedProcess(argv, 0, "", "")
 
         with tempfile.TemporaryDirectory() as out, \
+                mock.patch.dict(os.environ, {"MODELB_UV_CACHE_SENTINEL": "kept"}), \
                 mock.patch.object(subprocess, "run", side_effect=fake_run):
             self.assertEqual(_run_uv_build(["src", "--wheel"], Path(out)), Path(out))
         self.assertEqual(seen["argv"][1:], ["build", "src", "--wheel", "--out-dir", out])
@@ -357,7 +350,7 @@ class UvBuildCacheTest(unittest.TestCase):
         self.assertTrue(seen["cache"].name.startswith("modelb-uv-cache-"), seen["cache"])
         self.assertEqual(seen["cache"].parent, Path(tempfile.gettempdir()))
         self.assertFalse(seen["cache"].exists(), "the cache dir is removed after the build")
-        self.assertEqual(seen["home"], os.environ.get("HOME"), "the rest of the env is kept")
+        self.assertEqual(seen["sentinel"], "kept", "the rest of the env is kept")
 
 
 # ---------------------------------------------------------------------------
@@ -558,10 +551,6 @@ class ArtifactContentsTest(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # §S2 — sdist -> wheel -> isolated install -> installer + init
 # ---------------------------------------------------------------------------
-
-
-def strip_line_comments(text: str) -> str:
-    return "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith("//"))
 
 
 def exercise_sdist(test: unittest.TestCase, sdist: Path) -> None:

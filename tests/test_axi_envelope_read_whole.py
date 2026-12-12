@@ -72,6 +72,7 @@ from tests._helpers import (
     split_frontmatter,
     unchanged_text,
 )
+from tests._helpers import fenced as _fenced
 from tests.test_agent_generator import GENERATOR_AGENTS_DIR, STACKS_DIR, TEMPLATES_DIR
 from tests.test_chrome_ui_relay_skill import (
     _FENCE_LINE,
@@ -715,10 +716,6 @@ _PINS_ONLY = {
 
 
 # ------------------------------------------------------------------ §S3 tests ----
-
-#: §S3 AC: a sample shown on a fenced line and in a code span alike.
-def _fenced(*lines: str) -> str:
-    return "Run it:\n\n```bash\n" + "\n".join(lines) + "\n```\n"
 
 
 def _span(command: str) -> str:

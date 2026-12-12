@@ -54,6 +54,8 @@ from pathlib import Path
 
 from modelb_axi.config import serialize_install_toml
 from modelb_axi.deploy import DeployError
+from tests._helpers import FAKE_SANDESH_SCRIPT as _FAKE_SANDESH
+from tests._helpers import FAKE_UV_SCRIPT as _FAKE_UV
 from tests._helpers import decode_axi as _decode
 from tests._helpers import md_section, write_interpreter_fixture
 from tests._helpers import write_executable as _write_exe
@@ -92,16 +94,7 @@ LIVE_SKILL_ALIASES = (
     ".agents/skills//model-b/SKILL.md",
 )
 
-_FAKE_UV = (
-    "#!/bin/sh\n"
-    'if [ "$1" = "tool" ] && [ "$2" = "install" ]; then exit 0; fi\n'
-    'echo "uv 0.0.0-fake"\n'
-    "exit 0\n"
-)
 _FAKE_TOOL = "#!/bin/sh\necho fake\nexit 0\n"
-# MIGRATED at CR-MDB-047 C1 RED (§S1 version floor): a fake standing for a
-# present Sandesh answers `--version` like the real CLI, at the 0.4.0 floor.
-_FAKE_SANDESH = "#!/bin/sh\necho 'sandesh 0.4.0'\nexit 0\n"
 
 
 class _PruneSandboxCase(unittest.TestCase):

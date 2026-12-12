@@ -44,9 +44,15 @@ What this module deliberately does NOT do:
 Every failure message lists ``file:line`` so GREEN gets a work list rather than a verdict.
 """
 
+import functools
 import re
 import unittest
 from pathlib import Path
+
+from tests._helpers import format_hits
+
+#: CR-MDB-052 §S1 item 7: the shared work-list format, each line cut at 160.
+_fmt = functools.partial(format_hits, limit=160)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -222,10 +228,6 @@ def _scan(scopes, predicate):
                 if predicate(line):
                     hits.append((rel, lineno, line))
     return hits
-
-
-def _fmt(hits):
-    return "\n".join(f"  {rel}:{lineno}: {line.strip()[:160]}" for rel, lineno, line in hits)
 
 
 def _code_spans(line):

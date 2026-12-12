@@ -77,8 +77,6 @@ marks nothing. The nearest marker still wins.
 """
 
 import ast
-import importlib.machinery
-import importlib.util
 import json
 import os
 import re
@@ -93,10 +91,14 @@ from modelb_axi import toon
 from modelb_axi.requirements import STACK_CLIENT_KEYS
 from tests._helpers import client_source as _client_source
 from tests._helpers import code_string_literals as _code_string_literals
+from tests._helpers import load_hook_module
+from tests._helpers import marker_table_parity_findings as _marker_table_parity_findings
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 HOOK_PATH = REPO_ROOT / "hooks-src" / "scripts" / "ambient-board-status"
+#: The name the hook loads under (``tests._helpers.load_hook_module``).
+HOOK_MODULE_NAME = "ambient_board_status_hook_019"
 MANIFEST_RELPATH = Path(".crucible") / "crucible-clients.json"
 
 #: The arduino sketch entry the hook's marker table must carry (§S5).
@@ -297,22 +299,6 @@ def _hook_source() -> str:
     return HOOK_PATH.read_text(encoding="utf-8")
 
 
-def _load_hook_module():
-    """Load the hook as a module without writing bytecode beside it."""
-    loader = importlib.machinery.SourceFileLoader("ambient_board_status_hook_019",
-                                                  str(HOOK_PATH))
-    spec = importlib.util.spec_from_loader(loader.name, loader)
-    assert spec is not None, f"could not build a module spec for {HOOK_PATH}"
-    module = importlib.util.module_from_spec(spec)
-    saved = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
-    try:
-        loader.exec_module(module)
-    finally:
-        sys.dont_write_bytecode = saved
-    return module
-
-
 def _normalise(text: str) -> str:
     return re.sub(r"\s+", " ", text.replace("`", "")).lower()
 
@@ -339,7 +325,8 @@ class StatusContractPinS1Test(unittest.TestCase):
         self.assertEqual(hits, [], "the superseded 1.0.0 pin/citations must be gone")
 
     def test_s1_status_contract_version_is_3_0_0(self):
-        self.assertEqual(getattr(_load_hook_module(), "STATUS_CONTRACT_VERSION", None),
+        hook = load_hook_module(HOOK_PATH.name, HOOK_MODULE_NAME)
+        self.assertEqual(getattr(hook, "STATUS_CONTRACT_VERSION", None),
                          "3.0.0")
 
     def test_s1_module_docstring_names_the_status_envelope_contract_document_axis(self):
@@ -726,32 +713,14 @@ class UnquotedCellsS4Test(_SandboxCase):
 # §S5 — arduino projects resolve
 # ---------------------------------------------------------------------------
 
-def _marker_table_parity_findings(table, stack_client_keys: dict) -> list[str]:
-    """Findings where a ``(marker, stack, manifest_key)`` table disagrees with
-    ``STACK_CLIENT_KEYS`` or is not shaped as the pinned contract."""
-    if not isinstance(table, (tuple, list)) or not table:
-        return [f"table is not a non-empty sequence: {table!r}"]
-    findings = []
-    for entry in table:
-        if (not isinstance(entry, (tuple, list)) or len(entry) != 3
-                or not all(isinstance(x, str) for x in entry)):
-            findings.append(f"entry {entry!r} is not a (marker, stack, key) str 3-tuple")
-            continue
-        marker, stack, key = entry
-        if stack not in stack_client_keys:
-            findings.append(f"{marker}: stack {stack!r} is not in STACK_CLIENT_KEYS")
-        elif stack_client_keys[stack] != key:
-            findings.append(f"{marker}: stack {stack!r} -> key {key!r}, "
-                            f"STACK_CLIENT_KEYS says {stack_client_keys[stack]!r}")
-    return findings
-
 
 class ArduinoMarkerTableS5Test(unittest.TestCase):
     """§S5: the marker table carries the arduino sketch template, in parity."""
 
     def setUp(self):
         self.table = tuple(tuple(e) for e in
-                           getattr(_load_hook_module(), "_STACK_MARKERS", ()))
+                           getattr(load_hook_module(HOOK_PATH.name, HOOK_MODULE_NAME),
+                                   "_STACK_MARKERS", ()))
 
     def test_s5_marker_table_carries_the_arduino_sketch_template_entry(self):
         self.assertIn(ARDUINO_MARKER_ENTRY, self.table)
