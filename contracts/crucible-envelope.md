@@ -100,7 +100,9 @@ with `-` or `#`. Otherwise it is quoted, written with the spec's escapes only (T
 `\\` `\"` `\n` `\r` `\t`, and `\uXXXX` for any other control character — an em dash is not
 special and stays an em dash. A key that is not a plain identifier
 (`[A-Za-z_][A-Za-z0-9_.]*`) is quoted the same way: a field key, an array or table key, and
-a table column name.
+a table column name. Keys that are not plain identifiers, such as the capability keys
+`"lean-ctx"` and `"sandesh-pi"` in `init`, installer and migrate envelopes, come quoted,
+and every decoder reads both forms.
 
 That single rule is simultaneously the wire rule and the TYPE-PRESERVATION guarantee.
 `"4"`, `"42"`, `"true"`, `"null"`, `""` and `"  indented  "` are therefore all quoted and
