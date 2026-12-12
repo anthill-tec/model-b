@@ -29,6 +29,9 @@
   into the worktree, and makes no link from a base without the managed block.
 - ``StatusTest`` — the merge lock, detached and dirty worktrees, a dirty integration tree, the
   track label and the phase tokens.
+- ``StatusInASubmoduleTest`` — CR-MDB-052 §S3.1 (AC3): in a git submodule, whose main worktree
+  git names by its git directory (``<superproject>/.git/modules/<name>``), ``status`` shows the
+  submodule's working tree as the integration row and lists no CR worktree it does not have.
 - ``SyncRefusalAndLevelTest`` — a level branch, clean and dirty; a behind branch with a dirty
   worktree; a missing and a detached worktree.
 - ``FinishRefusalTest`` / ``FinishTest`` — each ``finish`` refusal, the lock held by another
@@ -79,6 +82,7 @@ import unittest
 from pathlib import Path
 
 from tests._helpers import (
+    FIXTURE_GIT_IDENTITY,
     ORCHESTRATION_REFERENCES,
     REPO_ROOT,
     TOOL_SCRIPTS_DIR,
@@ -1111,6 +1115,101 @@ class StatusTest(_WorktreeFlowPathCase):
                 self.assertEqual(row["last_subject"], subject)
         row = self._row(result, fresh)
         self.assertEqual((row["phase"], row["commits_ahead"]), ("started — RED pending", 0))
+
+
+#: The submodule's path inside the superproject, and so its git directory's name under
+#: ``<superproject>/.git/modules/``.
+SUBMODULE = "sub"
+
+
+class StatusInASubmoduleTest(_WorktreeFlowPathCase):
+    """CR-MDB-052 §S3.1 (AC3): the fixture repository is added to a temp superproject as a
+    submodule (``git -c protocol.file.allow=always submodule add``) and checked out on develop.
+    In it ``git worktree list`` names the main worktree by its git directory,
+    ``<superproject>/.git/modules/<name>``; ``status`` maps it to the working tree, so the
+    integration row is the submodule's working tree and no CR worktree is listed for the git
+    directory."""
+
+    def setUp(self):
+        super().setUp()
+        self.superproject = git_repo(self.work / "super", {"README.md": "superproject\n"},
+                                     branch="main", message="chore: superproject")
+        repo_git(self.superproject, "-c", "protocol.file.allow=always", "submodule", "add",
+                 "-q", self.repo, SUBMODULE)
+        self.sub = self.superproject / SUBMODULE
+        repo_git(self.sub, "checkout", "-q", DEVELOP)
+        for key, value in {**FIXTURE_GIT_IDENTITY, "commit.gpgsign": "false"}.items():
+            repo_git(self.sub, "config", key, value)
+        self.sub_git_dir = self.superproject / ".git" / "modules" / SUBMODULE
+        # The fixture's premise: git names the submodule's main worktree by its git directory.
+        self.assertEqual(
+            Path(repo_git(self.sub, "rev-parse", "--path-format=absolute", "--git-dir")),
+            self.sub_git_dir)
+        self.assertIn(f"worktree {self.sub_git_dir}\n",
+                      repo_git(self.sub, "worktree", "list", "--porcelain") + "\n")
+
+    def _sub_status(self, **kwargs):
+        """``status`` run in the submodule's working tree."""
+        return self._run("status", cwd=self.sub, **kwargs)
+
+    def _assert_no_git_dir_row(self, result):
+        rows = self._axi(result)["worktrees"]
+        self.assertEqual([r for r in rows if r["path"] == str(self.sub_git_dir)], [],
+                         self._output(result))
+        self.assertEqual([r for r in rows if r["cr"] == SUBMODULE], [], self._output(result))
+        self.assertNotIn(str(self.sub_git_dir), result.stderr)
+
+    def test_status_in_a_submodule_shows_its_working_tree_as_the_integration_row(self):
+        result = self._sub_status()
+
+        self.assertEqual(result.returncode, 0, self._output(result))
+        row = self._integration_row(result)
+        self.assertEqual(row["path"], str(self.sub))
+        self.assertEqual(row["branch"], DEVELOP)
+        self.assertEqual(row["state"], "clean")
+        self.assertEqual((row["cr"], row["ahead"], row["behind"]), (None, None, None))
+        self.assertIn(f"integration tree (owns {DEVELOP}): {self.sub}\n", result.stderr)
+
+    def test_status_in_a_submodule_lists_no_cr_worktree_for_its_git_directory(self):
+        result = self._sub_status()
+
+        self.assertEqual(result.returncode, 0, self._output(result))
+        self._assert_no_git_dir_row(result)
+        self.assertEqual([r["role"] for r in self._axi(result)["worktrees"]], ["integration"],
+                         "a submodule with no CR worktree has exactly one row")
+
+    def test_status_with_the_submodule_as_project_dir_shows_the_integration_row(self):
+        result = self._run("status", "--project-dir", self.sub)
+
+        self.assertEqual(result.returncode, 0, self._output(result))
+        self.assertEqual(self._integration_row(result)["path"], str(self.sub))
+        self._assert_no_git_dir_row(result)
+
+    def test_status_in_a_submodule_shows_a_dirty_develop_on_the_integration_row(self):
+        write_files(self.sub, {"wip.txt": "uncommitted on develop\n"})
+
+        result = self._sub_status()
+
+        self.assertEqual(result.returncode, 0, self._output(result))
+        self.assertEqual(self._integration_row(result)["state"], "DIRTY (has WIP)")
+        self.assertEqual(
+            [r for r in self._axi(result)["worktrees"] if r["state"] == "DIRTY (commit first)"],
+            [], "a dirty develop is the integration tree's WIP, never a CR worktree's")
+
+    def test_status_in_a_submodule_still_lists_a_cr_worktree(self):
+        tree = self.sub / ".worktrees" / CR
+        repo_git(self.sub, "worktree", "add", "-q", "-b", BRANCH, tree, DEVELOP)
+        git_commit_all(tree, "feat(core): GREEN — own")
+
+        result = self._sub_status()
+
+        self.assertEqual(result.returncode, 0, self._output(result))
+        row = self._row(result)
+        self.assertEqual(row["path"], str(tree))
+        self.assertEqual(row["branch"], BRANCH)
+        self.assertEqual((row["phase"], row["commits_ahead"]), ("GREEN", 1))
+        self.assertEqual(self._integration_row(result)["path"], str(self.sub))
+        self._assert_no_git_dir_row(result)
 
 
 class SyncRefusalAndLevelTest(_WorktreeFlowPathCase):
