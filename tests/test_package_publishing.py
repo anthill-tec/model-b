@@ -43,7 +43,8 @@ Orchestrator rulings (2026-09-24, cycle 106) these tests pin:
 CR-MDB-069 §S1: ``IsolatedWheelBuildGateTest`` reads the source of
 ``tests/test_tooling_detachment.py`` and ``tests/test_project_registry_schema.py``
 and fails if either names a non-isolated build (``NON_ISOLATED_BUILD_MARKERS``),
-if either does not import ``build_wheel`` from here by name, or if either
+if either does not import ``build_wheel`` from here by name or binds its own
+(both found through the AST since CR-MDB-052 §S1 item 5), or if either
 built-wheel check does not call ``build_wheel`` or calls ``skipTest``;
 ``IsolatedWheelBuildCheckerProofTest`` proves its checker on sample source
 both ways.
@@ -706,8 +707,12 @@ ISOLATED_WHEEL_CHECKS = (
     ("tests/test_project_registry_schema.py",
      "test_built_wheel_ships_the_schema_with_the_registry_keys"),
 )
-#: What names a build outside an isolated environment, or a skip on the `build` frontend.
+#: What names a build outside an isolated environment, or a skip on the `build` frontend — the
+#: label each fault carries. CR-MDB-052 §S1 item 5: each is found through the AST
+#: (:func:`_non_isolated_markers`), never as a literal string.
 NON_ISOLATED_BUILD_MARKERS = ("--no-isolation", 'find_spec("build")', '"-m", "build"')
+#: ``-m build`` inside one command string, in any spacing.
+_DASH_M_BUILD = re.compile(r"(?<!\S)-m\s+build(?!\S)")
 
 
 def _callee(call: ast.Call) -> str | None:
@@ -719,20 +724,83 @@ def _callee(call: ast.Call) -> str | None:
     return None
 
 
+def _string(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    return None
+
+
+def _docstring_ids(tree: ast.Module) -> set[int]:
+    """The ``id`` of every docstring constant: prose, never a build."""
+    out = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            body = node.body
+            if body and isinstance(body[0], ast.Expr) and _string(body[0].value) is not None:
+                out.add(id(body[0].value))
+    return out
+
+
+def _non_isolated_markers(tree: ast.Module) -> set[str]:
+    """CR-MDB-052 §S1 item 5: the :data:`NON_ISOLATED_BUILD_MARKERS` the module's code names —
+    a string constant holding ``--no-isolation`` or ``-m build``; a ``find_spec`` call on
+    ``"build"``; or ``"-m"`` directly followed by ``"build"`` in a list, tuple or call's
+    arguments. Comments and docstrings are prose and name nothing."""
+    found = set()
+    prose = _docstring_ids(tree)
+    for node in ast.walk(tree):
+        text = _string(node)
+        if text is not None and id(node) not in prose:
+            if "--no-isolation" in text:
+                found.add(NON_ISOLATED_BUILD_MARKERS[0])
+            if _DASH_M_BUILD.search(text):
+                found.add(NON_ISOLATED_BUILD_MARKERS[2])
+        sequence = None
+        if isinstance(node, (ast.List, ast.Tuple)):
+            sequence = node.elts
+        elif isinstance(node, ast.Call):
+            sequence = node.args
+            if (_callee(node) == "find_spec" and node.args
+                    and _string(node.args[0]) == "build"):
+                found.add(NON_ISOLATED_BUILD_MARKERS[1])
+        if sequence:
+            values = [_string(element) for element in sequence]
+            if any(a == "-m" and b == "build" for a, b in zip(values, values[1:], strict=False)):
+                found.add(NON_ISOLATED_BUILD_MARKERS[2])
+    return found
+
+
+def _binds_build_wheel(tree: ast.Module) -> bool:
+    """CR-MDB-052 §S1 item 5: the module binds ``build_wheel`` itself — a ``def`` or
+    ``async def``, an assignment target, or an import from anywhere but
+    ``tests.test_package_publishing`` (a shadowing import)."""
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "build_wheel":
+            return True
+        if isinstance(node, ast.Name) and node.id == "build_wheel" and isinstance(node.ctx, ast.Store):
+            return True
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            if isinstance(node, ast.ImportFrom) and node.module == "tests.test_package_publishing":
+                continue
+            if any((alias.asname or alias.name) == "build_wheel" for alias in node.names):
+                return True
+    return False
+
+
 def isolated_wheel_build_faults(source: str, check: str) -> list[str]:
     """CR-MDB-069 §S1 — the module ``source`` names no non-isolated build marker, imports
     ``build_wheel`` by name from ``tests.test_package_publishing`` and defines none of its own,
     and its test method ``check`` calls ``build_wheel`` and never ``skipTest`` (empty =
-    conforming)."""
-    out = [f"the module names {marker}" for marker in NON_ISOLATED_BUILD_MARKERS
-           if marker in source]
+    conforming). CR-MDB-052 §S1 item 5: the markers and the binding are found through the AST."""
     tree = ast.parse(source)
+    markers = _non_isolated_markers(tree)
+    out = [f"the module names {marker}" for marker in NON_ISOLATED_BUILD_MARKERS
+           if marker in markers]
     if not any(isinstance(node, ast.ImportFrom) and node.module == "tests.test_package_publishing"
                and any(alias.name == "build_wheel" for alias in node.names)
                for node in tree.body):
         out.append("the module does not import build_wheel from tests.test_package_publishing")
-    if any(isinstance(node, ast.FunctionDef) and node.name == "build_wheel"
-           for node in ast.walk(tree)):
+    if _binds_build_wheel(tree):
         out.append("the module defines its own build_wheel")
     defs = [node for node in ast.walk(tree)
             if isinstance(node, ast.FunctionDef) and node.name == check]
