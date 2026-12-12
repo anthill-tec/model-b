@@ -1,0 +1,12 @@
+// Model B's markdownlint config (CR-MDB-052 §S2.3, ruling R3): only the structural rules count.
+// It applies when markdownlint-cli2 runs from the repository root and lints only the paths given.
+{
+  "config": {
+    "MD013": false,
+    "MD060": false,
+    "MD033": false
+  },
+  "ignores": [
+    "skills-src/crucible-report-*/**"
+  ]
+}

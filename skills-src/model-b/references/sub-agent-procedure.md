@@ -3,6 +3,7 @@
 **For dispatched sub-agents only (RED / GREEN / VERIFY / FIX), any stack. Orchestrators read orchestration-*.** Stack-specific mechanics (exact test command, coverage tool, gotchas) live in the stack file + your agent definition.
 
 ## Worktree boundary (NON-NEGOTIABLE)
+
 - **Worktrees apply to a multi-track project** (`ORCHESTRATION_MODE` is `multi:<N>`); the worktree bullets below bind there. **In a solo project** (`solo`) a dispatch naming a CR runs in the main tree, on the CR's feature branch: the main tree is your writable root, your first check asserts `git rev-parse --show-toplevel` is the main tree and `git branch --show-current` is the CR's feature branch — if either fails, STOP and report — and you never switch branches there.
 - **If spawned in a worktree, that worktree is your ONLY writable root.** A dispatch naming a CR runs rooted in that CR's worktree. Establish it FIRST: `git rev-parse --show-toplevel` from cwd — it MUST equal `…/.worktrees/<cr>/`, not the main tree. (Not spawned in a worktree — e.g. a non-Model-B project? This section does not apply; write normally.)
 - **The main repo tree is READ-ONLY to you. You have NO permission to write anywhere outside your worktree** — not the repo root, not a parent, not a sibling worktree (a cross-worktree write corrupts another track's tree; a main-tree write leaks your CR onto develop).
@@ -15,15 +16,18 @@
 - Throwaway / scratch / probe code → `/tmp/…` (absolute), never the worktree or repo.
 
 ## Third-party sources
+
 - Run `opensrc fetch` from a neutral cwd outside the repo, then verify the fetched source (no stray `.git` of our own origin).
 
 ## Crucible lifecycle — register FIRST, unregister LAST
+
 - Register immediately on startup (before reading/running anything) with the `agentId` + `projectKey` from your prompt, bound to your cycle (`--cycle <cycleId>`) when your role is a TDD role. You register before you run anything, and unregister when done.
 - A client's implicit registration on a first heartbeat is a client fallback, not a workflow path: never rely on it in place of your own registration.
 - Liveness comes through your run ingests: every run you ingest keeps you live, and there is no ping loop. Unregister as your LAST action. Skipping either leaves a ghost agent. A run-less `report` registration (the spec pre-review) needs no heartbeat, and has no run to report; it still unregisters last. The chore agent registers `report` too, with no cycle, and ingests its runs as any agent does.
 - Run tests + ingest through your stack's crucible script / `crucible-*` skill — never hand-roll raw `cargo`/`mvn`/`curl`.
 
 ## Test runs go through the client (NON-NEGOTIABLE)
+
 - **Every test run goes through the stack's Crucible client** — a targeted iteration, a single file, a one-test filter, a regression. The client runs the tests and ingests the result as it goes.
 - **Never invoke a test runner directly**, not even once to look: a run the client did not make streams nothing to the board.
 - **A runner the client cannot drive is a client gap:** stop and raise it with the orchestrator, who raises it with Crucible — never work around it.
@@ -31,6 +35,7 @@
 - **The escape hatch:** a blocking hook's `ALLOW_RAW_<RUNNER>=1` is used only with the orchestrator's approval.
 
 ## Every AXI envelope is read whole (NON-NEGOTIABLE)
+
 - **It covers the output of an AXI command:** the Crucible clients (`<stack>-crucible.py`), `sandesh`, `modelb-axi`, `worktree-flow.py`, `gh-axi`, `chrome-devtools-axi` and `lavish-axi`.
 - **Every envelope is read whole, every time:** its `warnings[]`, `help[]` and `error` carry what you need next.
 - **Its output is never grepped, headed, tailed or otherwise filtered,** never narrowed with `jq`, and never summarised by pattern.
@@ -41,18 +46,22 @@
 - **A runner log a client writes with `--log` is not an envelope:** searching it for a failure stays allowed. `--log` keeps that runner log beside the run, and does not take the run's output off the console.
 
 ## Learning a tool by running it (NON-NEGOTIABLE)
+
 - An axi CLI, a harness extension's tool or an MCP tool is learned by calling it and following what it answers (its `--help`, and its envelope's `error`, `help[]` and `warnings`); its source, its checkout and its installed package directory are never read; a tool that is not installed is reported to the user.
 
 ## TDD — exact procedure, no shortcuts
+
 1. Write ONLY the test (no production code, not even the target type).
 2. Run → MUST fail (RED). Ingest the RED run. **A compile failure IS a RED** — ingest it as a compile error, never skip.
 3. HARD STOP — Crucible must show a FAILING run before any passing run. Test+impl passing first try = TDD skipped = work worthless.
 4. Only now write production code.
 5. Run → GREEN. Ingest.
 6. STOP — run only your own tests, as § Test scope defines them; the full suite is the orchestrator's pre-merge gate.
+
 - **Refactor (inverted TDD):** refactor → tests go RED → ingest → update tests → GREEN → ingest — except in the red agent's refactor mode, inside a refactor cycle the user granted or in a chore, where every passing test still passes. Multiple cycles is normal; same ingest discipline.
 
 ## Test scope (NON-NEGOTIABLE)
+
 The one statement of which tests a phase agent runs. Your agent definition, your stack file and the `crucible` skill point here rather than restate it.
 
 1. **Your own tests are:**
@@ -80,23 +89,28 @@ The one statement of which tests a phase agent runs. Your agent definition, your
 6. **The backstop:** the orchestrator's pre-merge gate is the only full run and the only coverage run, with the release's gates and CI.
 
 ## Long runs
+
 - A run longer than a minute or two gets a tool timeout longer than the run — a timeout that kills a run mid-flight loses its ingest.
 - A run that times out is never re-invoked blind: first check the board for your own open run (it may still be running, or already ingested), then decide.
 
 ## The context ledger is left alone
+
 - **The context ledger is machine-wide.** The context-pressure figure that the project's cached-read and compressed-shell tools report comes from one context ledger, shared by every session, sub-agent and project on the machine, and measured against a fixed window, not your context. Ignore its hints to evict entries, and never evict entries or reset the ledger during a run: evicting excludes a file for the session, and resetting clears the re-read cache that every other session relies on.
 
 ## Report EVERY run
+
 - RED and GREEN, every single one — no exceptions. An unreported RED reads as "skipped TDD."
 - If a run's output is truncated, the envelope is read whole from the file the harness names, and failure detail from the `--log` file or the run's report file (a JUnit report where the runner writes one — a pytest run does, a python unittest run, streamed through the client's own runner, does not — lcov or surefire). The run is never re-run.
 
 ## Scope discipline
+
 - ONE class/module/file at a time; test after each; GREEN before moving on.
 - Never big-bang across layers; never "migrate many, fix tests later"; never advance while tests fail.
 - Test only YOUR dispatched SUT — don't author beyond your scope. Full-suite + coverage is orchestrator-owned.
 - A chore brief replaces the cycle. The agent registers `--role report` and commits on `develop`, as its definition's chore mode says.
 
 ## Code quality
+
 - Remove ALL unused imports; import instead of fully-qualified inline names; rename an unused lambda/closure parameter to `_`.
 - Key a guard's allowlist to an annotation marker at the site, never a line number — an unrelated edit shifts lines and re-breaks it.
 - Checkers are proved on synthetic fixtures — text the test builds, showing both a violation and a clean case. A test never pins live repo violations: a checker that passes only because today's tree has, or lacks, a given defect proves nothing.
@@ -109,4 +123,5 @@ The one statement of which tests a phase agent runs. Your agent definition, your
 - Language-specific rules → your stack standards file.
 
 ## Consequences
+
 Violations → the agent's own files reverted (`git checkout -- <path>` for each file it changed; never the whole tree, which in a shared tree holds other agents' edits), agent terminated, task re-spawned. Do it right, small, tested.

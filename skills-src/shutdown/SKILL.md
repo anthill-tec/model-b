@@ -12,6 +12,7 @@ stops Sandesh's wake watcher it owns, confirms it has stopped, and only then unr
 address — never together (see § The common final step).
 
 **Two modes, chosen by the `emergency` flag:**
+
 - **Graceful (default)** — finish the active step, finish the plan's active cycle (except a last
   cycle awaiting the pre-merge gate, which stays active), commit so nothing dangles (a Track
   merges its CR back only on Mainline's user-approved sign-off, otherwise the CR stays open),
@@ -22,6 +23,7 @@ address — never together (see § The common final step).
   permitted **only** here.
 
 **Role asymmetry is the point of this skill:**
+
 - **Mainline** is shut down by the **USER**. It dispatches the shutdown to the Tracks and
   tears *itself* down **only after every active Track has acked / shows down**. It is the
   LAST orchestrator to go.
@@ -44,6 +46,7 @@ everything else is done.
 Unlike `/bootstrap` — which ESTABLISHES identity at session start and so takes the role as its
 verb — `/shutdown` runs on an **already-running** session whose role is **already known**, so it
 takes **no role argument**. A shutdown is always contextual:
+
 - typed on the orchestrator's own command line ⟹ this session already knows whether it is
   Mainline or Track N (from its bootstrap, carried context, and Sandesh address);
 - delivered as a Sandesh `directive` ⟹ it was addressed to one specific orchestrator — the one
@@ -70,13 +73,15 @@ takes **no role argument**. A shutdown is always contextual:
 Before tearing anything down, **load and read the rules that bind your resolved role** —
 exactly as bootstrap requires — so the teardown is performed the way YOUR role must perform
 it. Mandatory, not a skim. In order:
+
 1. The `model-b` references:
    1. `~/.agents/skills/model-b/references/orchestration-common.md` — universal orchestrator rules (EVERY role).
    2. Your role file: Mainline → `~/.agents/skills/model-b/references/orchestration-mainline.md` ·
       Track → `~/.agents/skills/model-b/references/orchestration-track.md`. (A Solo orchestrator follows Mainline.)
    3. `~/.agents/skills/model-b/references/sandesh.md` — the channel mechanics for the ack + (Mainline) the
       collect-acks loop.
-2. The project's `AGENTS.md` (its conventions) and `.env` (its identity — the naming registry).
+2. The project's `AGENTS.md` (its conventions) and `.env` (its identity — the naming registry;
+   read with the harness's built-in file read, as lean-ctx refuses a secret path such as `.env`).
    Take the identity from the registry keys, by name:
    - **Sandesh project** — `SANDESH_PROJECT`. `<Project>` in this skill is the value of `SANDESH_PROJECT`, exactly as written (case- and space-sensitive).
      Your address is `Mainline - <Project>` or `Track <N> - <Project>`, and every `sandesh`
@@ -126,13 +131,16 @@ The active-step rule applies to **both** modes and comes first, always:
 Then branch:
 
 ### Step 1A — GRACEFUL (default)
+
 Nothing is abandoned. A graceful shutdown finishes the plan's active cycle, except when that
 cycle is the last one and its pre-merge gate has not run: that cycle stays active and is reported
 as "awaiting the pre-merge gate". Then you settle the repo, ack, and only then stop the watcher.
 Proceed to your role branch (2A Track / 2B Mainline).
 
 ### Step 1B — EMERGENCY (`emergency` flag set)
+
 Host is going down (power failure, forced stop). After closing the active write:
+
 - **Fast-abort** the rest — do NOT finish the active cycle, do NOT attempt a CR merge. No
   reconciliation: the fast-abort skips it.
 - Preserve in-progress work where cheap: leave the worktree intact or stash it (so the
@@ -150,6 +158,7 @@ Tracks exist only when `ORCHESTRATION_MODE` is `multi:<N>`, so the worktree step
 under `multi:<N>`; a solo orchestrator has no Track and follows Step 2B (see § Guardrails).
 
 **Graceful (1A):** your session is in the main tree; the CR's worktree is `.worktrees/<cr>`.
+
 1. **Finish the active step** (Step 1) — wait for any in-flight write/tool thread to close.
 2. **Mid-CR with an active cycle on the plan? ESCALATE first, do NOT abruptly stop.** Tell Mainline
    you are mid-cycle —
@@ -187,6 +196,7 @@ under `multi:<N>`; a solo orchestrator has no Track and follows Step 2B (see § 
    (see § The common final step).
 
 **Emergency (1B):**
+
 1. Close the active write only.
 2. Fast-abort — leave the worktree as-is or `git -C .worktrees/<cr> stash`; no finishing of the active cycle, no merge.
 3. Best-effort ack to Mainline: *"Track N EMERGENCY-stopped — CR-XXX left at <state>, worktree

@@ -10,6 +10,7 @@ Stack-agnostic — Rust, Java/Quarkus, Bun/TS, Python, GitOps. Stack orchestrati
 reference this skill; they do not restate it.
 
 ## Three document types — clear separation
+
 | Doc | Lives in | Answers | Authority |
 |---|---|---|---|
 | **PRD** | `docs/research/PRD-*.md` | WHY + WHAT — the design contract | Authoritative design source. CRs cite it; never re-derive design. |
@@ -22,12 +23,15 @@ reference this skill; they do not restate it.
 - Legacy `Architecture.md`/`Implementation.md` remain fine for system overview + phase tracking, but design rationale belongs in PRDs/DNs and implementation specs in CRs — don't duplicate.
 
 ## Two-phase workflow (universal) + where work commits
+
 - **Design phase → the integration branch (`develop`/`main`).** Gap analysis, then the spec pre-review when a trigger applies; spec authoring, filing on the board, PRD/DN updates. No feature branch.
 - **Execution phase → a feature branch.** RED+GREEN cycles, VERIFY, FIX, regression+merge.
 - **Where an edit commits:** free-standing spec/PRD/DN/memory edits → integration branch. Edits **caused by** an in-flight CR's RED/GREEN/VERIFY (PRD revisions surfaced by RED, new DNs, corrections of defects against the CR's own contracts) → the **feature branch**, landing atomically with the implementation. Test: if the edit makes no sense without the implementation it's tied to, it's on the feature branch.
 
 ## CR spec structure — DO NOT invent sections
+
 Standard order:
+
 1. **Front matter** — `**Status:**` (it carries the pre-review record, `gap-analysis` Rule 25), `**Type:**` (feature | maintenance | bugfix | docs — MUST mirror the schedule-DB `cr_type`), `**Priority:**`, `**Depends on:**`, `**Labels:**`, `**Phase:**`, optional `**Design reference:**`.
 2. `## Context` — background, current defects.
 3. `## Scope` with `### §S1`, `### §S2`, … — one sub-section per deliverable.
@@ -37,6 +41,7 @@ Standard order:
 7. `## Non-goals` / `## Out of scope`.
 
 Rules:
+
 - **No `## Cycle Plan`** — cycle breakdown lives in the Crucible plan on the board, not the spec.
 - **No `## Resolved design decisions` / `## Open questions`** unless the original spec had them — inline resolutions into the relevant scope section.
 - **No version-number bumps** ("v1.1") inside the spec — git history is the version control; use date-stamped inline notes.
@@ -48,7 +53,9 @@ Rules:
 - **Code is cited by symbol and file** — `` `handleCrPlan` (src/v2.ts) `` — never by `path:line`: a line number moves with every edit, a symbol does not. The rule holds in specs, PRDs, DNs, comments, docstrings and reports alike.
 
 ## CRs are TECHNICAL docs — no process pollution (RECURRING mistake)
+
 Process, workflow, and rescheduling state never go in a CR file. FORBIDDEN in specs:
+
 - `## Gap-analysis findings` report sections (DRIFT-N tables, dimension narratives) — spec CHANGES fold silently into Scope/ACs; the findings REPORT lives in chat + (if needed) a project-memory note.
 - `## Close-out` cycle logs (commit hashes, agent names, verdicts, gate numbers, orchestrator identity).
 - Decision/provenance labels inline in Scope (`DEC-A`, `DRIFT-3`, "user-decided") — state the requirement plainly; git carries provenance.
@@ -58,11 +65,14 @@ Process, workflow, and rescheduling state never go in a CR file. FORBIDDEN in sp
 Where that content DOES go: a ruling to the PRD or a DN; a merge to `cr-close`, which posts the `cr-merged` milestone itself (a descriptive milestone is optional, never a second merge record); a follow-up to a new CR filed on the board (see the queue idiom below); statuses to the board, derived; temporary orchestration state to project memory, pruned when the wave ships. New CRs are filed at the SCRUM between implementation runs — emergent requirements become new CRs filed on the board, not mid-implementation spec edits.
 
 ## CR IDs + canonical status
+
 - IDs: `CR-<PROJ>-NNN`, unique **numeric**, never letter-suffixed. Allocate the next free number from the board's `queue` and the spec files in `docs/changes/` (see the queue idiom below).
 - **Canonical states (text, not emoji):** `PENDING` / `IN_PROGRESS` / `COMPLETED` / `SUPERSEDED` / `DEFERRED`. Use `COMPLETED`, never `DONE`/`COMPLETE`.
 
 ## ACs are precise testing gates (MANDATORY)
+
 Each AC must be directly translatable to a test assertion — exact field names/types/numbers, exact enum variant names + values, exact method signatures, exact observable outcomes. Test: *"Can I write the assertion directly from this AC?"* If no, it's too vague.
+
 - **Packaging/artifact ACs are verified by BUILDING the artifact and inspecting its contents** — never by parsing build-config keys.
 - **The SUT of every tested AC is production code that runs.** An AC on docs, CHANGELOG, comments, specs,
   citation text or workflow and config text is marked **(reviewed, not tested)** — VERIFY reads it and no test
@@ -71,19 +81,24 @@ Each AC must be directly translatable to a test assertion — exact field names/
 - BAD: "CheckpointAction enum defined." GOOD: "CheckpointAction has `COMMIT=0` and `ROLLBACK=1` (exactly 2 variants)."
 
 ## Integration ACs are MANDATORY for any API-additive CR (non-negotiable)
+
 Unit-only ACs ship half-features. For **every** new public method/function/type/config field, ship:
+
 1. **Unit AC** — the API exists, behaves, has the right signature.
 2. **Integration requirement** — names the EXACT production path: "After this CR, `<file>:<fn>` invokes `<API>` with `<actual data source>`." No production caller in this CR → file a stub-only CR or defer the API.
 3. **Integration test** — exercises the PRODUCTION DATA PATH (real entry point, drive data, observe the API fired). MUST NOT construct the new API directly.
 4. **Caller-existence AC (mechanically auditable)** — a grep returning ≥1 non-test caller by VERIFY time. Zero non-test callers ⇒ stub ⇒ not complete. VERIFY runs the grep itself.
 
 ## CR vs chore
+
 A **CR changes what the project ships** → a spec, filed on the board, run on its feature branch through RED, GREEN and VERIFY. A **chore fixes what is not the system under test**, done as `orchestration-common` § Chores says. Dead code, a dependency bump or build configuration in what the project ships is a CR. Ask the user when unsure.
 
 ## The CR queue — structure only (queue idiom, 2026-07-20)
+
 The **Crucible board holds the queue** and every CR's execution state; `docs/changes/` holds the
 specs. A CR is filed on the board with the queue verbs (flags and semantics: the `crucible`
 skill's queue-verbs section) — never in a table in a file.
+
 - **Filing a CR:** write the spec and commit it, then `cr-plan` (its title, release and wave),
   `cr-depends` (its whole dependency set), and `wave-sequence` with the wave's full order — the
   new CR placed among the CRs already in the wave, since each call replaces the whole set.
@@ -125,13 +140,16 @@ skill's queue-verbs section) — never in a table in a file.
   stays as history.
 
 ## Closing a CR
+
 - **Board-tracked projects:** before the merge, the CR spec file's top `**Status:**` flip: `COMPLETED (shipped YYYY-MM-DD on <branch>)`. Date-only ship refs, never a merge-commit hash. After it, `cr-close --commit <merge sha> --agent <id>` closes the CR on the board (the board carries the status) and posts the `cr-merged` milestone; it takes the merge's sha, so it waits for the merge commit.
 - **Where board-tracking is absent:** close-out is the spec's `**Status:**` flip alone, made on ship before the merge ceremony; the regression-merge diff touches the spec.
 
 ## Spec updates during execution — orchestrator authority vs VERIFY's
+
 **A scope change found mid-implementation goes into a patch CR** (its own spec and ACs, filed on the board and sequenced after the parent with `cr-depends`), never an inline spec edit; the parent is never held for it. On the feature branch the executing orchestrator edits its own CR's spec only for status and for defects against that CR's own contracts, plus an `## Implementation Notes` section (decisions, deferred items, follow-up pointers). Mainline never edits an IN_PROGRESS CR's spec on develop. The orchestrator MUST NOT touch the **AC checkboxes** (`- [ ]`) — those are **VERIFY's authority**; pre-marking short-circuits review. Deferred items needing a record → a follow-up CR/DN referenced from Implementation Notes.
 
 ## PRD conventions
+
 - **Every PRD opens with front matter** (Version / Date / Status / Authors, Builds on / Related) followed by a `## Change Control` table, one row per revision.
 - `docs/research/PRD-*.md` is the authoritative design contract. Read the relevant PRD section COMPLETELY before implementing a CR derived from it.
 - A CR introducing a design concept not yet in the PRD: UPDATE the PRD section first, then cite it via `**Design reference:**`. Don't inline new design rationale in the CR.
@@ -140,12 +158,14 @@ skill's queue-verbs section) — never in a table in a file.
 - **Design for module boundaries.** A scoped test run is only as good as the boundaries it follows. One stack-independent way to draw them is domain-driven design's strategic layer: name the bounded contexts and a context map in the PRD or DN; unit tests stay within a context, integration tests sit at its edges, and contract tests run between contexts.
 
 ## DN conventions
+
 - A DN captures a design decision/rationale/spike too large or cross-cutting for a single CR. Reference the DN from the CR(s) it informs.
 - A DN that draws or moves a module boundary names the bounded contexts it touches and updates the context map (see § PRD conventions).
 - **Investigation sub-phase output is a findings document, NOT code edits** — write findings into the CR spec under a new `### S{N} Findings` section; code fixes ship in the subsequent implementation sub-phase.
 
 ## docs/ layout
-```
+
+```text
 docs/
   changes/
     CR-<PROJ>-NNN-<slug>.md    # one file per CR (flat; no feature-area subdirs) — specs only; the queue is on the board
@@ -155,6 +175,7 @@ docs/
 ```
 
 ## CReq/CRes — library ↔ consumer communication
+
 For shared-library projects (INBOX/OUTBOX pattern: consumers write CReq to the library's
 `Migration.md`, the library answers with CRes in `Implementation.md`):
 see [references/creq-cres.md](references/creq-cres.md).

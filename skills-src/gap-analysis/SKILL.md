@@ -19,6 +19,7 @@ You are performing a **pre-implementation analysis**. You do NOT write code. You
 ## Prerequisites
 
 Before starting, gather:
+
 1. The CR spec (locate via the project's AGENTS.md — e.g., `docs/changes/CR-*.md`)
 2. All referenced PRDs (check project `docs/research/` AND sister projects listed in the project's AGENTS.md)
 3. The current source code for all files the CR touches
@@ -190,6 +191,7 @@ Dimension 6 enumerates the consumers of a removed symbol. This one does the same
 behaviour: the file named in the request is rarely the only one that states it.
 
 For every rule or behaviour the CR changes, find every file that states or uses it:
+
 - the skills and role references;
 - the agent templates, `builtin-tools.toml` and the stack files;
 - the stack skills and their references, and everything the scaffold renders;
@@ -201,6 +203,7 @@ List each hit and where the spec covers it. A hit the spec does not cover is a g
 
 Walk the matrix before the spec is approved, not after RED. Enumerate every case the change varies
 over, as applicable:
+
 - the stack and the agent role;
 - the orchestrator role (Mainline, Track, Solo);
 - a tool that is present, absent or unknown;
@@ -218,9 +221,9 @@ Any path that could break one gets an AC.
 
 ## Output Format
 
-### For each finding:
+### For each finding
 
-```
+```markdown
 ### DRIFT-N: [title]
 - **Dimension**: 1 (Spec vs PRD) / 2 (Spec vs Code) / 3 (Code vs PRD) / 4 (Reinvention) / 5 (Design-lineage) / 6 (Public-symbol removal) / 7 (Cost) / 8 (Reach) / 9 (Scenario matrix) / 10 (Standing invariants)
 - **Source**: [PRD section / file:line / code path]
@@ -231,7 +234,7 @@ Any path that could break one gets an AC.
 - **Covered downstream?**: [CR that covers this, or "none"]
 ```
 
-### Summary table:
+### Summary table
 
 | # | Dimension | Finding | Fix Scope | Blocking? |
 |---|-----------|---------|-----------|-----------|
@@ -239,7 +242,7 @@ Any path that could break one gets an AC.
 | DRIFT-2 | 2 | Example: method signature mismatch | SPEC_UPDATE | No |
 | DRIFT-3 | 7 | Example: AC forbids deleting the thing whose deletion is the fix | SPEC_SIMPLIFY | Yes |
 
-### Verdicts:
+### Verdicts
 
 - **READY**: Spec is accurate, code matches PRD; proceed to the spec pre-review when a trigger
   applies (Rule 21), else to approval

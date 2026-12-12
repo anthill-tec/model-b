@@ -26,7 +26,7 @@ policy and prompts the user. Inside the project, `ctx_*` stays the default.
 builtin = '''
 **Reading outside the repository (NON-NEGOTIABLE).** For any path outside the project — installed
 skills (`~/.agents/`), Crucible clients (`~/.crucible/`), the installed harness — use `read`,
-`grep`, `find` or `ls`, never `cat`, `head` or `ls` through `bash`. The permission system proves
+`grep`, `find` or `ls`, never `cat`, `head` or `tail` through `bash`. The permission system proves
 those four tools read-only; a shell command's direction is unproven, so it is also checked against
 the write policy and prompts the user. Inside the project, read and search with the same four tools
 too, and keep `bash` for running commands.
