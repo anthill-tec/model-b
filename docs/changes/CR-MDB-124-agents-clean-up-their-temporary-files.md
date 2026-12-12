@@ -55,16 +55,17 @@ directories included, and never a copy of a test file") beside it.
 
 - the `AGENTS.md` that `init` renders, under `## Workflow rules`, in the tool-learning bullet (a bullet of its own
   would take the largest render past PRD criterion 1's 100 lines; settled at GREEN 456);
-- the five generator templates, so all 21 agent definitions; in `verify.md.tmpl` it replaces the incidental-write
-  clause's `/tmp` half;
+- the five generator templates, so all 21 agent definitions; in `verify.md.tmpl` the incidental-write clause becomes
+  "no incidental write (scratch, notes) lands in it or anywhere else in the repository" (VERIFY 457 F1);
 - Model B's own `AGENTS.md`, § Runtime/Tooling Preferences;
-- `orchestration-common.md` § Worktree isolation and `sub-agent-procedure.md`, replacing their scratch bullets.
+- `orchestration-common.md` § Worktree isolation and `sub-agent-procedure.md`, replacing their scratch bullets; each
+  keeps its clause that scratch never goes in the worktree or the repository.
 
 ### §S3 — The close-out removes the test reports
 
 `orchestration-common.md` § Close-out gains a step after `cr-close`: the orchestrator removes `test-reports/<agent>/`
-for each agent id that ran for the CR (its RED, GREEN, VERIFY, FIX and spec pre-review agents); the board holds their
-runs. The orchestrator's own folder stays (its next run empties it). Model B's own `AGENTS.md` close-out summary says
+for each agent id that ran for the CR (its RED, GREEN, VERIFY, FIX and spec pre-review agents), and each private
+`--reports` directory a parallel agent used; the board holds their runs. The orchestrator's own folder stays (its next run empties it). Model B's own `AGENTS.md` close-out summary says
 the same.
 
 ## Acceptance criteria
