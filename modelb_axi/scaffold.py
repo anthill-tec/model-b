@@ -3633,12 +3633,19 @@ def _recorded_visibility(root: Path) -> str | None:
 PRODUCTION_BRANCH_KEY = "PRODUCTION_BRANCH"
 
 
-def _recorded_production_branch(root: Path) -> str:
-    """The ``PRODUCTION_BRANCH`` recorded in the root ``.env`` of ``root``, else ``master``
-    (CR-MDB-123 §S3.2): what ``release-workflow``, ``migrate`` and ``release-check`` render by.
-    Validation is :func:`workflows.render`'s."""
-    return (read_registry_value(root, load_schema(PROJECT_SCHEMA_PATH), PRODUCTION_BRANCH_KEY)
-            or workflows.DEFAULT_PRODUCTION_BRANCH)
+def _recorded_production_branch(root: Path) -> tuple[str, str | None]:
+    """``(branch, warning)``: the ``PRODUCTION_BRANCH`` recorded in the root ``.env`` of
+    ``root`` and no warning; else the branch :func:`production_branch` derives from the
+    repository, written nowhere, and a warning saying so and pointing to ``modelb-axi migrate``
+    to record it (CR-MDB-123 §S3.2/§S3.3): what ``release-workflow`` and ``release-check``
+    render by. Validation is :func:`workflows.render`'s."""
+    recorded = read_registry_value(root, load_schema(PROJECT_SCHEMA_PATH), PRODUCTION_BRANCH_KEY)
+    if recorded:
+        return recorded, None
+    derived = production_branch(root)
+    return derived, (f"{root / '.env'} records no {PRODUCTION_BRANCH_KEY}: derived "
+                     f"{derived!r} from the repository and rendered by it; run `modelb-axi "
+                     "migrate` to record it")
 
 
 def run_release_workflow(args: argparse.Namespace, home: Path,
@@ -3682,10 +3689,12 @@ def run_release_workflow(args: argparse.Namespace, home: Path,
         else:
             visibility, visibility_warning = _settle_visibility(root, None)
         try:
-            # CR-MDB-123 §S3.2: rendered by the recorded production branch, never rewritten.
+            # CR-MDB-123 §S3.2: rendered by the recorded production branch, never rewritten;
+            # with none recorded, by the derived one, and a warning says so.
+            branch, branch_warning = _recorded_production_branch(root)
             texts = workflows.render(stacks, targets, _workflow_sources(home),
                                      visibility=visibility["value"],
-                                     production_branch=_recorded_production_branch(root))
+                                     production_branch=branch)
         except (OSError, ValueError) as exc:
             raise ScaffoldError(f"the release workflow cannot be rendered: {exc}") from exc
     except ScaffoldError as exc:
@@ -3716,6 +3725,8 @@ def run_release_workflow(args: argparse.Namespace, home: Path,
     warnings = _ownership_warnings(report["skipped"], report["unmanaged"])
     if visibility_warning:
         warnings.append(visibility_warning)
+    if branch_warning:
+        warnings.append(branch_warning)
     for message in warnings:
         print(f"modelb-axi: warning: {message}", file=sys.stderr)
     print(envelope(
@@ -4919,7 +4930,7 @@ def run_release_check(args: argparse.Namespace, home: Path,
     ``release-check``) with ``items`` and the counts ``ready``, ``missing`` and ``unknown``.
     For an ``npm`` target, ``npm view <name> version`` gives the npm state its token and
     trusted-publisher items follow (CR-MDB-104 §S4.3). The envelope's ``production_branch`` is
-    the recorded ``PRODUCTION_BRANCH``, else ``master`` (CR-MDB-123 §S3.3). Read-only: it writes nothing. Exit 0 when nothing is missing, 1 when anything is, 2 on a
+    the recorded ``PRODUCTION_BRANCH``, else the derived one with a warning (CR-MDB-123 §S3.3). Read-only: it writes nothing. Exit 0 when nothing is missing, 1 when anything is, 2 on a
     refusal."""
     print("modelb-axi: release-check — report the project's release readiness",
           file=sys.stderr)
@@ -4934,9 +4945,9 @@ def run_release_check(args: argparse.Namespace, home: Path,
         targets = _release_targets(value)
         try:
             # CR-MDB-115 §S2: the recorded visibility, else private; no gh runs for it.
-            # CR-MDB-123 §S3.3: the recorded production branch, else master — a release.yml
-            # rendered for another branch is stale.
-            branch = _recorded_production_branch(root)
+            # CR-MDB-123 §S3.3: the recorded production branch, else the derived one with a
+            # warning — a release.yml rendered for another branch is stale.
+            branch, branch_warning = _recorded_production_branch(root)
             texts = workflows.render(
                 stacks, targets, _workflow_sources(home),
                 visibility=_recorded_visibility(root) or _DEFAULT_VISIBILITY,
@@ -4966,9 +4977,11 @@ def run_release_check(args: argparse.Namespace, home: Path,
         print(f"  {i['state']:<7} {i['area']}: {i['item']} — {i['detail']}", file=sys.stderr)
     print(f"  {counts[_READY]} ready, {counts[_MISSING]} missing, {counts[_UNKNOWN]} unknown",
           file=sys.stderr)
+    if branch_warning:
+        print(f"modelb-axi: warning: {branch_warning}", file=sys.stderr)
     print(envelope(
         "release-check", True,
-        warnings=[],
+        warnings=[branch_warning] if branch_warning else [],
         project=str(root),
         stacks=stacks,
         targets=targets,

@@ -71,6 +71,8 @@ CR-MDB-052's gap analysis reproduced four `init` and release-workflow defects:
 2. **Every render reads it.** `release.yml`'s push triggers and `create-release`'s ref; the four places in
    `guard.yml`; the workflow header's comments; and the git-flow setup task `init` runs.
 3. **`migrate`** adds a missing line, derived by the same rule, and reports it. **`release-check`** reports the value.
+   With no line, `release-workflow` and `release-check` render by the value that rule derives, write nothing, and
+   warn, pointing to `modelb-axi migrate` to record it.
 
 ### §S4 — The bun test timeout (item 20)
 

@@ -81,6 +81,7 @@ from tests._helpers import (
     decode_axi,
     gh_sandbox_bin,
     gh_visibility_answer,
+    git_repo,
     logged_lines,
     on_production_branch,
     repo_git,
@@ -812,6 +813,27 @@ class ReleaseWorkflowProductionBranchTest(_VerbCase):
         self.verb_ok()
         self.assert_files(["python"], GUARDED_TARGETS)
         self.assertNotIn("refs/heads/main", self.release_text())
+
+    def test_with_no_line_a_main_repository_is_derived_warned_of_and_never_recorded(self):
+        # CR-MDB-123 FIX 451 (VERIFY S1): no recorded line -- the verb renders by the branch
+        # derived from the repository, writes no line, and a warning says so.
+        shutil.rmtree(self.target / ".git")
+        git_repo(self.target)  # a main repository: main exists, master does not
+        repo_git(self.target, "commit", "-q", "--allow-empty", "-m", "fixture")
+        self.set_env_key(VISIBILITY_KEY, "private")
+        self.set_env_key(PRODUCTION_BRANCH_KEY, None)
+        self.drop_github()
+        env_before = self.env_text()
+        axi = self.verb_ok()
+        self.assertEqual(self.release_text(), on_production_branch(
+            self.expected(["python"], GUARDED_TARGETS)[RELEASE_YML], "main"),
+            "§S3.2: rendered by the derived main")
+        warnings = [w for w in axi.get("warnings") or []
+                    if f"records no {PRODUCTION_BRANCH_KEY}" in str(w)]
+        self.assertEqual(len(warnings), 1, f"one warning; axi={axi!r}")
+        for part in ("derived 'main'", "modelb-axi migrate"):
+            self.assertIn(part, warnings[0])
+        self.assertEqual(self.env_text(), env_before, "the derived value is written nowhere")
 
 
 # ------------------------------------------------------------------ agents --stacks ----

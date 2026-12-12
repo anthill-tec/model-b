@@ -94,6 +94,7 @@ from tests._helpers import (
     exec_wrapper,
     gh_stub_source,
     on_production_branch,
+    repo_git,
     ssh_stub_source,
     write_executable,
 )
@@ -416,11 +417,14 @@ class _CheckCase(unittest.TestCase):
         self.serial += 1
         self.project = root = self.root / f"proj-{self.serial}"
         root.mkdir()
+        # MIGRATED at CR-MDB-123 (VERIFY S1): the line a current init records, so the render
+        # is by the recorded branch and nothing is derived (was: no PRODUCTION_BRANCH line).
         (root / ".env").write_text(
             "PROJECT_NAME=Widget\n"
             f"PROJECT_STACKS={','.join(stacks)}\n"
             f"RELEASE_TARGETS={','.join(targets)}\n"
-            + ("" if visibility is None else f"{VISIBILITY_KEY}={visibility}\n"),
+            + ("" if visibility is None else f"{VISIBILITY_KEY}={visibility}\n")
+            + f"{PRODUCTION_BRANCH_KEY}={DEFAULT_PRODUCTION_BRANCH}\n",
             encoding="utf-8")
         texts = workflows.render(list(stacks),
                                  list(targets if rendered_for is None else rendered_for),
@@ -931,6 +935,25 @@ class ReleaseCheckProductionBranchTest(_CheckCase):
         before = self.tree_state()
         self.check()
         self.assertEqual(self.tree_state(), before, "§S3.3: release-check only reports")
+
+    def test_with_no_line_a_main_repository_is_derived_warned_of_and_nothing_written(self):
+        # CR-MDB-123 FIX 451 (VERIFY S1): no recorded line -- the branch is derived from the
+        # repository by the rule init and migrate share, never written; a warning says so.
+        self.recorded("main")
+        self.set_env_key(PRODUCTION_BRANCH_KEY, None)
+        repo_git(self.project, "symbolic-ref", "HEAD", "refs/heads/main")
+        repo_git(self.project, "-c", "user.name=F", "-c", "user.email=f@example.invalid",
+                 "commit", "-q", "--allow-empty", "-m", "fixture")
+        before = self.tree_state()
+        run = self.check()
+        self.assert_ready(run)
+        self.assert_reports(run, "main", DEFAULT_PRODUCTION_BRANCH)
+        warnings = [str(w) for w in run.axi.get("warnings") or []]
+        self.assertEqual(len(warnings), 1, f"one warning; axi={run.axi!r}")
+        for part in (f"records no {PRODUCTION_BRANCH_KEY}", "derived 'main'",
+                     "modelb-axi migrate"):
+            self.assertIn(part, warnings[0])
+        self.assertEqual(self.tree_state(), before, "§S3.3: the derived value is written nowhere")
 
 
 class ReleaseCheckVersionTest(_CheckCase):
