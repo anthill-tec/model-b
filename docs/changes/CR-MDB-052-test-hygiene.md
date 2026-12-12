@@ -81,8 +81,10 @@ the shipped skills, 1432 of them line length.
    `skills-src/` (186 in 12 files: MD032, MD022, MD031, MD040, MD058, MD026, MD041) are fixed. A heading that loses
    its trailing colon keeps every test's section lookup working (`test_gap_analysis_reach_and_pre_review` finds
    "Verdicts:").
-4. **Item 16.** Every `.env` read in the skills, the `init` render and the generated text names the built-in `read`;
-   `contracts/lean-ctx.md` states that lean-ctx refuses secret paths such as `.env`.
+4. **Item 16.** Every `.env` read in the skills says it is read with the harness's built-in file read (the skills
+   cannot name the tool `read`: four plain-word gates forbid a harness tool name there; settled at cycle 445);
+   `contracts/lean-ctx.md` names the built-in `read` and states that lean-ctx refuses secret paths such as `.env`.
+   The `init` render and the generated text hold no `.env` read.
 5. **Incidental (pre-review).** In `generator/templates/builtin-tools.toml`, the read rule's list of commands never
    run through `bash` names `tail` where it repeats `ls`; the agents are re-rendered.
 
