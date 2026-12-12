@@ -19,11 +19,12 @@ codec is edited.
 Model B does NOT implement the TOON spec — the official ecosystem
 (toonformat.dev / github.com/toon-format) does, and that spec, not any
 private note, is the wire contract. This module ENCODES a documented, valid
-SUBSET of it and DECODES what Model B's own tools emit. Conformance is
-PROVEN rather than asserted: ``tests/test_toon_codec.py`` round-trips the
+SUBSET of it and DECODES the spec shapes Crucible's envelopes use. Conformance
+is PROVEN rather than asserted: ``tests/test_toon_codec.py`` round-trips the
 encoder's output through Crucible's spec-conformant port OUT OF PROCESS
-(subprocess only, never an import). ``contracts/crucible-envelope.md``
-records the subset and this quoting rule.
+(subprocess only, never an import), and decodes recorded Crucible envelopes
+to what the spec's reference decoder reads. ``contracts/crucible-envelope.md``
+records the subset, this quoting rule and what the decoder reads.
 
 The subset emitted here:
 
@@ -42,15 +43,38 @@ is written BARE only when it is non-empty, has no leading or trailing space,
 is not ``true``/``false``/``null``, is not numeric-looking, holds none of
 ``:`` ``"`` ``\\`` ``[`` ``]`` ``{`` ``}``, no control character, not the
 ``,`` delimiter, and does not start with ``-`` or ``#``. Otherwise it is
-JSON-quoted. So ``"4"``, ``"42"``, ``"true"``, ``"null"``, ``""`` and
+quoted, written with the spec's escapes only (TOON §7.1): ``\\\\`` ``\\"``
+``\\n`` ``\\r`` ``\\t``, and ``\\uXXXX`` for any other control character. A key
+that is not a plain identifier (``[A-Za-z_][A-Za-z0-9_.]*``) is quoted the
+same way. So ``"4"``, ``"42"``, ``"true"``, ``"null"``, ``""`` and
 ``"  indented  "`` are all quoted and survive the round trip as the strings
 they were, and the decoder never re-types a quoted scalar. A plain em dash
 is not special and stays bare.
 
+WHAT THE DECODER READS. Scalar fields, nested objects (an empty one
+included), inline and empty arrays (``key: []`` and ``key[0]:``), uniform
+tables, lists of ``- `` items (primitives, objects whose first field sits on
+the hyphen line, inner arrays), and quoted keys anywhere a key appears, with
+the §7.1 escapes. Any form it does not support raises ``ValueError`` naming
+the line instead of being misread: another delimiter (``[N|]``, a tab), a
+keyed table (``[N:]``), a nested field group, a ``#`` comment line, a root
+array or primitive, a line indented deeper than its scope allows, a duplicate
+key, a bad escape, or a character after a closing quote.
+
+DEVIATIONS from the spec, both recorded: Model B writes ``key[0]:`` as its
+empty-array form, and still decodes the legacy bare-item list (a scalar item
+at the item indent with no hyphen) so an older deployed copy's output stays
+readable.
+
+THE RISK. TOON 4.1 (§9.3, §9.5) requires an encoder to write a keyed table
+or a nested field group where the data fits. A Crucible payload in such a
+shape is refused, not misread; supporting it is later work. Until then a
+``scope-probe.py`` run, which decodes the gate's whole envelope, answers
+``ERROR:decode`` for it.
+
 Stdlib only and self-contained by construction.
 """
 
-import json
 import re
 from typing import Any
 
@@ -76,6 +100,10 @@ _BARE_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
 #: The escapes a quoted key or value may use (TOON §7.1), beside ``\uXXXX``.
 _ESCAPES = {"\\": "\\", '"': '"', "n": "\n", "r": "\r", "t": "\t"}
 _HEX4 = re.compile(r"[0-9A-Fa-f]{4}")
+#: The character each §7.1 short escape is written for, when encoding.
+_ESCAPE_TEXT = {char: "\\" + name for name, char in _ESCAPES.items()}
+#: The characters the encoder escapes inside quotes.
+_CONTROL_OR_QUOTE = re.compile(r'[\x00-\x1f"\\]')
 #: A bracket segment's length marker; anything after the digits is a form
 #: this decoder refuses (CR-MDB-122 §S3).
 _LENGTH = re.compile(r"(\d+)(.*)", re.DOTALL)
@@ -117,10 +145,20 @@ def _scalar_text(value: Any) -> str:
     if value is None:
         return "null"
     if isinstance(value, str):
-        # `ensure_ascii=False` matches the reference encoder, which escapes
-        # only `\ " \n \r \t` and C0 controls; an em dash stays an em dash.
-        return value if _is_safe_bare(value) else json.dumps(value, ensure_ascii=False)
+        return value if _is_safe_bare(value) else _quote(value)
     return str(value)
+
+
+def _quote(text: str) -> str:
+    r"""``text`` in double quotes, written with TOON §7.1's escapes only: ``\\``,
+    ``\"``, ``\n``, ``\r``, ``\t``, and ``\uXXXX`` for any other control character.
+    Every other character, an em dash included, is written as itself."""
+    return '"' + _CONTROL_OR_QUOTE.sub(_escape_char, text) + '"'
+
+
+def _escape_char(match: re.Match) -> str:
+    char = match.group()
+    return _ESCAPE_TEXT.get(char) or f"\\u{ord(char):04x}"
 
 
 def _is_uniform_table(items: list) -> bool:
@@ -144,7 +182,7 @@ def _is_uniform_table(items: list) -> bool:
 def _key_text(key: Any) -> str:
     """A key bare when it is a plain identifier, JSON-quoted otherwise (§S4)."""
     key = str(key)
-    return key if _BARE_KEY.fullmatch(key) else json.dumps(key, ensure_ascii=False)
+    return key if _BARE_KEY.fullmatch(key) else _quote(key)
 
 
 def _encode_array(pad: str, key: str, items: list, lines: list) -> None:

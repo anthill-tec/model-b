@@ -59,7 +59,7 @@ does. `modelb_axi/toon.py` is the one HAND-MAINTAINED codec in this repo; `scrip
 is GENERATED from it by `generator/build.py` (a real self-contained module, never a
 re-export, so a deployed `worktree-flow.py`, running on the recorded interpreter that cannot
 reach `modelb_axi`, resolves it from beside itself) and held byte-identical by `generator/build.py --check`. The codec
-ENCODES a documented valid SUBSET and DECODES what Model B's own tools emit.
+ENCODES a documented valid SUBSET and DECODES the spec shapes Crucible's envelopes use.
 
 Conformance is PROVEN, not asserted: `tests/test_toon_codec.py` round-trips the encoder's
 output through `~/.crucible/clients/toon.py` **out of process** — subprocess only, never an
@@ -96,8 +96,11 @@ readable; it is never written.
 A string is written BARE only when it is non-empty, has no leading or trailing space, is
 not `true`/`false`/`null`, is not numeric-looking, holds none of `:` `"` `\` `[` `]` `{`
 `}`, carries no control character, does not contain the `,` delimiter, and does not start
-with `-` or `#`. Otherwise it is JSON-quoted, escaping only `\ " \n \r \t` and C0 controls
-— an em dash is not special and stays an em dash.
+with `-` or `#`. Otherwise it is quoted, written with the spec's escapes only (TOON §7.1):
+`\\` `\"` `\n` `\r` `\t`, and `\uXXXX` for any other control character — an em dash is not
+special and stays an em dash. A key that is not a plain identifier
+(`[A-Za-z_][A-Za-z0-9_.]*`) is quoted the same way: a field key, an array or table key, and
+a table column name.
 
 That single rule is simultaneously the wire rule and the TYPE-PRESERVATION guarantee.
 `"4"`, `"42"`, `"true"`, `"null"`, `""` and `"  indented  "` are therefore all quoted and
@@ -108,6 +111,32 @@ live instance: a Model B envelope carries `context.wave` as the STRING `"4"` (th
 A `key:` line with an empty tail is a NESTED OBJECT on BOTH sides of the wire — which is
 exactly why an intentional empty string is emitted as `key: ""`. Model B does not diverge
 from the reference port on that reading; it sidesteps the ambiguity on emit.
+
+### What the decoder reads
+
+The decoder reads the spec shapes Crucible's envelopes use: scalar fields, nested objects
+(an empty one included), inline and empty arrays (`key: []` and `key[0]:`), uniform tables,
+lists of `- ` items (primitives, objects whose first field sits on the hyphen line, inner
+arrays), and quoted keys anywhere a key appears, with the §7.1 escapes.
+
+Any form it does not support raises `ValueError` naming the line, instead of being misread:
+
+- another delimiter (`[N|]`, `[N<TAB>]`); a `|` inside a quoted value is fine;
+- a keyed table (`[N:]`);
+- a nested field group;
+- a `#` comment line;
+- a root array, a root keyless header, or a root primitive;
+- a line indented deeper than its scope allows;
+- a duplicate sibling key;
+- an escape outside §7.1, or a character after a closing quote.
+
+**Deviations, recorded.** Model B writes `key[0]:` as its empty-array form, and it still
+decodes the legacy bare-item list (a scalar item at the item indent with no hyphen).
+
+**The risk.** TOON 4.1 (§9.3, §9.5) requires an encoder to write a keyed table or a nested
+field group where the data fits. A Crucible payload in such a shape is refused, not misread;
+supporting it is later work. Until then `scope-probe.py`, which decodes the gate's whole
+envelope, answers `ERROR:decode` for it.
 
 ## Required surface
 
