@@ -39,8 +39,8 @@ The subset emitted here:
     5. Uniform object table ``key[N]{col,…}:`` + one comma-joined row per item
 
 QUOTING RULE — the wire rule and the type-preservation fix in one. A string
-is written BARE only when it is non-empty, has no leading or trailing space,
-is not ``true``/``false``/``null``, is not numeric-looking, holds none of
+is written BARE only when it is non-empty, has no leading or trailing
+whitespace (Unicode's included), is not ``true``/``false``/``null``, is not numeric-looking, holds none of
 ``:`` ``"`` ``\\`` ``[`` ``]`` ``{`` ``}``, no control character, not the
 ``,`` delimiter, and does not start with ``-`` or ``#``. Otherwise it is
 quoted, written with the spec's escapes only (TOON §7.1): ``\\\\`` ``\\"``
@@ -126,7 +126,7 @@ def _is_safe_bare(value: str) -> bool:
     """The spec's unquoted-string rule."""
     if not value:
         return False
-    if value[0] == " " or value[-1] == " ":
+    if value != value.strip():  # whitespace at either end, Unicode's included
         return False
     if value in _BOOL_NULL or _NUMERIC_LIKE.fullmatch(value):
         return False

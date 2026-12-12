@@ -93,8 +93,8 @@ readable; it is never written.
 
 ### The quoting rule
 
-A string is written BARE only when it is non-empty, has no leading or trailing space, is
-not `true`/`false`/`null`, is not numeric-looking, holds none of `:` `"` `\` `[` `]` `{`
+A string is written BARE only when it is non-empty, has no leading or trailing whitespace
+(Unicode whitespace such as U+2028 included), is not `true`/`false`/`null`, is not numeric-looking, holds none of `:` `"` `\` `[` `]` `{`
 `}`, carries no control character, does not contain the `,` delimiter, and does not start
 with `-` or `#`. Otherwise it is quoted, written with the spec's escapes only (TOON §7.1):
 `\\` `\"` `\n` `\r` `\t`, and `\uXXXX` for any other control character — an em dash is not

@@ -1050,6 +1050,25 @@ class ToonEnvelopeS3Test(unittest.TestCase):
         self._assert_recorded_envelopes_decode_as_crucibles_decoder_reads_them()
         self._assert_quoted_keys_survive_crucibles_decoder(codec)
         self._assert_control_characters_survive_crucibles_decoder(codec)
+        self._assert_boundary_whitespace_survives_crucibles_decoder(codec)
+
+    def _assert_boundary_whitespace_survives_crucibles_decoder(self, codec):
+        """CR-MDB-122 S2 (FIX 455): Model B's encoding of values with Unicode whitespace at
+        either end decodes back to the same dict through Crucible's installed decoder."""
+        with self.subTest(oracle="whitespace at a value's end (S2)"):
+            wire = codec.encode(BOUNDARY_WHITESPACE_PAYLOAD)
+            try:
+                theirs = _oracle_decode(wire)
+            except OracleRejected as exc:
+                raise AssertionError(
+                    f"CR-MDB-122 S2: Crucible's installed decoder REJECTED Model B's "
+                    f"encoding of whitespace at a value's end ({exc}); emitted:\n{wire}"
+                ) from exc
+            self.assertEqual(
+                theirs, BOUNDARY_WHITESPACE_PAYLOAD,
+                f"CR-MDB-122 S2: Crucible's installed decoder must read every value back "
+                f"unchanged from:\n{wire}",
+            )
 
     def _assert_control_characters_survive_crucibles_decoder(self, codec):
         """CR-MDB-122 §S4: Model B's encoding of a key and a value holding control
@@ -1239,6 +1258,17 @@ QUOTED_KEY_WIRE = "\n".join((
 #: character, which JSON's escapes write `\b`, `\f` and `\u0001` but TOON §7.1 allows only as
 #: `\uXXXX`.
 CONTROL_CHAR_PAYLOAD = {"axi": {"verb": "probe", "k\b\f\x01ey": "v\b\f\x01al"}}
+
+#: CR-MDB-122 S2 (FIX 455): values with Unicode whitespace at either end — a line separator, a
+#: no-break space, a next-line and an ideographic space — as a scalar and as array items. A
+#: decoder trims whitespace around a bare value, so each must go out quoted to round-trip.
+BOUNDARY_WHITESPACE_PAYLOAD = {"axi": {
+    "verb": "probe",
+    "tail": "x\u2028",
+    "head": "\u00a0x",
+    "both": "\u3000x\u0085",
+    "items": ["\u2028a", "b\u00a0"],
+}}
 
 #: The escapes TOON §7.1 allows inside a quoted key or value.
 SPEC_ESCAPE = re.compile(r'\\(?:[\\"nrt]|u[0-9A-Fa-f]{4})')
@@ -1596,6 +1626,24 @@ class ToonEncoderEscapeTest(_ModelBCodecTestCase):
             f"CR-MDB-122 §S4: a control character is escaped, never written raw; wire:\n{wire}",
         )
         self.assertEqual(len(wire.splitlines()), 3, f"one line per field; wire:\n{wire}")
+
+    def test_unicode_whitespace_at_a_values_end_round_trips_through_model_bs_decoder(self):
+        codec = self._require_codec()
+        wire = codec.encode(BOUNDARY_WHITESPACE_PAYLOAD)
+        self.assertEqual(
+            _decode_or_fail(codec, wire, "CR-MDB-122 S2"), BOUNDARY_WHITESPACE_PAYLOAD,
+            f"CR-MDB-122 S2: whitespace at a value's end must survive the round trip; wire:\n{wire}",
+        )
+
+    def test_a_value_with_unicode_whitespace_at_its_end_is_quoted_and_inside_it_stays_bare(self):
+        codec = self._require_codec()
+        for value, line in (
+            ("x\u2028", 'a: "x\u2028"'),
+            ("\u00a0x", 'a: "\u00a0x"'),
+            ("in\u2028side", "a: in\u2028side"),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(codec.encode({"a": value}), line)
 
     def test_control_characters_in_a_key_and_a_value_round_trip_through_model_bs_decoder(self):
         wire = self._require_codec().encode(CONTROL_CHAR_PAYLOAD)
