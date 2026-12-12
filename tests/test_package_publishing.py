@@ -221,15 +221,15 @@ def _uv() -> str:
 
 
 def _run_uv_build(args: list[str], out_dir: Path) -> Path:
-    """``uv build`` into ``out_dir``. CR-MDB-052 §S1 item 4: uv's cache is a temp
-    dir of its own (``UV_CACHE_DIR``), removed afterwards, so the build writes nothing under
-    ``HOME`` or ``XDG_CACHE_HOME`` — an empty-``HOME`` run no longer relies on the latter sitting
-    outside the former."""
+    """``uv build`` into ``out_dir``. CR-MDB-052 §S1 item 4: with no ``UV_CACHE_DIR`` set,
+    uv's cache is a temp dir of its own, removed afterwards, so the build writes nothing under
+    ``HOME`` or ``XDG_CACHE_HOME``. A ``UV_CACHE_DIR`` the caller set is kept: the release
+    workflow's offline run (``UV_OFFLINE=1``) builds from the cache it warmed first."""
     with tempfile.TemporaryDirectory(prefix="modelb-uv-cache-") as cache:
         result = subprocess.run(
             [_uv(), "build", *args, "--out-dir", str(out_dir)],
             capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL,
-            env={**os.environ, "UV_CACHE_DIR": cache},
+            env={**os.environ, "UV_CACHE_DIR": os.environ.get("UV_CACHE_DIR") or cache},
         )
     if result.returncode != 0:
         raise AssertionError(
@@ -344,6 +344,7 @@ class UvBuildCacheTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as out, \
                 mock.patch.dict(os.environ, {"MODELB_UV_CACHE_SENTINEL": "kept"}), \
                 mock.patch.object(subprocess, "run", side_effect=fake_run):
+            os.environ.pop("UV_CACHE_DIR", None)
             self.assertEqual(_run_uv_build(["src", "--wheel"], Path(out)), Path(out))
         self.assertEqual(seen["argv"][1:], ["build", "src", "--wheel", "--out-dir", out])
         self.assertTrue(seen["existed"], "the cache dir exists while uv builds")
@@ -351,6 +352,21 @@ class UvBuildCacheTest(unittest.TestCase):
         self.assertEqual(seen["cache"].parent, Path(tempfile.gettempdir()))
         self.assertFalse(seen["cache"].exists(), "the cache dir is removed after the build")
         self.assertEqual(seen["sentinel"], "kept", "the rest of the env is kept")
+
+    def test_a_uv_cache_dir_the_caller_set_is_kept(self):
+        """The release workflow's offline run sets ``UV_CACHE_DIR`` to the cache it warmed;
+        the build uses it, not an empty temp cache (develop CI, after CR-MDB-052)."""
+        seen = {}
+
+        def fake_run(argv, **kwargs):
+            seen["cache"] = kwargs["env"]["UV_CACHE_DIR"]
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        with tempfile.TemporaryDirectory() as out, tempfile.TemporaryDirectory() as warmed, \
+                mock.patch.dict(os.environ, {"UV_CACHE_DIR": warmed}), \
+                mock.patch.object(subprocess, "run", side_effect=fake_run):
+            _run_uv_build(["src", "--wheel"], Path(out))
+        self.assertEqual(seen["cache"], warmed)
 
 
 # ---------------------------------------------------------------------------
