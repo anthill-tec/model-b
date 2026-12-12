@@ -58,6 +58,10 @@ SCOPE_PROBING_SKILL_REL = ".agents/skills/scope-probing/SKILL.md"
 #: child's tools after ``session_start``; FIX 443, VERIFY F2), placed by ``init``, ``agents`` and ``migrate`` in a
 #: lean-ctx project only.
 NO_BASH_EXTENSION_REL = ".pi/extensions/modelb-no-bash.ts"
+#: CR-MDB-121 §S1 (R5) — lean-ctx's tools that nest or wrap a shell command where the policy's
+#: ``shellTools`` cannot reach; they join the ask-set, so the policy never allows them and no
+#: generated definition lists them.
+SHELL_WRAPPING_TOOLS = ("ctx_call", "lean_ctx", "ctx_execute")
 #: Model B's first-line ownership marker for a ``.ts`` file: a ``//`` comment naming Model B and
 #: the sha256 of everything after the first newline (the hooks' and the policy's form).
 _MODELB_TS_MARKER_RE = re.compile(

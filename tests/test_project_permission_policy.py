@@ -57,6 +57,7 @@ from tests._helpers import (
     SANDESH_ALLOWED_TOOLS,
     SANDESH_ASK_TOOLS,
     SANDESH_PI_TOOLS,
+    SHELL_WRAPPING_TOOLS,
     WORKTREE_TOOLS,
     decode_axi,
     deploy_hook_scripts,
@@ -113,9 +114,6 @@ PROCESS_AND_WEB_TOOLS = ("process", "web_fetch", "web_search")
 #: CR-MDB-095 §S1.1, §S1.3, §S1.5 — the names the policy newly allows: the two worktree
 #: tools, the ten read-only pi-lens tools and no-mistakes' output tool.
 CR095_ALLOWED_TOOLS = (*WORKTREE_TOOLS, *PI_LENS_ALLOWED_TOOLS, NO_MISTAKES_OUTPUT_TOOL)
-#: CR-MDB-121 §S1 (R5) — the lean-ctx tools that nest or wrap a command where ``shellTools``
-#: cannot reach; they join the ask-set, so the policy never allows them.
-SHELL_WRAPPING_TOOLS = ("ctx_call", "lean_ctx", "ctx_execute")
 
 
 def lean_ctx_allowed_tools() -> set[str]:

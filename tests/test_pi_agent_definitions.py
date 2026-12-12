@@ -247,6 +247,7 @@ from modelb_axi import agents as agents_mod
 from modelb_axi import requirements as requirements_mod
 from tests._helpers import (
     GIT_ISOLATION_ENV,
+    SHELL_WRAPPING_TOOLS,
     deploy_hook_scripts,
     git_flow_calls,
     git_flow_stub,
@@ -2947,10 +2948,6 @@ class GeneralPurposeBuiltinFormTest(unittest.TestCase):
         with self.assertRaises(agents_mod.AgentRenderError):
             _render_gp(self, templates, lean_ctx=False, tools=_gp_verdicts())
 
-
-#: CR-MDB-121 §S1 (R5): lean-ctx's tools that nest or wrap a shell command where the policy's
-#: ``shellTools`` cannot reach; every one asks, so no generated definition lists or allows it.
-SHELL_WRAPPING_TOOLS = ("ctx_call", "lean_ctx", "ctx_execute")
 
 
 class GeneratedDefinitionsShellWrappingToolsTest(unittest.TestCase):
