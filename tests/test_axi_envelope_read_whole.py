@@ -65,7 +65,13 @@ import tomllib
 import unittest
 
 from modelb_axi import agents
-from tests._helpers import REPO_ROOT, md_section, read_text, split_frontmatter, unchanged_text
+from tests._helpers import (
+    REPO_ROOT,
+    md_section,
+    read_text,
+    split_frontmatter,
+    unchanged_text,
+)
 from tests.test_agent_generator import GENERATOR_AGENTS_DIR, STACKS_DIR, TEMPLATES_DIR
 from tests.test_chrome_ui_relay_skill import (
     _FENCE_LINE,

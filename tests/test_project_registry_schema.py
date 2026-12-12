@@ -55,21 +55,30 @@ from modelb_axi import cli as _cli
 from modelb_axi import permission_policy as _permission_policy
 from modelb_axi import scaffold, workflows
 from modelb_axi.hooks import compile_wiring
-from tests._helpers import at_line, decode_axi, installed_crucible_file, md_section, parse_env_file
-from tests._helpers import gitignore_block, run_module, without_project_bundles, write_install_toml
-from tests._helpers import registration_route_findings
-from tests._helpers import GIT_ISOLATION_ENV, gh_sandbox_bin
-from tests._helpers import SCOPE_PROBING_SKILL_REL
 from tests import test_agents_verb_permission_policy as _policy_pins
-
-# MIGRATED at CR-MDB-069 C1 RED (§S1): the shared isolated wheel build.
-from tests.test_package_publishing import build_wheel
-# The sibling grep gate's provenance exemption (imported as a module so its
-# TestCase classes are not re-collected here).
-from tests import test_crucible_skill as _crucible_skill_gates
-# CR-MDB-076 §S4: the chrome-ui-relay skill's spec-worded sample (a module import, as above).
 from tests import test_chrome_ui_relay_skill as _chrome_ui_relay
+from tests import test_crucible_skill as _crucible_skill_gates
+from tests._helpers import (
+    GIT_ISOLATION_ENV,
+    SCOPE_PROBING_SKILL_REL,
+    at_line,
+    decode_axi,
+    gh_sandbox_bin,
+    gitignore_block,
+    installed_crucible_file,
+    md_section,
+    parse_env_file,
+    registration_route_findings,
+    run_module,
+    without_project_bundles,
+    write_install_toml,
+)
+from tests.test_package_publishing import build_wheel
 
+# Imports above: build_wheel is the shared isolated wheel build (MIGRATED at CR-MDB-069 C1 RED,
+# §S1); test_crucible_skill (the sibling grep gate's provenance exemption) and
+# test_chrome_ui_relay_skill (CR-MDB-076 §S4's spec-worded sample) are module imports, so their
+# TestCase classes are not re-collected here.
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_PATH = REPO_ROOT / "modelb_axi" / "project_schema.toml"
 SCHEMA_WHEEL_MEMBER = "modelb_axi/project_schema.toml"

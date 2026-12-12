@@ -130,9 +130,7 @@ from modelb_axi import deploy
 from tests._helpers import ORCHESTRATION_REFERENCES, installed_crucible_file
 from tests._helpers import read_text_lenient as _read
 from tests._helpers import rel_to_repo as _rel
-
-# MIGRATED at CR-MDB-069 C1 RED (§S1): the shared isolated wheel build.
-from tests.test_package_publishing import build_wheel
+from tests.test_package_publishing import build_wheel  # CR-MDB-069 C1 RED (§S1)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = REPO_ROOT / "scripts"

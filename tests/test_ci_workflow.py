@@ -94,8 +94,7 @@ from tests._helpers import (
     workflow_push_triggers,
     workflow_steps,
 )
-# MIGRATED at CR-MDB-068 C2 RED (§S7): TEST_JOB, the rendered python test job, defined once there.
-from tests.test_release_rehearsal import (
+from tests.test_release_rehearsal import (  # MIGRATED at CR-MDB-068 C2 RED (§S7): TEST_JOB, defined once there.
     CONFORMING_RELEASE,
     PUBLISH_JOBS,
     TEST_JOB,

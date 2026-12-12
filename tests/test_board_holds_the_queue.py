@@ -72,7 +72,12 @@ import re
 import subprocess
 import unittest
 
-from tests._helpers import ORCHESTRATION_REFERENCES, REPO_ROOT, read_text, split_frontmatter
+from tests._helpers import (
+    ORCHESTRATION_REFERENCES,
+    REPO_ROOT,
+    read_text,
+    split_frontmatter,
+)
 from tests.test_bootstrap_shutdown_registry import normalise
 
 CRUCIBLE_SKILL = "skills-src/crucible/SKILL.md"

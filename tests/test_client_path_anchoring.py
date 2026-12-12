@@ -59,7 +59,12 @@ import unittest
 from pathlib import Path
 
 from modelb_axi.agents import PI_TOOL_NAMES, ROLE_DENIED_TOOLS
-from tests._helpers import GIT_ISOLATION_ENV, ORCHESTRATION_REFERENCES, at_line, run_hook
+from tests._helpers import (
+    GIT_ISOLATION_ENV,
+    ORCHESTRATION_REFERENCES,
+    at_line,
+    run_hook,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
