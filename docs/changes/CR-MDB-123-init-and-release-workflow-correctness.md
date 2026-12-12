@@ -48,10 +48,14 @@ CR-MDB-052's gap analysis reproduced four `init` and release-workflow defects:
 ### §S2 — No silent overwrite (item 18; R1, R2)
 
 1. **What is refused.** Before its first write, `init` refuses when any file it would overwrite already exists:
-   `AGENTS.md`, `.env.local`, the hook files, `.lean-ctx.toml`, and a `.env` holding keys other than the ones `init`
-   carries over (the Crucible project key, the Arduino and Maven dirs). The refusal names every such file.
-2. **What is kept.** `.gitignore` (appended), `.envrc`, `CHANGELOG.md`, `crucible.toml`, `package.json`, a carried-
-   over `.env`, and files carrying Model B's ownership marker are handled as today.
+   `AGENTS.md`, `.env.local`, an unmarked hook file (`hooks/README.md`, `hooks/instances/*.toml`), and a `.env`
+   holding keys other than the ones `init` carries over (`CRUCIBLE_PROJECT_KEY`, `ARDUINO_CRUCIBLE_PROJECT_DIR`,
+   `CRUCIBLE_MAVEN_DIR`); in a monorepo, each sub-project's `AGENTS.md` and `.env` likewise. The refusal names every
+   such file. (Measured at RED 448: these are the files `init` writes without an ownership check.)
+2. **What is kept.** `.gitignore` (appended), `.envrc`, `CHANGELOG.md`, `crucible.toml`, `package.json`, a `.env`
+   holding only carried keys, `.lean-ctx.toml` (an unmarked one is left alone and reported unmanaged), every file
+   placed under the ownership rules (policy, agents, skills, release files), and a hook file carrying Model B's
+   marker are handled as today.
 3. **Where it points.** A governed project (a root `.env` that records `PROJECT_STACKS`, the test `migrate` uses) is
    pointed to `modelb-axi migrate`. Any other repository is told to move the named files aside and run `init` again.
 4. **The dry-run** reports the same refusal and exits the same way.
