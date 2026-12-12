@@ -24,9 +24,8 @@ track:
 | Step | Value |
 |---|---|
 | Directory | the parent of git's COMMON dir — `git -C <dir> rev-parse --path-format=absolute --git-common-dir`, then `dirname`. This is the MAIN repo root, never inside `.git`. |
-| Older-git fallback | resolve the possibly-relative `--git-common-dir` to absolute first, then `dirname`. |
 | Filename | `nai-gate.lock` |
-| No-git fallback | `/tmp/nai-gate.lock` — Model B only. |
+| No-git fallback | `/tmp/nai-gate.lock` — Model B only: outside a git repository (the absolute common-dir query prints nothing) `gate-lock.sh` keeps this shared lock, never runs unlocked. |
 
 - Model B: `scripts/gate-lock.sh::lock_path()`.
 - Crucible: `~/.crucible/clients/rust-crucible.py::_gate_lock_path()`, whose docstring names
