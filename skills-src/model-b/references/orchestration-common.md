@@ -309,7 +309,8 @@ The CR's close-out order:
 6. The merge: `git flow feature finish` (solo) or `worktree-flow.py finish` (multi-track).
 7. `cr-close`.
 8. Remove `test-reports/<agent>/` for each agent id that ran for the CR: its RED, GREEN, VERIFY,
-   FIX and spec pre-review agents. The board holds their runs. The orchestrator's own folder
+   FIX and spec pre-review agents, and each private `--reports` directory a parallel agent used.
+   The board holds their runs. The orchestrator's own folder
    stays, because its next run empties it.
 
 Two loops back into a fix cycle:
