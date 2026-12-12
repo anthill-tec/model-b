@@ -1145,10 +1145,8 @@ class PruneAssetsTest(unittest.TestCase):
 
     def prune(self, prior_files, new_paths=()):
         from modelb_axi import deploy
-        result = deploy.prune_assets(self.target, list(prior_files), set(new_paths))
-        if isinstance(result, dict):
-            return list(result["removed"]), list(result["kept"])
-        removed, kept = result
+        # CR-MDB-052 §S1 item 2: prune_assets returns (removed, kept); the dead dict branch went.
+        removed, kept = deploy.prune_assets(self.target, list(prior_files), set(new_paths))
         return list(removed), list(kept)
 
     def test_unchanged_leftover_is_removed_and_returned(self):
