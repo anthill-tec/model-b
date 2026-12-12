@@ -1311,6 +1311,10 @@ def _render_capability_contract(
     their states: each tool appears once. Unselected stacks are not
     mentioned.
 
+    CR-MDB-125 §S1: the ``crucible-client`` row writes one line per group of
+    selected stacks whose clients share a state, naming the group's stacks
+    (``arduino, bun clients, recommended``) and the remediation once.
+
     CR-MDB-063 §S3: the merged ``python3`` line is labelled
     ``<policy>; <stacks> toolchain`` with every selected stack carrying the
     probe, in selection order. It names the probe's remediation (``uv python
@@ -1353,9 +1357,17 @@ def _render_capability_contract(
             if row["id"] in states:
                 line(row["id"], row["policy"], states[row["id"]], row["remediation"])
         elif row["id"] == "crucible-client":
+            # CR-MDB-125 §S1: one line per group of the selected stacks whose
+            # clients share a state (the row's remediation is shared), in
+            # selection order of each group's first stack.
+            groups: dict[str, list[str]] = {}
             for stack in (s for s in stacks if s in row["scope"]):
-                line(row["id"], f"{stack} client, {row['policy']}",
-                     states.get(f"{stack}.client", TOOL_UNKNOWN), row["remediation"])
+                groups.setdefault(states.get(f"{stack}.client", TOOL_UNKNOWN),
+                                  []).append(stack)
+            for state, members in groups.items():
+                noun = "client" if len(members) == 1 else "clients"
+                line(row["id"], f"{', '.join(members)} {noun}, {row['policy']}",
+                     state, row["remediation"])
         elif row["id"] == "toolchain":
             for name, (carriers, probe, found) in probes.items():
                 line(name, f"{carriers[0]} toolchain", worst(found), probe["remediation"])
@@ -1528,12 +1540,16 @@ def _render_agents_md(
     for who removes a temporary file (one bullet keeps the file within its
     line budget).
 
-    CR-MDB-123 §S3.2: ``production_branch`` passes to the Setup section's git flow task."""
+    CR-MDB-123 §S3.2: ``production_branch`` passes to the Setup section's git flow task.
+
+    CR-MDB-125 §S1: the run-context rule is part of the board bullet, and the
+    Sandesh project and address are one identity bullet, every fact kept (the
+    render fits its 100-line budget for the largest input)."""
     orchestrator = _workflow_orchestrator(mode, token)
     sandesh_line = (
         f"- Sandesh project: `{sandesh_project}` (`SANDESH_PROJECT`; addresses "
-        f"`Mainline - {sandesh_project}` / `Track <N> - {sandesh_project}`).\n"
-        f"- Sandesh address: `SANDESH_ADDRESS` in `.env` is `Mainline - {sandesh_project}`, "
+        f"`Mainline - {sandesh_project}` / `Track <N> - {sandesh_project}`); "
+        f"`SANDESH_ADDRESS` in `.env` is `Mainline - {sandesh_project}`, "
         "loaded by direnv through `.envrc`; a Track launches with "
         f"{_track_launch(token, sandesh_project)}.\n"
         if sandesh_project else ""
@@ -1574,8 +1590,8 @@ def _render_agents_md(
         "- A **wave** is a grouping of CRs marking an execution boundary; "
         "setup tasks and releases are NOT waves.\n"
         "- The Crucible board holds the queue and the execution state "
-        "(plans, cycles, milestones); `docs/changes/` holds the specs.\n"
-        "- Run context (post-036): workflow cycle context is attached by "
+        "(plans, cycles, milestones); `docs/changes/` holds the specs. "
+        "Workflow cycle context is attached by "
         "the tooling at ingest time — never hand-export cycle identifiers "
         "into the environment or into this file.\n"
         "- Register the project on the Crucible board with `modelb-axi init "
