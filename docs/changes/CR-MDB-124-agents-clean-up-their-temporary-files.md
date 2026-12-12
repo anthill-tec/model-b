@@ -13,13 +13,15 @@
 
 The orchestrator parked scratch in `~/.cache` and left finished CRs' scratch behind; the user ruled that cleaning up
 is every agent's job: "If you put temporary generated files in a folder other than /tmp it is your job to ensure it
-is cleaned out after its purpose is met." No shipped rule says so.
+is cleaned out after its purpose is met", and, for a file a sub-agent leaves for the orchestrator, "it is the
+orchestrator's job to clean up the files once it is consumed. Of course this excludes /tmp." No shipped rule says so.
 
 ## Scope (seed)
 
-1. **The rule, one sentence, identical everywhere:** "Scratch files go under `/tmp`. A temporary file or folder
-   created anywhere else is removed by whoever created it as soon as its purpose is met." The gap analysis settles
-   the final wording with the user.
+1. **The rule, identical everywhere:** "Scratch files go under `/tmp`. A temporary file or folder created anywhere
+   else is removed by whoever created it as soon as its purpose is met; one a sub-agent creates to pass its findings
+   to the orchestrator is removed by the orchestrator once it has read it." `/tmp` is exempt from both (the user's
+   addition, 2026-12-12). The gap analysis settles the final wording with the user.
 2. **Where it goes** (as CR-MDB-119 §S4 placed the tool-learning rule): the `AGENTS.md` `init` renders, the five
    generator templates (so all 21 agent definitions), Model B's own `AGENTS.md`, `orchestration-common.md` and
    `sub-agent-procedure.md`.
