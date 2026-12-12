@@ -59,11 +59,13 @@ from unittest import mock
 from modelb_axi.harness import HARNESS_ROSTER_IDS
 from tests._helpers import FAKE_SANDESH_SCRIPT as _FAKE_SANDESH_SCRIPT
 from tests._helpers import FAKE_UV_SCRIPT as _FAKE_UV_SCRIPT
-from tests._helpers import (
-    FAKE_UV_SCRIPT_WITH_INSTALL_MARKER as _FAKE_UV_SCRIPT_WITH_INSTALL_MARKER,
-)
 from tests._helpers import decode_envelope as _decode_envelope
-from tests._helpers import deploy_hook_scripts, run_module, write_interpreter_fixture
+from tests._helpers import (
+    deploy_hook_scripts,
+    fake_uv_script,
+    run_module,
+    write_interpreter_fixture,
+)
 from tests._helpers import write_executable as _write_fake_executable
 from tests.pi_capability_sandbox import shared_home_without_crucible, with_agent_dir
 
@@ -75,25 +77,6 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # CR-MDB-032 §S2: the AC7 real-home mtime guard over ~/.claude/skills and
 # ~/.agents is dropped -- every deploy run here pins --target-root.
 
-
-def _fake_uv_script_placing_sandesh(bin_dir: str) -> str:
-    """CR-MDB-037 \u00a7S5 migration: ``_FAKE_UV_SCRIPT_WITH_INSTALL_MARKER``
-    that also leaves ``sandesh`` on the sandbox PATH, as a real successful
-    ``uv tool install sandesh-relay`` does -- a confirmed install is now
-    RE-PROBED before ``installed`` is recorded. The real ``chmod`` is
-    resolved on the test's PATH (the sandbox PATH holds only ``bin_dir``)."""
-    chmod = shutil.which("chmod")
-    if chmod is None:
-        raise unittest.SkipTest("chmod not available to build the uv shim")
-    sandesh = Path(bin_dir) / "sandesh"
-    return _FAKE_UV_SCRIPT_WITH_INSTALL_MARKER.replace(
-        "    fi\n    exit 0\n",
-        "    fi\n"
-        f"    printf '#!/bin/sh\\necho sandesh 0.4.0\\nexit 0\\n' > \"{sandesh}\"\n"
-        f"    \"{chmod}\" 755 \"{sandesh}\"\n"
-        "    exit 0\n",
-        1,
-    )
 
 _INIT_REQUIRED_FLAGS = [
     "--name", "X", "--token", "x", "--acronym", "XX",
@@ -2086,7 +2069,8 @@ class StdoutCarriesOnlyEnvelopeAllHumanLinesOnStderrTest(unittest.TestCase):
         os.close(marker_fd)
         os.remove(self._marker_path)  # must NOT exist yet -- proves invocation
         write_interpreter_fixture(
-            self._tmp_bin, uv_body=_fake_uv_script_placing_sandesh(self._tmp_bin),
+            # MIGRATED at CR-MDB-052 (VERIFY S2): the shared Sandesh-placing fake `uv`.
+            self._tmp_bin, uv_body=fake_uv_script(install_marker=True, sandesh_dir=self._tmp_bin),
         )
         # Deliberately NO fake `sandesh` binary -- triggers the proactive
         # install path, so BOTH `deps:` lines print (pre-remediation +

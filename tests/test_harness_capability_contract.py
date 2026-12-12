@@ -33,6 +33,7 @@ from tests._helpers import (
     PI_LENS_TOOLS,
     PYTHON_REMEDIATION,
     deploy_hook_scripts,
+    fake_uv_script,
     write_interpreter_fixture,
 )
 from tests._helpers import decode_axi as _decode
@@ -42,7 +43,6 @@ from tests.pi_capability_sandbox import (
     AGENT_DIR_ENV,
     MODELB_PI_PACKAGE,
     NM_HOME_ENV,
-    SANDESH_VERSION_FLOOR,
     THIRD_PARTY_TIER1,
     TIER1_PACKAGES,
     fake_sandesh,
@@ -66,27 +66,6 @@ PERMISSIONS_PKG = TIER1_PACKAGES["permissions"]
 # MIGRATED at CR-MDB-047 C1 RED (§S1 version floor): a fake standing for a
 # present Sandesh answers `--version` with the floor version.
 _FAKE_SANDESH = fake_sandesh()
-
-
-def _fake_uv_placing_sandesh(bin_dir: Path) -> str:
-    """CR-MDB-037 \u00a7S5 migration: a confirmed Sandesh install is RE-PROBED
-    before ``installed`` is recorded, so a fake ``uv`` standing for a
-    successful install leaves ``sandesh`` on the sandbox PATH (the real
-    ``chmod`` is resolved on the test's PATH)."""
-    chmod = shutil.which("chmod")
-    if chmod is None:
-        raise unittest.SkipTest("chmod not available to build the uv shim")
-    sandesh = Path(bin_dir) / "sandesh"
-    return (
-        "#!/bin/sh\n"
-        'if [ "$1" = "tool" ] && [ "$2" = "install" ]; then\n'
-        f"    printf '#!/bin/sh\\necho sandesh {SANDESH_VERSION_FLOOR}\\nexit 0\\n' > \"{sandesh}\"\n"
-        f"    \"{chmod}\" 755 \"{sandesh}\"\n"
-        "    exit 0\n"
-        "fi\n"
-        'echo "uv 0.0.0-fake"\n'
-        "exit 0\n"
-    )
 
 
 def _marker_shim(marker: Path) -> str:
@@ -1386,7 +1365,8 @@ class PreflightReportLinesTest(_SandboxedInstallerCase):
         (self.bin_dir / "sandesh").unlink()
         # CR-MDB-037 \u00a7S5 migration: `installed` needs the re-probe to find it.
         # MIGRATED at CR-MDB-064 C2 RED (§S7): on the shared fixture.
-        write_interpreter_fixture(self.bin_dir, uv_body=_fake_uv_placing_sandesh(self.bin_dir))
+        # MIGRATED at CR-MDB-052 (VERIFY S2): the shared Sandesh-placing fake `uv`.
+        write_interpreter_fixture(self.bin_dir, uv_body=fake_uv_script(sandesh_dir=self.bin_dir))
         result = self.run_installer()
         stderr = result.stderr
         pre = stderr.find("deps: uv=detected sandesh=absent")

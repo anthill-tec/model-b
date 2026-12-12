@@ -39,7 +39,7 @@ from pathlib import Path
 from tests._helpers import FAKE_SANDESH_SCRIPT as _FAKE_SANDESH_SCRIPT
 from tests._helpers import FAKE_UV_SCRIPT_WITH_INSTALL_MARKER as _FAKE_UV_SCRIPT
 from tests._helpers import decode_envelope as _decode_envelope
-from tests._helpers import run_module, write_interpreter_fixture
+from tests._helpers import fake_uv_script, run_module, write_interpreter_fixture
 from tests._helpers import write_executable as _write_fake_executable
 from tests.pi_capability_sandbox import shared_home_without_crucible
 
@@ -101,32 +101,6 @@ def _run_module(*args, env_overrides=None, timeout=15, stdin=subprocess.DEVNULL)
     home, path = _sandbox_home_and_path()
     return run_module(*args, env_overrides=env_overrides, timeout=timeout, stdin=stdin,
                       env_defaults={"HOME": home, "PATH": path})
-
-
-def _fake_uv_script_placing_sandesh(bin_dir: str) -> str:
-    """CR-MDB-037 \u00a7S5 migration: a confirmed Sandesh install is RE-PROBED
-    before `installed` is recorded, so a fake `uv` standing for a
-    SUCCESSFUL install must leave `sandesh` on the sandbox PATH -- as the
-    real `uv tool install sandesh-relay` does. Same marker contract as
-    ``_FAKE_UV_SCRIPT``; the real `chmod` is resolved on the TEST's PATH
-    (the sandbox PATH holds only this bin dir)."""
-    chmod = shutil.which("chmod")
-    if chmod is None:
-        raise unittest.SkipTest("chmod not available to build the uv shim")
-    sandesh = Path(bin_dir) / "sandesh"
-    return (
-        "#!/bin/sh\n"
-        'if [ "$1" = "tool" ] && [ "$2" = "install" ]; then\n'
-        '    if [ -n "$FAKE_UV_INSTALL_MARKER" ]; then\n'
-        '        printf \'%s\\n\' "$*" > "$FAKE_UV_INSTALL_MARKER"\n'
-        "    fi\n"
-        f"    printf '#!/bin/sh\\necho sandesh 0.4.0\\nexit 0\\n' > \"{sandesh}\"\n"
-        f"    \"{chmod}\" 755 \"{sandesh}\"\n"
-        "    exit 0\n"
-        "fi\n"
-        'echo "uv 0.0.0-fake"\n'
-        "exit 0\n"
-    )
 
 
 class PackageSkeletonTest(unittest.TestCase):
@@ -604,7 +578,8 @@ class SandeshAbsentInstallViaUvShimTest(unittest.TestCase):
 
     def test_sandesh_absent_yes_invokes_uv_tool_install_sandesh_relay_via_shim(self):
         write_interpreter_fixture(
-            self._tmp_bin, uv_body=_fake_uv_script_placing_sandesh(self._tmp_bin),
+            # MIGRATED at CR-MDB-052 (VERIFY S2): the shared Sandesh-placing fake `uv`.
+            self._tmp_bin, uv_body=fake_uv_script(install_marker=True, sandesh_dir=self._tmp_bin),
         )
         # No fake `sandesh` -- absent, which must trigger the proactive
         # install path under this chosen contract. CR-MDB-037 \u00a7S5

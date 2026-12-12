@@ -28,9 +28,10 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import unittest
 from pathlib import Path
 
-from tests.pi_capability_sandbox import with_agent_dir
+from tests.pi_capability_sandbox import SANDESH_VERSION_FLOOR, with_agent_dir
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -2215,22 +2216,40 @@ class GhFixtureAnswers:
         self.gh_fixture.write_text(json.dumps({"*": reply}), encoding="utf-8")
 
 
-def fake_uv_script(install_marker: bool = False) -> str:
+def fake_uv_script(install_marker: bool = False, sandesh_dir: str | Path | None = None) -> str:
     """The body of a fake ``uv``: ``uv tool install ...`` exits 0, anything else prints
     ``uv 0.0.0-fake``. With ``install_marker`` a ``tool install`` also writes its arguments to
     ``$FAKE_UV_INSTALL_MARKER`` when that is set, so a test can see what it installed, without
     touching the network. The installer modules write it through
     :func:`write_interpreter_fixture`, which puts a ``python3`` at the 3.14 floor beside it
-    (CR-MDB-064 §S7). CR-MDB-052 §S1 item 7: the one copy of ten modules' fake ``uv``."""
+    (CR-MDB-064 §S7). CR-MDB-052 §S1 item 7: the one copy of ten modules' fake ``uv``.
+
+    With ``sandesh_dir`` a ``tool install`` also leaves a ``sandesh`` answering the version
+    floor in that directory, as a real ``uv tool install sandesh-relay`` does: a confirmed
+    Sandesh install is re-probed before ``installed`` is recorded (CR-MDB-037 §S5). The real
+    ``chmod`` is resolved on the test's ``PATH`` (the sandbox ``PATH`` holds only that
+    directory); without one the test is skipped. CR-MDB-052 VERIFY S2: the one copy of three
+    modules' Sandesh-placing fake ``uv``."""
     record = (
         '    if [ -n "$FAKE_UV_INSTALL_MARKER" ]; then\n'
         '        printf \'%s\\n\' "$*" > "$FAKE_UV_INSTALL_MARKER"\n'
         "    fi\n"
     ) if install_marker else ""
+    place = ""
+    if sandesh_dir is not None:
+        chmod = shutil.which("chmod")
+        if chmod is None:
+            raise unittest.SkipTest("chmod not available to build the uv shim")
+        sandesh = Path(sandesh_dir) / "sandesh"
+        place = (
+            f"    printf '#!/bin/sh\\necho sandesh {SANDESH_VERSION_FLOOR}\\nexit 0\\n' > \"{sandesh}\"\n"
+            f"    \"{chmod}\" 755 \"{sandesh}\"\n"
+        )
     return (
         "#!/bin/sh\n"
         'if [ "$1" = "tool" ] && [ "$2" = "install" ]; then\n'
         f"{record}"
+        f"{place}"
         "    exit 0\n"
         "fi\n"
         'echo "uv 0.0.0-fake"\n'
