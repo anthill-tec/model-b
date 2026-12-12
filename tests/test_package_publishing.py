@@ -71,6 +71,7 @@ import tomllib
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 from tests._helpers import decode_axi, write_interpreter_fixture
 from tests.pi_capability_sandbox import (
@@ -228,10 +229,16 @@ def _uv() -> str:
 
 
 def _run_uv_build(args: list[str], out_dir: Path) -> Path:
-    result = subprocess.run(
-        [_uv(), "build", *args, "--out-dir", str(out_dir)],
-        capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL,
-    )
+    """``uv build`` into ``out_dir``. CR-MDB-052 §S1 item 4: uv's cache is a temp
+    dir of its own (``UV_CACHE_DIR``), removed afterwards, so the build writes nothing under
+    ``HOME`` or ``XDG_CACHE_HOME`` — an empty-``HOME`` run no longer relies on the latter sitting
+    outside the former."""
+    with tempfile.TemporaryDirectory(prefix="modelb-uv-cache-") as cache:
+        result = subprocess.run(
+            [_uv(), "build", *args, "--out-dir", str(out_dir)],
+            capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL,
+            env={**os.environ, "UV_CACHE_DIR": cache},
+        )
     if result.returncode != 0:
         raise AssertionError(
             f"`uv build {' '.join(args)}` must succeed; exit={result.returncode}\n"
@@ -327,6 +334,30 @@ def wheel_metadata(wheel: Path):
 def _pyproject() -> dict:
     with open(PYPROJECT, "rb") as fh:
         return tomllib.load(fh)
+
+
+class UvBuildCacheTest(unittest.TestCase):
+    """CR-MDB-052 §S1 item 4 — ``uv build`` runs with ``UV_CACHE_DIR`` in a temp dir of its own,
+    gone once the build returns. ``subprocess.run`` is faked: nothing builds."""
+
+    def test_the_build_runs_with_a_temp_uv_cache_dir_removed_afterwards(self):
+        seen = {}
+
+        def fake_run(argv, **kwargs):
+            cache = Path(kwargs["env"]["UV_CACHE_DIR"])
+            seen.update(argv=argv, cache=cache, existed=cache.is_dir(),
+                        home=kwargs["env"].get("HOME"))
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        with tempfile.TemporaryDirectory() as out, \
+                mock.patch.object(subprocess, "run", side_effect=fake_run):
+            self.assertEqual(_run_uv_build(["src", "--wheel"], Path(out)), Path(out))
+        self.assertEqual(seen["argv"][1:], ["build", "src", "--wheel", "--out-dir", out])
+        self.assertTrue(seen["existed"], "the cache dir exists while uv builds")
+        self.assertTrue(seen["cache"].name.startswith("modelb-uv-cache-"), seen["cache"])
+        self.assertEqual(seen["cache"].parent, Path(tempfile.gettempdir()))
+        self.assertFalse(seen["cache"].exists(), "the cache dir is removed after the build")
+        self.assertEqual(seen["home"], os.environ.get("HOME"), "the rest of the env is kept")
 
 
 # ---------------------------------------------------------------------------
