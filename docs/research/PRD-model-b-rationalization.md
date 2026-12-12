@@ -268,6 +268,7 @@ The `~/.claude` user space grew organically into 24 memory files, ~50 skills, 29
   - **The prune follows,** as a chore on develop (the 2026-12-06 amendment): a read-only survey classifying every guard test (Crucible's codes G1–G6, T and B, each with a disposition of DELETE, REWRITE or MOVE), the user's approval of the list, then the removal of exactly that list, the suite green throughout.
 
   **AMENDED 2026-12-12 (user ruling, after the orchestrator left scratch in `~/.cache`): every agent cleans up its temporary files.**
+  - **The goal:** no throwaway temporary files left to bloat the user's filesystem.
   - **A generic rule for every agent,** orchestrator and sub-agent alike, in every project: scratch goes under `/tmp`; a temporary file or folder created anywhere else is removed by whoever created it as soon as its purpose is met.
   - **A hand-off file is the reader's to remove** (same day): a temporary file or folder a sub-agent creates outside `/tmp` to pass its findings to the orchestrator is removed by the orchestrator once it has read it. `/tmp` is exempt from both.
   - **CR-MDB-124 ships it** where every agent reads its rules, as CR-MDB-119 did the tool-learning rule. Until it merges, the orchestrator applies the rule and states it in every brief.

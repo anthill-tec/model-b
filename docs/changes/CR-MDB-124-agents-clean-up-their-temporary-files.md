@@ -14,7 +14,7 @@
 The orchestrator parked scratch in `~/.cache` and left finished CRs' scratch behind; the user ruled that cleaning up
 is every agent's job: "If you put temporary generated files in a folder other than /tmp it is your job to ensure it
 is cleaned out after its purpose is met", and, for a file a sub-agent leaves for the orchestrator, "it is the
-orchestrator's job to clean up the files once it is consumed. Of course this excludes /tmp." No shipped rule says so.
+orchestrator's job to clean up the files once it is consumed. Of course this excludes /tmp." No shipped rule says so. The goal is that no throwaway temporary files are left to bloat the user's filesystem.
 
 ## Scope (seed)
 
