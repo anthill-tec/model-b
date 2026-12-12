@@ -47,8 +47,6 @@ document 2.0.0's: it carries ``lastClosedCr`` (``lastRunCr`` is gone).
 """
 
 import ast
-import importlib.machinery
-import importlib.util
 import json
 import os
 import re
@@ -63,10 +61,14 @@ from modelb_axi import toon
 from modelb_axi.requirements import STACK_CLIENT_KEYS
 from tests._helpers import client_source as _client_source
 from tests._helpers import code_string_literals as _code_string_literals
+from tests._helpers import load_hook_module
+from tests._helpers import marker_table_parity_findings as _marker_table_parity_findings
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 HOOK_PATH = REPO_ROOT / "hooks-src" / "scripts" / "ambient-board-status"
+#: The name the hook loads under (``tests._helpers.load_hook_module``).
+HOOK_MODULE_NAME = "ambient_board_status_hook"
 CRUCIBLE_SKILL = REPO_ROOT / "skills-src" / "crucible" / "SKILL.md"
 MANIFEST_RELPATH = Path(".crucible") / "crucible-clients.json"
 MANIFEST_TILDE_FORM = "~/.crucible/crucible-clients.json"
@@ -590,52 +592,18 @@ class NoSubstituteLocationS2Test(unittest.TestCase):
 # §S3 — the hook and pre-flight agree on the keys
 # ---------------------------------------------------------------------------
 
-def _load_hook_module():
-    """Load the hook as a module without writing bytecode beside it (a
-    ``__pycache__`` in ``hooks-src/scripts/`` would pollute the asset tree)."""
-    loader = importlib.machinery.SourceFileLoader("ambient_board_status_hook",
-                                                  str(HOOK_PATH))
-    spec = importlib.util.spec_from_loader(loader.name, loader)
-    assert spec is not None, f"could not build a module spec for {HOOK_PATH}"
-    module = importlib.util.module_from_spec(spec)
-    saved = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
-    try:
-        loader.exec_module(module)
-    finally:
-        sys.dont_write_bytecode = saved
-    return module
-
-
-def _marker_table_parity_findings(table, stack_client_keys: dict) -> list[str]:
-    """Findings where a ``(marker, stack, manifest_key)`` table disagrees with
-    ``STACK_CLIENT_KEYS`` — or is not shaped as the pinned contract."""
-    findings = []
-    if not isinstance(table, (tuple, list)) or not table:
-        return [f"table is not a non-empty sequence: {table!r}"]
-    for entry in table:
-        if (not isinstance(entry, (tuple, list)) or len(entry) != 3
-                or not all(isinstance(x, str) for x in entry)):
-            findings.append(f"entry {entry!r} is not a (marker, stack, key) str 3-tuple")
-            continue
-        marker, stack, key = entry
-        if stack not in stack_client_keys:
-            findings.append(f"{marker}: stack {stack!r} is not in STACK_CLIENT_KEYS")
-        elif stack_client_keys[stack] != key:
-            findings.append(f"{marker}: stack {stack!r} -> key {key!r}, "
-                            f"STACK_CLIENT_KEYS says {stack_client_keys[stack]!r}")
-    return findings
-
 
 class MarkerKeyParityS3Test(unittest.TestCase):
     """§S3: the hook's ``_STACK_MARKERS`` agrees with ``STACK_CLIENT_KEYS``."""
 
     def test_s3_hook_marker_table_agrees_with_stack_client_keys(self):
-        table = getattr(_load_hook_module(), "_STACK_MARKERS", None)
+        hook = load_hook_module(HOOK_PATH.name, HOOK_MODULE_NAME)
+        table = getattr(hook, "_STACK_MARKERS", None)
         self.assertEqual(_marker_table_parity_findings(table, STACK_CLIENT_KEYS), [])
 
     def test_s3_hook_marker_table_covers_every_recognised_marker(self):
-        table = getattr(_load_hook_module(), "_STACK_MARKERS", ())
+        hook = load_hook_module(HOOK_PATH.name, HOOK_MODULE_NAME)
+        table = getattr(hook, "_STACK_MARKERS", ())
         mapping = {e[0]: e[2] for e in table
                    if isinstance(e, (tuple, list)) and len(e) == 3}
         self.assertEqual(mapping, EXPECTED_MARKER_KEYS)

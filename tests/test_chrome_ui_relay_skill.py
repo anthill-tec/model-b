@@ -50,14 +50,18 @@ Hermetic: reads repository files only; nothing runs ``chrome-devtools-axi`` or `
 nothing touches a browser. Stdlib only.
 """
 
+import functools
 import re
 import unittest
 
 from modelb_axi import deploy
-from tests._helpers import REPO_ROOT, read_text, split_frontmatter
+from tests._helpers import REPO_ROOT, fenced, read_text, split_frontmatter
 from tests.test_client_path_anchoring import _count_tools
 from tests.test_raw_runner_guard import _QUOTE, _blocks, _code_spans, _governed
 from tests.test_skill_frontmatter import frontmatter_violations
+
+#: CR-MDB-052 §S1 item 7: the shared fenced block, led by this module's paragraph.
+_fenced = functools.partial(fenced, lead="A call:")
 
 BUNDLE = "chrome-ui-relay"
 SKILL_MD = REPO_ROOT / "skills-src" / BUNDLE / "SKILL.md"
@@ -79,11 +83,13 @@ def normalise(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().lower()
 
 
-def units(text: str) -> list[str]:
+def units(text: str, transform=normalise) -> list[str]:
     """The normalised units of ``text``'s body (its frontmatter left out): a paragraph, a
     top-level list item with its nested items and wrapped lines, a heading, a table row, a whole
     fenced block. A paragraph whose last line ends in ``:`` is a lead-in: the list after it joins
-    its unit, up to the next paragraph, heading, table row or fence."""
+    its unit, up to the next paragraph, heading, table row or fence. ``transform`` maps each
+    unit's raw text (default :func:`normalise`; CR-MDB-052 §S1 item 10 passes the identity to
+    keep a unit's code spans)."""
     _frontmatter, body = split_frontmatter(text)
     out: list[str] = []
     current: list[str] = []
@@ -93,7 +99,7 @@ def units(text: str) -> list[str]:
 
     def flush():
         if current:
-            out.append(normalise("\n".join(current)))
+            out.append(transform("\n".join(current)))
             current.clear()
 
     for line in body.splitlines():
@@ -114,7 +120,7 @@ def units(text: str) -> list[str]:
             continue
         if _HEADING_LINE.match(line) or line.lstrip().startswith("|"):
             flush()
-            out.append(normalise(line))
+            out.append(transform(line))
             lead_in = after_blank = False
             continue
         item = _LIST_ITEM.match(line)
@@ -1073,10 +1079,6 @@ class PipedOutputGateTest(_RealSkillCase):
 #: A fenced call carrying every token of ``CALL_TOKENS`` — the conforming half of gate 3's proof.
 _FULL_CALL = ("CHROME_DEVTOOLS_AXI_AUTO_CONNECT=1 CHROME_DEVTOOLS_AXI_SESSION=<PROJECT_TOKEN> "
               "CHROME_DEVTOOLS_AXI_BRIDGE_TIMEOUT_MS=120000 npx -y chrome-devtools-axi pages")
-
-
-def _fenced(*lines: str) -> str:
-    return "A call:\n\n```bash\n" + "\n".join(lines) + "\n```\n"
 
 
 class BridgeWaitTokensGateTest(_RealSkillCase):

@@ -46,8 +46,8 @@ git-backed byte-identity gate + prose-instruction matcher).
 """
 
 import ast
+import functools
 import hashlib
-import importlib.util
 import os
 import re
 import shutil
@@ -59,15 +59,22 @@ import unittest
 from pathlib import Path
 
 from modelb_axi import deploy as deploy_module
+from tests._helpers import FAKE_SANDESH_SCRIPT as _FAKE_SANDESH_SCRIPT
+from tests._helpers import FAKE_UV_SCRIPT as _FAKE_UV_SCRIPT
 from tests._helpers import (
     ORCHESTRATION_REFERENCES,
     at_line,
+    load_build_module,
     render_script,
+    run_module,
     write_interpreter_fixture,
 )
 from tests._helpers import is_per_project_bundle as _is_per_project_bundle
 from tests._helpers import write_executable as _write_fake_executable
 from tests.pi_capability_sandbox import with_agent_dir
+
+#: CR-MDB-052 §S1 item 7: the shared run_module, with this module's 20 s timeout.
+_run_module = functools.partial(run_module, timeout=20)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SKILLS_SRC_DIR = REPO_ROOT / "skills-src"
@@ -157,55 +164,6 @@ HOOK_SCRIPT_NAMES = (
     "block-write-outside-worktree",
     "post-regression-disk-reminder",
 )
-
-
-def _load_build_module():
-    """Import generator/build.py as a standalone module (pure -- no I/O,
-    never invokes cmd_build/cmd_check/cmd_list). generator/ has no
-    __init__.py so this goes through importlib.util rather than a normal
-    package import."""
-    spec = importlib.util.spec_from_file_location("_cr_mdb_014_c4_build", BUILD_PY)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-# MIGRATED at CR-MDB-064 C2 RED (§S7): every installer run here writes its fake `uv`
-# through the shared installer fixture (`write_interpreter_fixture`), which puts a
-# `python3` at the 3.14 floor beside it (the interpreter is required, CR-MDB-064 §S2)
-# and answers `uv python find --system '>=3.14'`.
-_FAKE_UV_SCRIPT = (
-    "#!/bin/sh\n"
-    'if [ "$1" = "tool" ] && [ "$2" = "install" ]; then\n'
-    "    exit 0\n"
-    "fi\n"
-    'echo "uv 0.0.0-fake"\n'
-    "exit 0\n"
-)
-# MIGRATED at CR-MDB-047 C1 RED (§S1 version floor): a fake standing for a
-# present Sandesh answers `--version` like the real CLI, at the 0.4.0 floor.
-_FAKE_SANDESH_SCRIPT = (
-    "#!/bin/sh\n"
-    'echo "sandesh 0.4.0"\n'
-    "exit 0\n"
-)
-
-
-def _run_module(*args, env_overrides=None, timeout=20):
-    env = dict(os.environ)
-    existing_pp = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = str(REPO_ROOT) + (os.pathsep + existing_pp if existing_pp else "")
-    # CR-MDB-036 migration: pin PI_CODING_AGENT_DIR to a sandboxed,
-    # fully provisioned Pi agent dir unless the caller pins its own --
-    # the pre-flight now probes harness capabilities and no test may
-    # read the real ~/.pi.
-    env.update(with_agent_dir(env_overrides))
-    cmd = [sys.executable, "-m", "modelb_axi", *args]
-    return subprocess.run(
-        cmd, capture_output=True, text=True, timeout=timeout,
-        stdin=subprocess.DEVNULL, env=env,
-    )
 
 
 class CrucibleHandoverBundleFidelityTest(unittest.TestCase):
@@ -298,7 +256,7 @@ class GeneratorAgentsAssetTest(unittest.TestCase):
     render() currently happens to produce."""
 
     def test_generator_agents_dir_contains_twenty_files_matching_render(self):
-        module = _load_build_module()
+        module = load_build_module("_cr_mdb_014_c4_build")
         failures = []
         if not GENERATOR_AGENTS_DIR.is_dir():
             self.fail(
@@ -396,7 +354,7 @@ class BuildPyCliRetargetTest(unittest.TestCase):
         # missing target, a relocated target and a renamed output dir all
         # still fail. The home-rooted (§S7 retarget) and chezmoi-reference
         # halves of this test are unchanged.
-        module = _load_build_module()
+        module = load_build_module("_cr_mdb_014_c4_build")
         expected_paths = {
             GENERATOR_AGENTS_DIR / f"{stack}-{role}-agent.md"
             for stack in STACKS for role in ROLES

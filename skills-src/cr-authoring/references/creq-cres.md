@@ -15,7 +15,7 @@ Two distinct concepts work together:
    - **CReq = Change Request** — consumer requesting a feature/fix.
    - **CRes = Change Response** — library providing the solution/implementation.
 
-```
+```text
 Consumer writes CReq in INBOX   →  Library reads CReq from INBOX
 Library writes CRes in OUTBOX   →  Consumer reads CRes from OUTBOX
 ```
@@ -45,6 +45,7 @@ Messages within a document are visually demarcated by a `---` delimiter line.
 ```
 
 **Header fields:**
+
 - **CRef**: sequential number incremented by the consumer based on order in the INBOX.
 - **Subject**: brief change topic (short, descriptive).
 - **From**: name of the microservice project raising the request.
@@ -79,6 +80,7 @@ Messages within a document are visually demarcated by a `---` delimiter line.
 explicitly references the CReq (e.g., "CReq 3"); **ChangeType** same as the related CReq.
 
 **Target Version determination (library responsibility):**
+
 - **SNAPSHOT**: current active version + `-SNAPSHOT` (e.g., "2.0.0-SNAPSHOT").
 - **RELEASE**: library determines the increment by semantic versioning —
   **MAJOR** breaking changes / **MINOR** new backward-compatible features / **PATCH** fixes.
@@ -101,7 +103,7 @@ explicitly references the CReq (e.g., "CReq 3"); **ChangeType** same as the rela
 Each CReq has a unique **CRef** (incremented by the consumer); the corresponding CRes
 uses the **same CRef**, plus an explicit **RequestRef**:
 
-```
+```text
 CReq 17 (CRef: 17) → CRes 17 (CRef: 17, RequestRef: CReq 17)
 CReq 18 (CRef: 18) → CRes 18 (CRef: 18, RequestRef: CReq 18)
 ```

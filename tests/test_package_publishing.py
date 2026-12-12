@@ -43,7 +43,8 @@ Orchestrator rulings (2026-09-24, cycle 106) these tests pin:
 CR-MDB-069 §S1: ``IsolatedWheelBuildGateTest`` reads the source of
 ``tests/test_tooling_detachment.py`` and ``tests/test_project_registry_schema.py``
 and fails if either names a non-isolated build (``NON_ISOLATED_BUILD_MARKERS``),
-if either does not import ``build_wheel`` from here by name, or if either
+if either does not import ``build_wheel`` from here by name or binds its own
+(both found through the AST since CR-MDB-052 §S1 item 5), or if either
 built-wheel check does not call ``build_wheel`` or calls ``skipTest``;
 ``IsolatedWheelBuildCheckerProofTest`` proves its checker on sample source
 both ways.
@@ -70,8 +71,11 @@ import tomllib
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
-from tests._helpers import decode_axi, write_interpreter_fixture
+from tests._helpers import FAKE_SANDESH_SCRIPT as _FAKE_SANDESH
+from tests._helpers import FAKE_UV_SCRIPT as _FAKE_UV
+from tests._helpers import decode_axi, strip_line_comments, write_interpreter_fixture
 from tests.pi_capability_sandbox import (
     AGENT_DIR_ENV,
     make_home,
@@ -142,16 +146,6 @@ _INIT_FLAGS = (
 )
 TDD_ROLES = ("red", "green", "verify", "fix")
 POLICY_REL = Path(".pi") / "extensions" / "pi-permission-system" / "config.json"
-
-_FAKE_UV = (
-    "#!/bin/sh\n"
-    'if [ "$1" = "tool" ] && [ "$2" = "install" ]; then exit 0; fi\n'
-    'echo "uv 0.0.0-fake"\n'
-    "exit 0\n"
-)
-# MIGRATED at CR-MDB-047 C1 RED (§S1 version floor): a fake standing for a
-# present Sandesh answers `--version` like the real CLI, at the 0.4.0 floor.
-_FAKE_SANDESH = "#!/bin/sh\necho 'sandesh 0.4.0'\nexit 0\n"
 
 
 # ---------------------------------------------------------------------------
@@ -227,10 +221,16 @@ def _uv() -> str:
 
 
 def _run_uv_build(args: list[str], out_dir: Path) -> Path:
-    result = subprocess.run(
-        [_uv(), "build", *args, "--out-dir", str(out_dir)],
-        capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL,
-    )
+    """``uv build`` into ``out_dir``. CR-MDB-052 §S1 item 4: uv's cache is a temp
+    dir of its own (``UV_CACHE_DIR``), removed afterwards, so the build writes nothing under
+    ``HOME`` or ``XDG_CACHE_HOME`` — an empty-``HOME`` run no longer relies on the latter sitting
+    outside the former."""
+    with tempfile.TemporaryDirectory(prefix="modelb-uv-cache-") as cache:
+        result = subprocess.run(
+            [_uv(), "build", *args, "--out-dir", str(out_dir)],
+            capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL,
+            env={**os.environ, "UV_CACHE_DIR": cache},
+        )
     if result.returncode != 0:
         raise AssertionError(
             f"`uv build {' '.join(args)}` must succeed; exit={result.returncode}\n"
@@ -326,6 +326,31 @@ def wheel_metadata(wheel: Path):
 def _pyproject() -> dict:
     with open(PYPROJECT, "rb") as fh:
         return tomllib.load(fh)
+
+
+class UvBuildCacheTest(unittest.TestCase):
+    """CR-MDB-052 §S1 item 4 — ``uv build`` runs with ``UV_CACHE_DIR`` in a temp dir of its own,
+    gone once the build returns. ``subprocess.run`` is faked: nothing builds."""
+
+    def test_the_build_runs_with_a_temp_uv_cache_dir_removed_afterwards(self):
+        seen = {}
+
+        def fake_run(argv, **kwargs):
+            cache = Path(kwargs["env"]["UV_CACHE_DIR"])
+            seen.update(argv=argv, cache=cache, existed=cache.is_dir(),
+                        sentinel=kwargs["env"].get("MODELB_UV_CACHE_SENTINEL"))
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        with tempfile.TemporaryDirectory() as out, \
+                mock.patch.dict(os.environ, {"MODELB_UV_CACHE_SENTINEL": "kept"}), \
+                mock.patch.object(subprocess, "run", side_effect=fake_run):
+            self.assertEqual(_run_uv_build(["src", "--wheel"], Path(out)), Path(out))
+        self.assertEqual(seen["argv"][1:], ["build", "src", "--wheel", "--out-dir", out])
+        self.assertTrue(seen["existed"], "the cache dir exists while uv builds")
+        self.assertTrue(seen["cache"].name.startswith("modelb-uv-cache-"), seen["cache"])
+        self.assertEqual(seen["cache"].parent, Path(tempfile.gettempdir()))
+        self.assertFalse(seen["cache"].exists(), "the cache dir is removed after the build")
+        self.assertEqual(seen["sentinel"], "kept", "the rest of the env is kept")
 
 
 # ---------------------------------------------------------------------------
@@ -528,10 +553,6 @@ class ArtifactContentsTest(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
-def strip_line_comments(text: str) -> str:
-    return "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith("//"))
-
-
 def exercise_sdist(test: unittest.TestCase, sdist: Path) -> None:
     """§S2: build a wheel FROM ``sdist``, install it into an isolated tool
     dir, run the installed installer and ``init`` into sandboxes. Raises
@@ -706,8 +727,12 @@ ISOLATED_WHEEL_CHECKS = (
     ("tests/test_project_registry_schema.py",
      "test_built_wheel_ships_the_schema_with_the_registry_keys"),
 )
-#: What names a build outside an isolated environment, or a skip on the `build` frontend.
+#: What names a build outside an isolated environment, or a skip on the `build` frontend — the
+#: label each fault carries. CR-MDB-052 §S1 item 5: each is found through the AST
+#: (:func:`_non_isolated_markers`), never as a literal string.
 NON_ISOLATED_BUILD_MARKERS = ("--no-isolation", 'find_spec("build")', '"-m", "build"')
+#: ``-m build`` inside one command string, in any spacing.
+_DASH_M_BUILD = re.compile(r"(?<!\S)-m\s+build(?!\S)")
 
 
 def _callee(call: ast.Call) -> str | None:
@@ -719,20 +744,83 @@ def _callee(call: ast.Call) -> str | None:
     return None
 
 
+def _string(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    return None
+
+
+def _docstring_ids(tree: ast.Module) -> set[int]:
+    """The ``id`` of every docstring constant: prose, never a build."""
+    out = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            body = node.body
+            if body and isinstance(body[0], ast.Expr) and _string(body[0].value) is not None:
+                out.add(id(body[0].value))
+    return out
+
+
+def _non_isolated_markers(tree: ast.Module) -> set[str]:
+    """CR-MDB-052 §S1 item 5: the :data:`NON_ISOLATED_BUILD_MARKERS` the module's code names —
+    a string constant holding ``--no-isolation`` or ``-m build``; a ``find_spec`` call on
+    ``"build"``; or ``"-m"`` directly followed by ``"build"`` in a list, tuple or call's
+    arguments. Comments and docstrings are prose and name nothing."""
+    found = set()
+    prose = _docstring_ids(tree)
+    for node in ast.walk(tree):
+        text = _string(node)
+        if text is not None and id(node) not in prose:
+            if "--no-isolation" in text:
+                found.add(NON_ISOLATED_BUILD_MARKERS[0])
+            if _DASH_M_BUILD.search(text):
+                found.add(NON_ISOLATED_BUILD_MARKERS[2])
+        sequence = None
+        if isinstance(node, (ast.List, ast.Tuple)):
+            sequence = node.elts
+        elif isinstance(node, ast.Call):
+            sequence = node.args
+            if (_callee(node) == "find_spec" and node.args
+                    and _string(node.args[0]) == "build"):
+                found.add(NON_ISOLATED_BUILD_MARKERS[1])
+        if sequence:
+            values = [_string(element) for element in sequence]
+            if any(a == "-m" and b == "build" for a, b in zip(values, values[1:], strict=False)):
+                found.add(NON_ISOLATED_BUILD_MARKERS[2])
+    return found
+
+
+def _binds_build_wheel(tree: ast.Module) -> bool:
+    """CR-MDB-052 §S1 item 5: the module binds ``build_wheel`` itself — a ``def`` or
+    ``async def``, an assignment target, or an import from anywhere but
+    ``tests.test_package_publishing`` (a shadowing import)."""
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "build_wheel":
+            return True
+        if isinstance(node, ast.Name) and node.id == "build_wheel" and isinstance(node.ctx, ast.Store):
+            return True
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            if isinstance(node, ast.ImportFrom) and node.module == "tests.test_package_publishing":
+                continue
+            if any((alias.asname or alias.name) == "build_wheel" for alias in node.names):
+                return True
+    return False
+
+
 def isolated_wheel_build_faults(source: str, check: str) -> list[str]:
     """CR-MDB-069 §S1 — the module ``source`` names no non-isolated build marker, imports
     ``build_wheel`` by name from ``tests.test_package_publishing`` and defines none of its own,
     and its test method ``check`` calls ``build_wheel`` and never ``skipTest`` (empty =
-    conforming)."""
-    out = [f"the module names {marker}" for marker in NON_ISOLATED_BUILD_MARKERS
-           if marker in source]
+    conforming). CR-MDB-052 §S1 item 5: the markers and the binding are found through the AST."""
     tree = ast.parse(source)
+    markers = _non_isolated_markers(tree)
+    out = [f"the module names {marker}" for marker in NON_ISOLATED_BUILD_MARKERS
+           if marker in markers]
     if not any(isinstance(node, ast.ImportFrom) and node.module == "tests.test_package_publishing"
                and any(alias.name == "build_wheel" for alias in node.names)
                for node in tree.body):
         out.append("the module does not import build_wheel from tests.test_package_publishing")
-    if any(isinstance(node, ast.FunctionDef) and node.name == "build_wheel"
-           for node in ast.walk(tree)):
+    if _binds_build_wheel(tree):
         out.append("the module defines its own build_wheel")
     defs = [node for node in ast.walk(tree)
             if isinstance(node, ast.FunctionDef) and node.name == check]
@@ -801,6 +889,51 @@ _CHECK_MUTATIONS = (
      "the module defines its own build_wheel"),
 )
 
+#: CR-MDB-052 §S1 item 5: ``(label, old, new, fault)`` — each fault written in a form a
+#: literal-string match misses (another quoting or spacing of ``-m build``, an implicitly
+#: concatenated flag, an ``async def``, an assignment, a shadowing import); the AST still finds it.
+_AST_CHECK_MUTATIONS = (
+    ("-m build in single quotes", _INSIDE_THE_CHECK,
+     "        argv = [sys.executable, '-m', 'build', '--wheel']\n" + _INSIDE_THE_CHECK,
+     'the module names "-m", "build"'),
+    ("-m build split across two lines", _INSIDE_THE_CHECK,
+     '        argv = [sys.executable, "-m",\n                "build"]\n' + _INSIDE_THE_CHECK,
+     'the module names "-m", "build"'),
+    ("-m build inside one command string", _INSIDE_THE_CHECK,
+     '        command = "python3 -m  build --wheel"\n' + _INSIDE_THE_CHECK,
+     'the module names "-m", "build"'),
+    ("-m build as call arguments", _INSIDE_THE_CHECK,
+     '        run(sys.executable, "-m", "build")\n' + _INSIDE_THE_CHECK,
+     'the module names "-m", "build"'),
+    ("find_spec in single quotes", _INSIDE_THE_CHECK,
+     "        spec = importlib.util.find_spec('build')\n" + _INSIDE_THE_CHECK,
+     'the module names find_spec("build")'),
+    ("--no-isolation by implicit concatenation", _INSIDE_THE_CHECK,
+     '        argv = ["--no" "-isolation"]\n' + _INSIDE_THE_CHECK,
+     "the module names --no-isolation"),
+    ("an async def build_wheel", "\nclass WheelTest",
+     "\nasync def build_wheel(source, out_dir):\n    return out_dir\n\n\nclass WheelTest",
+     "the module defines its own build_wheel"),
+    ("an assigned build_wheel", "\nclass WheelTest",
+     "\nbuild_wheel = lambda source, out_dir: out_dir\n\n\nclass WheelTest",
+     "the module defines its own build_wheel"),
+    ("a shadowing import", "\nREPO_ROOT = ",
+     "from tests._helpers import read_text as build_wheel\n\nREPO_ROOT = ",
+     "the module defines its own build_wheel"),
+)
+
+#: CR-MDB-052 §S1 item 5: ``(label, old, new)`` — prose and look-alikes the AST spares: a comment
+#: or a docstring naming every marker, and ``-m`` running another module.
+_AST_SPARED = (
+    ("a comment naming every marker", _INSIDE_THE_CHECK,
+     '        # never --no-isolation, find_spec("build") or "-m", "build"\n' + _INSIDE_THE_CHECK),
+    ("a docstring naming every marker", _INSIDE_THE_CHECK,
+     '        """Never --no-isolation, find_spec("build") or "-m", "build"."""\n'
+     + _INSIDE_THE_CHECK),
+    ("-m running another module", _INSIDE_THE_CHECK,
+     '        argv = [sys.executable, "-m", "unittest", "build"]\n' + _INSIDE_THE_CHECK),
+)
+
 
 class IsolatedWheelBuildCheckerProofTest(unittest.TestCase):
     """CR-MDB-069 §S1 — the structural gate's checker, proved on sample source both ways."""
@@ -814,6 +947,20 @@ class IsolatedWheelBuildCheckerProofTest(unittest.TestCase):
                 self.assertEqual(_CONFORMING_CHECK_SOURCE.count(old), 1, f"{old!r} must occur once")
                 source = _CONFORMING_CHECK_SOURCE.replace(old, new)
                 self.assertEqual(isolated_wheel_build_faults(source, _SAMPLE_CHECK), [fault])
+
+    def test_each_fault_written_another_way_bites_exactly_once(self):
+        for label, old, new, fault in _AST_CHECK_MUTATIONS:
+            with self.subTest(mutation=label):
+                self.assertEqual(_CONFORMING_CHECK_SOURCE.count(old), 1, f"{old!r} must occur once")
+                source = _CONFORMING_CHECK_SOURCE.replace(old, new)
+                self.assertEqual(isolated_wheel_build_faults(source, _SAMPLE_CHECK), [fault])
+
+    def test_prose_and_look_alikes_naming_the_markers_are_spared(self):
+        for label, old, new in _AST_SPARED:
+            with self.subTest(sample=label):
+                self.assertEqual(_CONFORMING_CHECK_SOURCE.count(old), 1, f"{old!r} must occur once")
+                source = _CONFORMING_CHECK_SOURCE.replace(old, new)
+                self.assertEqual(isolated_wheel_build_faults(source, _SAMPLE_CHECK), [])
 
     def test_a_skip_in_another_check_does_not_count(self):
         source = _CONFORMING_CHECK_SOURCE.replace(

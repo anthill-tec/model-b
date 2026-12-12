@@ -74,7 +74,12 @@ from tests.test_harness_neutral_skills import (
     _report,
 )
 from tests.test_hooks import _run_script
-from tests.test_package_publishing import _pyproject, build_sdist, build_wheel, wheel_names
+from tests.test_package_publishing import (
+    _pyproject,
+    build_sdist,
+    build_wheel,
+    wheel_names,
+)
 from tests.test_worktree_flow_dbless import _dbless_project, _run_wf
 
 # ------------------------------------------------------------------ §S3 constants ----

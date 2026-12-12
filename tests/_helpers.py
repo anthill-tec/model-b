@@ -28,9 +28,10 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import unittest
 from pathlib import Path
 
-from tests.pi_capability_sandbox import with_agent_dir
+from tests.pi_capability_sandbox import SANDESH_VERSION_FLOOR, with_agent_dir
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -369,14 +370,20 @@ def parse_env_file(path: Path) -> dict:
 
 # ------------------------------------------------------------------ fixtures ----
 
-def run_module(*args, env_overrides=None, timeout=15, stdin=subprocess.DEVNULL):
+def run_module(*args, env_overrides=None, timeout=15, stdin=subprocess.DEVNULL,
+               env_defaults=None):
     """Invoke `python -m modelb_axi <args>` with the repo root on
-    PYTHONPATH (mirrors tests/test_installer.py's `_run_module`), so a
-    not-yet-existing subcommand surfaces as a clean subprocess-level
-    argparse failure instead of an in-process error."""
+    PYTHONPATH, so a not-yet-existing subcommand surfaces as a clean
+    subprocess-level argparse failure instead of an in-process error.
+
+    CR-MDB-052 §S1 item 7: the one copy of the installer modules' ``_run_module``.
+    ``env_defaults`` (e.g. a sandboxed ``HOME``/``PATH``) is set before
+    ``env_overrides``, so a caller's own pin wins."""
     env = dict(os.environ)
     existing_pp = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = str(REPO_ROOT) + (os.pathsep + existing_pp if existing_pp else "")
+    if env_defaults:
+        env.update(env_defaults)
     if env_overrides:
         env.update(env_overrides)
     # CR-MDB-037 migration: init now reads Pi's trust.json and settings
@@ -534,16 +541,17 @@ def run_hook(name: str, payload, *, cwd=None, timeout: int = 10,
     )
 
 
-def load_hook_module(name: str):
+def load_hook_module(name: str, module_name: str | None = None):
     """Load the REAL hook script ``hooks-src/scripts/<name>`` in process, as a fresh module, through
     ``importlib.machinery.SourceFileLoader`` (the file name has no ``.py``) with bytecode writing
     off for the load and restored after it, so no ``__pycache__`` lands under
     ``hooks-src/scripts/`` (CR-MDB-066 AC5). The module is not entered in ``sys.modules`` and its
     ``__name__`` is not ``"__main__"``, so loading runs no ``main``; each call is a new module, so
-    no state a load leaves carries into the next."""
+    no state a load leaves carries into the next. ``module_name`` names the module (default
+    ``modelb_hook_<name>``; CR-MDB-052 §S1 item 7 folded the ambient modules' copies in)."""
     path = HOOK_SCRIPTS_DIR / name
-    loader = importlib.machinery.SourceFileLoader(f"modelb_hook_{name.replace('-', '_')}",
-                                                  str(path))
+    loader = importlib.machinery.SourceFileLoader(
+        module_name or f"modelb_hook_{name.replace('-', '_')}", str(path))
     spec = importlib.util.spec_from_loader(loader.name, loader)
     if spec is None:
         raise ImportError(f"could not build a module spec for {path}")
@@ -2141,3 +2149,119 @@ def proposed_toml(followup: str) -> str:
             break
         block.append(line)
     return "\n".join(block).strip() + "\n"
+
+
+# ------------------------------------------- CR-MDB-052 §S1 item 7: the near-copies, once ----
+
+GENERATOR_BUILD_PY = REPO_ROOT / "generator" / "build.py"
+
+
+def load_build_module(module_name: str):
+    """Import ``generator/build.py`` as a standalone module named ``module_name``, to read its
+    declared constants. Pure -- its module level is constant definitions only, and this never
+    invokes cmd_build/cmd_check/cmd_list, which stay subprocess-driven. ``generator/`` has no
+    ``__init__.py``, hence ``importlib.util`` over a package import."""
+    spec = importlib.util.spec_from_file_location(module_name, GENERATOR_BUILD_PY)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def marker_table_parity_findings(table, stack_client_keys: dict) -> list[str]:
+    """Findings where a ``(marker, stack, manifest_key)`` table disagrees with
+    ``STACK_CLIENT_KEYS``, or is not shaped as the pinned contract."""
+    if not isinstance(table, (tuple, list)) or not table:
+        return [f"table is not a non-empty sequence: {table!r}"]
+    findings = []
+    for entry in table:
+        if (not isinstance(entry, (tuple, list)) or len(entry) != 3
+                or not all(isinstance(x, str) for x in entry)):
+            findings.append(f"entry {entry!r} is not a (marker, stack, key) str 3-tuple")
+            continue
+        marker, stack, key = entry
+        if stack not in stack_client_keys:
+            findings.append(f"{marker}: stack {stack!r} is not in STACK_CLIENT_KEYS")
+        elif stack_client_keys[stack] != key:
+            findings.append(f"{marker}: stack {stack!r} -> key {key!r}, "
+                            f"STACK_CLIENT_KEYS says {stack_client_keys[stack]!r}")
+    return findings
+
+
+def strip_line_comments(text: str) -> str:
+    """Drop whole-line ``//`` comments, as the package's loader does."""
+    return "\n".join(
+        line for line in text.splitlines() if not line.lstrip().startswith("//")
+    )
+
+
+def fenced(*lines: str, lead: str = "Run it:") -> str:
+    """``lines`` as one fenced ``bash`` block after the paragraph ``lead``."""
+    return f"{lead}\n\n```bash\n" + "\n".join(lines) + "\n```\n"
+
+
+def format_hits(hits, limit: int | None = None) -> str:
+    """Render a ``(rel, lineno, text)`` work list, one ``  rel:lineno: text`` per line, each
+    text stripped and cut to ``limit`` characters (``None``: whole)."""
+    return "\n".join(f"  {rel}:{lineno}: {text.strip()[:limit]}" for rel, lineno, text in hits)
+
+
+class GhFixtureAnswers:
+    """A mixin for a case holding ``gh_fixture`` (:func:`gh_sandbox_bin`'s fixture file)."""
+
+    gh_fixture: Path
+
+    def answer_with(self, reply: dict) -> None:
+        """Every ``gh`` call answers with ``reply``."""
+        self.gh_fixture.write_text(json.dumps({"*": reply}), encoding="utf-8")
+
+
+def fake_uv_script(install_marker: bool = False, sandesh_dir: str | Path | None = None) -> str:
+    """The body of a fake ``uv``: ``uv tool install ...`` exits 0, anything else prints
+    ``uv 0.0.0-fake``. With ``install_marker`` a ``tool install`` also writes its arguments to
+    ``$FAKE_UV_INSTALL_MARKER`` when that is set, so a test can see what it installed, without
+    touching the network. The installer modules write it through
+    :func:`write_interpreter_fixture`, which puts a ``python3`` at the 3.14 floor beside it
+    (CR-MDB-064 §S7). CR-MDB-052 §S1 item 7: the one copy of ten modules' fake ``uv``.
+
+    With ``sandesh_dir`` a ``tool install`` also leaves a ``sandesh`` answering the version
+    floor in that directory, as a real ``uv tool install sandesh-relay`` does: a confirmed
+    Sandesh install is re-probed before ``installed`` is recorded (CR-MDB-037 §S5). The real
+    ``chmod`` is resolved on the test's ``PATH`` (the sandbox ``PATH`` holds only that
+    directory); without one the test is skipped. CR-MDB-052 VERIFY S2: the one copy of three
+    modules' Sandesh-placing fake ``uv``."""
+    record = (
+        '    if [ -n "$FAKE_UV_INSTALL_MARKER" ]; then\n'
+        '        printf \'%s\\n\' "$*" > "$FAKE_UV_INSTALL_MARKER"\n'
+        "    fi\n"
+    ) if install_marker else ""
+    place = ""
+    if sandesh_dir is not None:
+        chmod = shutil.which("chmod")
+        if chmod is None:
+            raise unittest.SkipTest("chmod not available to build the uv shim")
+        sandesh = Path(sandesh_dir) / "sandesh"
+        place = (
+            f"    printf '#!/bin/sh\\necho sandesh {SANDESH_VERSION_FLOOR}\\nexit 0\\n' > \"{sandesh}\"\n"
+            f"    \"{chmod}\" 755 \"{sandesh}\"\n"
+        )
+    return (
+        "#!/bin/sh\n"
+        'if [ "$1" = "tool" ] && [ "$2" = "install" ]; then\n'
+        f"{record}"
+        f"{place}"
+        "    exit 0\n"
+        "fi\n"
+        'echo "uv 0.0.0-fake"\n'
+        "exit 0\n"
+    )
+
+
+#: A fake ``uv``, plain and recording its installs (:func:`fake_uv_script`).
+FAKE_UV_SCRIPT = fake_uv_script()
+FAKE_UV_SCRIPT_WITH_INSTALL_MARKER = fake_uv_script(install_marker=True)
+#: A fake ``sandesh`` printing ``sandesh 0.4.0`` (the version floor, CR-MDB-047 §S1) for any
+#: arguments -- unlike ``pi_capability_sandbox.fake_sandesh``, which answers ``--version`` only.
+#: Presence on ``PATH`` is all the pre-flight's detection needs. CR-MDB-052 §S1 item 7: the one
+#: copy of nine modules' fake ``sandesh``.
+FAKE_SANDESH_SCRIPT = "#!/bin/sh\necho 'sandesh 0.4.0'\nexit 0\n"

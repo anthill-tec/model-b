@@ -96,14 +96,16 @@ the hook does not.
 | `test(chore):`, `docs(chore):`, `chore(…):` | A chore on develop: the kind as the type, `chore` as the scope, no CR id |
 
 ### Commit Message Format
-```
+
+```text
 <type>[(<scope>)]: <CR id> <description>
 ```
 
 The scope is optional. The CR id is present for CR work.
 
 Example:
-```
+
+```text
 feat: CR-CF-050 step 2 — AgentStreamResource with SSE filtering
 test: CR-CF-050 step 2 — AgentStreamResource tests (RED)
 fix: CR-CF-049 deduplicate imports + add @NotNull validation
@@ -114,6 +116,7 @@ fix: CR-CF-049 deduplicate imports + add @NotNull validation
 ### CRITICAL RULE — NO AI attribution (NON-NEGOTIABLE)
 
 **NEVER add Claude/AI attribution tags to commit messages:**
+
 - No "🤖 Generated with Claude"
 - No "Co-Authored-By: Claude"
 - No AI attribution of any kind

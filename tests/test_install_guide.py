@@ -458,7 +458,9 @@ PROJECT_SPECIFIC_NAMES = ("modelb", "model b", "model-b")
 # project to re-render its policy — the CLI's verb, spared too (was: release-workflow,
 # release-check and init).
 # CR-MDB-082 §S7: `modelb-axi migrate` joins the verbs, named by git-workflow's post-release step.
-RELEASE_WORKFLOW_COMMANDS_RE = re.compile(
+# RENAMED at CR-MDB-052 (§S1 item 8): to what it covers, the `modelb-axi` render commands (was:
+# RELEASE_WORKFLOW_COMMANDS_RE).
+MODELB_AXI_RENDER_COMMANDS_RE = re.compile(
     r"(?<![\w-])modelb-axi (?:release-workflow|release-check|init|agents|migrate)(?![\w-])")
 #: CR-MDB-029 §S4 — the Pi package release step, same shape as
 #: PYTHON_RELEASE_STEPS: after the version is set, npm publish with credentials
@@ -1596,9 +1598,9 @@ def _fenced_blocks(text: str) -> list[str]:
 
 def named_project_faults(flat: str, names) -> list[str]:
     """``## Releases: names project <name>`` for each of ``names`` the flattened, lower-cased
-    ``flat`` holds once :data:`RELEASE_WORKFLOW_COMMANDS_RE`'s commands are taken out
+    ``flat`` holds once :data:`MODELB_AXI_RENDER_COMMANDS_RE`'s commands are taken out
     (MIGRATED at CR-MDB-068 C3 RED, §S8; was an inline ``n in flat`` in both release checkers)."""
-    spared = RELEASE_WORKFLOW_COMMANDS_RE.sub(" ", flat)
+    spared = MODELB_AXI_RENDER_COMMANDS_RE.sub(" ", flat)
     return [f"## Releases: names project {n!r}" for n in names if n in spared]
 
 
@@ -4914,7 +4916,8 @@ class InstallGuideCheckerProofTest(unittest.TestCase):
     # MIGRATED at CR-MDB-114 (§S5): test_skill_test_command_gate_both_ways is removed with the
     # gate it proved (see skill_test_command_faults' removal note).
 
-    def test_the_project_name_gate_spares_the_release_workflow_commands_only(self):
+    # RENAMED at CR-MDB-052 (§S1 item 8; was: ..._spares_the_release_workflow_commands_only).
+    def test_the_project_name_gate_spares_the_modelb_axi_render_commands_only(self):
         body = ("## Releases\n\n1. Set the version in its single source, then `uv build`.\n"
                 "2. Each release-branch push uploads the stamped dev version to TestPyPI through "
                 "Trusted Publishing.\n3. After git flow release finish, it uploads with no token "

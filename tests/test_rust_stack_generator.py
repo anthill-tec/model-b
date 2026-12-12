@@ -40,7 +40,6 @@ Stdlib only (unittest + subprocess + sys + tomllib + importlib.util +
 pathlib), matching the generator test suite's existing conventions.
 """
 
-import importlib.util
 import re
 import subprocess
 import sys
@@ -48,7 +47,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
-from tests._helpers import ORCHESTRATION_REFERENCES
+from tests._helpers import ORCHESTRATION_REFERENCES, load_build_module
 from tests._helpers import read_text as _raw
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -108,18 +107,6 @@ ORCHESTRATION_FACT_ANCHORS = (
     "workspace-regression",
     "smoke-test",
 )
-
-
-def _load_build_module():
-    """Import generator/build.py as a standalone module (pure at module
-    level — constant definitions only) to read its declared STACKS tuple
-    without duplicating it as a string here. generator/ has no __init__.py,
-    hence importlib.util over a package import."""
-    spec = importlib.util.spec_from_file_location("_cr_mdb_024_c1_build", BUILD_PY)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def _rust_params() -> dict:
@@ -316,7 +303,7 @@ class RustStackGeneratorCensusS2Test(unittest.TestCase):
 
     def test_s2_build_module_declares_rust_in_its_stacks_tuple(self):
         self.assertTrue(BUILD_PY.is_file(), f"{BUILD_PY} must exist")
-        build_module = _load_build_module()
+        build_module = load_build_module("_cr_mdb_024_c1_build")
         # POSITIVE — build.py's own STACKS constant must name "rust".
         self.assertIn(
             "rust", build_module.STACKS,
@@ -338,7 +325,7 @@ class RustStackGeneratorCensusS2Test(unittest.TestCase):
         listed_paths = {
             Path(line.strip()) for line in result.stdout.splitlines() if line.strip()
         }
-        build_module = _load_build_module()
+        build_module = load_build_module("_cr_mdb_024_c1_build")
         expected_paths = {
             AGENTS_DIR / f"rust-{role}-agent.md" for role in ROLES
         } | {build_module.CODEC_TARGET, REPO_ROOT / "pi-package" / "README.md"}

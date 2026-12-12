@@ -745,7 +745,7 @@ def _sections_of(text: str) -> list[str]:
     a fenced line is never a heading."""
     lines = text.splitlines()
     starts = [0] + [index for index, _level, _title in _headings(text)] + [len(lines)]
-    return ["\n".join(lines[a:b]) for a, b in zip(starts, starts[1:]) if b > a]
+    return ["\n".join(lines[a:b]) for a, b in zip(starts, starts[1:], strict=False) if b > a]
 
 
 def native_build_findings(text: str) -> list[str]:

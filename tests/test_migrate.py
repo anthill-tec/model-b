@@ -115,6 +115,7 @@ from tests._helpers import (
     NO_BASH_EXTENSION_REL,
     VISIBILITY_DEFAULT_WARNING,
     VISIBILITY_ORIGIN,
+    GhFixtureAnswers,
     client_source,
     declaration_schema_fixture,
     decode_axi,
@@ -2333,7 +2334,7 @@ class WithVisibilityLineProofTest(unittest.TestCase):
                          "A=1\nB=2\nPROJECT_VISIBILITY=private\n")
 
 
-class MigrateVisibilityTest(_RegistryCase):
+class MigrateVisibilityTest(GhFixtureAnswers, _RegistryCase):
     """CR-MDB-115 §S1/§S2 (AC3) — a missing ``PROJECT_VISIBILITY`` is settled (the flag, then
     ``gh``, then ``private``) and written to the root ``.env`` only, after ``RELEASE_TARGETS`` or
     appended; the envelope's ``visibility: {value, source}`` and ``registry`` entry; a recorded
@@ -2352,9 +2353,6 @@ class MigrateVisibilityTest(_RegistryCase):
         self.bin = gh_sandbox_bin(self.stub / "bin", gh_log=self.gh_log,
                                   gh_fixture=self.gh_fixture, git_log=self.sandbox_git_log)
         self.answer_with(gh_visibility_answer("PUBLIC"))
-
-    def answer_with(self, reply: dict) -> None:
-        self.gh_fixture.write_text(json.dumps({"*": reply}), encoding="utf-8")
 
     def add_origin(self, url: str = VISIBILITY_ORIGIN) -> None:
         repo_git(self.target, "remote", "add", "origin", url)

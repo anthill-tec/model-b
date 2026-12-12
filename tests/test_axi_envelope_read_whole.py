@@ -65,7 +65,14 @@ import tomllib
 import unittest
 
 from modelb_axi import agents
-from tests._helpers import REPO_ROOT, md_section, read_text, split_frontmatter
+from tests._helpers import (
+    REPO_ROOT,
+    md_section,
+    read_text,
+    split_frontmatter,
+    unchanged_text,
+)
+from tests._helpers import fenced as _fenced
 from tests.test_agent_generator import GENERATOR_AGENTS_DIR, STACKS_DIR, TEMPLATES_DIR
 from tests.test_chrome_ui_relay_skill import (
     _FENCE_LINE,
@@ -111,7 +118,11 @@ def _is_pipe(rest: str, index: int) -> bool:
 
 def shows_piped_axi_call(content: str) -> bool:
     """True when ``content`` (one code span or one fenced line) shows an AXI command piped or
-    redirected to ``/dev/null`` (§S3)."""
+    redirected to ``/dev/null`` (§S3).
+
+    Two accepted blind spots (CR-MDB-052 §S1 item 10): a pipe with no space on either side
+    (``status|head``) reads as joined option values and is spared; and ``< file > /dev/null``
+    is masked as a ``<…>`` placeholder, so its redirect is never seen."""
     masked = _PLACEHOLDER.sub(lambda m: "x" * len(m.group()), content)
     for command in AXI_COMMAND.finditer(content):
         rest = masked[command.end():]
@@ -705,10 +716,6 @@ _PINS_ONLY = {
 
 
 # ------------------------------------------------------------------ §S3 tests ----
-
-#: §S3 AC: a sample shown on a fenced line and in a code span alike.
-def _fenced(*lines: str) -> str:
-    return "Run it:\n\n```bash\n" + "\n".join(lines) + "\n```\n"
 
 
 def _span(command: str) -> str:
@@ -1320,6 +1327,76 @@ class ClientClauseInTemplatesAndRendersTest(unittest.TestCase):
                 text = read_text(path)
                 self.assertEqual(client_clause_findings(text, lean_ctx=True)
                                  + registration_line_findings(text, lean_ctx=True), [])
+
+
+# ------------------------------------------------------------------ CR-MDB-052 §S1 item 10 ----
+
+#: The rule's places, one ``(name, path)`` each — §S2 items 1–7.
+RULE_PLACES = (
+    ("orchestration-common.md", ORCHESTRATION_COMMON),
+    ("sub-agent-procedure.md", SUB_AGENT_PROCEDURE),
+    ("sandesh.md", SANDESH_REFERENCE),
+    ("the model-b skill", MODEL_B_SKILL),
+    ("the crucible skill", CRUCIBLE_SKILL),
+    *((template.name, template) for template in ROLE_TEMPLATES),
+    ("rust.toml", RUST_STACK),
+)
+#: A unit states the read-whole rule when it names the envelope or the output together with one
+#: of the words grep, head or tail ("never grepped, headed, tailed").
+RULE_UNIT_PINS = (ENVELOPE_OR_OUTPUT, r"\b(?:grep|head|tail)\w*\b")
+_CODE_SPAN = re.compile(r"`([^`\n]+)`")
+
+
+def head_tail_span_findings(text: str) -> list[str]:
+    """CR-MDB-052 §S1 item 10 (CR-MDB-072 VERIFY F1): the rule states grep, head and tail as
+    plain words, never code spans — one finding for each code span whose first word is ``head``
+    or ``tail`` inside a unit of ``text`` that states the rule (:data:`RULE_UNIT_PINS`). A unit
+    that does not state the rule (a docs-read line naming the commands it forbids) is spared."""
+    out = []
+    for raw in units(text, transform=unchanged_text):
+        if not all(re.search(p, normalise(raw)) for p in RULE_UNIT_PINS):
+            continue
+        for span in _CODE_SPAN.findall(raw):
+            words = span.split()
+            if words and words[0] in ("head", "tail"):
+                out.append(f"a unit stating the rule shows `{span}` as a code span")
+    return out
+
+
+class HeadTailPlainWordDetectorTest(unittest.TestCase):
+    """CR-MDB-052 §S1 item 10 — :func:`head_tail_span_findings`, both ways on synthetic text."""
+
+    PLAIN = ("## The AXI envelope rule\n\n"
+             "- The output of an AXI command is its envelope, read whole.\n"
+             "- Its output is never grepped, headed, tailed or narrowed with `jq`.\n\n"
+             "- **Docs:** never `grep`, `head` or `tail` the full spec.\n")
+
+    def test_plain_words_and_a_span_outside_the_rule_pass(self):
+        self.assertEqual(head_tail_span_findings(self.PLAIN), [])
+
+    def test_a_head_span_in_a_unit_stating_the_rule_bites(self):
+        text = self.PLAIN.replace("never grepped, headed, tailed", "never run through `head`")
+        self.assertEqual(head_tail_span_findings(text),
+                         ["a unit stating the rule shows `head` as a code span"])
+
+    def test_a_tail_span_with_an_option_bites(self):
+        text = self.PLAIN.replace("never grepped, headed, tailed", "never grepped or `tail -5`-ed")
+        self.assertEqual(head_tail_span_findings(text),
+                         ["a unit stating the rule shows `tail -5` as a code span"])
+
+    def test_a_span_naming_another_command_in_the_rule_is_spared(self):
+        text = self.PLAIN.replace("or narrowed with `jq`", "or narrowed with `jq .head`")
+        self.assertEqual(head_tail_span_findings(text), [])
+
+
+class HeadTailPlainWordInEachPlaceTest(unittest.TestCase):
+    """CR-MDB-052 §S1 item 10 — no place of the rule shows ``head`` or ``tail`` as a code span
+    in a unit stating the rule."""
+
+    def test_no_place_shows_head_or_tail_as_a_code_span_in_the_rule(self):
+        for name, path in RULE_PLACES:
+            with self.subTest(place=name):
+                self.assertEqual(head_tail_span_findings(read_text(path)), [])
 
 
 if __name__ == "__main__":

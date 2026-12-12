@@ -107,7 +107,6 @@ module level is constant definitions only, no I/O) solely to read its
 declared target paths instead of duplicating them as strings here.
 """
 
-import importlib.util
 import shutil
 import subprocess
 import sys
@@ -116,6 +115,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from tests._helpers import load_build_module
 from tests._helpers import read_text_lenient as _read
 from tests._helpers import split_frontmatter as _split_frontmatter
 
@@ -189,20 +189,6 @@ RETIRED_ARTIFACT_PATTERN = (
     r"agent-baseline\|crucible-report\|orchestration-universal\|"
     r"bun-red-testing\|quarkus-regression-testing"
 )
-
-
-def _load_build_module():
-    """Import generator/build.py as a standalone module to read its declared
-    target constants (CR-MDB-022 §S2's ``CODEC_SOURCE``/``CODEC_TARGET``, and
-    ``AGENTS_DIR``). Pure -- module level is constant definitions only; this
-    never invokes cmd_build/cmd_check/cmd_list, which stay subprocess-driven.
-    generator/ has no __init__.py, hence importlib.util over a package
-    import."""
-    spec = importlib.util.spec_from_file_location("_cr_mdb_022_c2_build", BUILD_PY)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def _relative_file_set(root: Path) -> set:
@@ -363,7 +349,7 @@ class BuildPyIdempotenceS3Test(unittest.TestCase):
         # still named from build.py's own constants for the codec half, so a
         # 21st stray target, a missing target, a relocated target and a
         # renamed directory all still fail here.
-        build_module = _load_build_module()
+        build_module = load_build_module("_cr_mdb_022_c2_build")
         # CR-MDB-029 \u00a7S1 MIGRATION (orchestrator ruling D3/D6, 2026-09-24):
         # the Pi package README, rendered from the install guide's marked
         # regions, is a target of every invocation like the codec, so --list
@@ -584,7 +570,7 @@ class BespokeUntouchedS4Test(unittest.TestCase):
         # (kind (2) migration: this class depended on build.py never
         # importing a sibling package, without ever naming that assumption),
         # not of any asserted value.
-        self._build_module = _load_build_module()
+        self._build_module = load_build_module("_cr_mdb_022_c2_build")
         origin_root = self._build_module.REPO_ROOT
         agents_rel = self._build_module.AGENTS_DIR.relative_to(origin_root)
         codec_source_rel = self._build_module.CODEC_SOURCE.relative_to(origin_root)

@@ -32,6 +32,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from tests._helpers import format_hits as _fmt
 from tests._helpers import read_text as _text
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -140,11 +141,6 @@ def _key_lineno(stack, key):
 def _hits(path, regex):
     """[(lineno, line)] for every line of path matching regex."""
     return [(lineno, line) for lineno, line in _lines(path) if regex.search(line)]
-
-
-def _fmt(entries):
-    """Render a ``file:line`` work list, one entry per line."""
-    return "\n".join(f"  {rel}:{lineno}: {text.strip()}" for rel, lineno, text in entries)
 
 
 # MIGRATED at CR-MDB-113 (§S4.1, ruling 4): EXTRA_ROLE_FLAGS removed — the exact key set that

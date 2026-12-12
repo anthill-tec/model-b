@@ -59,9 +59,14 @@ import re
 import unittest
 
 from modelb_axi.agents import load_stack_params, neutral_definition
-# MIGRATED at CR-MDB-093 (§S4): retired_phrases moved to tests._helpers.
-from tests._helpers import REPO_ROOT, read_text, retired_phrases
-from tests._helpers import TOOL_LEARNING_RULE, one_spaced, rendered_project_agents
+from tests._helpers import (  # MIGRATED at CR-MDB-093 (§S4): retired_phrases moved here.
+    REPO_ROOT,
+    TOOL_LEARNING_RULE,
+    one_spaced,
+    read_text,
+    rendered_project_agents,
+    retired_phrases,
+)
 from tests.test_generator_role_contract import _role_names, _stack_names
 from tests.test_orchestration_acceptance_model import missing_rules, rule_blocks
 from tests.test_orchestrator_rule_triage import markdown_headings, section_body

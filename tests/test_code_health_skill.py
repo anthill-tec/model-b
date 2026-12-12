@@ -40,9 +40,14 @@ import unittest
 from pathlib import Path
 
 from modelb_axi import deploy
-from tests.test_installer_stack_selection import _StackSandboxCase
-from tests.test_package_publishing import build_sdist, build_wheel, wheel_names, wheel_read
 from tests._helpers import ORCHESTRATION_REFERENCES
+from tests.test_installer_stack_selection import _StackSandboxCase
+from tests.test_package_publishing import (
+    build_sdist,
+    build_wheel,
+    wheel_names,
+    wheel_read,
+)
 from tests.test_worktree_flow_surfaces import HISTORY_MARK, WF_CS
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -124,7 +129,8 @@ SECTION_SUBSTANCE = {
             r"APPROVED",
             r"IN_PROGRESS",
             r"COMPLETED",
-            r"STRUCK",
+            # MIGRATED at CR-MDB-052 (§S2): `STRUCK` left the lifecycle -- no script writes it;
+            # CodeHealthLedgerQueryTest pins its absence.
             r"first_seen",
             r"resolved_in",
         ),
@@ -136,7 +142,11 @@ SECTION_SUBSTANCE = {
             r"snapshot\.json",
             r"health_delta\.md",
             r"query trend",
-            r"query ledger OPEN",
+            # MIGRATED at CR-MDB-052 (§S2): `query ledger` takes one status per call, so the
+            # outstanding findings are one query per open status (was `query ledger OPEN`).
+            r"query ledger PROPOSED",
+            r"query ledger APPROVED",
+            r"query ledger IN_PROGRESS",
             r"docs\(health\): <phase> snapshot",
             r"(?i)never estimated",
         ),
@@ -408,6 +418,34 @@ class CodeHealthSubstanceS1Test(unittest.TestCase):
 
     def test_s1_caveats_section_keeps_its_substance(self):
         self._assert_section("caveats")
+
+
+class CodeHealthLedgerQueryTest(unittest.TestCase):
+    """CR-MDB-052 §S2.1 (AC2): ``query ledger`` filters on one value, so the skill reads the
+    outstanding findings with one ``query ledger <status>`` per open status (``PROPOSED``,
+    ``APPROVED``, ``IN_PROGRESS``) and never ``query ledger OPEN``, which matches no status the
+    tools write; ``STRUCK``, which no script writes, is not in the ledger lifecycle."""
+
+    OPEN_STATUSES = ("PROPOSED", "APPROVED", "IN_PROGRESS")
+
+    def test_outstanding_findings_are_one_query_per_open_status(self):
+        body = _section(self, _bundle_text(self), r"Procedure", "procedure")
+        for status in self.OPEN_STATUSES:
+            with self.subTest(status=status):
+                self.assertEqual(
+                    len(re.findall(rf"query ledger {status}\b", body)), 1,
+                    f"the procedure runs `query ledger {status}` exactly once")
+
+    def test_no_query_ledger_open(self):
+        text = _bundle_text(self)
+        self.assertEqual(re.findall(r"query ledger OPEN\b", text), [],
+                         "`OPEN` is no status the tools write")
+
+    def test_struck_is_not_in_the_ledger_lifecycle(self):
+        body = _section(self, _bundle_text(self), r"Dataset|Tools", "dataset")
+        self.assertEqual(re.findall(r"\bSTRUCK\b", body), [],
+                         "no script writes `STRUCK`; an aborted or superseded slice returns its "
+                         "rows to `APPROVED`")
 
 
 # ---------------------------------------------------------------------------

@@ -631,13 +631,20 @@ def numbered_rule_units(rules_body: str, number: int) -> list[str]:
     return [u for u in units(rules_body) if u.startswith(f"{number}. ")]
 
 
+def verdicts_body(text: str) -> str:
+    """The body of the ``Verdicts`` heading, its trailing colon optional.
+
+    MIGRATED at CR-MDB-052 (§S2): markdownlint's MD026 drops a heading's trailing colon, so
+    the lookup finds ``Verdicts`` and ``Verdicts:`` alike."""
+    return section_body(text, "Verdicts") or section_body(text, "Verdicts:") or ""
+
+
 def gap_candidates(text: str, where: str) -> list[str]:
     """The units of the ``gap-analysis`` skill text ``text`` a :data:`GAP_PINS` entry reads."""
     if where == "when to use":
         return units(section_body(text, "When to Use") or "")
     if where == "ready":
-        return [u for u in units(section_body(text, "Verdicts:") or "")
-                if re.match(READY_VERDICT, u)]
+        return [u for u in units(verdicts_body(text)) if re.match(READY_VERDICT, u)]
     return numbered_rule_units(section_body(text, "Rules") or "", int(where.split()[1]))
 
 
@@ -961,8 +968,7 @@ class ReachOfTheChangedRulesTest(_RuleAssertions):
         self.assertNotRegex(normalise(body), DIM7_OLD_COUNT, f"{GAP_REL} Dimension 7: a stale count")
 
     def test_the_ready_verdict_leads_to_the_pre_review_not_to_the_feature_branch(self):
-        ready = [u for u in units(section_body(_read(GAP_REL), "Verdicts:") or "")
-                 if re.match(READY_VERDICT, u)]
+        ready = [u for u in units(verdicts_body(_read(GAP_REL))) if re.match(READY_VERDICT, u)]
         self.assertEqual(len(ready), 1, f"{GAP_REL}: exactly one READY verdict; got {ready!r}")
         self.assertRegex(ready[0], r"\bpre-review\b", "READY leads to the pre-review")
         self.assertNotRegex(ready[0], r"\bfeature branch\b", "READY no longer leads to the branch")
@@ -1679,8 +1685,7 @@ class ReachDetectorTest(unittest.TestCase):
                 dim7 = dimension_body(text, 7)
                 self.assertEqual(bool(satisfying(dim7, DIM7_NINE)), good)
                 self.assertEqual(bool(re.search(DIM7_OLD_COUNT, normalise(dim7))), not good)
-                ready = [u for u in units(section_body(text, "Verdicts:") or "")
-                         if re.match(READY_VERDICT, u)]
+                ready = [u for u in units(verdicts_body(text)) if re.match(READY_VERDICT, u)]
                 self.assertEqual(len(ready), 1)
                 self.assertEqual(bool(re.search(r"\bpre-review\b", ready[0])), good)
                 self.assertEqual(bool(re.search(r"\bfeature branch\b", ready[0])), not good)

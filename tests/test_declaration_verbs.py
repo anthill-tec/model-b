@@ -135,7 +135,7 @@ class _Prompts:
     at that moment; it is answered from ``answers`` (file → bool, default yes), as ``yes`` /
     ``no`` through ``ask``. ``interrupt`` raises ``KeyboardInterrupt`` at the first question."""
 
-    def __init__(self, case: "_DeclarationSandbox", files=(), answers=None, *,
+    def __init__(self, case: _DeclarationSandbox, files=(), answers=None, *,
                  interrupt: bool = False):
         self.case = case
         self.files = tuple(files)
@@ -253,7 +253,7 @@ class _DeclarationSandbox(unittest.TestCase):
         test then writes its fixture files and its schema before running ``agents``."""
         self.init_ok(stacks, **fields)
 
-    def migrate(self, *flags: str, prompts: "_Prompts | None" = None):
+    def migrate(self, *flags: str, prompts: _Prompts | None = None):
         """``scaffold.run_migrate`` in process on the project, ``flags`` among ``--yes`` and
         ``--dry-run``, its prompt seams ``prompts``' (a fresh :class:`_Prompts` when ``None``,
         kept as ``self.prompts``); ``(rc, axi, stderr)``. Standard input is a TTY that fails
@@ -264,7 +264,7 @@ class _DeclarationSandbox(unittest.TestCase):
         return self._run(lambda: scaffold.run_migrate(
             args, self.modelb_home, confirm=self.prompts.confirm, ask=self.prompts.ask))
 
-    def migrate_ok(self, *flags: str, prompts: "_Prompts | None" = None) -> dict:
+    def migrate_ok(self, *flags: str, prompts: _Prompts | None = None) -> dict:
         rc, axi, err = self.migrate(*flags, prompts=prompts)
         self.assertEqual((rc, axi.get("ok")), (0, True), f"migrate succeeds; axi={axi!r} {err}")
         return axi

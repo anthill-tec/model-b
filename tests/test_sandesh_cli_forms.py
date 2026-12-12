@@ -24,6 +24,7 @@ import unittest
 from pathlib import Path
 
 from tests._helpers import REPO_ROOT, at_line
+from tests._helpers import write_files as _write_tree
 
 SKILLS_SRC = REPO_ROOT / "skills-src"
 
@@ -95,13 +96,6 @@ def unknown_flags(forms: list, help_flags: dict) -> list:
         for flag in sorted(set(FLAG_RE.findall(form)) - help_flags[verb]):
             problems.append(f"{rel}:{lineno}: sandesh {verb} {flag} not in `sandesh {verb} --help`")
     return problems
-
-
-def _write_tree(root: Path, files: dict) -> None:
-    for rel, body in files.items():
-        target = root / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(body, encoding="utf-8")
 
 
 class SandeshFormFlagsTest(unittest.TestCase):

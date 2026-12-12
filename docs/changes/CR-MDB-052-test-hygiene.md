@@ -1,6 +1,9 @@
 # CR-MDB-052 — Test hygiene, shipped-text lint and two tool fixes
 
-**Status:** PENDING. Specified 2026-12-12 from the seed (filed 2026-10-02, items added to 2026-11-08). Pre-review:
+**Status:** COMPLETED (plan 293, cycles 444–447; VERIFY 446 FIX_REQUIRED, S1–S3 fixed by the user's ruling in FIX
+cycle 447; editable-install run and pre-merge gate 5923 tests, 16,739 results, 0 failed, 1 pending; empty `HOME` 5913
+tests, 18 skips, the home left empty; clean runner 5847 tests, 0 failed, 34 skips; coverage 9755/10507, 92.8%, a
+0.002-point drop approved by the user; merge approved by the user 2026-12-12). Specified 2026-12-12 from the seed (filed 2026-10-02, items added to 2026-11-08). Pre-review:
 ran — the seed reached `init` and the release workflow (FOLD-FIRST; P1–P15 folded 2026-12-12; §S4 split to
 CR-MDB-123).
 **Points:** 8 (13 at the gap analysis; the pre-review measured 15–16, over the cap of 13, so the user split it,
@@ -50,8 +53,9 @@ the shipped skills, 1432 of them line length.
 3. **Item 4.** `test_package_publishing`'s `uv build` runs with `UV_CACHE_DIR` in a temp dir.
 4. **Item 5.** `IsolatedWheelBuildGateTest` detects a `build_wheel` binding and a `build` call through the AST, not
    literal strings.
-5. **Item 6.** Nothing to change in `tests/` (ruff skips it). The `int()` guard in `scaffold.py`'s Sandesh-id
-   rendering is reviewed and either justified in a comment or removed.
+5. **Item 6.** Nothing to change in `tests/` (ruff skips it). The `int()` the analyzer flagged in `scaffold.py`
+   (`_check_orchestration_mode`) is reviewed: it runs only after `isascii()` and `isdigit()`, as its docstring
+   states, so it stays (reviewed at cycle 444).
 6. **Item 7 (R5).**
    - The 16 findings are fixed: ten import-order hits, three quoted annotations (`test_declaration_verbs`), an unused
      `json` (`test_scaffold`), B009 (`test_project_trust`) and B905 (`test_stack_reference_material`).
@@ -80,8 +84,10 @@ the shipped skills, 1432 of them line length.
    `skills-src/` (186 in 12 files: MD032, MD022, MD031, MD040, MD058, MD026, MD041) are fixed. A heading that loses
    its trailing colon keeps every test's section lookup working (`test_gap_analysis_reach_and_pre_review` finds
    "Verdicts:").
-4. **Item 16.** Every `.env` read in the skills, the `init` render and the generated text names the built-in `read`;
-   `contracts/lean-ctx.md` states that lean-ctx refuses secret paths such as `.env`.
+4. **Item 16.** Every `.env` read in the skills says it is read with the harness's built-in file read (the skills
+   cannot name the tool `read`: four plain-word gates forbid a harness tool name there; settled at cycle 445);
+   `contracts/lean-ctx.md` names the built-in `read` and states that lean-ctx refuses secret paths such as `.env`.
+   The `init` render and the generated text hold no `.env` read.
 5. **Incidental (pre-review).** In `generator/templates/builtin-tools.toml`, the read rule's list of commands never
    run through `bash` names `tail` where it repeats `ls`; the agents are re-rendered.
 

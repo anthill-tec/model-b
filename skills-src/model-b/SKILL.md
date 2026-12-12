@@ -10,6 +10,7 @@ description: Model B workflow model — the canonical home. Load for orchestrati
 > **Model B is a flow of ACTIONS triggered by ACTORS with specific ROLES.**
 
 Ontology (LOCKED): Model B's `docs/research/DN-model-b-language.md` (a frozen import) — cite it, never fork it. Summary (≤10 lines):
+
 - Multi-track (parallel) and single-track (sequential) execution differ ONLY in which actor roles are present and how actions are scheduled — the model itself is uniform.
 - Crucible is the TRACKING system fronting this workflow: it tracks the actors and their actions without ever being an actor in it.
 - Every level is an agent to Crucible (registers, heartbeats, carries a runtime, tombstones).
@@ -27,15 +28,17 @@ Ontology (LOCKED): Model B's `docs/research/DN-model-b-language.md` (a frozen im
 | **Chore agent** (a red or verify agent under a chore brief) | one chore on develop, outside any CR | a `report` actor with no cycle, id `chore-<YYYYMMDD>-<slug>-<ROLE>`; runs its tests through the client, which ingests them |
 
 **The orchestrator's id is the project's `$WORKFLOW_ORCHESTRATOR`** (naming registry, no other renderings may be minted):
+
 - Solo (single-orchestrator, the default) and the multi-track mainline: the value the project's `.env` holds.
 - Each track orchestrator: the value its launch sets, `track<N>-<PROJECT_TOKEN>`.
 - **Id ≠ wire value.** The `WORKFLOW_ROLE` wire value stays per the ontology: `track-<n>`, ABSENT in solo.
 
 ## 3. Containment chain + execution vocabulary
 
-```
+```text
 Project → Mainline → [Track 1..N] → CR → Cycle → runs
 ```
+
 - **Cycle** — one step in a CR's execution. Kinds `red-green | verify | fix` — ALL under identical rules. A cycle's span completes ONLY when the orchestrator confirms (`done`) — a passing run alone never closes anything.
 - **CR** — groups cycles; always executed within a track (implicit solo lane when no tracks). **Closes on feature merge.**
 - **Track** — a numbered lane; transient within a wave; wire `track-<n>`.
@@ -53,6 +56,7 @@ Project → Mainline → [Track 1..N] → CR → Cycle → runs
 ## 5. Role routing
 
 Load the reference for YOUR role (references/, this skill dir):
+
 - Every orchestrator: `references/orchestration-common.md` (incl. the MODE-MAP).
 - Mainline (or solo vidushi): + `references/orchestration-mainline.md`.
 - Track worker: + `references/orchestration-track.md`.

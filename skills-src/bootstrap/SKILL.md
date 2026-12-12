@@ -14,6 +14,7 @@ The **role is passed as the invocation verb** — `/bootstrap mainline` or
 1, 2, 3, …). See Step 0 for the full grammar and the omitted-argument fallbacks.
 
 **Role asymmetry is the point of this skill:**
+
 - **Mainline** loads the queue, **checks which Tracks are up and running**, and reports
   status to the **USER**.
 - **Track** enables its notifier, **checks that Mainline is up**, reports status to
@@ -71,8 +72,10 @@ team channel between them. Understand your place in that structure so that every
 task you take on afterward — is carried out according to your role in the team. This is
 mandatory reading, not a skim.
 
-**First, the orchestration mode.** Read `ORCHESTRATION_MODE` from the project's `.env`; it
-chooses the rules you load:
+**First, the orchestration mode.** Read `ORCHESTRATION_MODE` from the project's `.env`, with
+the harness's built-in file read (lean-ctx refuses a secret path such as `.env`); it chooses
+the rules you load:
+
 - **`solo`:** the COMMON and MAINLINE rules, and no worktrees — you work in the main tree, on
   the branch git flow creates. The Track and worktree steps below do not apply.
 - **`multi:<N>`:** your role's set — COMMON with the Mainline or Track rules — with a worktree
@@ -85,13 +88,14 @@ as multi when it starts `Mainline-`. Tell the
 user that `modelb-axi migrate` writes the key.
 
 Read — in this order:
+
 1. **The `model-b` references:**
    1. `~/.agents/skills/model-b/references/orchestration-common.md` — universal orchestrator rules (EVERY role).
    2. **Your role file:** Mainline → `~/.agents/skills/model-b/references/orchestration-mainline.md` ·
       Track → `~/.agents/skills/model-b/references/orchestration-track.md`. (A Solo orchestrator follows Mainline.)
    3. `~/.agents/skills/model-b/references/sandesh.md` — the cross-session channel mechanics you rely on in Step 1+.
 2. **The project's `AGENTS.md`** (its conventions) **and `.env`** (its identity — the naming
-   registry). Take the identity from the registry keys, by name:
+   registry; read with the harness's built-in file read). Take the identity from the registry keys, by name:
    - **Sandesh project** — `SANDESH_PROJECT`. `<Project>` in this skill is the value of `SANDESH_PROJECT`, exactly as written (case- and space-sensitive).
      Your address is `Mainline - <Project>` or `Track <N> - <Project>`, and every `sandesh`
      CLI call (`addressbook`, `notify`, `fetch`, `send`, …) passes `--project <Project>`.
@@ -169,6 +173,8 @@ The project's execution knowledge — the short facts `orchestration-common.md` 
 in the project's knowledge store — is loaded once, here, so every later step runs with it. The
 category is the one the project's `.env` names in `KNOWLEDGE_CATEGORY`.
 
+<!-- markdownlint-disable MD032 -- the lead-in stays attached to its list: one rule unit -->
+
 Mainline or Solo, in order:
 1. restore the category's archived facts, scoped to the category by name and repeated until a
    restore brings back nothing. The scope is a substring match through an archive shared
@@ -189,6 +195,8 @@ Mainline or Solo, in order:
 6. only then make the reconciliation's other writes (removals, other rewrites);
 7. report that the knowledge store is in use, how many facts it loaded, and what the
    reconciliation changed. Mainline and Solo report to the user.
+
+<!-- markdownlint-enable MD032 -->
 
 A Track never restores, lists the category only, and makes no write of its own. It reports the
 count to Mainline in its status, and raises the facts it finds overtaken.

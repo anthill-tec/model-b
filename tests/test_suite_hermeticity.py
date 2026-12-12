@@ -81,6 +81,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests._helpers import write_files as _write_tree
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TESTS_DIR = REPO_ROOT / "tests"
 THIS_FILE = Path(__file__).resolve().name
@@ -119,13 +121,6 @@ def _checkout_literal_hits(tests_root: Path) -> list:
                 if pattern.search(line):
                     hits.append((rel, lineno, kind))
     return hits
-
-
-def _write_tree(root: Path, files: dict) -> None:
-    for rel, text in files.items():
-        target = root / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
 
 
 def _gate_module(name: str):

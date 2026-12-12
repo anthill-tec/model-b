@@ -251,6 +251,7 @@ from tests._helpers import (
     deploy_hook_scripts,
     git_flow_calls,
     git_flow_stub,
+    load_build_module,
     md_section,
     write_executable,
     write_install_toml,
@@ -489,18 +490,6 @@ def _first_actions_item_one(body: str) -> str:
 
 def _all_agent_files():
     return sorted(AGENTS_DIR.glob("*-agent.md"))
-
-
-def _load_build_module():
-    """Import generator/build.py as a standalone module (pure at module
-    level -- constant definitions only), matching the sibling generator
-    test modules' existing helper. generator/ has no __init__.py, hence
-    importlib.util over a package import."""
-    spec = importlib.util.spec_from_file_location("_cr_mdb_025_c1_build", BUILD_PY)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def _generator_content_files():
@@ -944,7 +933,7 @@ class UnknownIntentDropS2Test(unittest.TestCase):
     harness that bypasses it."""
 
     def setUp(self):
-        self._build_module = _load_build_module()
+        self._build_module = load_build_module("_cr_mdb_025_c1_build")
         origin_root = self._build_module.REPO_ROOT
         codec_source_rel = self._build_module.CODEC_SOURCE.relative_to(origin_root)
         codec_target_rel = self._build_module.CODEC_TARGET.relative_to(origin_root)
@@ -2947,7 +2936,6 @@ class GeneralPurposeBuiltinFormTest(unittest.TestCase):
                       _render_gp(self, templates, lean_ctx=True, tools=_gp_verdicts()))
         with self.assertRaises(agents_mod.AgentRenderError):
             _render_gp(self, templates, lean_ctx=False, tools=_gp_verdicts())
-
 
 
 class GeneratedDefinitionsShellWrappingToolsTest(unittest.TestCase):

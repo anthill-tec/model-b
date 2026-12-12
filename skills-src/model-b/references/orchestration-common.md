@@ -3,12 +3,14 @@
 Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failure-case archive lives separately (REFERENCE) — this is the crisp rule set.
 
 **MODE-MAP — read what your role needs:**
+
 - **Solo** (one orchestrator, no worktrees, no tracks) → COMMON + MAINLINE (you ARE the main orchestrator; the track-coordination rules in MAINLINE are inert without tracks, and you run the cycles yourself per COMMON's loop). The worktree / Sandesh / TRACK-file machinery does not apply.
 - **Mainline** (coordinator) → COMMON + MAINLINE.
 - **Track** (worker orchestrator) → COMMON + TRACK.
 - **Dispatched sub-agents** (RED/GREEN/VERIFY/FIX) → AGENTS.md.
 
 ## Session lifecycle — bootstrap ↔ shutdown
+
 - Every orchestrator session is BRACKETED by two skills: **`/bootstrap <role>`** at start (register your address with the CLI and start Sandesh's wake watcher through the harness's Sandesh extension, reload the in-flight cycle from the board, load queue/hold per role) and **`/shutdown`** at end (finish the active step, drain the plan's open cycles + merge the active CR, leave no dangling/uncommitted work, ack, then, LAST, stop your own watcher by your own address and unregister your address: the unregister follows a confirmed stop and is never issued with it).
 - **Asymmetry:** `/bootstrap` takes the role as its verb because it ESTABLISHES identity at start; **`/shutdown` takes no role arg** — a running session already knows its role, and a Sandesh shutdown directive is already addressed to one orchestrator. Only `/shutdown`'s optional `emergency` flag matters.
 - `/shutdown` is **graceful by default**; an **`emergency`** flag (power-failure-class) switches to immediate fast-abort (close the active write, stash/preserve, best-effort ack). Fast-abort is permitted ONLY under the flag.
@@ -23,12 +25,14 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 - Roles differ at shutdown: a **Track** acks **Mainline** that it is safe to stop; **Mainline** (shut down by the USER) dispatches to the tracks and tears down LAST — only after every active track has acked / shows down. Full procedure → the `shutdown` skill.
 
 ## Two-phase workflow
+
 - **Design phase → `develop`.** Gap-analysis, then the spec pre-review when a trigger applies; spec/PRD/DN edits and filing the CR on the board. No feature branch.
 - **Execution phase → feature branch.** RED+GREEN cycles, VERIFY, FIX, regression, merge.
 - `VERIFY` names the EXECUTION phase only — design-phase validation is **gap-analysis**. The VERIFY *agent* may run in the design phase in its spec pre-review mode, and that step is called the pre-review, never "verify".
 - **Design is BATCHED per wave** (PRD → CRs → filed on the board up front); **gap-analysis is NOT batched** — re-run per-CR immediately before THAT CR (the tree evolved; design→implementation is a closed loop).
 
 ## The rules bind as written
+
 - **The workflow's rules, the skills' instructions and the user's rulings are followed as written.** They are never overridden, reinterpreted or worked around because it seems better, faster or more helpful.
 - **Where a rule seems not to fit,** the orchestrator stops and asks, and follows the rule meanwhile.
 - **A broken rule is reported and repaired at once.**
@@ -47,6 +51,7 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
   - destructive operations.
 
 ## Gap-analysis discipline (gap-analysis FIRST, before any branch/RED)
+
 - **The orchestrator runs gap-analysis itself** (never delegate to a sub-agent), per-CR immediately before THAT CR's branch/RED.
 - **The spec pre-review is separate:** a review of the drafted spec, dispatched when a trigger applies (`gap-analysis` Rule 21), run after the orchestrator's own analysis and before the spec is locked and presented. It does not replace the analysis.
 - **The dimensions and the verdicts live in the `gap-analysis` skill** — read it for the full check; they are not re-listed here.
@@ -56,6 +61,7 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 - **Gap-analysis output ≠ spec.** Findings/rationale go to the user + commit message; the spec just BECOMES the corrected contract. No DRIFT-N tags, no "gap-analysis resolutions", no file:line breadcrumbs in the spec.
 
 ## Cycle discipline
+
 - **The Crucible board IS the task list — there is no separate todo list.** The plan is filed complete in Crucible at feature start; its cycles are the resume spine, and a session resumes by reading the board (`plans`, `next`, the active cycle).
 - **The orchestrator reads and writes the board only through client verbs, never the HTTP API,** and takes the board's word:
   - a board HOLD or refusal means stop and tell the user, never reason past it;
@@ -88,6 +94,7 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 - **A serialized-format version bump reconciles every legacy version-byte assertion in ONE RED pass**, before GREEN — change only the emitted/round-trip version assertions, keep every data-integrity one.
 
 ## Never author code — dispatch with an accurate brief
+
 - The orchestrator NEVER authors RED/GREEN/FIX edits — dispatch the stack's sub-agent regardless of how trivial, except the orchestrator's own chores (§ Chores). No size threshold.
 - **After approval the FIRST action is the RED dispatch** — no orchestrator pre-flight build or clean; agents own build and test.
 - **The brief is the orchestrator's paramount duty** — it is the accuracy lever, and it never compromises the workflow rules or the CR spec. It guides and does not over-specify: no dictated mechanisms, test names or code.
@@ -109,6 +116,7 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 - **Stop a stalled sub-agent before taking over** or dispatching the next phase (stop it through the harness's sub-agent control) — otherwise two agents share one tree. An agent reporting changes it did not make signals overlapping execution: check the tree. Brief agents to run tests in the foreground, so none stalls waiting on a background run.
 
 ## Parallel agents in one tree
+
 - **One sub-agent at a time**, never two at once.
   - Never idle beside long background work, such as a census or a long build: one agent works beside it.
   - Parallel agents only on the user's explicit grant, under the rules below.
@@ -121,6 +129,7 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 - **A follow-up to an agent whose session expired goes to a fresh agent under the same id.**
 
 ## Integration / wire-the-call-path GATE (EVERY CR)
+
 - Every feature must be WIRED into the call path and proven by a test that drives the real production wiring — entry point, then the new code, then the result — at whatever tier it earns. An in-process test is `unit`.
 - Wiring tests drive PRODUCTION wiring (real boot/entry point), never hand-wired struct-literal fixtures.
 - Merge sign-off NAMES the test that proves the call path; unwired → FIX_REQUIRED.
@@ -129,14 +138,17 @@ Universal rules for ANY orchestrator, ANY project/stack. Verbose detail + failur
 - Fewer wiring-proving tests beat many unit tests: reject a test set that inflates the count without proving the call path. An end-to-end test injects at the real source, never downstream of it.
 
 ## Sessions
+
 - One Pi session per orchestrator — Mainline and each Track — launched however the user likes: separate terminals, or panes of a multiplexer such as tmux (optional, a convenience for watching them side by side).
 - Mainline follows the Tracks through Crucible (board, plans, cycles, runs) and Sandesh (requests, directives, replies), never through a shared process.
 - **The context ledger is machine-wide.** The context-pressure figure that the project's cached-read and compressed-shell tools report comes from one context ledger, shared by every session, sub-agent and project on the machine, and measured against a fixed window, not your context. Ignore its hints to evict entries, and never evict entries or reset the ledger during a run: evicting excludes a file for the session, and resetting clears the re-read cache that every other session relies on.
 
 ## Worktree isolation (basics)
+
 Worktrees apply when `ORCHESTRATION_MODE` in the project's `.env` is `multi:<N>`. A solo orchestrator (`solo`) works in the main tree, on the feature branch `git flow feature start` creates, and finishes it with `git flow feature finish` (`git-workflow` § The git flow commands); the worktree bullets below do not apply to it.
 
 ### In every mode
+
 - **Crucible owns what used to live in the DB** (queue membership, release, wave, seq, dependencies, readiness) — CR-MDB-028. In multi-track, **`worktree-flow` owns what it derives from git** (worktrees, ahead/behind, phase, merge).
 - Readiness is `~/.crucible/clients/python-crucible.py next`'s answer (`NEXT` / `HOLD` / `DRAINED`) — never a local board, never a schedule md.
 - A feature branch starts from LOCAL `develop` HEAD.
@@ -148,6 +160,7 @@ Worktrees apply when `ORCHESTRATION_MODE` in the project's `.env` is `multi:<N>`
 - Resync a stale branch by merging `develop` INTO it (not a long re-conflicting rebase): a CR's worktree branch with `worktree-flow.py sync --cr <cr>`; a main-tree feature branch (solo), with no worktree, by merging develop into the feature branch while on it, until behind=0 — `sync` needs `.worktrees/<cr>`.
 
 ### Multi-track only (`multi:<N>`): the worktree
+
 - Each parallel CR gets its own working folder via the worktree tool; the merge is a serialized critical section.
 - Read pre-merge state from `worktree-flow status` / `finish --dry-run`, not raw git.
 - Once your worktree exists, the MAIN tree is HANDS-OFF — all CR-coupled edits land in the worktree.
@@ -159,6 +172,7 @@ Worktrees apply when `ORCHESTRATION_MODE` in the project's `.env` is `multi:<N>`
 - A fresh worktree lacks the gitignored dependencies (virtualenvs, `node_modules`): populate them before running tests there, and never report a count from an unprepared worktree as a regression signal. The gitignored `.env`, `.pi` and `.lean-ctx.toml` are not copied: `start` links them from the main tree and prints one line per link. A write through a link lands in the main tree, so the write-boundary hook, emitted in multi mode, refuses it.
 
 ## Test runs go through the client (NON-NEGOTIABLE)
+
 - **Every test run goes through the stack's Crucible client** — the agents' runs and the orchestrator's own alike.
 - **Never a test runner invoked directly**, by an agent or by you.
 - **Your own runs** — a baseline, the pre-merge gate's empty-`HOME` run, a run under another interpreter through the client's `--python` — are client runs.
@@ -166,6 +180,7 @@ Worktrees apply when `ORCHESTRATION_MODE` in the project's `.env` is `multi:<N>`
 - **The escape hatch** — a blocking hook's `ALLOW_RAW_<RUNNER>=1` — is used only with your explicit approval.
 
 ## Every AXI envelope is read whole (NON-NEGOTIABLE)
+
 - **It covers the output of an AXI command:** the Crucible clients (`<stack>-crucible.py`), `sandesh`, `modelb-axi`, `worktree-flow.py`, `gh-axi`, `chrome-devtools-axi` and `lavish-axi`. The list is closed.
 - **Every envelope is read whole, every time:** its `warnings[]`, `help[]` and `error` carry the guidance the caller needs next, and a cut-down envelope loses it silently.
 - **Its output is never grepped, headed, tailed or otherwise filtered,** never narrowed with `jq`, and never summarised by pattern.
@@ -177,10 +192,12 @@ Worktrees apply when `ORCHESTRATION_MODE` in the project's `.env` is `multi:<N>`
 - **A runner log a client writes with `--log` is not an envelope:** searching it for a failure stays allowed. `--log` keeps that runner log beside the run, and does not take the run's output off the console.
 
 ## Learning a tool by running it (NON-NEGOTIABLE)
+
 - An axi CLI, a harness extension's tool or an MCP tool is learned by calling it and following what it answers (its `--help`, and its envelope's `error`, `help[]` and `warnings`); its source, its checkout and its installed package directory are never read; a tool that is not installed is reported to the user.
 - **The rule binds every project's orchestrator and the agents it dispatches;** a brief you write never sends an agent to a tool's source.
 
 ## Workflow gates
+
 - Never skip RED in a CR's cycles: RED binds every RED→GREEN cycle, and a chore has none (RED = a real failing test; a compile failure IS a RED). A refactor or an extraction has a real RED — the test or harness change, and tests for the extracted code's consumption contract — captured and reported, unless the user granted a refactor cycle (§ Cycle discipline).
 - Never merge without explicit approval — present VERIFY findings and WAIT.
 - **Never close or merge until the FULL pre-merge gate is green**, workspace-wide obligations included — a red outside your module is still yours.
@@ -196,6 +213,7 @@ Worktrees apply when `ORCHESTRATION_MODE` in the project's `.env` is `multi:<N>`
 - **Serialize heavy gates across parallel tracks** — never run heavy regression / pre-merge gates concurrently (compile + resource starvation env-KILLS them). SELF-SERVICE, split into two roles: (1) the track's PRE-FLIGHT is a WAIT-FOR-FREE + resource-headroom check (RAM/CPU/disk) via the gate-coordination tool — if a gate is already running it WAITS (poll ~5s) and ESCALATES to the coordinator after ~10min; it does NOT create the lock. (2) the GATE-RUNNER tool itself OWNS the lock FILE lifecycle — CREATE it on start with its own REAL run pid, DELETE on finish + on a catchable kill (signal handler), REFUSE to start if a lock is already present (no double-runs in the same CR/track), and reclaim a STALE lock whose holder pid is dead. The coordinator (Mainline) is the RARE stale-lock ARBITER — verify the holder's REAL run pid (🚨 NEVER conclude a run is dead from a proxy signal; ask the holder before telling it to abandon) + interrogate the holder, then force-release only a genuinely forgotten lock. Per-cycle RED/GREEN runs are exempt (light, concurrent). The tool is **`~/.agents/scripts/gate-lock.sh`** (cross-project contract: `contracts/gate-lock.md`) — verbs `wait-free` (the PRE-FLIGHT above) · `wait-acquire` · `acquire` · `release` · `force-release` (Mainline-only, a genuinely stale lock) · `status` · `check`; exit codes 0 = acquired / free → run the gate, 1 = held by another track, 2 = resources loaded, 5 = timed out → ESCALATE (never force-release yourself).
 
 ## Commit + doc conventions
+
 - CR/PRD/DN: CR = implementation contract (Context, Steps §S1.., Acceptance Criteria); PRD/DN = design rationale. No design narrative or process meta in a CR.
 - ACs are precise testable gates: exact field names/types/numbers, enum variants, signatures.
 - Conventional commits (`type(scope): desc`); no AI attribution.
@@ -275,6 +293,7 @@ Worktrees apply when `ORCHESTRATION_MODE` in the project's `.env` is `multi:<N>`
 A guard over code or data that still earns a place is loosened to presence or absence, never re-recorded.
 
 ## Close-out
+
 The CR's close-out order:
 
 1. Merge `develop` into the feature branch, while on it, until behind=0 (multi-track: `worktree-flow.py sync --cr <cr>`).
@@ -315,14 +334,17 @@ The rest of the close-out:
 - **The close-out's `**Status:**` flip is the LAST commit on the feature branch** — after the merge, touch zero docs for the shipped CR, except a lapsed flip's repair (§ Chores) (`cr-close` is a board write, not a doc edit). Run a post-merge develop gate only when develop moved since the branch point (or several CRs land together); never re-run a gate after a docs-only sync.
 
 ## Investigation discipline
+
 - **Read the actual errors first.** For zero or wrong output, read the real errors (dead-letter queue, logs, per-record errors) and rule out trivial causes before instrumenting the machinery. Mainline challenges a track's complex root-cause hypothesis with "what error do the records actually throw?" before relaying it.
 - **Report only when complete.** A track drives an investigation to a complete, proven root cause before reporting; Mainline directs and decides on complete facts — it never debugs, and files no CR on a partial finding.
 - **A verification question one command can settle is settled in the turn it is noticed** — never carried forward as an open bullet.
 
 ## Upstream providers
+
 - **Never start or stop a provider service** (Crucible, Sandesh) — they are not the orchestrator's to run. A down provider is reported and the dependent step held; the workflow degrades gracefully.
 
 ## Memory
+
 - **GC principle:** memory holds ONLY what the repo doesn't yet track. The moment a note becomes a repo artifact (CR spec / a CR filed on the board / PRD / DN / README) or is abandoned, DELETE it (keep ≤ a one-line pointer). Duplicated notes rot + burn context every recall.
 - **No unilateral writes:** do not write/update shared memory or rules files unilaterally — raise the learning to the coordinator (Mainline), who records it centrally. (Solo: record only with user awareness.)
 - **The one home.** Execution knowledge is kept in the project's knowledge store, under the

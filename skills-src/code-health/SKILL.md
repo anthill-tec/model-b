@@ -70,7 +70,8 @@ Dataset (all git-committed, indexable by the project's search, RAG-able):
 SVG, `dead_scan_report.{json,md}`, the cull domain's machine ledger
 `audit-cull-ledger.jsonl` (schema v2 — joins crate→module→site, snapshot dirs,
 git commits, register, ChangeSet-DB slice; `status` lifecycle `PROPOSED →
-APPROVED → IN_PROGRESS → COMPLETED`, terminal `STRUCK`), retention register
+APPROVED → IN_PROGRESS → COMPLETED`; an aborted or superseded slice returns its
+rows to `APPROVED`), retention register
 `dead_code_register.toml`, and the immutable
 `health/<date>_<sha>_<phase>[_<slice>]/` archive + `health/index.json`. Ledger
 `first_seen`/`resolved_in` point at the snapshot directories carrying the
@@ -82,7 +83,9 @@ finding's related assets.
 2. Run the snapshot for the requested phase (or just queries if the user only
    wants a read of existing data).
 3. Read `snapshot.json` totals + (post) `health_delta.md`; `query trend` for
-   the series; `query ledger OPEN` for outstanding findings.
+   the series; for outstanding findings, one query per open status (the filter
+   takes one value): `query ledger PROPOSED`, `query ledger APPROVED` and
+   `query ledger IN_PROGRESS`.
 4. Commit the new snapshot dir + refreshed living artifacts on the integration
    branch (`docs(health): <phase> snapshot @ <sha>`).
 5. Produce the report (below). Numbers come from the tools — never estimated.

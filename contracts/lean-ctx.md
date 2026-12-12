@@ -45,6 +45,9 @@ under § Filed requests / gaps for filing (§S3).
   listing tools stay available beside the `ctx_*` tools, and `routeShell` hides `bash` alone.
   `LEAN_CTX_PI_MODE=replace` hides the replaceable built-ins. Pi's native file edit and file
   write are unchanged in every mode.
+- **Secret paths.** lean-ctx refuses to read a secret-like path, a `.env` file included
+  ("[I/O BOUNDARY] Secret-like path detected"), and its guard stays on. So a project's `.env`
+  is read with the built-in `read`, never `ctx_read` (CR-MDB-052 §S2.4).
 - **The read cache.** On Pi, `ctx_read` with `mode=full` (or `fresh=true`) is always a fresh disk
   read, never the ~13-token stub; only the other modes re-read an unchanged file cheaply. A read
   without a mode gets the extension's size-based choice, never `auto`.

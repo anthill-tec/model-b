@@ -284,7 +284,7 @@ class TrustRootWriterTest(_TrustSandbox):
 
     def trust_root(self, target: Path | None = None, agent_dir: Path | None = None, **kw):
         # trust_root is CR-MDB-095 §S2.1's new writer (RED: absent until GREEN).
-        writer = getattr(project_trust, "trust_root")
+        writer = project_trust.trust_root
         return writer(target or self.target, agent_dir or self.agent_dir, **kw)
 
     @property

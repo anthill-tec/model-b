@@ -42,13 +42,13 @@ pathlib + contextlib/io for in-process stdout/stderr capture.
 
 import argparse
 import contextlib
+import functools
 import hashlib
 import io
 import os
 import re
 import shutil
 import stat
-import subprocess
 import sys
 import tempfile
 import tomllib
@@ -57,95 +57,26 @@ from pathlib import Path
 from unittest import mock
 
 from modelb_axi.harness import HARNESS_ROSTER_IDS
+from tests._helpers import FAKE_SANDESH_SCRIPT as _FAKE_SANDESH_SCRIPT
+from tests._helpers import FAKE_UV_SCRIPT as _FAKE_UV_SCRIPT
 from tests._helpers import decode_envelope as _decode_envelope
-from tests._helpers import deploy_hook_scripts, write_interpreter_fixture
+from tests._helpers import (
+    deploy_hook_scripts,
+    fake_uv_script,
+    run_module,
+    write_interpreter_fixture,
+)
 from tests._helpers import write_executable as _write_fake_executable
 from tests.pi_capability_sandbox import shared_home_without_crucible, with_agent_dir
+
+#: CR-MDB-052 §S1 item 7: the shared run_module, with this module's 20 s timeout.
+_run_module = functools.partial(run_module, timeout=20)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # CR-MDB-032 §S2: the AC7 real-home mtime guard over ~/.claude/skills and
 # ~/.agents is dropped -- every deploy run here pins --target-root.
 
-
-def _run_module(*args, env_overrides=None, timeout=20, stdin=subprocess.DEVNULL):
-    """Invoke `python -m modelb_axi <args>` with the repo root on
-    PYTHONPATH (mirrors tests/test_installer.py's `_run_module`)."""
-    env = dict(os.environ)
-    existing_pp = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = str(REPO_ROOT) + (os.pathsep + existing_pp if existing_pp else "")
-    # CR-MDB-036 migration: pin PI_CODING_AGENT_DIR to a sandboxed,
-    # fully provisioned Pi agent dir unless the caller pins its own --
-    # the pre-flight now probes harness capabilities and no test may
-    # read the real ~/.pi.
-    env.update(with_agent_dir(env_overrides))
-    cmd = [sys.executable, "-m", "modelb_axi", *args]
-    return subprocess.run(
-        cmd, capture_output=True, text=True, timeout=timeout, stdin=stdin, env=env,
-    )
-
-
-# Fake `uv`/`sandesh` fixtures (mirror tests/test_installer.py exactly):
-# presence on PATH is enough for the pre-flight to report `detected`
-# without touching the network.
-# MIGRATED at CR-MDB-064 C2 RED (§S7): every installer run here writes its fake `uv`
-# through the shared installer fixture (`write_interpreter_fixture`), which puts a
-# `python3` at the 3.14 floor beside it (the interpreter is required, CR-MDB-064 §S2)
-# and answers `uv python find --system '>=3.14'`.
-_FAKE_UV_SCRIPT = (
-    "#!/bin/sh\n"
-    'if [ "$1" = "tool" ] && [ "$2" = "install" ]; then\n'
-    "    exit 0\n"
-    "fi\n"
-    'echo "uv 0.0.0-fake"\n'
-    "exit 0\n"
-)
-
-# MIGRATED at CR-MDB-047 C1 RED (§S1 version floor): a fake standing for a
-# present Sandesh answers `--version` like the real CLI, at the 0.4.0 floor.
-_FAKE_SANDESH_SCRIPT = (
-    "#!/bin/sh\n"
-    'echo "sandesh 0.4.0"\n'
-    "exit 0\n"
-)
-
-# Fake `uv` fixture that ALSO writes an invocation marker for `uv tool
-# install <pkg>` (when $FAKE_UV_INSTALL_MARKER is set) -- mirrors
-# tests/test_installer.py's SandeshAbsentInstallViaUvShimTest fixture
-# exactly; C3's §S6 stdout/stderr-split test needs the proactive
-# Sandesh install to actually fire (BOTH `deps:` lines), which the
-# plain _FAKE_UV_SCRIPT above (a no-op `exit 0`) never triggers.
-_FAKE_UV_SCRIPT_WITH_INSTALL_MARKER = (
-    "#!/bin/sh\n"
-    'if [ "$1" = "tool" ] && [ "$2" = "install" ]; then\n'
-    '    if [ -n "$FAKE_UV_INSTALL_MARKER" ]; then\n'
-    '        printf \'%s\\n\' "$*" > "$FAKE_UV_INSTALL_MARKER"\n'
-    "    fi\n"
-    "    exit 0\n"
-    "fi\n"
-    'echo "uv 0.0.0-fake"\n'
-    "exit 0\n"
-)
-
-
-def _fake_uv_script_placing_sandesh(bin_dir: str) -> str:
-    """CR-MDB-037 \u00a7S5 migration: ``_FAKE_UV_SCRIPT_WITH_INSTALL_MARKER``
-    that also leaves ``sandesh`` on the sandbox PATH, as a real successful
-    ``uv tool install sandesh-relay`` does -- a confirmed install is now
-    RE-PROBED before ``installed`` is recorded. The real ``chmod`` is
-    resolved on the test's PATH (the sandbox PATH holds only ``bin_dir``)."""
-    chmod = shutil.which("chmod")
-    if chmod is None:
-        raise unittest.SkipTest("chmod not available to build the uv shim")
-    sandesh = Path(bin_dir) / "sandesh"
-    return _FAKE_UV_SCRIPT_WITH_INSTALL_MARKER.replace(
-        "    fi\n    exit 0\n",
-        "    fi\n"
-        f"    printf '#!/bin/sh\\necho sandesh 0.4.0\\nexit 0\\n' > \"{sandesh}\"\n"
-        f"    \"{chmod}\" 755 \"{sandesh}\"\n"
-        "    exit 0\n",
-        1,
-    )
 
 _INIT_REQUIRED_FLAGS = [
     "--name", "X", "--token", "x", "--acronym", "XX",
@@ -1591,7 +1522,6 @@ class MidEmissionFailureInsideWiringCompilationEmittedTest(unittest.TestCase):
         )
 
 
-
 # ---------------------------------------------------------------------------
 # CR-MDB-033 cycle C3 -- §S5 validation and hygiene, §S6 the installer's
 # result is one AXI envelope on stdout. Appended below the cycle C1 (§S1/
@@ -2139,7 +2069,8 @@ class StdoutCarriesOnlyEnvelopeAllHumanLinesOnStderrTest(unittest.TestCase):
         os.close(marker_fd)
         os.remove(self._marker_path)  # must NOT exist yet -- proves invocation
         write_interpreter_fixture(
-            self._tmp_bin, uv_body=_fake_uv_script_placing_sandesh(self._tmp_bin),
+            # MIGRATED at CR-MDB-052 (VERIFY S2): the shared Sandesh-placing fake `uv`.
+            self._tmp_bin, uv_body=fake_uv_script(install_marker=True, sandesh_dir=self._tmp_bin),
         )
         # Deliberately NO fake `sandesh` binary -- triggers the proactive
         # install path, so BOTH `deps:` lines print (pre-remediation +

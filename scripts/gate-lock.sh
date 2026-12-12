@@ -44,10 +44,9 @@ lock_path() {
   # Project ROOT of the MAIN repo (the parent of the common git dir) — NEVER
   # inside .git (don't pollute git's own state), and SHARED across all worktrees
   # so the gate mutex spans every track. It's gitignored (nai-gate.lock).
+  # Outside a git repository the lock is the shared /tmp one (CR-MDB-052 §S3.2).
   local gcd
   gcd=$(git -C "$CHECK_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
-  # fallback for older git: resolve the (possibly relative) common dir to absolute
-  [ -z "$gcd" ] && gcd=$(cd "$CHECK_DIR" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd)
   if [ -n "$gcd" ]; then echo "$(dirname "$gcd")/nai-gate.lock"; else echo "/tmp/nai-gate.lock"; fi
 }
 LOCK=$(lock_path)

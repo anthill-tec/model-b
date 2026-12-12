@@ -130,9 +130,7 @@ from modelb_axi import deploy
 from tests._helpers import ORCHESTRATION_REFERENCES, installed_crucible_file
 from tests._helpers import read_text_lenient as _read
 from tests._helpers import rel_to_repo as _rel
-
-# MIGRATED at CR-MDB-069 C1 RED (§S1): the shared isolated wheel build.
-from tests.test_package_publishing import build_wheel
+from tests.test_package_publishing import build_wheel  # CR-MDB-069 C1 RED (§S1)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = REPO_ROOT / "scripts"
@@ -760,6 +758,77 @@ class GateLockContractS5Test(unittest.TestCase):
             f"its own, so this branch is part of the shared contract. "
             f"{RENAME_IS_A_CREQ}",
         )
+
+
+#: A ``git`` stand-in for :class:`GateLockPathDerivationTest`: it logs each call's argv, answers
+#: the absolute ``--git-common-dir`` query with nothing (as a git that cannot honour
+#: ``--path-format=absolute`` would leave the derivation empty), answers a plain
+#: ``rev-parse --git-common-dir`` with the relative ``.git``, and hands anything else to the
+#: host's git.
+_EMPTY_ABSOLUTE_GIT = """#!/bin/bash
+printf '%s\\n' "$*" >> {log}
+for arg in "$@"; do [ "$arg" = "--path-format=absolute" ] && exit 0; done
+if [ "$1" = rev-parse ] && [ "$2" = --git-common-dir ]; then echo .git; exit 0; fi
+exec {real_git} "$@"
+"""
+
+
+class GateLockPathDerivationTest(unittest.TestCase):
+    """CR-MDB-052 §S3.2 (AC3): ``gate-lock.sh`` derives its lock from git's absolute common dir
+    alone -- the older-git branch, which re-resolved a relative ``--git-common-dir`` when the
+    absolute query printed nothing, is gone -- and outside a git repository it takes the shared
+    ``/tmp`` lock. Each run is ``gate-lock.sh status`` as a subprocess; its first line names the
+    lock it derived."""
+
+    def setUp(self):
+        self.work = Path(os.path.realpath(tempfile.mkdtemp(prefix="mdb-gate-lock-path-")))
+        self.addCleanup(shutil.rmtree, self.work, True)
+
+    def _env(self, check_dir: Path, path_prefix: Path | None = None) -> dict:
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")}
+        env["GATE_CHECK_DIR"] = str(check_dir)
+        env["GIT_CEILING_DIRECTORIES"] = str(self.work)
+        if path_prefix is not None:
+            env["PATH"] = f"{path_prefix}{os.pathsep}{env.get('PATH', '')}"
+        return env
+
+    def test_gate_lock_has_no_older_git_branch_when_the_absolute_common_dir_is_empty(self):
+        repo = self.work / "repo"
+        repo.mkdir()
+        _run(["git", *GIT_FIXTURE_CONFIG, "init", "-q", str(repo)])
+        host_git = shutil.which("git")
+        self.assertIsNotNone(host_git, "fixture: git is not on the host PATH")
+        log = self.work / "git-calls.log"
+        bin_dir = self.work / "bin"
+        bin_dir.mkdir()
+        fake = bin_dir / "git"
+        fake.write_text(_EMPTY_ABSOLUTE_GIT.format(log=log, real_git=host_git),
+                        encoding="utf-8")
+        fake.chmod(0o755)
+
+        result = _run(["bash", str(GATE_LOCK_SH), "status"], cwd=str(repo),
+                      env=self._env(repo, path_prefix=bin_dir))
+
+        lock_lines = [line for line in result.stdout.splitlines() if line.startswith("lock:")]
+        self.assertEqual(lock_lines, [f"lock: {LOCK_FALLBACK_PATH}"],
+                         f"with no absolute common dir the lock is the shared fallback, never "
+                         f"one re-resolved from a relative --git-common-dir: {result.stdout!r}")
+        self.assertNotIn(str(repo / LOCK_FILENAME), result.stdout)
+        calls = log.read_text(encoding="utf-8").splitlines() if log.is_file() else []
+        self.assertEqual(calls, [f"-C {repo} rev-parse --path-format=absolute --git-common-dir"],
+                         "the derivation asks git once, for the absolute common dir only")
+
+    def test_gate_lock_outside_a_git_repository_takes_the_shared_tmp_lock(self):
+        plain = self.work / "plain"
+        plain.mkdir()
+
+        result = _run(["bash", str(GATE_LOCK_SH), "status"], cwd=str(plain),
+                      env=self._env(plain))
+
+        lock_lines = [line for line in result.stdout.splitlines() if line.startswith("lock:")]
+        self.assertEqual(lock_lines, [f"lock: {LOCK_FALLBACK_PATH}"], result.stdout)
+        self.assertEqual(list(plain.iterdir()), [], "status writes nothing in the directory")
 
 
 class DetachmentS6Test(unittest.TestCase):

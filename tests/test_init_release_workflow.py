@@ -69,6 +69,7 @@ from tests._helpers import (
     GIT_ISOLATION_ENV,
     VISIBILITY_DEFAULT_WARNING,
     VISIBILITY_ORIGIN,
+    GhFixtureAnswers,
     gh_answer,
     gh_sandbox_bin,
     gh_visibility_answer,
@@ -402,7 +403,7 @@ def visibility_line(source: str, value: str) -> str:
     return f"  visibility ({source}): {value}\n"
 
 
-class InitSettlesVisibilityTest(_ReleaseInitCase):
+class InitSettlesVisibilityTest(GhFixtureAnswers, _ReleaseInitCase):
     """CR-MDB-115 §S1/§S2 (AC2) -- ``init`` settles ``PROJECT_VISIBILITY`` before it validates:
     ``--visibility`` (no ``gh``), else ``gh repo view <owner>/<repo> --json visibility`` for a
     GitHub origin (``PUBLIC`` -> public; ``PRIVATE``, ``INTERNAL`` -> private), else ``private``
@@ -419,9 +420,6 @@ class InitSettlesVisibilityTest(_ReleaseInitCase):
         self.ssh_log = self.stub / "ssh.log"
         self.bin = gh_sandbox_bin(self.stub / "bin", gh_log=self.gh_log,
                                   gh_fixture=self.gh_fixture)
-
-    def answer_with(self, reply: dict) -> None:
-        self.gh_fixture.write_text(json.dumps({"*": reply}), encoding="utf-8")
 
     def with_origin(self, url: str) -> None:
         """The target, before ``init``: a git repository whose ``origin`` is ``url``."""

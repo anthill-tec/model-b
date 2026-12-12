@@ -205,8 +205,25 @@ def _main_worktree(project_dir):
     cgd = _common_git_dir(project_dir)
     if os.path.basename(cgd.rstrip("/")) == ".git":
         return os.path.dirname(cgd.rstrip("/"))
+    # A submodule's git dir (`<superproject>/.git/modules/<name>`) names its working tree
+    # through `core.worktree` (CR-MDB-052 §S3.1).
+    mapped = _git_dir_working_tree(cgd)
+    if mapped:
+        return mapped
     # Bare repo or unusual layout — fall back to toplevel of project_dir.
     return _git_out(["rev-parse", "--show-toplevel"], project_dir) or project_dir
+
+
+def _git_dir_working_tree(git_dir):
+    """The working tree a git directory names through `core.worktree`, or "" if none.
+
+    In a submodule `git worktree list` names the main worktree by its git directory
+    (`<superproject>/.git/modules/<name>`); `git rev-parse --show-toplevel` run there
+    resolves `core.worktree` to the submodule's working tree (CR-MDB-052 §S3.1).
+    """
+    if not _git_out(["config", "--get", "core.worktree"], git_dir):
+        return ""
+    return _git_out(["rev-parse", "--show-toplevel"], git_dir)
 
 
 def _config(repo, key, default):
@@ -236,7 +253,12 @@ def _worktrees(repo):
                 cur = {}
             continue
         if line.startswith("worktree "):
-            cur = {"path": line[len("worktree "):], "branch": None,
+            path = line[len("worktree "):]
+            if not entries and not cur:
+                # The first entry is the main worktree; in a submodule git names it by
+                # its git directory, mapped here to the working tree (§S3.1).
+                path = _git_dir_working_tree(path) or path
+            cur = {"path": path, "branch": None,
                    "detached": False, "bare": False, "head": None}
         elif line.startswith("HEAD "):
             cur["head"] = line[len("HEAD "):]

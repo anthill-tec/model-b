@@ -895,8 +895,16 @@ class SkillBundleGuardsMetaTest(unittest.TestCase):
                 tree = ast.parse(source)
             except SyntaxError as exc:  # pragma: no cover - defensive
                 self.fail(f"{_rel(path)} does not parse: {exc}")
+            # CR-MDB-052 §S1 item 7: a call's source segment is read only for the calls that can
+            # match (37 s before). A segment is a slice of the source, so a module naming neither
+            # marker holds no offending call; and only an existence assertion or ``assertIn``
+            # records an offender below. The same calls are found.
+            if not any(m in source for m in (AGENT_PROTOCOL_MARKER, HEARTBEAT_SCRIPT_MARKER)):
+                continue
             for node in ast.walk(tree):
                 if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+                    continue
+                if node.func.attr not in EXISTENCE_ASSERTIONS and node.func.attr != "assertIn":
                     continue
                 segment = ast.get_source_segment(source, node) or ""
                 markers = [

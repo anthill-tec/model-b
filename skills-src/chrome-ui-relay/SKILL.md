@@ -47,7 +47,8 @@ It never launches a browser and never uses `open`. Navigation is `newpage` only.
 
 `pages` prints its tabs as `pages[N]{id,url,selected}`, one row per tab.
 
-Read `PROJECT_TOKEN` from the project's `.env` before the first call.
+Read `PROJECT_TOKEN` from the project's `.env` before the first call, with the harness's built-in
+file read (lean-ctx refuses a secret path such as `.env`).
 
 When `PROJECT_TOKEN` is absent, not of the form `[A-Za-z0-9._-]{1,64}`, or `default`:
 
