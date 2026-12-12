@@ -170,7 +170,7 @@ Every test run goes through the Crucible client, which runs the suite and ingest
 python3 ~/.crucible/clients/python-crucible.py test --tests tests.test_hooks --agent CR-MDB-NNN-<cycle id>-RED  # one module
 python3 ~/.crucible/clients/python-crucible.py test --tests tests.test_contracts.ContractsS2Test --agent CR-MDB-059-237-RED  # one class
 python3 ~/.crucible/clients/python-crucible.py test --agent "$WORKFLOW_ORCHESTRATOR" --log /tmp/full.log  # full suite
-HOME="$(mktemp -d)" PYTHONUSERBASE="$HOME/.local" python3 ~/.crucible/clients/python-crucible.py test --agent "$WORKFLOW_ORCHESTRATOR"  # empty HOME
+PYTHONUSERBASE="$HOME/.local" HOME="$(mktemp -d)" python3 ~/.crucible/clients/python-crucible.py test --agent "$WORKFLOW_ORCHESTRATOR"  # empty HOME
 python3 ~/.crucible/clients/python-crucible.py test --python python3.14 --agent "$WORKFLOW_ORCHESTRATOR"  # another interpreter
 python3 ~/.crucible/clients/python-crucible.py regression --coverage --agent "$WORKFLOW_ORCHESTRATOR" --project-dir "$PWD"
 ```
