@@ -9,11 +9,12 @@ codec is edited.
 Model B does NOT implement the TOON spec — the official ecosystem
 (toonformat.dev / github.com/toon-format) does, and that spec, not any
 private note, is the wire contract. This module ENCODES a documented, valid
-SUBSET of it and DECODES what Model B's own tools emit. Conformance is
-PROVEN rather than asserted: ``tests/test_toon_codec.py`` round-trips the
+SUBSET of it and DECODES the spec shapes Crucible's envelopes use. Conformance
+is PROVEN rather than asserted: ``tests/test_toon_codec.py`` round-trips the
 encoder's output through Crucible's spec-conformant port OUT OF PROCESS
-(subprocess only, never an import). ``contracts/crucible-envelope.md``
-records the subset and this quoting rule.
+(subprocess only, never an import), and decodes recorded Crucible envelopes
+to what the spec's reference decoder reads. ``contracts/crucible-envelope.md``
+records the subset, this quoting rule and what the decoder reads.
 
 The subset emitted here:
 
@@ -28,19 +29,42 @@ The subset emitted here:
     5. Uniform object table ``key[N]{col,…}:`` + one comma-joined row per item
 
 QUOTING RULE — the wire rule and the type-preservation fix in one. A string
-is written BARE only when it is non-empty, has no leading or trailing space,
-is not ``true``/``false``/``null``, is not numeric-looking, holds none of
+is written BARE only when it is non-empty, has no leading or trailing
+whitespace (Unicode's included), is not ``true``/``false``/``null``, is not numeric-looking, holds none of
 ``:`` ``"`` ``\\`` ``[`` ``]`` ``{`` ``}``, no control character, not the
 ``,`` delimiter, and does not start with ``-`` or ``#``. Otherwise it is
-JSON-quoted. So ``"4"``, ``"42"``, ``"true"``, ``"null"``, ``""`` and
+quoted, written with the spec's escapes only (TOON §7.1): ``\\\\`` ``\\"``
+``\\n`` ``\\r`` ``\\t``, and ``\\uXXXX`` for any other control character. A key
+that is not a plain identifier (``[A-Za-z_][A-Za-z0-9_.]*``) is quoted the
+same way. So ``"4"``, ``"42"``, ``"true"``, ``"null"``, ``""`` and
 ``"  indented  "`` are all quoted and survive the round trip as the strings
 they were, and the decoder never re-types a quoted scalar. A plain em dash
 is not special and stays bare.
 
+WHAT THE DECODER READS. Scalar fields, nested objects (an empty one
+included), inline and empty arrays (``key: []`` and ``key[0]:``), uniform
+tables, lists of ``- `` items (primitives, objects whose first field sits on
+the hyphen line, inner arrays), and quoted keys anywhere a key appears, with
+the §7.1 escapes. Any form it does not support raises ``ValueError`` naming
+the line instead of being misread: another delimiter (``[N|]``, a tab), a
+keyed table (``[N:]``), a nested field group, a ``#`` comment line, a root
+array or primitive, a line indented deeper than its scope allows, a duplicate
+key, a bad escape, or a character after a closing quote.
+
+DEVIATIONS from the spec, both recorded: Model B writes ``key[0]:`` as its
+empty-array form, and still decodes the legacy bare-item list (a scalar item
+at the item indent with no hyphen) so an older deployed copy's output stays
+readable.
+
+THE RISK. TOON 4.1 (§9.3, §9.5) requires an encoder to write a keyed table
+or a nested field group where the data fits. A Crucible payload in such a
+shape is refused, not misread; supporting it is later work. Until then a
+``scope-probe.py`` run, which decodes the gate's whole envelope, answers
+``ERROR:decode`` for it.
+
 Stdlib only and self-contained by construction.
 """
 
-import json
 import re
 from typing import Any
 
@@ -60,10 +84,19 @@ _CONTROL = re.compile(r"[\x00-\x1f]")
 #: Characters that force a string to be quoted: structural or ambiguous.
 _UNSAFE_BARE = ':"\\[]{}'
 
-#: Array headers. Keys in this subset are plain identifiers, so the key group
-#: excludes every structural character and the two patterns cannot collide.
-_TABLE_HEADER = re.compile(r"([^:\[\]{}]+)\[(\d+)\]\{([^}]*)\}:")
-_ARRAY_HEADER = re.compile(r"([^:\[\]{}]+)\[(\d+)\]:(.*)")
+#: A key written BARE (CR-MDB-122 §S4); every other key is JSON-quoted.
+_BARE_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
+
+#: The escapes a quoted key or value may use (TOON §7.1), beside ``\uXXXX``.
+_ESCAPES = {"\\": "\\", '"': '"', "n": "\n", "r": "\r", "t": "\t"}
+_HEX4 = re.compile(r"[0-9A-Fa-f]{4}")
+#: The character each §7.1 short escape is written for, when encoding.
+_ESCAPE_TEXT = {char: "\\" + name for name, char in _ESCAPES.items()}
+#: The characters the encoder escapes inside quotes.
+_CONTROL_OR_QUOTE = re.compile(r'[\x00-\x1f"\\]')
+#: A bracket segment's length marker; anything after the digits is a form
+#: this decoder refuses (CR-MDB-122 §S3).
+_LENGTH = re.compile(r"(\d+)(.*)", re.DOTALL)
 
 #: The canonical EMPTY array form a spec-conformant encoder emits. Model B
 #: emits ``key[0]:`` instead (§S3/AC3 — the form its tooling has always
@@ -83,7 +116,7 @@ def _is_safe_bare(value: str) -> bool:
     """The spec's unquoted-string rule."""
     if not value:
         return False
-    if value[0] == " " or value[-1] == " ":
+    if value != value.strip():  # whitespace at either end, Unicode's included
         return False
     if value in _BOOL_NULL or _NUMERIC_LIKE.fullmatch(value):
         return False
@@ -102,10 +135,20 @@ def _scalar_text(value: Any) -> str:
     if value is None:
         return "null"
     if isinstance(value, str):
-        # `ensure_ascii=False` matches the reference encoder, which escapes
-        # only `\ " \n \r \t` and C0 controls; an em dash stays an em dash.
-        return value if _is_safe_bare(value) else json.dumps(value, ensure_ascii=False)
+        return value if _is_safe_bare(value) else _quote(value)
     return str(value)
+
+
+def _quote(text: str) -> str:
+    r"""``text`` in double quotes, written with TOON §7.1's escapes only: ``\\``,
+    ``\"``, ``\n``, ``\r``, ``\t``, and ``\uXXXX`` for any other control character.
+    Every other character, an em dash included, is written as itself."""
+    return '"' + _CONTROL_OR_QUOTE.sub(_escape_char, text) + '"'
+
+
+def _escape_char(match: re.Match) -> str:
+    char = match.group()
+    return _ESCAPE_TEXT.get(char) or f"\\u{ord(char):04x}"
 
 
 def _is_uniform_table(items: list) -> bool:
@@ -126,13 +169,21 @@ def _is_uniform_table(items: list) -> bool:
     return True
 
 
+def _key_text(key: Any) -> str:
+    """A key bare when it is a plain identifier, JSON-quoted otherwise (§S4)."""
+    key = str(key)
+    return key if _BARE_KEY.fullmatch(key) else _quote(key)
+
+
 def _encode_array(pad: str, key: str, items: list, lines: list) -> None:
+    """Write one array; ``key`` arrives already in its wire form."""
     if not items:
         lines.append(f"{pad}{key}[0]:")
         return
     if _is_uniform_table(items):
         cols = list(items[0])
-        lines.append(f"{pad}{key}[{len(items)}]{{{_DELIMITER.join(cols)}}}:")
+        header = _DELIMITER.join(_key_text(col) for col in cols)
+        lines.append(f"{pad}{key}[{len(items)}]{{{header}}}:")
         for row in items:
             cells = _DELIMITER.join(_scalar_text(row[col]) for col in cols)
             lines.append(f"{pad}{_INDENT}{cells}")
@@ -153,7 +204,8 @@ def _encode_array(pad: str, key: str, items: list, lines: list) -> None:
 
 def _encode_into(obj: dict, indent: int, lines: list) -> None:
     pad = _INDENT * indent
-    for key, value in obj.items():
+    for raw_key, value in obj.items():
+        key = _key_text(raw_key)
         if _is_scalar(value):
             lines.append(f"{pad}{key}: {_scalar_text(value)}")
         elif isinstance(value, list):
@@ -163,7 +215,7 @@ def _encode_into(obj: dict, indent: int, lines: list) -> None:
             _encode_into(value, indent + 1, lines)
         else:
             raise TypeError(
-                f"unsupported TOON value for '{key}': {type(value).__name__}"
+                f"unsupported TOON value for '{raw_key}': {type(value).__name__}"
             )
 
 
@@ -181,19 +233,63 @@ def encode(obj: dict) -> str:
 # ---------------------------------------------------------------------------
 # decode
 # ---------------------------------------------------------------------------
-def _parse_scalar(token: str) -> Any:
+# The decoder reads TOON 4.1's comma-delimited shapes (CR-MDB-122 §S1/§S2) and
+# refuses, with a ``ValueError`` naming the line, every form it does not
+# support (§S3), so nothing outside them is ever misread. A line is a
+# ``(number, indent, content)`` triple; ``pos`` is a one-item list holding the
+# index of the next unread line.
+def _fail(number: int, message: str) -> ValueError:
+    """The ``ValueError`` every decode failure raises, naming its line."""
+    return ValueError(f"TOON line {number}: {message}")
+
+
+def _read_quoted(text: str, start: int, number: int) -> tuple:
+    """Decode the quoted string opening at ``text[start]`` with the spec's
+    escapes (§7.1); return it and the index just past its closing quote."""
+    out: list[str] = []
+    index = start + 1
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if char == '"':
+            return "".join(out), index + 1
+        if char != "\\":
+            out.append(char)
+            index += 1
+            continue
+        code = text[index + 1:index + 2]
+        if code in _ESCAPES:
+            out.append(_ESCAPES[code])
+            index += 2
+            continue
+        digits = text[index + 2:index + 6]
+        if code == "u" and _HEX4.fullmatch(digits):
+            point = int(digits, 16)
+            if 0xD800 <= point <= 0xDFFF:
+                raise _fail(number, f"escape \\u{digits} is a surrogate, outside the TOON spec")
+            out.append(chr(point))
+            index += 6
+            continue
+        raise _fail(number, f"escape \\{code} is outside the TOON spec (§7.1)")
+    raise _fail(number, f"unterminated quoted string: {text[start:]!r}")
+
+
+def _parse_scalar(token: str, number: int) -> Any:
     """Type one wire token.
 
     The boundary trim is STRUCTURAL and matches the reference port exactly
     (``k: value  `` reads as ``"value"`` there too). Whitespace that MEANS
     something is inside the quotes the encoder put there, so it is never
-    touched: a quoted token is JSON-decoded and NEVER promoted, which is what
+    touched: a quoted token is unescaped and NEVER promoted, which is what
     keeps ``"4"``, ``"42"``, ``"true"``, ``"null"``, ``""`` and
     ``"  indented  "`` the strings they were.
     """
     token = token.strip()
-    if len(token) > 1 and token.startswith('"') and token.endswith('"'):
-        return json.loads(token)
+    if token.startswith('"'):
+        value, end = _read_quoted(token, 0, number)
+        if token[end:]:
+            raise _fail(number, f"{token[end:]!r} follows a closing quote")
+        return value
     if token == "true":
         return True
     if token == "false":
@@ -205,24 +301,40 @@ def _parse_scalar(token: str) -> Any:
     return token
 
 
+def _skip_quoted(raw: str, index: int) -> int:
+    """The index just past the quoted span opening at ``raw[index]`` (no unescaping)."""
+    index += 1
+    while index < len(raw):
+        if raw[index] == "\\":
+            index += 2
+            continue
+        if raw[index] == '"':
+            return index + 1
+        index += 1
+    return index
+
+
+def _find_unquoted(raw: str, target: str) -> int:
+    """The index of the first ``target`` outside a quoted span, or -1."""
+    index = 0
+    while index < len(raw):
+        if raw[index] == '"':
+            index = _skip_quoted(raw, index)
+        elif raw[index] == target:
+            return index
+        else:
+            index += 1
+    return -1
+
+
 def _split_delimited(raw: str) -> list:
-    """Split ``raw`` on delimiters that are not inside a JSON-quoted token."""
+    """Split ``raw`` on delimiters that are not inside a quoted token."""
     tokens: list[str] = []
     start = index = 0
-    length = len(raw)
-    while index < length:
-        char = raw[index]
-        if char == '"':
-            index += 1
-            while index < length:
-                if raw[index] == "\\":
-                    index += 2
-                    continue
-                if raw[index] == '"':
-                    index += 1
-                    break
-                index += 1
-        elif char == _DELIMITER:
+    while index < len(raw):
+        if raw[index] == '"':
+            index = _skip_quoted(raw, index)
+        elif raw[index] == _DELIMITER:
             tokens.append(raw[start:index])
             index += 1
             start = index
@@ -232,102 +344,226 @@ def _split_delimited(raw: str) -> list:
     return tokens
 
 
-def _indent_of(line: str) -> int:
-    return len(line) - len(line.lstrip(" "))
+def _length(segment: str, number: int) -> int:
+    """The declared length of a ``[N]`` segment; any other bracket form raises."""
+    match = _LENGTH.fullmatch(segment)
+    if not match:
+        raise _fail(number, f"bracket segment [{segment}] declares no length")
+    extra = match.group(2)
+    if extra.startswith(":"):
+        raise _fail(number, f"keyed table [{segment}] is not supported")
+    if extra:
+        raise _fail(number, f"bracket segment [{segment}] declares a delimiter other than ','")
+    return int(match.group(1))
 
 
-def _parse_table(lines: list, pos: list, base: int, header: re.Match) -> list:
-    key, declared, cols_raw = header.group(1), int(header.group(2)), header.group(3)
-    cols = cols_raw.split(_DELIMITER) if cols_raw else []
-    pos[0] += 1
+def _field_name(token: str, number: int) -> str:
+    token = token.strip()
+    if not token.startswith('"'):
+        return token
+    name, end = _read_quoted(token, 0, number)
+    if token[end:]:
+        raise _fail(number, f"{token[end:]!r} follows the closing quote of field {name!r}")
+    return name
+
+
+def _read_fields(content: str, index: int, number: int) -> tuple:
+    """The table's field names from the ``{…}`` opening at ``content[index]``,
+    and the index just past its closing brace. A nested group or a repeated
+    field name raises."""
+    tokens: list[str] = []
+    start = cursor = index + 1
+    while cursor < len(content):
+        char = content[cursor]
+        if char == '"':
+            cursor = _skip_quoted(content, cursor)
+            continue
+        if char == "{":
+            raise _fail(number, f"nested field group is not supported: {content!r}")
+        if char == "}":
+            tokens.append(content[start:cursor])
+            names = [] if tokens == [""] else [_field_name(t, number) for t in tokens]
+            repeated = sorted({name for name in names if names.count(name) > 1})
+            if repeated:
+                raise _fail(number, f"duplicate field name {repeated[0]!r}: {content!r}")
+            return names, cursor + 1
+        if char == _DELIMITER:
+            tokens.append(content[start:cursor])
+            start = cursor + 1
+        cursor += 1
+    raise _fail(number, f"unclosed field list: {content!r}")
+
+
+def _parse_header(content: str, number: int) -> tuple:
+    """Split a key line into ``(key, length, fields, tail)``: ``key`` is None for
+    a keyless header, ``length`` None without a bracket segment, ``fields``
+    None outside a table, and ``tail`` is what follows the colon. Colons and
+    brackets are found outside quoted spans."""
+    if content.startswith('"'):
+        key, index = _read_quoted(content, 0, number)
+        if index >= len(content):
+            raise _fail(number, f"quoted key {key!r} has no colon: {content!r}")
+        if content[index] not in ":[":
+            raise _fail(number, f"{content[index:]!r} follows the closing quote of key {key!r}")
+    else:
+        index = next((i for i, char in enumerate(content) if char in ":["), -1)
+        if index < 0:
+            raise _fail(number, f"neither a key line nor an array header: {content!r}")
+        key = content[:index].strip() or None
+    length = fields = None
+    if content[index] == "[":
+        close = content.find("]", index)
+        if close < 0:
+            raise _fail(number, f"unclosed bracket segment: {content!r}")
+        length = _length(content[index + 1:close], number)
+        index = close + 1
+        if content[index:index + 1] == "{":
+            fields, index = _read_fields(content, index, number)
+        if content[index:index + 1] != ":":
+            raise _fail(number, f"array header has no colon: {content!r}")
+    return key, length, fields, content[index + 1:]
+
+
+def _parse_table(lines: list, pos: list, row_indent: int, header: tuple) -> list:
+    number, label, length, cols = header
     rows: list[dict] = []
-    row_indent = base + len(_INDENT)
-    while pos[0] < len(lines) and _indent_of(lines[pos[0]]) >= row_indent:
-        line = lines[pos[0]]
-        cells = _split_delimited(line[_indent_of(line):])
+    while pos[0] < len(lines):
+        row_number, depth, content = lines[pos[0]]
+        if depth < row_indent:
+            break
+        if depth > row_indent:
+            raise _fail(row_number, f"indented deeper than its scope allows: {content!r}")
+        cells = _split_delimited(content)
         if len(cells) != len(cols):
-            raise ValueError(
-                f"TOON table row for '{key}' carries {len(cells)} cells, "
-                f"expected {len(cols)} ({cols_raw})"
+            raise _fail(
+                row_number,
+                f"TOON table row for '{label}' carries {len(cells)} cells, expected {len(cols)}",
             )
-        rows.append({col: _parse_scalar(cell) for col, cell in zip(cols, cells)})
+        rows.append({col: _parse_scalar(cell, row_number) for col, cell in zip(cols, cells)})
         pos[0] += 1
-    if len(rows) != declared:
-        raise ValueError(
-            f"TOON table '{key}' declares [{declared}] rows but carries {len(rows)}"
-        )
+    if len(rows) != length:
+        raise _fail(number, f"TOON table '{label}' declares [{length}] rows but carries {len(rows)}")
     return rows
 
 
-def _parse_array(lines: list, pos: list, base: int, header: re.Match) -> list:
-    key, declared, tail = header.group(1), int(header.group(2)), header.group(3)
-    pos[0] += 1
-    inline = tail[1:] if tail.startswith(" ") else tail
-    if inline.strip():
-        items = [_parse_scalar(token) for token in _split_delimited(inline)]
+def _parse_value(lines: list, pos: list, child: int, header: tuple) -> Any:
+    """The value a parsed header line opens; its scope sits at ``child``."""
+    number, label, length, fields, tail = header
+    rest = tail.strip()
+    if length is None:
+        if rest == _EMPTY_ARRAY:
+            return []
+        if rest == "":
+            # A `key:` header with an empty tail is a NESTED OBJECT, exactly
+            # as the reference port reads it; an empty STRING is `key: ""`.
+            return _parse_object(lines, pos, child)
+        return _parse_scalar(rest, number)
+    if fields is not None:
+        if rest:
+            raise _fail(number, f"table header carries {rest!r} after its colon")
+        return _parse_table(lines, pos, child, (number, label, length, fields))
+    if rest:
+        inline = tail[1:] if tail.startswith(" ") else tail
+        items = [_parse_scalar(token, number) for token in _split_delimited(inline)]
     else:
-        items = []
-        item_indent = base + len(_INDENT)
-        while pos[0] < len(lines) and _indent_of(lines[pos[0]]) >= item_indent:
-            line = lines[pos[0]]
-            content = line[_indent_of(line):]
-            # `- item` is the spec's list form. A BARE item is the legacy form
-            # the pre-CR-MDB-022 tooling emitted; it is still ACCEPTED here so
-            # an older deployed copy's output stays readable, and it is never
-            # WRITTEN any more (see `_encode_array`).
-            items.append(_parse_scalar(content[2:] if content.startswith("- ") else content))
-            pos[0] += 1
-    if len(items) != declared:
-        raise ValueError(
-            f"TOON array '{key}' declares [{declared}] items but carries {len(items)}"
-        )
+        items = _parse_items(lines, pos, child)
+    if len(items) != length:
+        raise _fail(number, f"TOON array '{label}' declares [{length}] items but carries {len(items)}")
     return items
 
 
-def _parse_object(lines: list, pos: list, base: int) -> dict:
+def _parse_field(lines: list, pos: list, content: str, number: int, child: int, obj: dict) -> None:
+    """Parse the key line ``content`` (and the scope it opens, at ``child``) into ``obj``."""
+    key, length, fields, tail = _parse_header(content, number)
+    if key is None:
+        raise _fail(number, f"a keyless header is only a list item: {content!r}")
+    if key in obj:
+        raise _fail(number, f"duplicate key {key!r}")
+    pos[0] += 1
+    obj[key] = _parse_value(lines, pos, child, (number, key, length, fields, tail))
+
+
+def _opens_object(rest: str, number: int) -> bool:
+    """True when a hyphen line's ``rest`` is an object's first field: an
+    unquoted colon or a header follows its first token."""
+    if not rest.startswith('"'):
+        return _find_unquoted(rest, ":") >= 0
+    _, end = _read_quoted(rest, 0, number)
+    after = rest[end:]
+    if after[:1] in (":", "["):
+        return True
+    if after.strip():
+        raise _fail(number, f"{after!r} follows a closing quote")
+    return False
+
+
+def _parse_list_item(lines: list, pos: list, number: int, indent: int, rest: str) -> Any:
+    """One `- ` item at ``indent``; ``rest`` follows the hyphen."""
+    if rest in ("", _EMPTY_ARRAY):
+        pos[0] += 1
+        return {} if rest == "" else []
+    if rest.startswith("["):
+        _, length, fields, tail = _parse_header(rest, number)
+        pos[0] += 1
+        return _parse_value(lines, pos, indent + len(_INDENT), (number, "-", length, fields, tail))
+    if not _opens_object(rest, number):
+        pos[0] += 1
+        return _parse_scalar(rest, number)
     obj: dict = {}
+    _parse_field(lines, pos, rest, number, indent + 2 * len(_INDENT), obj)
+    return _parse_object(lines, pos, indent + len(_INDENT), obj)
+
+
+def _parse_items(lines: list, pos: list, indent: int) -> list:
+    """The items of a list whose lines sit at ``indent``."""
+    items: list = []
     while pos[0] < len(lines):
-        line = lines[pos[0]]
-        if _indent_of(line) < base:
+        number, depth, content = lines[pos[0]]
+        if depth < indent:
             break
-        content = line[_indent_of(line):]
-
-        table = _TABLE_HEADER.fullmatch(content.rstrip())
-        if table:
-            obj[table.group(1)] = _parse_table(lines, pos, base, table)
-            continue
-
-        array = _ARRAY_HEADER.fullmatch(content)
-        if array:
-            obj[array.group(1)] = _parse_array(lines, pos, base, array)
-            continue
-
-        key, colon, rest = content.partition(":")
-        if not colon:
-            raise ValueError(
-                f"TOON line {pos[0] + 1} is neither a key line nor an array "
-                f"header: {line!r}"
-            )
-        trimmed = rest.strip()
-        if trimmed == _EMPTY_ARRAY:
-            obj[key] = []
-            pos[0] += 1
-        elif trimmed == "":
-            # A `key:` header with an empty tail is a NESTED OBJECT, exactly
-            # as the reference port reads it. An intentional empty STRING is
-            # emitted QUOTED (`key: ""`), so the two are no longer confusable
-            # in anything Model B writes.
-            pos[0] += 1
-            obj[key] = _parse_object(lines, pos, base + len(_INDENT))
+        if depth > indent:
+            raise _fail(number, f"indented deeper than its scope allows: {content!r}")
+        if content == "-" or content.startswith("- "):
+            items.append(_parse_list_item(lines, pos, number, indent, content[1:].lstrip(" ")))
         else:
-            obj[key] = _parse_scalar(rest)
+            # A BARE item is the legacy form the pre-CR-MDB-022 tooling
+            # emitted; it is still ACCEPTED so an older deployed copy's output
+            # stays readable, and never WRITTEN any more (see `_encode_array`).
+            items.append(_parse_scalar(content, number))
             pos[0] += 1
+    return items
+
+
+def _parse_object(lines: list, pos: list, indent: int, obj: dict | None = None) -> dict:
+    """The fields whose lines sit at ``indent``, added to ``obj`` (a new dict when None)."""
+    obj = {} if obj is None else obj
+    while pos[0] < len(lines):
+        number, depth, content = lines[pos[0]]
+        if depth < indent:
+            break
+        if depth > indent:
+            raise _fail(number, f"indented deeper than its scope allows: {content!r}")
+        _parse_field(lines, pos, content, number, indent + len(_INDENT), obj)
     return obj
 
 
 def decode(text: str) -> dict:
     """Parse TOON text into a Python dict."""
-    lines = [line for line in text.split("\n") if line.strip()]
+    lines: list[tuple] = []
+    for number, raw in enumerate(text.split("\n"), 1):
+        if not raw.strip():
+            continue
+        content = raw.lstrip(" ")
+        if content.startswith("\t"):
+            raise _fail(number, f"a tab in indentation is not TOON: {raw.strip()!r}")
+        if content.startswith("#"):
+            raise _fail(number, f"a '#' comment line is not TOON: {raw.strip()!r}")
+        lines.append((number, len(raw) - len(content), content.rstrip()))
     if not lines:
         return {}
-    return _parse_object(lines, [0], 0)
+    pos = [0]
+    obj = _parse_object(lines, pos, lines[0][1])
+    if pos[0] < len(lines):
+        number, _, content = lines[pos[0]]
+        raise _fail(number, f"indented shallower than the first line: {content!r}")
+    return obj

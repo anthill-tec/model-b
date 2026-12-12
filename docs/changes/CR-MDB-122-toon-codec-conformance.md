@@ -1,6 +1,9 @@
 # CR-MDB-122 — Model B's TOON codec decodes every shape Crucible's envelopes use
 
-**Status:** PENDING. Specified 2026-12-12 from the seed filed the same day (the user's ruling on Crucible's #1851).
+**Status:** COMPLETED (plan 295, cycles 452–455; VERIFY 454 FIX_REQUIRED, F1, F2, S1, S2, N3 and N4 fixed by the
+user's ruling in FIX cycle 455; editable-install run and pre-merge gate 6004 tests, 16,971 results, 0 failed, 1 skip;
+empty `HOME` 5994 tests, 18 skips, the home left empty; clean runner 5928 tests, 0 failed, 34 skips; coverage
+9966/10714, 93.0%; merge approved by the user 2026-12-12). Specified 2026-12-12 from the seed filed the same day (the user's ruling on Crucible's #1851).
 Pre-review: ran — it rewrites the decoder every Model B tool reads envelopes with (FOLD-FIRST; P1–P10 folded
 2026-12-12, no new ruling: R1 covers them).
 **Type:** fix (the shared TOON codec)
@@ -91,6 +94,9 @@ Each of these raises `ValueError` naming the line, instead of decoding to someth
 The encoder quotes, with JSON string escapes, every key outside `[A-Za-z_][A-Za-z0-9_.]*`: a field key, an array or
 table key, and a table column name. `key[0]:` stays the empty-array form (R4).
 
+The encoder writes only §7.1's escapes, in keys and values alike: any other control character is written `\uXXXX`,
+so everything it emits decodes back (found at GREEN 452: `json.dumps` writes `\b` and `\f`; moved to cycle 2).
+
 ### §S5 — `scope-probe.py` decodes through the codec
 
 The tool decodes the envelope's `axi:` block (from the last line that begins `axi:` to the first line after it that is
@@ -103,7 +109,7 @@ not indented) with the codec. Its answers:
 | `scope: full` with a reason | `FULL:<reason>` |
 | `scope: full` with no reason | `ERROR:decode: <what is wrong>` |
 | `scope: scoped` with `suites` | the sorted keys of `suites` |
-| `scope: scoped` with no `suites` | `ERROR:decode: <what is wrong>` |
+| `scope: scoped` with no `suites` or an empty one | `ERROR:decode: <what is wrong>` |
 | any other scope | `ERROR:decode: unreadable scope '<scope>'` |
 | no `scopeSelection`, a truthy `error` | `ERROR:<error>` |
 | no `scopeSelection`, no `error`, a first warning | `ERROR:<its code>` for an object, `ERROR:<it>` for a string |

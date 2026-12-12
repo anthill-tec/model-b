@@ -38,6 +38,7 @@ import time
 import unittest
 from pathlib import Path
 
+from modelb_axi import toon
 from tests._helpers import (
     REPO_ROOT,
     TOOL_SCRIPTS_DIR,
@@ -181,6 +182,31 @@ def _undecodable_envelope() -> str:
     return _replace_once(_fixture("map-scoped-bun"), "    scope: scoped\n", "    scope scoped\n")
 
 
+#: A suite name only a real TOON decoder reads back from a quoted key: it holds an escaped
+#: quote, a colon and brackets (CR-MDB-122 §S5, AC5).
+ODD_SUITE = 'test:"odd"[x]'
+
+
+def _gate_envelope(*body: str) -> str:
+    """A small ``pre-merge-gate`` envelope built here: ``verb`` and ``ok``, then each line of
+    ``body`` indented one level under ``axi:``, then a ``context`` block. Every line is valid
+    TOON unless a test says otherwise, so the whole block decodes through the codec."""
+    lines = ["axi:", "  verb: pre-merge-gate", "  ok: true"]
+    lines += [f"  {line}" for line in body]
+    lines += ["  context:", "    agentId: vidushi-fixture"]
+    return "\n".join(lines) + "\n"
+
+
+def _codec_message(text: str) -> str:
+    """The message Model B's TOON codec raises on ``text``; a text it decodes fails here, so a
+    test meant to make the codec raise never silently feeds it a readable envelope."""
+    try:
+        toon.decode(text)
+    except ValueError as exc:
+        return str(exc)
+    raise AssertionError(f"fixture: the codec decodes this envelope:\n{text}")
+
+
 def _crucible_toml(*, base=None, suites=None) -> str:
     """A ``crucible.toml`` carrying the ``[gate.scope]`` table: ``base`` when given, a ``full``
     and an ``ignore`` glob, and ``suites`` (default :data:`DEFAULT_SUITES`)."""
@@ -189,7 +215,7 @@ def _crucible_toml(*, base=None, suites=None) -> str:
         lines.append(f'base = "{base}"')
     lines += ['full = ["crucible.toml"]', 'ignore = ["docs/**"]', "", "[gate.scope.suites]"]
     for name, globs in (DEFAULT_SUITES if suites is None else suites).items():
-        lines.append(f'"{name}" = {json.dumps(globs)}')
+        lines.append(f"{json.dumps(name)} = {json.dumps(globs)}")
     return "\n".join(lines) + "\n"
 
 
@@ -684,6 +710,153 @@ class ScopeProbeAnswerTest(_ScopeProbeCase):
         self.assertEqual(self._verdicts(), [
             ["app", "test:client-unit,test:unit", "test:client-unit,test:unit", "MATCH"]])
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class ScopeProbeDecodedAnswerTest(_ScopeProbeCase):
+    """CR-MDB-122 §S5 (AC5): the tool decodes the envelope's ``axi:`` block with the TOON codec
+    and answers by the table §S5 gives, one case per row. Every reply is still preceded by
+    the decoy answering ``FULL:unmapped``."""
+
+    DECODE_ERROR = r"^ERROR:decode: \S"
+
+    def _answers(self, *envelopes, expected="test:unit") -> list:
+        """Run one probe per envelope (probe ``p<N>`` takes the Nth reply) and return each
+        summary row's ``actual`` and ``verdict``."""
+        self._respond(*(self._reply(envelope) for envelope in envelopes))
+        self._probe(*((f"p{n}", expected, "src/app.py") for n in range(1, len(envelopes) + 1)))
+        rows = self._verdicts()
+        self.assertEqual([row[0] for row in rows],
+                         [f"p{n}" for n in range(1, len(envelopes) + 1)])
+        return [row[2:] for row in rows]
+
+    def _assert_decode_errors(self, answers) -> None:
+        for actual, verdict in answers:
+            self.assertRegex(actual, self.DECODE_ERROR)
+            self.assertEqual(verdict, "ERROR")
+
+    # -- the codec raises
+
+    def test_an_envelope_the_codec_refuses_answers_the_codecs_message(self):
+        """A ``#`` comment line outside ``scopeSelection`` (§S3 makes the codec raise on it):
+        the whole block is decoded, so a readable selection does not rescue it."""
+        envelope = _gate_envelope(
+            "scopeSelection:", "  scope: scoped", "  reason: null", "  suites:",
+            '    "test:unit"[1]: src/**', "# a comment line the codec refuses")
+        message = _codec_message(envelope)
+        self.assertEqual(self._answers(envelope),
+                         [[f"ERROR:decode: {message}", "ERROR"]])
+
+    # -- scopeSelection present but not a non-empty object
+
+    def test_a_selection_that_is_empty_a_scalar_or_an_array_answers_a_decode_error(self):
+        answers = self._answers(
+            _gate_envelope("scopeSelection:"),
+            _gate_envelope("scopeSelection: full"),
+            _gate_envelope("scopeSelection[1]: scoped"),
+        )
+        self.assertEqual(len(answers), 3)
+        self._assert_decode_errors(answers)
+
+    # -- scope: full
+
+    def test_a_full_scope_with_a_quoted_reason_answers_full_and_its_reason(self):
+        envelope = _gate_envelope(
+            "scopeSelection:", "  scope: full", '  reason: "no-narrowable-suite"',
+            "  suites:", "  full: []")
+        self.assertEqual(self._answers(envelope, expected="FULL:no-narrowable-suite"),
+                         [["FULL:no-narrowable-suite", "MATCH"]])
+
+    def test_a_full_scope_with_a_null_or_absent_reason_answers_a_decode_error(self):
+        answers = self._answers(
+            _gate_envelope("scopeSelection:", "  scope: full", "  reason: null", "  full: []"),
+            _gate_envelope("scopeSelection:", "  scope: full", "  full: []"),
+            expected="FULL:unmapped")
+        self.assertEqual(len(answers), 2)
+        self._assert_decode_errors(answers)
+
+    # -- scope: scoped
+
+    def _odd_suite_repo(self) -> None:
+        self.repo = self._build_repo(
+            "odd", toml=_crucible_toml(suites={**DEFAULT_SUITES, ODD_SUITE: ["odd/**"]}))
+
+    def test_a_suite_key_with_an_escaped_quote_a_colon_and_brackets_is_read_whole(self):
+        self._odd_suite_repo()
+        envelope = _gate_envelope(
+            "scopeSelection:", "  scope: scoped", "  reason: null", "  suites:",
+            '    "test:\\"odd\\"[x]"[1]: odd/**', '    "test:unit"[1]: src/**', "  full: []")
+        self.assertEqual(toon.decode(envelope)["axi"]["scopeSelection"]["suites"],
+                         {ODD_SUITE: ["odd/**"], "test:unit": ["src/**"]})
+        self.assertEqual(self._answers(envelope, expected=f"test:unit,{ODD_SUITE}"),
+                         [[f"{ODD_SUITE},test:unit", "MATCH"]])
+
+    def test_a_suite_whose_value_only_a_real_decoder_reads_gives_that_suite(self):
+        """The odd suite's value is a table whose quoted column name holds a brace: a reader
+        that is not a TOON decoder cannot find the header's end, the codec can."""
+        self._odd_suite_repo()
+        envelope = _gate_envelope(
+            "scopeSelection:", "  scope: scoped", "  reason: null", "  suites:",
+            '    "test:\\"odd\\"[x]"[1]{"glob}"}:', "      odd/**", '    "test:unit": []',
+            "  full: []")
+        self.assertEqual(toon.decode(envelope)["axi"]["scopeSelection"]["suites"],
+                         {ODD_SUITE: [{"glob}": "odd/**"}], "test:unit": []})
+        self.assertEqual(self._answers(envelope, expected=f"test:unit,{ODD_SUITE}"),
+                         [[f"{ODD_SUITE},test:unit", "MATCH"]])
+
+    def test_a_scoped_scope_with_no_suites_or_an_empty_one_answers_a_decode_error(self):
+        answers = self._answers(
+            _gate_envelope("scopeSelection:", "  scope: scoped", "  reason: null", "  full: []"),
+            _gate_envelope(
+                "scopeSelection:", "  scope: scoped", "  reason: null", "  suites:",
+                "  full: []"),
+        )
+        self.assertEqual(len(answers), 2)
+        self._assert_decode_errors(answers)
+
+    # -- any other scope
+
+    def test_any_other_scope_answers_unreadable_scope(self):
+        envelope = _gate_envelope(
+            "scopeSelection:", "  scope: partial", "  reason: null", "  suites:")
+        self.assertEqual(self._answers(envelope),
+                         [["ERROR:decode: unreadable scope 'partial'", "ERROR"]])
+
+    # -- no scopeSelection
+
+    def test_no_selection_and_a_truthy_error_answers_the_error(self):
+        envelope = _gate_envelope('error: "refused: \\"x\\" unattributed"', "warnings[0]:")
+        self.assertEqual(self._answers(envelope),
+                         [['ERROR:refused: "x" unattributed', "ERROR"]])
+
+    def test_no_selection_and_no_error_answers_the_first_warnings_code_or_text(self):
+        """The first warning: an object answers its ``code``, a string answers itself; a
+        null ``error`` is no error."""
+        answers = self._answers(
+            _gate_envelope("warnings[2]{detail,code}:", '  "d, one",first-code',
+                           "  d2,second-code"),
+            _gate_envelope("error: null", "warnings[1]{code,detail}:", "  null-error,d"),
+            _gate_envelope('warnings[2]: "a, b",second'),
+            _gate_envelope("warnings[2]:", "  - plain-text", "  - other"),
+        )
+        self.assertEqual(answers, [
+            ["ERROR:first-code", "ERROR"],
+            ["ERROR:null-error", "ERROR"],
+            ["ERROR:a, b", "ERROR"],
+            ["ERROR:plain-text", "ERROR"],
+        ])
+
+    def test_a_first_warning_object_in_list_form_answers_its_code_wherever_it_sits(self):
+        envelope = _gate_envelope(
+            "warnings[2]:", "  - detail: the gate stopped", "    code: listed-code",
+            "  - code: second-code")
+        self.assertEqual(self._answers(envelope), [["ERROR:listed-code", "ERROR"]])
+
+    def test_no_selection_no_error_and_no_warning_answers_no_selection(self):
+        answers = self._answers(
+            _gate_envelope("warnings[0]:"),
+            _gate_envelope('error: ""', "warnings[0]:"),
+        )
+        self.assertEqual(answers, [["ERROR:no-selection", "ERROR"]] * 2)
 
 
 # ====================================================================== AC2: cleanup

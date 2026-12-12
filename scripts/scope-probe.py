@@ -32,7 +32,6 @@ Arguments after `--` are passed to every gate run.
 import argparse
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -42,8 +41,8 @@ import tomllib
 from pathlib import Path
 
 # Model B's own TOON codec (`toon.py`) sits BESIDE this script; the insert makes it
-# importable wherever the bundle is deployed. It ENCODES this tool's envelope only: the
-# gate's `scopeSelection` block is read by this tool's own line reader (`_read_selection`).
+# importable wherever the bundle is deployed. It encodes this tool's envelope and decodes
+# the gate's.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 VERB = "scope-probe"
@@ -74,7 +73,7 @@ class UsageError(Exception):
 
 
 class DecodeError(Exception):
-    """The gate's `scopeSelection` block could not be read."""
+    """The gate's envelope could not be decoded, or its `scopeSelection` read."""
 
 
 # --------------------------------------------------------------------------- output
@@ -367,180 +366,72 @@ def _is_changed(tree: Path, rel: str) -> bool:
     return done.returncode == 0 and bool(done.stdout.strip())
 
 
-def _envelope_lines(stdout: str) -> list:
+def _envelope_block(stdout: str) -> str:
+    """The envelope's ``axi:`` block: from the last line that begins ``axi:`` to the first
+    line after it that is not indented (a blank line stays in the block); ``""`` when no line
+    begins ``axi:``."""
     lines = stdout.splitlines()
     starts = [i for i, line in enumerate(lines) if line.startswith("axi:")]
-    return lines[starts[-1]:] if starts else []
-
-
-_KEY_LINE = re.compile(
-    r'^(?P<key>"(?:[^"\\]|\\.)*"|[^\s:"\[{]+)(?:\[\d+\])?(?:\{[^}]*\})?:(?:\s+(?P<value>.*))?$')
-
-
-def _indent(line: str) -> int:
-    return len(line) - len(line.lstrip(" "))
-
-
-def _key_value(line: str):
-    """``(key, value)`` for one TOON ``key: value`` line, the key's quotes and its
-    ``[N]``/``{fields}`` header stripped; ``None`` when the line is no such line."""
-    match = _KEY_LINE.match(line.strip())
-    if match is None:
-        return None
-    key = match.group("key")
-    if key.startswith('"'):
-        try:
-            key = json.loads(key)
-        except ValueError as exc:
-            raise DecodeError(f"cannot read the key {key}: {exc}") from exc
-    value = match.group("value")
-    return key, (value.strip() if value is not None else None)
-
-
-def _scalar(value):
-    if value is None:
-        return None
-    if value.startswith('"'):
-        try:
-            return json.loads(value)
-        except ValueError:
-            return value
-    return None if value == "null" else value
-
-
-def _children(lines: list, start: int, parent_indent: int) -> list:
-    """The lines nested under the header at ``start`` (deeper than ``parent_indent``)."""
-    block = []
-    for line in lines[start + 1:]:
-        if line.strip() and _indent(line) <= parent_indent:
+    if not starts:
+        return ""
+    block = [lines[starts[-1]]]
+    for line in lines[starts[-1] + 1:]:
+        if line.strip() and not line.startswith(" "):
             break
-        if line.strip():
-            block.append(line)
-    return block
+        block.append(line)
+    return "\n".join(block) + "\n"
 
 
-def _top_fields(envelope: list) -> list:
-    """``(index, line)`` for each line one level under ``axi:``."""
-    body = [(i, line) for i, line in enumerate(envelope) if i > 0 and line.strip()]
-    if not body:
-        return []
-    level = _indent(body[0][1])
-    return [(i, line) for i, line in body if _indent(line) == level]
+def _decode_envelope(block: str) -> dict:
+    """The decoded ``axi:`` object; :class:`DecodeError` when the codec refuses the block or
+    ``axi`` is not an object."""
+    import toon  # Model B's own codec, beside this script (see the sys.path insert)
+    try:
+        envelope = toon.decode(block).get("axi")
+    except ValueError as exc:
+        raise DecodeError(str(exc)) from exc
+    if not isinstance(envelope, dict):
+        raise DecodeError(f"axi is not an object: {envelope!r}")
+    return envelope
 
 
-def _read_selection(envelope: list):
-    """The gate's selection from its ``scopeSelection:`` block: ``FULL:<reason>`` or the
-    sorted, comma-joined suite names; ``None`` when the envelope has no such block.
-
-    The block is read line by line rather than through the TOON codec (the gate's suite
-    keys are quoted, ``"test:unit"[1]: …``). Only ``scope``, ``reason`` and the keys one
-    level under ``suites:`` are read; every other field (``units``, ``upstream``,
-    ``ranWhole``, …) is skipped whole."""
-    header = None
-    for i, line in _top_fields(envelope):
-        parsed = _key_value(line)
-        if parsed is not None and parsed[0] == "scopeSelection":
-            header = i
-            break
-    if header is None:
+def _read_selection(envelope: dict):
+    """The gate's selection from the decoded envelope: ``FULL:<reason>`` or the sorted,
+    comma-joined suite names; ``None`` when the envelope has no ``scopeSelection``."""
+    if "scopeSelection" not in envelope:
         return None
-    block = _children(envelope, header, _indent(envelope[header]))
-    if not block:
-        raise DecodeError("the scopeSelection block is empty")
-    level = _indent(block[0])
-    fields, suites = {}, None
-    for at, line in enumerate(block):
-        if _indent(line) != level:
-            continue
-        parsed = _key_value(line)
-        if parsed is None:
-            raise DecodeError(f"cannot read scopeSelection line {line.strip()!r}")
-        key, value = parsed
-        fields[key] = value
-        if key == "suites":
-            suites = []
-            nested = []
-            for deeper in block[at + 1:]:
-                if _indent(deeper) <= level:
-                    break
-                nested.append(deeper)
-            if nested:
-                suite_level = _indent(nested[0])
-                for deeper in nested:
-                    if _indent(deeper) != suite_level:
-                        continue
-                    entry = _key_value(deeper)
-                    if entry is None:
-                        raise DecodeError(f"cannot read suites line {deeper.strip()!r}")
-                    suites.append(entry[0])
-    scope = _scalar(fields.get("scope"))
+    selection = envelope["scopeSelection"]
+    if not isinstance(selection, dict) or not selection:
+        raise DecodeError(f"scopeSelection is not a non-empty object: {selection!r}")
+    scope = selection.get("scope")
     if scope == "full":
-        reason = _scalar(fields.get("reason"))
-        if not reason:
-            raise DecodeError("scope is full but no reason is given")
+        reason = selection.get("reason")
+        if not isinstance(reason, str) or not reason:
+            raise DecodeError(f"scope is full but no reason is given: {reason!r}")
         return f"FULL:{reason}"
     if scope == "scoped":
-        if suites is None:
-            raise DecodeError("scope is scoped but no suites are given")
+        suites = selection.get("suites")
+        if not isinstance(suites, dict) or not suites:
+            raise DecodeError(f"scope is scoped but no suites are given: {suites!r}")
         return ",".join(sorted(suites))
     raise DecodeError(f"unreadable scope {scope!r}")
 
 
-def _envelope_failure(envelope: list) -> str:
-    """The envelope's ``error``, else its first warning code."""
-    fields = _top_fields(envelope)
-    for _, line in fields:
-        parsed = _key_value(line)
-        if parsed is not None and parsed[0] == "error" and _scalar(parsed[1]):
-            return str(_scalar(parsed[1]))
-    for i, line in fields:
-        stripped = line.strip()
-        if not stripped.startswith("warnings"):
-            continue
-        cols = re.match(r"^warnings\[\d+\]\{([^}]*)\}:", stripped)
-        rows = _children(envelope, i, _indent(line))
-        if cols and rows:
-            names = cols.group(1).split(",")
-            cells = _cells(rows[0].strip())
-            column = names.index("code") if "code" in names else 0
-            if column < len(cells) and cells[column]:
-                return cells[column]
-        inline = re.match(r"^warnings\[\d+\]:\s+(.+)$", stripped)
-        if inline:
-            first = _cells(inline.group(1))
-            if first and first[0]:
-                return first[0]
-        for row in rows:
-            item = row.strip()
-            if item.startswith("- "):
-                parsed = _key_value(item[2:])
-                if parsed is not None and parsed[0] == "code" and _scalar(parsed[1]):
-                    return str(_scalar(parsed[1]))
-                if parsed is None:
-                    return str(_scalar(item[2:]))
+def _envelope_failure(envelope: dict) -> str:
+    """The envelope's truthy ``error``, else its first warning: an object's ``code``, a
+    string itself; ``no-selection`` when there is neither."""
+    error = envelope.get("error")
+    if error:
+        return str(error)
+    warnings = envelope.get("warnings")
+    if isinstance(warnings, list) and warnings:
+        first = warnings[0]
+        if isinstance(first, dict):
+            if first.get("code"):
+                return str(first["code"])
+        elif first is not None and first != "":
+            return str(first)
     return "no-selection"
-
-
-def _cells(text: str) -> list:
-    """The comma-separated cells of one TOON row, quoted cells unquoted."""
-    cells, current, quoted, escaped = [], [], False, False
-    for char in text:
-        if escaped:
-            current.append(char)
-            escaped = False
-        elif char == "\\" and quoted:
-            current.append(char)
-            escaped = True
-        elif char == '"':
-            current.append(char)
-            quoted = not quoted
-        elif char == "," and not quoted:
-            cells.append("".join(current).strip())
-            current = []
-        else:
-            current.append(char)
-    cells.append("".join(current).strip())
-    return [str(_scalar(cell)) if cell else "" for cell in cells]
 
 
 def _remove_worktree(project: Path, holder: Path, tree: Path) -> None:
@@ -582,10 +473,11 @@ def _run_probe(probe: dict, ctx: dict) -> str:
         with open(stdout_path, "wb") as stdout, open(stderr_path, "wb") as stderr:
             subprocess.run(argv, stdout=stdout, stderr=stderr, stdin=subprocess.DEVNULL,
                            cwd=str(tree), env=env)
-        envelope = _envelope_lines(stdout_path.read_text(encoding="utf-8", errors="replace"))
-        if not envelope:
+        block = _envelope_block(stdout_path.read_text(encoding="utf-8", errors="replace"))
+        if not block:
             return "ERROR:no-envelope"
         try:
+            envelope = _decode_envelope(block)
             selection = _read_selection(envelope)
         except DecodeError as exc:
             return f"ERROR:decode: {exc}"
