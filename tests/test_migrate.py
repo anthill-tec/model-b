@@ -106,6 +106,7 @@ from modelb_axi import cli, hooks, project_trust, scaffold
 from tests import test_project_setup_section as _setup
 from tests._helpers import (
     CR_ID_PATTERN,
+    DEFAULT_PRODUCTION_BRANCH,
     GH_NOT_FOUND,
     GH_VISIBILITY_ARGV,
     GH_VISIBILITY_CALL,
@@ -113,6 +114,7 @@ from tests._helpers import (
     HOOK_MARKER_TS,
     HOOKS_README_TRUST_NOTE,
     NO_BASH_EXTENSION_REL,
+    PRODUCTION_BRANCH_KEY,
     VISIBILITY_DEFAULT_WARNING,
     VISIBILITY_ORIGIN,
     GhFixtureAnswers,
@@ -123,9 +125,11 @@ from tests._helpers import (
     gh_visibility_answer,
     git_repo,
     hook_marker_line,
+    init_git_flow,
     logged_lines,
     logging_git,
     no_bash_extension_problems,
+    on_production_branch,
     repo_git,
     write_declaration_manifest,
     write_executable,
@@ -2523,6 +2527,102 @@ class MigrateVisibilityTest(GhFixtureAnswers, _RegistryCase):
                          (True, {"value": "public", "source": "gh"}, [visibility_added("public")]),
                          "§S2: the value settled and the entry reported, not written")
         self.assertEqual(self.state(), before, "§S2: --dry-run writes nothing")
+
+
+# ------------------------------------------------------- the production branch ----
+
+#: git's empty tree: a commit over it needs nothing staged.
+_EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+
+def production_branch_added(value: str) -> dict:
+    """CR-MDB-123 §S3.3 -- the ``registry`` entry of a production branch written to the root
+    ``.env``, in the shape of every other added key's (:func:`visibility_added`)."""
+    return {"file": ".env", "key": PRODUCTION_BRANCH_KEY, "action": "added", "from": None,
+            "to": None, "value": value}
+
+
+def with_branches(repo: Path, *names: str) -> None:
+    """Point each of ``names`` at one commit over the empty tree in ``repo``, leaving ``HEAD``,
+    the index and the working tree as they are."""
+    sha = repo_git(repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                   "commit-tree", _EMPTY_TREE, "-m", "fixture")
+    for name in names:
+        repo_git(repo, "update-ref", f"refs/heads/{name}", sha)
+
+
+class MigrateProductionBranchTest(_RegistryCase):
+    """CR-MDB-123 §S3.3 (AC3) -- a root ``.env`` without ``PRODUCTION_BRANCH`` gains the line,
+    derived as ``init`` derives it (git flow's ``gitflow.branch.master``, else ``main`` when a
+    ``main`` branch exists and ``master`` does not, else ``master``), and the envelope's
+    ``registry`` names it; every other byte of ``.env`` is kept and the release workflow is
+    rendered by the value; a recorded line is kept as it is."""
+
+    def absent(self) -> str:
+        """The project with no ``PRODUCTION_BRANCH``; returns its root ``.env``."""
+        return self.set_key(".env", PRODUCTION_BRANCH_KEY, None)
+
+    def branch_lines(self) -> list[str]:
+        return [ln for ln in self.env_of().splitlines(keepends=True)
+                if ln.startswith(PRODUCTION_BRANCH_KEY + "=")]
+
+    def release_text(self) -> str:
+        return (self.target / RELEASE_YML).read_text(encoding="utf-8")
+
+    def todays_release(self) -> str:
+        return render_files(["python"], [], scaffold._workflow_sources(self.modelb_home))[RELEASE_YML]
+
+    def assert_added(self, value: str) -> None:
+        before = self.absent()
+        axi = self.migrate_ok()
+        self.assertEqual(axi.get("registry"), [production_branch_added(value)],
+                         "§S3.3: the one entry of the line added, reported")
+        self.assertEqual(self.branch_lines(), [f"{PRODUCTION_BRANCH_KEY}={value}\n"],
+                         f"§S3.3: the line records {value}")
+        self.assertEqual("".join(ln for ln in self.env_of().splitlines(keepends=True)
+                                 if not ln.startswith(PRODUCTION_BRANCH_KEY + "=")), before,
+                         "§S3.3: every other byte of .env is kept")
+        self.assertEqual(self.release_text(), on_production_branch(self.todays_release(), value),
+                         f"§S3.2: the release workflow is rendered for {value}")
+
+    def test_a_missing_line_takes_git_flows_production_branch_first(self):
+        # master exists, so the branch rule alone would give master: git flow's value wins.
+        with_branches(self.target, "master", "main")
+        init_git_flow(self.target, master="main")
+        self.assert_added("main")
+        self.assertNotIn("master", self.release_text(), "AC3: no master in release.yml")
+
+    def test_without_git_flow_a_main_branch_and_no_master_gives_main(self):
+        with_branches(self.target, "main")
+        self.assert_added("main")
+
+    def test_otherwise_a_missing_line_gets_master(self):
+        for label, branches in (("no branch", ()), ("master", ("master",)),
+                                ("main and master", ("main", "master"))):
+            with self.subTest(branches=label):
+                with_branches(self.target, *branches)
+                self.assert_added(DEFAULT_PRODUCTION_BRANCH)
+                self.assertEqual(self.release_text(), self.todays_release(),
+                                 "§S3.2: master renders today's workflow byte for byte")
+
+    def test_a_recorded_line_is_kept_and_rendered_whatever_the_branches(self):
+        with_branches(self.target, "master")
+        text = self.set_key(".env", PRODUCTION_BRANCH_KEY, "main")
+        axi = self.migrate_ok()
+        self.assertEqual(axi.get("registry"), [], "§S3.3: a recorded line is not re-derived")
+        self.assertEqual(self.env_of(), text, "§S3.3: .env is kept byte for byte")
+        self.assertEqual(self.release_text(), on_production_branch(self.todays_release(), "main"),
+                         "§S3.2: the release workflow is rendered by the recorded value")
+
+    def test_a_dry_run_reports_the_line_and_writes_nothing(self):
+        with_branches(self.target, "main")
+        self.absent()
+        before = self.state()
+        axi = self.migrate_ok("--dry-run")
+        self.assertEqual((axi.get("dry_run"), axi.get("registry")),
+                         (True, [production_branch_added("main")]),
+                         "§S3.3: the line derived and reported, not written")
+        self.assertEqual(self.state(), before, "--dry-run writes nothing")
 
 
 # ------------------------------------------------------- the no-bash extension ----

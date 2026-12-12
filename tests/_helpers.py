@@ -1909,6 +1909,38 @@ DEVELOP_HEADER = """\
 DEVELOP_HEADER_BEFORE = "# Every publish needs the tests.\n"
 DEVELOP_HEADER_AFTER = "#\n# Recovery: "
 
+#: CR-MDB-123 §S3 (R3) -- the root-``.env`` key recording the project's production branch.
+PRODUCTION_BRANCH_KEY = "PRODUCTION_BRANCH"
+#: CR-MDB-123 §S3.1 -- the production branch with nothing to derive it from.
+DEFAULT_PRODUCTION_BRANCH = "master"
+
+
+def on_production_branch(text: str, branch: str) -> str:
+    """A rendered release file ``text`` (its ownership marker line first) as rendered for the
+    production branch ``branch`` (CR-MDB-123 §S3.2): the default render names ``master`` exactly
+    where the production branch is meant -- the push triggers, ``create-release``'s ref, the four
+    places of each guard and the header's comments -- so each ``master`` of the body becomes
+    ``branch``, under the marker re-computed over the new body (the marker's prefix kept)."""
+    first, _sep, body = text.partition("\n")
+    prefix, _space, digest = first.rpartition(" ")
+    if not (prefix and re.fullmatch(r"[0-9a-f]{64}", digest)):
+        raise ValueError(f"fixture: not a marked rendered file: {first!r}")
+    body = body.replace(DEFAULT_PRODUCTION_BRANCH, branch)
+    return f"{prefix} {hashlib.sha256(body.encode('utf-8')).hexdigest()}\n{body}"
+
+
+def repo_with_branches(root, branches, *, git_flow_master: str | None = None) -> Path:
+    """A git repository at ``root`` (:func:`git_repo`) whose one commit, a ``README.md``, is on
+    each of ``branches``, ``HEAD`` on the first; with ``git_flow_master``, git flow initialised in
+    its config with that production branch (:func:`init_git_flow`) -- the inputs of CR-MDB-123
+    §S3.1's rule."""
+    repo = git_repo(root, {"README.md": "# Ours\n"}, branch=branches[0])
+    for name in branches[1:]:
+        repo_git(repo, "branch", name)
+    if git_flow_master is not None:
+        init_git_flow(repo, master=git_flow_master)
+    return repo
+
 
 def _find_pi_package_root(pi_binary_resolved: Path) -> Path | None:
     """Walk up from the resolved `pi` binary looking for the un-bundled

@@ -60,6 +60,7 @@ from tests import test_chrome_ui_relay_skill as _chrome_ui_relay
 from tests import test_crucible_skill as _crucible_skill_gates
 from tests._helpers import (
     GIT_ISOLATION_ENV,
+    PRODUCTION_BRANCH_KEY,
     SCOPE_PROBING_SKILL_REL,
     at_line,
     decode_axi,
@@ -1114,6 +1115,46 @@ class ProjectVisibilityKeyTest(unittest.TestCase):
         self.assertFalse(target.exists(), "§S1: refused before any write")
 
 
+# ------------------------------------------------------------------ PRODUCTION_BRANCH ----
+
+class ProductionBranchKeyTest(unittest.TestCase):
+    """CR-MDB-123 §S3.1 (AC3; R3): ``PRODUCTION_BRANCH`` is a schema row of the root ``.env``,
+    derived (git flow's production branch, else ``main`` with no ``master``, else ``master``);
+    ``init`` into a new directory records ``master`` in the root ``.env`` before
+    ``MODELB_VERSION``, and a sub-project's ``.env`` never carries it. ``init`` runs in process,
+    sandboxed, git's global and system configuration excluded."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="r123-branch-"))
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.env = _sandbox_env(self.root)
+        self.home = Path(self.env["MODELB_HOME"])
+        write_install_toml(str(self.home), harnesses=("pi",))
+
+    def test_the_schema_derives_the_key_in_the_root_env(self):
+        by_name = {e["name"]: e for e in scaffold.load_schema(SCHEMA_PATH)}
+        entry = by_name.get(PRODUCTION_BRANCH_KEY, {})
+        self.assertEqual({k: entry.get(k) for k in ("file", "scope", "source")},
+                         {"file": ".env", "scope": "root", "source": "derive"},
+                         f"CR-MDB-123 §S3.1: the root .env, derived; got {entry!r}")
+
+    def test_init_records_master_in_a_new_directorys_root_env_only(self):
+        target = self.root / "proj"
+        with mock.patch.dict(os.environ, GIT_ISOLATION_ENV):
+            rc, axi, err = _run_init_in_process(self.env, self.home, target,
+                                                repo_shape="monorepo:a")
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err[-600:]!r}")
+        text = (target / ".env").read_text(encoding="utf-8")
+        self.assertEqual(_key_lines(text, PRODUCTION_BRANCH_KEY),
+                         [f"{PRODUCTION_BRANCH_KEY}=master\n"],
+                         f"§S3.1: nothing to derive from, so master; .env={text!r}")
+        self.assertEqual(text.splitlines()[-1], f"MODELB_VERSION={modelb_axi.__version__}",
+                         "CR-MDB-082 §S5.2: the version stays the last line")
+        sub = (target / "a" / ".env").read_text(encoding="utf-8")
+        self.assertEqual(_key_lines(sub, PRODUCTION_BRANCH_KEY), [],
+                         f"§S3.1: scope root, so a sub-project's .env never carries it; {sub!r}")
+
+
 class ModelbVersionKeyTest(unittest.TestCase):
     """CR-MDB-082 §S5.1/§S5.2 (AC5): ``MODELB_VERSION`` is the schema's last row, derived at root
     scope from the init input ``modelb_version`` (``modelb_axi.__version__``, never a flag), and
@@ -1228,9 +1269,11 @@ class _Shared:
                              f"CR-MDB-118 §S1.2: no .env carries the old key; .env={text!r}")
             # MIGRATED at CR-MDB-100 (§S4.4): the golden carries ORCHESTRATION_MODE=<mode>, and
             # it is the line directly before WORKFLOW_ORCHESTRATOR.
+            # MIGRATED at CR-MDB-123 (§S3): PRODUCTION_BRANCH, whose place the spec leaves open, is
+            # left out of the golden; ProductionBranchKeyTest checks its line and value.
             self.assertEqual(
                 _without_keys(text, "SANDESH_PROJECT", "CRUCIBLE_PROJECT_KEY", "SANDESH_ADDRESS",
-                              "KNOWLEDGE_CATEGORY", ORCHESTRATOR_KEY),
+                              "KNOWLEDGE_CATEGORY", ORCHESTRATOR_KEY, PRODUCTION_BRANCH_KEY),
                 _golden_env(with_stacks=True, mode=self.MODE),
                 "§S2/AC: every other root .env line is today's, in today's order",
             )

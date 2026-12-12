@@ -31,6 +31,9 @@ Class map:
   GitHub origin (an SSH alias resolved), else ``private`` with a warning naming the reason;
   records it, renders the workflow by it and prints ``  visibility (<source>): <value>`` on
   stderr. Every run's ``PATH`` is ``tests._helpers.gh_sandbox_bin``'s one directory.
+- ``InitRecordsTheProductionBranchTest`` -- CR-MDB-123 §S3.1/§S3.2 (AC3): ``init`` records
+  ``PRODUCTION_BRANCH`` (git flow's, else ``main`` with no ``master``, else ``master``) in the root
+  ``.env``, shows it in the dry run, and renders ``release.yml`` and the git flow task by it.
 - ``InitForceManagedHelpTest`` — ``init --force-managed``'s help names the release workflow files
   beside the permission policy.
 
@@ -63,10 +66,12 @@ import unittest
 from modelb_axi import agents, scaffold
 from tests import test_project_setup_section as _setup
 from tests._helpers import (
+    DEFAULT_PRODUCTION_BRANCH,
     GH_NOT_FOUND,
     GH_VISIBILITY_ARGV,
     GH_VISIBILITY_CALL,
     GIT_ISOLATION_ENV,
+    PRODUCTION_BRANCH_KEY,
     VISIBILITY_DEFAULT_WARNING,
     VISIBILITY_ORIGIN,
     GhFixtureAnswers,
@@ -75,7 +80,9 @@ from tests._helpers import (
     gh_visibility_answer,
     git_repo,
     logged_lines,
+    on_production_branch,
     repo_git,
+    repo_with_branches,
     ssh_stub_source,
     write_executable,
 )
@@ -574,6 +581,113 @@ class InitSettlesVisibilityTest(GhFixtureAnswers, _ReleaseInitCase):
         self.assertIn(visibility_line("gh", "public"), err,
                       "§S1: the value is settled before validation, dry run included")
         self.assertFalse((self.target / ".env").exists(), "a dry run writes nothing")
+
+
+# ------------------------------------------------------------------ the production branch ----
+
+#: CR-MDB-123 §S3.2 -- release targets whose publish jobs carry the guard, so every place that
+#: names the production branch is rendered.
+GUARDED = "pypi,github-assets"
+GUARDED_TARGETS = ["pypi", "github-assets"]
+#: CR-MDB-100 §S5.3 -- the opening of the Setup section's git flow task.
+GIT_FLOW_TASK = "- [ ] Initialise git flow:"
+
+
+class InitRecordsTheProductionBranchTest(_ReleaseInitCase):
+    """CR-MDB-123 §S3.1/§S3.2 (AC3; R3) -- ``init`` records ``PRODUCTION_BRANCH`` in the root
+    ``.env``: git flow's ``gitflow.branch.master`` when set, else ``main`` when a ``main`` branch
+    exists and ``master`` does not, else ``master``; its dry run shows the value; it renders the
+    release workflow and the Setup section's git flow task by it. Every target is a new directory
+    or a repository holding no file ``init`` would overwrite (§S2.1); git's global and system
+    configuration are excluded from every run."""
+
+    def init_into(self, target, **fields) -> dict:
+        rc, axi, err = self.run_init(target, env=dict(GIT_ISOLATION_ENV), release_targets=GUARDED,
+                                     **fields)
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"init must succeed; stderr={err[-800:]!r}")
+        return axi
+
+    def branch_lines(self, target, rel: str = ".env") -> list[str]:
+        text = (target / rel).read_text(encoding="utf-8")
+        return [ln for ln in text.splitlines(keepends=True)
+                if ln.startswith(PRODUCTION_BRANCH_KEY + "=")]
+
+    def assert_recorded(self, target, branch: str) -> None:
+        """``branch`` recorded once in the root ``.env``, and ``release.yml`` rendered for it: today's
+        render byte for byte for ``master``, else naming ``branch`` and no ``master``."""
+        self.assertEqual(self.branch_lines(target), [f"{PRODUCTION_BRANCH_KEY}={branch}\n"],
+                         f"§S3.1: init records {branch}")
+        today = render_files(["python"], GUARDED_TARGETS,
+                             scaffold._workflow_sources(self.modelb_home))[RELEASE_YML]
+        text = (target / RELEASE_YML).read_text(encoding="utf-8")
+        self.assertEqual(text, on_production_branch(today, branch),
+                         f"§S3.2: release.yml is rendered for {branch}")
+        if branch != DEFAULT_PRODUCTION_BRANCH:
+            self.assertNotIn("master", text, "AC3: no master anywhere in release.yml")
+            self.assertIn(f"github.ref == 'refs/heads/{branch}'", text)
+            self.assertIn(f"git fetch --no-tags origin {branch}\n", text)
+
+    def test_git_flows_production_branch_is_recorded_before_the_branch_rule(self):
+        # Each repository's branches alone would give master: git flow's value wins.
+        for label, branches, value in (("main", ["master", "main"], "main"),
+                                       ("trunk", ["trunk"], "trunk")):
+            with self.subTest(git_flow_master=value):
+                target = repo_with_branches(self.root / f"gf-{label}", branches,
+                                            git_flow_master=value)
+                self.init_into(target)
+                self.assert_recorded(target, value)
+
+    def test_a_main_branch_without_master_or_git_flow_records_main(self):
+        for label, branches in (("on-main", ["main"]), ("on-develop", ["develop", "main"])):
+            with self.subTest(branches=branches):
+                target = repo_with_branches(self.root / label, branches)
+                self.init_into(target)
+                self.assert_recorded(target, "main")
+
+    def test_otherwise_master_is_recorded_and_todays_workflow_rendered(self):
+        for label, branches in (("new", None), ("on-master", ["master"]),
+                                ("both", ["main", "master"]), ("neither", ["develop"])):
+            with self.subTest(target=label):
+                target = (self.root / label if branches is None
+                          else repo_with_branches(self.root / label, branches))
+                self.init_into(target)
+                self.assert_recorded(target, DEFAULT_PRODUCTION_BRANCH)
+
+    def test_the_key_is_recorded_in_the_root_env_only(self):
+        target = self.root / "mono"
+        self.init_into(target, repo_shape="monorepo:a")
+        self.assertEqual(self.branch_lines(target), [f"{PRODUCTION_BRANCH_KEY}=master\n"])
+        self.assertEqual(self.branch_lines(target, "a/.env"), [],
+                         "§S3.1: the root .env; a sub-project's never carries it")
+
+    def test_a_dry_run_shows_the_value_and_writes_nothing(self):
+        for label, branches, value in (("dry-main", ["main"], "main"),
+                                       ("dry-new", None, DEFAULT_PRODUCTION_BRANCH)):
+            with self.subTest(target=label):
+                target = (self.root / label if branches is None
+                          else repo_with_branches(self.root / label, branches))
+                axi = self.init_into(target, dry_run=True)
+                self.assertEqual((axi.get("registry") or {}).get(PRODUCTION_BRANCH_KEY), value,
+                                 f"§S3.1: the dry run shows the value; axi={axi!r}")
+                self.assertFalse((target / ".env").exists(), "a dry run writes nothing")
+
+    def test_the_git_flow_task_names_the_production_branch(self):
+        def task(target) -> str:
+            lines = [ln for ln in (target / "AGENTS.md").read_text(encoding="utf-8").splitlines()
+                     if ln.startswith(GIT_FLOW_TASK)]
+            self.assertEqual(len(lines), 1, f"one git flow task; got {lines!r}")
+            return lines[0]
+
+        on_main = repo_with_branches(self.root / "task-main", ["main"])
+        self.init_into(on_main)
+        new = self.root / "task-new"
+        self.init_into(new, no_commit=True)
+        main_task, master_task = task(on_main), task(new)
+        self.assertIn("`master`", master_task, "fixture: a new repository's task names master")
+        self.assertNotIn("master", main_task, "§S3.2: the task for main names no master")
+        self.assertIn("`main`", main_task, "§S3.2: the task names main")
+        self.assertEqual(re.sub(r"\bmain\b", "master", main_task), master_task,
+                         "§S3.2: the same task, the production branch its only difference")
 
 
 class InitForceManagedHelpTest(unittest.TestCase):
