@@ -137,12 +137,12 @@ readers = ["Crucible stack clients (~/.crucible/clients/<stack>-crucible.py)", "
 
 [[key]]
 name = "SANDESH_PROJECT"
-description = "The Sandesh project id exactly as Sandesh knows it (case- and space-sensitive)."
+description = "The Sandesh project id exactly as Sandesh knows it (case-sensitive), matching Sandesh's rule [A-Za-z][A-Za-z0-9_]*; derived as PROJECT_NAME with every character outside [A-Za-z0-9_] removed."
 required = true
 file = ".env"
 scope = "root+sub"
 source = "derive"
-rule = "remove_whitespace"
+rule = "sandesh_id"
 inputs = ["PROJECT_NAME"]
 override = "--sandesh-project"
 validate = "sandesh_id"

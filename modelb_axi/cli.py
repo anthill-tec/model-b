@@ -400,7 +400,8 @@ def _add_init_parser(subparsers) -> None:
         "--sandesh-project", metavar="ID",
         help=(
             "SANDESH_PROJECT registry value, the Sandesh project id exactly "
-            "as Sandesh knows it (default: --name without whitespace)"
+            "as Sandesh knows it, matching Sandesh's rule [A-Za-z][A-Za-z0-9_]* "
+            "(default: --name with every character outside [A-Za-z0-9_] removed)"
         ),
     )
     init.add_argument(

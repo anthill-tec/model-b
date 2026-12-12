@@ -464,6 +464,16 @@ def _knowledge_category(token: str) -> str:
     return f"{word}-workflow" if word else "workflow"
 
 
+_NON_SANDESH_ID_CHAR_RE = re.compile(r"[^A-Za-z0-9_]")
+
+
+def _sandesh_id_default(name: str) -> str:
+    """Derive rule: the default Sandesh project id, ``name`` with every character
+    outside ``[A-Za-z0-9_]`` removed (CR-MDB-123 §S1). An empty result, or one
+    starting with a digit, is refused by :func:`_check_sandesh_id`."""
+    return _NON_SANDESH_ID_CHAR_RE.sub("", name)
+
+
 def _sandesh_address(sandesh_project: str) -> str:
     """Derive rule: the project's Mainline Sandesh address,
     ``Mainline - <SANDESH_PROJECT>`` (CR-MDB-047 §S2)."""
@@ -481,6 +491,7 @@ def _modelb_version(version: str) -> str:
 DERIVE_RULES: dict = {
     "workflow_orchestrator": _workflow_orchestrator,
     "remove_whitespace": _remove_whitespace,
+    "sandesh_id": _sandesh_id_default,
     "knowledge_category": _knowledge_category,
     "sandesh_address": _sandesh_address,
     "modelb_version": _modelb_version,
@@ -507,14 +518,16 @@ def _check_stack_csv(value: str) -> str:
     return ",".join(parse_stacks(value))
 
 
-_SANDESH_ID_RE = re.compile(r"[A-Za-z0-9_.-]+")
+_SANDESH_ID_PATTERN = "[A-Za-z][A-Za-z0-9_]*"
+_SANDESH_ID_RE = re.compile(_SANDESH_ID_PATTERN)
 
 
 def _check_sandesh_id(value: str) -> str:
-    """Validate rule: a Sandesh project id — letters, digits, ``_``, ``-``
-    and ``.`` only (CR-MDB-043 §S2 "Values")."""
+    """Validate rule: a Sandesh project id by Sandesh's own rule,
+    ``[A-Za-z][A-Za-z0-9_]*`` (CR-MDB-043 §S2 "Values"; CR-MDB-123 §S1)."""
     if not _SANDESH_ID_RE.fullmatch(value):
-        raise ValueError("must use only letters, digits, `_`, `-` and `.`")
+        raise ValueError(f"must match Sandesh's project-id rule {_SANDESH_ID_PATTERN} "
+                         "(a letter, then letters, digits and `_`)")
     return value
 
 
@@ -761,8 +774,9 @@ def resolve_registry(schema: list[dict], inputs: dict) -> dict:
         if _has_control_character(registry[name]):
             raise ScaffoldError(
                 f"{label}: value {registry[name]!r} contains a control character")
-        hint = (f"; it is derived from {', '.join(entry['inputs'])} — set it "
-                f"with {entry['override']}"
+        hint = (f"; it is derived from "
+                f"{', '.join(f'{i} ({registry.get(i, inputs.get(i))!r})' for i in entry['inputs'])}"
+                f" — set it with {entry['override']}"
                 if name in derived and entry.get("override") else "")
         try:
             registry[name] = VALIDATE_RULES[entry["validate"]](registry[name])
@@ -2170,6 +2184,7 @@ def _emit_plan(
     declaration_texts: dict[str, str] | None = None,
     register_argv: list[str] | None = None,
     registration: dict | None = None,
+    existing_repository: bool = False,
 ) -> list[str]:
     """Perform the real §S3/§S4 emission under ``target``; returns the
     emitted file paths (relative to ``target``). Of them, the initial
@@ -2224,7 +2239,11 @@ def _emit_plan(
     ``register_argv``, when given, is the ``project-create`` call :func:`run_init` built in
     validation: it runs after every file is written and before the initial commit, and
     ``AGENTS.md`` is rendered again for its outcome, which the caller-owned ``registration``
-    receives (:func:`_register_project`; CR-MDB-106 §S1.1/§S2.4)."""
+    receives (:func:`_register_project`; CR-MDB-106 §S1.1/§S2.4).
+
+    ``existing_repository`` is whether ``target`` held a git repository before the run
+    (:func:`run_init` tells it in validation): ``init`` then runs no git command, so it
+    commits nothing and never moves ``HEAD`` (CR-MDB-123 §S2.5, R2)."""
     if emitted is None:
         emitted = []
     tools = tools or {}
@@ -2301,7 +2320,8 @@ def _emit_plan(
                                  knowledge_category, registry.get("SANDESH_PROJECT"),
                                  tool_states, tools, release_setup,
                                  stack_skill_names=skill_names, bundle_names=bundle_names,
-                                 no_commit=no_commit, key_done=key_done,
+                                 no_commit=no_commit or existing_repository,
+                                 key_done=key_done,
                                  meta_done=meta_done)
 
     # CR-MDB-106 §S2.3: a key the root .env carries is registered; its task is done.
@@ -2413,6 +2433,10 @@ def _emit_plan(
         if registration is not None:
             registration.update(outcome)
 
+    # CR-MDB-123 §S2.5 (R2): a repository init did not create gets no commit, and its
+    # HEAD stays where it is; the envelope gives the commands that commit on develop.
+    if existing_repository:
+        return emitted
     # §S3.5 git + §S4 one-commit policy.
     _git(target, "init", "-b", "master")
     if no_commit:
@@ -2431,6 +2455,111 @@ def _emit_plan(
         if _runs_git_flow_init(tools, no_commit):
             _git_flow_init(target)
     return emitted
+
+
+#: The ``.env`` keys ``init`` carries over into the registry it writes (CR-MDB-106 §S2.3,
+#: CR-MDB-110 §S1.1, CR-MDB-111 §S1.1): a ``.env`` holding only these is no collision
+#: (CR-MDB-123 §S2.1/§S2.2).
+_CARRIED_ENV_KEYS = frozenset({PROJECT_KEY_KEY, test_declaration.ARDUINO_DIR_VARIABLE,
+                               test_declaration.MAVEN_DIR_VARIABLE})
+
+
+def _env_holds_only_carried_keys(path: Path) -> bool:
+    """Whether the registry file ``path`` names no key but :data:`_CARRIED_ENV_KEYS`; a file
+    that cannot be read as UTF-8 is not (CR-MDB-123 §S2.1)."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return False
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        name = stripped.partition("=")[0].strip()
+        if name.startswith("export "):
+            name = name[len("export "):].strip()
+        if name not in _CARRIED_ENV_KEYS:
+            return False
+    return True
+
+
+def _hook_file_unowned(path: Path, rel: str) -> bool:
+    """Whether the existing hook file ``rel`` carries no Model B marker (nor a legacy
+    header), so ``init``'s write would replace a file it does not own (CR-MDB-123 §S2.1)."""
+    if not path.is_file():
+        return True
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return True
+    return hooks.ownership_state(rel, text) == agents.NOT_OWNED
+
+
+def _init_collisions(target: Path, stacks: list[str], mode: str,
+                     sub_projects: list[str]) -> list[str]:
+    """Every file under ``target`` that ``init`` would overwrite without an ownership check
+    (CR-MDB-123 §S2.1, R1): ``AGENTS.md``, ``.env.local``, an unmarked hook file, and a
+    ``.env`` holding a key ``init`` does not carry over; each sub-project's ``AGENTS.md``
+    and ``.env`` likewise. The files ``init`` keeps or places under the ownership rules
+    (§S2.2) are never named. Relative paths, in the order ``init`` writes them."""
+    def present(rel: str) -> bool:
+        path = target / rel
+        return path.exists() or path.is_symlink()
+
+    collisions: list[str] = []
+    if present(".env") and not _env_holds_only_carried_keys(target / ".env"):
+        collisions.append(".env")
+    for rel in (".env.local", "AGENTS.md"):
+        if present(rel):
+            collisions.append(rel)
+    hook_rels = [f"{_HOOK_INSTANCES_DIR}/{instance['command']}.toml"
+                 for instance in _hook_instances(stacks, mode)] + ["hooks/README.md"]
+    for rel in hook_rels:
+        if present(rel) and _hook_file_unowned(target / rel, rel):
+            collisions.append(rel)
+    for sub in sub_projects:
+        env_rel = f"{sub}/.env"
+        if present(env_rel) and not _env_holds_only_carried_keys(target / env_rel):
+            collisions.append(env_rel)
+        if present(f"{sub}/AGENTS.md"):
+            collisions.append(f"{sub}/AGENTS.md")
+    return collisions
+
+
+def _collision_refusal(target: Path, collisions: list[str]) -> str:
+    """The refusal naming every file ``init`` would overwrite (CR-MDB-123 §S2.1/§S2.3): a
+    governed project (its root ``.env`` records ``PROJECT_STACKS``, the test ``migrate``
+    uses) is pointed to ``modelb-axi migrate``; any other is told to move the files aside."""
+    named = ", ".join(collisions)
+    head = (f"init would overwrite {len(collisions)} existing file(s) in {target}: {named}")
+    env_path = target / ".env"
+    governed = False
+    if env_path.is_file():
+        try:
+            governed = bool(_read_env_value(env_path, PROJECT_STACKS_KEY))
+        except (OSError, UnicodeDecodeError):
+            governed = False
+    if governed:
+        return (f"{head}; its .env records {PROJECT_STACKS_KEY}, so Model B already governs "
+                "this project: run `modelb-axi migrate` from its root instead of init")
+    return (f"{head}; init does not take over an existing project: move these files aside "
+            "and run init again")
+
+
+def _existing_repository_fields(name: str) -> dict:
+    """The envelope fields of an ``init`` into a repository it did not create
+    (CR-MDB-123 §S2.5, R2): no commit made, ``HEAD`` unmoved, and the commands that commit
+    the scaffold on a new ``develop`` branch."""
+    return {
+        "commit": ("no commit made: the target was already a git repository, so init "
+                   "committed nothing and left HEAD where it was; run commit_commands to "
+                   "commit the scaffold on a new develop branch"),
+        "commit_commands": [
+            "git switch -c develop",
+            "git add -A",
+            f'git commit -m "chore: scaffold {name} via modelb-axi init"',
+        ],
+    }
 
 
 def run_init(args: argparse.Namespace, home: Path) -> int:
@@ -2494,6 +2623,16 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
         return 2
 
     target = Path(args.target).expanduser()
+    # CR-MDB-123 §S2.1/§S2.4: a file init would overwrite is refused before the first
+    # write, the dry run alike, naming every such file.
+    collisions = _init_collisions(target, stacks, args.mode, sub_projects)
+    if collisions:
+        message = _collision_refusal(target, collisions)
+        print(f"modelb-axi: error: {message}", file=sys.stderr)
+        print(envelope("init", False, warnings=[message], dry_run=dry_run))
+        return 2
+    # CR-MDB-123 §S2.5 (R2): a repository init did not create is told before any write.
+    existing_repository = (target / ".git").exists()
     plan = plan_files(sub_projects)
     print(f"  harnesses ({harness_source}): {', '.join(harnesses)}", file=sys.stderr)
     print(f"  visibility ({visibility['source']}): {visibility['value']}", file=sys.stderr)
@@ -2632,6 +2771,7 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
                 declaration_texts=declared["texts"],
                 register_argv=register_argv,
                 registration=outcome,
+                existing_repository=existing_repository,
             )
         except (ScaffoldError, OSError) as exc:
             # CR-MDB-033 §S4: a mid-emission failure may leave a partial
@@ -2698,6 +2838,7 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
             **trust_fields,
             **declared["fields"],
             **register_fields,
+            **(_existing_repository_fields(args.name) if existing_repository else {}),
         )
     )
     return 0
