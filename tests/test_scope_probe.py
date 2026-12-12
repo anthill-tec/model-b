@@ -803,9 +803,14 @@ class ScopeProbeDecodedAnswerTest(_ScopeProbeCase):
         self.assertEqual(self._answers(envelope, expected=f"test:unit,{ODD_SUITE}"),
                          [[f"{ODD_SUITE},test:unit", "MATCH"]])
 
-    def test_a_scoped_scope_with_no_suites_answers_a_decode_error(self):
-        answers = self._answers(_gate_envelope(
-            "scopeSelection:", "  scope: scoped", "  reason: null", "  full: []"))
+    def test_a_scoped_scope_with_no_suites_or_an_empty_one_answers_a_decode_error(self):
+        answers = self._answers(
+            _gate_envelope("scopeSelection:", "  scope: scoped", "  reason: null", "  full: []"),
+            _gate_envelope(
+                "scopeSelection:", "  scope: scoped", "  reason: null", "  suites:",
+                "  full: []"),
+        )
+        self.assertEqual(len(answers), 2)
         self._assert_decode_errors(answers)
 
     # -- any other scope

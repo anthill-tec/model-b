@@ -106,7 +106,7 @@ not indented) with the codec. Its answers:
 | `scope: full` with a reason | `FULL:<reason>` |
 | `scope: full` with no reason | `ERROR:decode: <what is wrong>` |
 | `scope: scoped` with `suites` | the sorted keys of `suites` |
-| `scope: scoped` with no `suites` | `ERROR:decode: <what is wrong>` |
+| `scope: scoped` with no `suites` or an empty one | `ERROR:decode: <what is wrong>` |
 | any other scope | `ERROR:decode: unreadable scope '<scope>'` |
 | no `scopeSelection`, a truthy `error` | `ERROR:<error>` |
 | no `scopeSelection`, no `error`, a first warning | `ERROR:<its code>` for an object, `ERROR:<it>` for a string |

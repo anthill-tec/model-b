@@ -411,7 +411,7 @@ def _read_selection(envelope: dict):
         return f"FULL:{reason}"
     if scope == "scoped":
         suites = selection.get("suites")
-        if not isinstance(suites, dict):
+        if not isinstance(suites, dict) or not suites:
             raise DecodeError(f"scope is scoped but no suites are given: {suites!r}")
         return ",".join(sorted(suites))
     raise DecodeError(f"unreadable scope {scope!r}")
