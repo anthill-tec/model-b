@@ -57,6 +57,7 @@ from tests._helpers import (
     SANDESH_ALLOWED_TOOLS,
     SANDESH_ASK_TOOLS,
     SANDESH_PI_TOOLS,
+    SHELL_WRAPPING_TOOLS,
     WORKTREE_TOOLS,
     decode_axi,
     deploy_hook_scripts,
@@ -88,6 +89,10 @@ SCHEMA_TOP_LEVEL_KEYS = frozenset({
     "promptMaxRows", "promptFieldMaxWidth", "reviewLogFieldMaxWidth",
     "toolInputPreviewMaxLength", "toolTextSummaryMaxLength",
     "piInfrastructureReadPaths", "authorizerChain", "permission", "shellTools",
+    # MIGRATED at CR-MDB-121 (§S1): the package's ``commandEffects`` setting, which the CR's
+    # sandboxed probe proved loaded (Pi 1.9.1): with it ``python3 ~/.crucible/...`` passes under
+    # the read folders, so the file is not clamped to ``ask``.
+    "commandEffects",
 })
 
 #: §S3 / ruling P5 — the built-in file tools.
@@ -111,11 +116,18 @@ PROCESS_AND_WEB_TOOLS = ("process", "web_fetch", "web_search")
 CR095_ALLOWED_TOOLS = (*WORKTREE_TOOLS, *PI_LENS_ALLOWED_TOOLS, NO_MISTAKES_OUTPUT_TOOL)
 
 
+def lean_ctx_allowed_tools() -> set[str]:
+    """The ``lean-ctx`` row's tools, read from ``REQUIREMENTS`` at call time, less the
+    CR-MDB-121 §S1 wrapping tools the ask-set holds."""
+    return set(_requirements.requirement("lean-ctx")["tools"]) - set(SHELL_WRAPPING_TOOLS)
+
+
 def expected_allow_tools() -> set[str]:
     """The §S3 allow-set, with the dispatch, lean-ctx and sandesh-pi names read
     from ``REQUIREMENTS`` at call time (never restated), minus the ask-set."""
     tools = set(_requirements.requirement("dispatch")["tools"])
-    tools |= set(_requirements.requirement("lean-ctx")["tools"])
+    # MIGRATED at CR-MDB-121 (§S1): ctx_call, lean_ctx and ctx_execute join the ask-set (R5).
+    tools |= lean_ctx_allowed_tools()
     # MIGRATED at CR-MDB-077 (§S2): the sandesh-pi row's tools join the allow-set,
     # less the ask-set (sandesh_archive, sandesh_unarchive), which stays at ask.
     tools |= set(_requirements.requirement("sandesh-pi")["tools"])
@@ -359,9 +371,11 @@ class PermissionPolicyContentTest(_InitSandbox):
             "ask_parent) is allowed by exact name",
         )
         self.assertEqual(self.permission.get("skill"), "allow", "§S3: `skill: allow`")
-        self.assertNotEqual(
+        # MIGRATED at CR-MDB-121 (§S1): the lean-ctx rendering allows `bash` (R3); the shell gate
+        # (`shellTools`) makes the `bash` rules decide ctx_shell's commands.
+        self.assertEqual(
             self.permission.get("bash"), "allow",
-            "P5: bash is not a built-in file tool and is not allowed",
+            "CR-MDB-121 §S1: the lean-ctx rendering allows bash",
         )
 
     def test_policy_external_directory_rules(self):
@@ -645,7 +659,8 @@ class PermissionPolicyReadsRequirementsDataTest(unittest.TestCase):
         permission = self._init_with({"sandesh-pi": sentinels})
         expected = (
             set(_requirements.requirement("dispatch")["tools"])
-            | set(_requirements.requirement("lean-ctx")["tools"])
+            # MIGRATED at CR-MDB-121 (§S1): less the wrapping tools the ask-set holds.
+            | lean_ctx_allowed_tools()
             | set(BUILTIN_FILE_TOOLS) | set(FIXED_WORKFLOW_TOOLS)
             | {"sentinel_sandesh_tool_077", "sentinel_sandesh_second_077"}
             # MIGRATED at CR-MDB-089 (§S2): the unpatched processes and web-search rows' tools.
@@ -681,7 +696,8 @@ class PermissionPolicyReadsRequirementsDataTest(unittest.TestCase):
         )
         expected = (
             {"sentinel_dispatch_tool_077", "sentinel_sandesh_tool_077"}
-            | set(_requirements.requirement("lean-ctx")["tools"])
+            # MIGRATED at CR-MDB-121 (§S1): less the wrapping tools the ask-set holds.
+            | lean_ctx_allowed_tools()
             | set(BUILTIN_FILE_TOOLS) | set(FIXED_WORKFLOW_TOOLS)
             # MIGRATED at CR-MDB-089 (§S2): the unpatched processes and web-search rows' tools.
             | set(PROCESS_AND_WEB_TOOLS)
@@ -720,7 +736,8 @@ class PermissionPolicyReadsRequirementsDataTest(unittest.TestCase):
                 permission = self._init_with(rows)
                 expected = (
                     set(_requirements.requirement("dispatch")["tools"])
-                    | set(_requirements.requirement("lean-ctx")["tools"])
+                    # MIGRATED at CR-MDB-121 (§S1): less the wrapping tools the ask-set holds.
+                    | lean_ctx_allowed_tools()
                     | set(BUILTIN_FILE_TOOLS) | set(FIXED_WORKFLOW_TOOLS)
                     | set(SANDESH_ALLOWED_TOOLS) | expected_new
                     # MIGRATED at CR-MDB-095 (§S4.1): the worktree tools, the ten read-only pi-lens tools and
@@ -738,8 +755,8 @@ class PermissionPolicyReadsRequirementsDataTest(unittest.TestCase):
 
 class ProcessAndWebToolsPolicyTest(_InitSandbox):
     """CR-MDB-089 §S2, the rendered policy: a project ``init`` renders for Pi allows
-    ``process``, ``web_fetch`` and ``web_search`` by exact name, with lean-ctx present; ``bash``
-    stays outside the allow-set, and the ask-set is unchanged."""
+    ``process``, ``web_fetch`` and ``web_search`` by exact name, with lean-ctx present, beside
+    ``bash`` (CR-MDB-121 §S1), and the ask-set is unchanged."""
 
     def setUp(self):
         super().setUp()
@@ -749,8 +766,9 @@ class ProcessAndWebToolsPolicyTest(_InitSandbox):
         self.assertEqual({t: self.permission.get(t) for t in PROCESS_AND_WEB_TOOLS},
                          dict.fromkeys(PROCESS_AND_WEB_TOOLS, "allow"),
                          "CR-MDB-089 §S2: the three tools are allowed with lean-ctx present")
-        self.assertNotIn("bash", self.permission,
-                         "CR-MDB-089 §S2: bash stays outside the allow-set while lean-ctx is present")
+        # MIGRATED at CR-MDB-121 (§S1): the lean-ctx rendering allows bash (R3).
+        self.assertEqual(self.permission.get("bash"), "allow",
+                         "CR-MDB-121 §S1: bash is allowed while lean-ctx is present")
         for tool in SANDESH_ASK_TOOLS:
             with self.subTest(ask=tool):
                 self.assertNotIn(tool, self.permission, "the ask-set is unchanged")
@@ -799,8 +817,10 @@ class WorkflowToolsAllowSetTest(unittest.TestCase):
         self.assertIn(NO_MISTAKES_OUTPUT_TOOL, self.tools, "§S1.5")
 
     def test_the_ask_set_is_the_two_archive_and_three_write_capable_tools(self):
+        # MIGRATED at CR-MDB-121 (§S1): ctx_call, lean_ctx and ctx_execute join the ask-set (R5).
         self.assertEqual(sorted(self.policy.ASK_TOOLS),
-                         sorted((*SANDESH_ASK_TOOLS, *PI_LENS_ASK_TOOLS)), "§S1.3")
+                         sorted((*SANDESH_ASK_TOOLS, *PI_LENS_ASK_TOOLS, *SHELL_WRAPPING_TOOLS)),
+                         "CR-MDB-095 §S1.3, CR-MDB-121 §S1")
 
     def test_the_pi_lens_names_in_the_allow_set_are_exactly_the_ten(self):
         """NEGATIVE / bound: of the 13 pi-lens names, exactly the ten read-only ones — none of
@@ -821,7 +841,7 @@ class WorkflowToolsRenderedPolicyTest(_InitSandbox):
     """CR-MDB-095 §S1.4 (AC1, AC7's policy half): the policy ``init`` renders for Pi maps the
     two worktree tools, the ten read-only pi-lens tools and ``no_mistakes_output`` to
     ``allow``, and maps each of the three write-capable pi-lens tools to nothing, so they
-    resolve to ``"*": "ask"``; ``bash`` is not in the map."""
+    resolve to ``"*": "ask"``; ``bash`` is allowed (CR-MDB-121 §S1)."""
 
     def setUp(self):
         super().setUp()
@@ -839,7 +859,8 @@ class WorkflowToolsRenderedPolicyTest(_InitSandbox):
             with self.subTest(tool=tool):
                 self.assertNotIn(tool, self.permission)
         self.assertEqual(self.permission.get("*"), "ask")
-        self.assertNotIn("bash", self.permission)
+        # MIGRATED at CR-MDB-121 (§S1): the lean-ctx rendering allows bash (R3).
+        self.assertEqual(self.permission.get("bash"), "allow")
 
 
 # ---------------------------------------------------------------------------
@@ -911,7 +932,8 @@ class SolPiAndPiBuiltinToolsPolicyTest(unittest.TestCase):
         with lean-ctx present, Pi's ``bash`` without it."""
         with_ctx = self._permission(True)
         self.assertEqual(with_ctx.get("ctx_shell"), "allow", "precondition: the lean-ctx render")
-        self.assertNotIn("bash", with_ctx)
+        # MIGRATED at CR-MDB-121 (§S1): the lean-ctx rendering allows bash too (R3).
+        self.assertEqual(with_ctx.get("bash"), "allow")
         without_ctx = self._permission(False)
         self.assertEqual(without_ctx.get("bash"), "allow", "precondition: the lean-ctx-absent render")
         self.assertNotIn("ctx_shell", without_ctx)
@@ -981,6 +1003,154 @@ class SolPiAndPiBuiltinToolsRenderedPolicyWithoutLeanCtxTest(_InitSandbox):
         self.assertEqual(_mcp_keys(self.permission), [], "AC2 (§S1.4)")
         self.assertEqual(sorted(t for t in CR105_ASK_TOOLS if t in self.permission), [],
                          "AC2 (§S1.5)")
+
+
+# ---------------------------------------------------------------------------
+# CR-MDB-121 §S1 (AC1) — the policy gates every allowed shell
+# ---------------------------------------------------------------------------
+
+#: AC1 — the rendered policy's top-level keys, in both renderings.
+GATED_POLICY_TOP_LEVEL_KEYS = ("permission", "shellTools", "commandEffects")
+#: §S1 (R5) — the gated shells and the argument each one's command is in.
+SHELL_TOOLS_WITH_LEAN_CTX = {
+    "ctx_shell": {"commandArgument": "command"},
+    "process": {"commandArgument": "command"},
+}
+SHELL_TOOLS_WITHOUT_LEAN_CTX = {"process": {"commandArgument": "command"}}
+#: §S1 (R2) — ``python3`` declared a reader.
+COMMAND_EFFECTS = {"python3": {"effects": "read"}}
+
+
+class ShellGatePolicyTest(unittest.TestCase):
+    """CR-MDB-121 §S1 (AC1), in-process through ``permission_policy.render_policy``, rendered
+    for lean-ctx and without it, asserted on the JSON body after the marker line: the top-level
+    keys are ``permission``, ``shellTools`` and ``commandEffects``; ``shellTools`` names
+    ``ctx_shell`` (lean-ctx only) and ``process``; ``commandEffects`` declares ``python3`` a
+    reader; ``bash`` is allowed in both; ``ctx_call``, ``lean_ctx`` and ``ctx_execute`` are in
+    ``ASK_TOOLS`` and out of ``permission``. ``HOME`` and ``PATH`` are pinned to an empty
+    sandbox, as the render reads both (``_harness_code_reads``)."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="modelb-shell-gate-policy-")).resolve()
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        (self.root / "home").mkdir()
+        (self.root / "bin").mkdir()
+
+    def _data(self, lean_ctx: bool) -> dict:
+        """The rendered JSON body for ``lean_ctx``, parsed from after the marker line."""
+        from modelb_axi import permission_policy
+        env = {"HOME": str(self.root / "home"), "PATH": str(self.root / "bin")}
+        with mock.patch.dict(os.environ, env):
+            text = permission_policy.render_policy(self.root / "proj", lean_ctx=lean_ctx)
+        first, body = split_marker(text)
+        self.assertTrue(first.startswith(permission_policy.MARKER_PREFIX),
+                        f"precondition: the marker is the first line; {first!r}")
+        data = json.loads(body)
+        self.assertIsInstance(data, dict, f"the body is a JSON object; {body!r}")
+        return data
+
+    def test_the_top_level_keys_are_exactly_permission_shell_tools_and_command_effects(self):
+        for label, lean_ctx in RENDERINGS:
+            with self.subTest(rendering=label):
+                data = self._data(lean_ctx)
+                self.assertEqual(sorted(data), sorted(GATED_POLICY_TOP_LEVEL_KEYS),
+                                 "AC1: exactly permission, shellTools and commandEffects")
+
+    def test_shell_tools_gate_ctx_shell_and_process_in_the_lean_ctx_rendering(self):
+        self.assertEqual(self._data(True).get("shellTools"), SHELL_TOOLS_WITH_LEAN_CTX,
+                         "AC1 (§S1, R5): ctx_shell and process are checked as shells, each by "
+                         "its `command` argument")
+
+    def test_shell_tools_gate_process_alone_without_lean_ctx(self):
+        self.assertEqual(self._data(False).get("shellTools"), SHELL_TOOLS_WITHOUT_LEAN_CTX,
+                         "AC1 (§S1, R5): without lean-ctx only process is named, never ctx_shell")
+
+    def test_command_effects_declare_python3_a_reader_in_both_renderings(self):
+        for label, lean_ctx in RENDERINGS:
+            with self.subTest(rendering=label):
+                self.assertEqual(self._data(lean_ctx).get("commandEffects"), COMMAND_EFFECTS,
+                                 "AC1 (§S1, R2): python3 is declared a reader, and nothing else")
+
+    def test_bash_is_allowed_in_both_renderings(self):
+        for label, lean_ctx in RENDERINGS:
+            with self.subTest(rendering=label):
+                permission = self._data(lean_ctx)["permission"]
+                self.assertEqual(permission.get("bash"), "allow",
+                                 "AC1 (§S1, R3): permission holds `\"bash\": \"allow\"`")
+                self.assertEqual(permission.get("*"), "ask", "the fallback is unchanged")
+
+    def test_the_wrapping_tools_are_absent_from_permission_in_both_renderings(self):
+        for label, lean_ctx in RENDERINGS:
+            permission = self._data(lean_ctx)["permission"]
+            for tool in SHELL_WRAPPING_TOOLS:
+                with self.subTest(rendering=label, tool=tool):
+                    self.assertNotIn(tool, permission,
+                                     "AC1 (§S1, R5): the tool resolves to the `*` ask fallback")
+
+    def test_the_wrapping_tools_join_ask_tools_beside_the_existing_five(self):
+        from modelb_axi import permission_policy
+        for tool in (*SHELL_WRAPPING_TOOLS, *SANDESH_ASK_TOOLS, *PI_LENS_ASK_TOOLS):
+            with self.subTest(tool=tool):
+                self.assertIn(tool, permission_policy.ASK_TOOLS, "§S1 (R5)")
+
+    def test_every_other_allowed_name_is_unchanged(self):
+        """The allow-set is today's, less the three wrapping tools, plus ``bash``: every other
+        name is still allowed, and nothing beyond ``workflow_tools`` and ``bash`` is."""
+        from modelb_axi import permission_policy
+        cases = (
+            ("lean-ctx", True, expected_allow_tools() | set(CR105_ALLOWED_TOOLS)),
+            ("no-lean-ctx", False,
+             (expected_allow_tools() - lean_ctx_allowed_tools()) | set(CR105_ALLOWED_TOOLS)),
+        )
+        for label, lean_ctx, others in cases:
+            with self.subTest(rendering=label):
+                permission = self._data(lean_ctx)["permission"]
+                allowed = {k for k, v in permission.items() if v == "allow" and k != "skill"}
+                self.assertEqual(sorted(others - allowed), [],
+                                 "§S1: every name allowed before is still allowed")
+                self.assertEqual(
+                    sorted(allowed),
+                    sorted(set(permission_policy.workflow_tools(lean_ctx=lean_ctx)) | {"bash"}),
+                    "§S1: the allow-set is workflow_tools plus bash, nothing else")
+                self.assertEqual(sorted(allowed & set(SHELL_WRAPPING_TOOLS)), [])
+
+    def test_workflow_tools_with_lean_ctx_leaves_bash_to_render_policy(self):
+        """§S1: ``bash`` is added in ``render_policy``, not in ``workflow_tools``, whose
+        lean-ctx allow-set stays without it."""
+        from modelb_axi import permission_policy
+        self.assertNotIn("bash", permission_policy.workflow_tools(lean_ctx=True))
+        self.assertEqual(self._data(True)["permission"].get("bash"), "allow",
+                         "render_policy adds bash to the lean-ctx rendering")
+
+
+class ShellGateRenderedPolicyTest(_InitSandbox):
+    """CR-MDB-121 §S1 (AC1) on the wired path: the policy ``init`` writes for Pi, lean-ctx
+    recorded ``detected``, carries the shell gate."""
+
+    def test_init_writes_the_shell_gate_and_allows_bash(self):
+        text, _ = self.render()
+        data = _parsed_policy(self, text)
+        self.assertEqual(sorted(data), sorted(GATED_POLICY_TOP_LEVEL_KEYS), "AC1")
+        self.assertEqual(data.get("shellTools"), SHELL_TOOLS_WITH_LEAN_CTX, "AC1 (R5)")
+        self.assertEqual(data.get("commandEffects"), COMMAND_EFFECTS, "AC1 (R2)")
+        self.assertEqual(data["permission"].get("bash"), "allow", "AC1 (R3)")
+        self.assertEqual(sorted(t for t in SHELL_WRAPPING_TOOLS if t in data["permission"]), [],
+                         "AC1 (R5)")
+
+
+class ShellGateRenderedPolicyWithoutLeanCtxTest(_InitSandbox):
+    """CR-MDB-121 §S1 (AC1) on the wired path, lean-ctx recorded ``absent``: ``process`` alone
+    is gated."""
+
+    lean_ctx = "absent"
+
+    def test_init_writes_the_process_gate_and_allows_bash(self):
+        text, _ = self.render("no-lean-ctx")
+        data = _parsed_policy(self, text)
+        self.assertEqual(sorted(data), sorted(GATED_POLICY_TOP_LEVEL_KEYS), "AC1")
+        self.assertEqual(data.get("shellTools"), SHELL_TOOLS_WITHOUT_LEAN_CTX, "AC1 (R5)")
+        self.assertEqual(data.get("commandEffects"), COMMAND_EFFECTS, "AC1 (R2)")
+        self.assertEqual(data["permission"].get("bash"), "allow", "AC1")
 
 
 # ---------------------------------------------------------------------------
@@ -1385,7 +1555,9 @@ class PermissionPolicyOwnershipTest(_InitSandbox):
         with self.subTest(rule="hand-edited -> skipped, then --force-managed rewrites"):
             first, rest = split_marker(self.fresh)
             edited_data = json.loads(strip_line_comments(rest))
-            edited_data["permission"]["bash"] = "allow"
+            # MIGRATED at CR-MDB-121 (§S1): the render allows bash itself now, so the hand edit
+            # changes the fallback instead.
+            edited_data["permission"]["*"] = "deny"
             edited = f"{first}\n{json.dumps(edited_data, indent=2)}\n"
             self.assertNotEqual(edited, self.fresh, "fixture precondition")
             target = self._seed("hand-edited", edited)
@@ -1435,7 +1607,9 @@ class InitPolicyOwnershipSurfaceTest(_InitSandbox):
         self.fresh, _ = self.render("reference")
         first, rest = split_marker(self.fresh)
         data = json.loads(strip_line_comments(rest))
-        data["permission"]["bash"] = "allow"
+        # MIGRATED at CR-MDB-121 (§S1): the render allows bash itself now, so the hand edit
+        # changes the fallback instead.
+        data["permission"]["*"] = "deny"
         self.edited = f"{first}\n{json.dumps(data, indent=2)}\n"
         self.assertNotEqual(self.edited, self.fresh, "fixture precondition")
 

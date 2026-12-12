@@ -112,6 +112,7 @@ from tests._helpers import (
     GIT_ISOLATION_ENV,
     HOOK_MARKER_TS,
     HOOKS_README_TRUST_NOTE,
+    NO_BASH_EXTENSION_REL,
     VISIBILITY_DEFAULT_WARNING,
     VISIBILITY_ORIGIN,
     client_source,
@@ -123,6 +124,7 @@ from tests._helpers import (
     hook_marker_line,
     logged_lines,
     logging_git,
+    no_bash_extension_problems,
     repo_git,
     write_declaration_manifest,
     write_executable,
@@ -148,13 +150,15 @@ _GIT_VALUED_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
 
 def without_hook_wiring(paths) -> list[str]:
     """``paths`` without the hook wiring §S3 owns — ``hooks/…`` and the top-level
-    ``.pi/extensions/<command>.ts`` files — in their order."""
+    ``.pi/extensions/<command>.ts`` files — in their order. MIGRATED at CR-MDB-121 (§S2): the
+    no-bash extension is one of ``agents``' renders, not hook wiring, so it is kept."""
     kept = []
     for rel in paths:
         parts = rel.split("/")
         if parts[0] == "hooks":
             continue
-        if parts[:2] == [".pi", "extensions"] and len(parts) == 3 and rel.endswith(".ts"):
+        if (parts[:2] == [".pi", "extensions"] and len(parts) == 3 and rel.endswith(".ts")
+                and rel != NO_BASH_EXTENSION_REL):
             continue
         kept.append(rel)
     return kept
@@ -2521,6 +2525,98 @@ class MigrateVisibilityTest(_RegistryCase):
                          (True, {"value": "public", "source": "gh"}, [visibility_added("public")]),
                          "§S2: the value settled and the entry reported, not written")
         self.assertEqual(self.state(), before, "§S2: --dry-run writes nothing")
+
+
+# ------------------------------------------------------- the no-bash extension ----
+
+class MigrateNoBashExtensionTest(_MigrateCase):
+    """CR-MDB-121 §S2 (AC2): ``migrate`` places the owned extension that removes Pi's ``bash``
+    in a lean-ctx project and reports it; a re-run is unchanged; without lean-ctx it places none,
+    removes an intact copy and reports the removal, and skips a hand-modified copy, leaving it,
+    until ``--force-managed`` removes it."""
+
+    def setUp(self):
+        super().setUp()
+        self.extension = self.target / NO_BASH_EXTENSION_REL
+
+    def assert_reported_once(self, axi: dict, bucket: str | None) -> None:
+        """The extension sits in ``bucket`` exactly once and in no other file list (``None``:
+        in none of them)."""
+        for key in FILE_REPORT_KEYS:
+            listed = axi.get(key) or []
+            with self.subTest(bucket=key):
+                self.assertEqual(listed.count(NO_BASH_EXTENSION_REL), 1 if key == bucket else 0,
+                                 f"§S2: {NO_BASH_EXTENSION_REL} is reported in `{bucket}` only; "
+                                 f"{key}={listed!r}")
+
+    def placed(self) -> str:
+        """Run ``migrate`` with lean-ctx present and return the extension it leaves."""
+        self.migrate_ok()
+        self.assertTrue(self.extension.is_file(),
+                        f"§S2: a lean-ctx project gets {NO_BASH_EXTENSION_REL}")
+        return self.extension.read_text(encoding="utf-8")
+
+    def lean_ctx_absent(self) -> None:
+        self.install_with(**{"lean-ctx": "absent"})
+
+    def test_a_lean_ctx_project_without_the_extension_gets_it_written(self):
+        self.extension.unlink(missing_ok=True)
+        axi = self.migrate_ok()
+        self.assertTrue(self.extension.is_file(),
+                        f"§S2: migrate places {NO_BASH_EXTENSION_REL} in a lean-ctx project")
+        self.assertEqual(no_bash_extension_problems(self.extension.read_text(encoding="utf-8")),
+                         [], "§S2: Model B's marker over a body that removes exactly bash")
+        self.assert_reported_once(axi, "written")
+
+    def test_a_rerun_reports_the_extension_unchanged_and_leaves_it_byte_identical(self):
+        text = self.placed()
+        again = self.migrate_ok()
+        self.assertEqual(self.extension.read_text(encoding="utf-8"), text,
+                         "AC2: a re-run is unchanged")
+        self.assert_reported_once(again, "unchanged")
+
+    def test_without_lean_ctx_migrate_removes_an_intact_copy_and_reports_it_removed(self):
+        self.placed()
+        self.lean_ctx_absent()
+        axi = self.migrate_ok()
+        self.assertFalse(self.extension.exists(),
+                         "AC2: migrate removes an intact copy from a project without lean-ctx")
+        self.assert_reported_once(axi, "removed")
+        self.assertEqual(self.migrate_ok().get("removed"), [],
+                         "a second run has nothing left to remove")
+
+    def test_without_lean_ctx_migrate_places_no_extension(self):
+        self.extension.unlink(missing_ok=True)
+        self.lean_ctx_absent()
+        axi = self.migrate_ok()
+        self.assertFalse(self.extension.exists(),
+                         "§S2: without lean-ctx migrate places no extension")
+        self.assert_reported_once(axi, None)
+
+    def test_a_hand_modified_copy_is_skipped_and_left_then_rewritten_when_forced(self):
+        text = self.placed()
+        edited = text + "// a hand edit\n"
+        self.extension.write_text(edited, encoding="utf-8")
+        axi = self.migrate_ok()
+        self.assertEqual(self.extension.read_bytes(), edited.encode("utf-8"),
+                         "§S2: a hand-modified copy is left byte-identical")
+        self.assert_reported_once(axi, "skipped")
+        forced = self.migrate_ok("--force-managed")
+        self.assertEqual(self.extension.read_text(encoding="utf-8"), text,
+                         "§S2: --force-managed rewrites it to the render")
+        self.assert_reported_once(forced, "written")
+
+    def test_without_lean_ctx_a_hand_modified_copy_is_skipped_until_forced_removes_it(self):
+        edited = self.placed() + "// a hand edit\n"
+        self.extension.write_text(edited, encoding="utf-8")
+        self.lean_ctx_absent()
+        axi = self.migrate_ok()
+        self.assertEqual(self.extension.read_bytes(), edited.encode("utf-8"),
+                         "§S2: a hand-modified copy is left, not removed")
+        self.assert_reported_once(axi, "skipped")
+        forced = self.migrate_ok("--force-managed")
+        self.assertFalse(self.extension.exists(), "§S2: --force-managed removes it")
+        self.assert_reported_once(forced, "removed")
 
 
 if __name__ == "__main__":

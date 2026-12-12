@@ -95,7 +95,12 @@ from tests import test_init_tool_verdicts as _verdicts
 from tests import test_install_guide as _guide
 from tests import test_project_setup_section as _setup
 from tests import test_project_tools_setup as _tools
-from tests._helpers import SCOPE_PROBING_SKILL_REL, decode_axi, without_project_bundles
+from tests._helpers import (
+    NO_BASH_EXTENSION_REL,
+    SCOPE_PROBING_SKILL_REL,
+    decode_axi,
+    without_project_bundles,
+)
 from tests.test_board_holds_the_queue import norm_units
 from tests.test_bootstrap_shutdown_registry import normalise
 
@@ -625,10 +630,14 @@ class AgentsVerbLeanCtxConfigFailurePathsTest(_AgentsVerbConfigCase):
         # writes is an output, asserted exactly): the exact written set is restored, with the
         # general-purpose file in it.
         # MIGRATED at CR-MDB-119 (§S2/AC6): and python's `scope-probing` stack skill.
+        # MIGRATED at CR-MDB-121 (§S2): and the no-bash extension, placed with the policy (both
+        # Pi-only), before the lean-ctx config.
         self.assertEqual(sorted(without_project_bundles(axi.get("written") or [])),
                          sorted((*_policy.AGENT_RELS, _policy.GENERAL_PURPOSE_REL,
-                                 SCOPE_PROBING_SKILL_REL, _policy.POLICY_REL)),
-                         "§S3: written lists the agent files, the stack skill and the policy")
+                                 SCOPE_PROBING_SKILL_REL, _policy.POLICY_REL,
+                                 NO_BASH_EXTENSION_REL)),
+                         "§S3: written lists the agent files, the stack skill, the policy and "
+                         "the no-bash extension")
         self.assertTrue(self.config.is_dir(), "the directory is left as it was")
 
     def test_a_run_without_a_env_exits_2_and_creates_no_config(self):

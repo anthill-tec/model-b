@@ -47,11 +47,13 @@ from unittest import mock
 from modelb_axi import agents, permission_policy
 from modelb_axi.cli import _build_parser
 from tests._helpers import (
+    NO_BASH_EXTENSION_REL,
     SANDESH_ALLOWED_TOOLS,
     SCOPE_PROBING_SKILL_REL,
     decode_axi,
     git_repo,
     gitignore_block,
+    no_bash_extension_problems,
     repo_git,
     without_project_bundles,
 )
@@ -178,7 +180,9 @@ class _AgentsVerbPolicyCase(unittest.TestCase):
         """The current render's marker line over a hand-edited body."""
         first, _, rest = self.expected_policy(True).partition("\n")
         data = json.loads(rest)
-        data["permission"]["bash"] = "allow"
+        # MIGRATED at CR-MDB-121 (§S1): the render allows bash itself now, so the hand edit
+        # changes the fallback instead.
+        data["permission"]["*"] = "deny"
         edited = f"{first}\n{json.dumps(data, indent=2)}\n"
         self.assertEqual(permission_policy.ownership_state(edited), agents.OWNED_HAND_MODIFIED,
                          "fixture precondition: a hand-modified policy")
@@ -247,11 +251,13 @@ class AgentsVerbPlacesThePolicyTest(_AgentsVerbPolicyCase):
         # general-purpose file in it.
         # MIGRATED at CR-MDB-119 (§S2/AC6): and python's `scope-probing` stack skill, placed with
         # the agents.
+        # MIGRATED at CR-MDB-121 (§S2): and, lean-ctx recorded present, the owned extension that
+        # removes Pi's `bash`.
         self.assertEqual(sorted(written), sorted((*AGENT_RELS, GENERAL_PURPOSE_REL,
                                                   SCOPE_PROBING_SKILL_REL, POLICY_REL,
-                                                  ".lean-ctx.toml")),
-                         "the agent files, the stack skill, the policy and the lean-ctx config, "
-                         "nothing else")
+                                                  NO_BASH_EXTENSION_REL, ".lean-ctx.toml")),
+                         "the agent files, the stack skill, the policy, the no-bash extension "
+                         "and the lean-ctx config, nothing else")
         self.assertGreater(written.index(POLICY_REL),
                            max(written.index(r) for r in (*AGENT_RELS, GENERAL_PURPOSE_REL)),
                            "§S3: the policy is placed after the agent definitions")
@@ -367,7 +373,9 @@ class AgentsVerbAllowsTheProcessAndWebToolsTest(_AgentsVerbPolicyCase):
     def test_a_hand_modified_policy_without_the_three_is_skipped_until_forced(self):
         first, _, rest = self.policy_without_the_three().partition("\n")
         data = json.loads(rest)
-        data["permission"]["bash"] = "allow"
+        # MIGRATED at CR-MDB-121 (§S1): the render allows bash itself now, so the hand edit
+        # changes the fallback instead.
+        data["permission"]["*"] = "deny"
         edited = f"{first}\n{json.dumps(data, indent=2)}\n"
         self.assertEqual(permission_policy.ownership_state(edited), agents.OWNED_HAND_MODIFIED,
                          "fixture precondition: a hand-modified policy")
@@ -382,6 +390,105 @@ class AgentsVerbAllowsTheProcessAndWebToolsTest(_AgentsVerbPolicyCase):
                          dict.fromkeys(PROCESS_AND_WEB_TOOLS, "allow"),
                          "CR-MDB-089 §S3: --force-managed rewrites it to allow the three tools")
         self.assert_listed_once(forced, "written")
+
+
+class AgentsVerbPlacesTheNoBashExtensionTest(_AgentsVerbPolicyCase):
+    """CR-MDB-121 §S2 (AC2), the wired path: ``python3 -m modelb_axi agents`` places the owned
+    ``.pi/extensions/`` extension that removes Pi's ``bash`` when lean-ctx is recorded present,
+    and never without it; an intact copy is removed when lean-ctx is no longer present; a
+    hand-modified copy is skipped and left until ``--force-managed``, as the policy is."""
+
+    def setUp(self):
+        super().setUp()
+        self.extension = self.project / NO_BASH_EXTENSION_REL
+
+    def assert_reported_once(self, axi: dict, bucket: str | None) -> None:
+        """The extension sits in ``bucket`` exactly once and in no other file list (``None``:
+        in none of them)."""
+        for key in ("written", "unchanged", "skipped", "unmanaged", "removed"):
+            listed = axi.get(key) or []
+            with self.subTest(bucket=key):
+                self.assertEqual(listed.count(NO_BASH_EXTENSION_REL), 1 if key == bucket else 0,
+                                 f"§S2: {NO_BASH_EXTENSION_REL} is reported in `{bucket}` only; "
+                                 f"{key}={listed!r}")
+
+    def placed(self) -> str:
+        """Run the verb with lean-ctx present and return the extension it placed."""
+        self.agents_ok()
+        self.assertTrue(self.extension.is_file(),
+                        f"§S2: a lean-ctx project gets {NO_BASH_EXTENSION_REL}")
+        return self.extension.read_text(encoding="utf-8")
+
+    def test_with_lean_ctx_the_verb_places_the_owned_extension_and_reports_it_written(self):
+        self.assertFalse(self.extension.exists(), "fixture precondition: no extension yet")
+        axi, _ = self.agents_ok()
+        self.assertTrue(self.extension.is_file(),
+                        f"§S2: a lean-ctx project gets {NO_BASH_EXTENSION_REL}")
+        self.assertEqual(no_bash_extension_problems(self.extension.read_text(encoding="utf-8")),
+                         [], "§S2: Model B's marker over a body that removes exactly bash")
+        self.assert_reported_once(axi, "written")
+
+    def test_a_rerun_reports_the_extension_unchanged_and_leaves_it_byte_identical(self):
+        text = self.placed()
+        again, _ = self.agents_ok()
+        self.assertEqual(self.extension.read_text(encoding="utf-8"), text,
+                         "AC2: a re-run is unchanged")
+        self.assert_reported_once(again, "unchanged")
+
+    def test_without_lean_ctx_the_verb_places_no_extension_and_reports_none(self):
+        self.write_install(ABSENT)
+        axi, _ = self.agents_ok()
+        self.assertFalse(self.extension.exists(),
+                         "§S2: without lean-ctx the verb places no extension")
+        self.assert_reported_once(axi, None)
+
+    def test_switching_to_absent_removes_an_intact_copy_and_reports_it_removed(self):
+        self.placed()
+        self.write_install(ABSENT)
+        axi, _ = self.agents_ok()
+        self.assertFalse(self.extension.exists(),
+                         "§S2: without lean-ctx an intact copy is removed")
+        self.assertEqual(axi.get("removed"), [NO_BASH_EXTENSION_REL],
+                         "§S2: the removal is reported, and nothing else is removed")
+        self.assert_reported_once(axi, "removed")
+
+    def test_a_hand_modified_copy_is_skipped_and_left_then_rewritten_when_forced(self):
+        text = self.placed()
+        edited = text + "// a hand edit\n"
+        self.extension.write_text(edited, encoding="utf-8")
+        axi, result = self.agents_ok()
+        self.assertEqual(self.extension.read_bytes(), edited.encode("utf-8"),
+                         "§S2: a hand-modified copy is left byte-identical")
+        self.assert_reported_once(axi, "skipped")
+        self.assertEqual(len([w for w in axi.get("warnings") or [] if NO_BASH_EXTENSION_REL in w]),
+                         1, f"the skip is warned once; warnings={axi.get('warnings')!r}")
+        self.assertIn(NO_BASH_EXTENSION_REL, result.stderr, "the warning reaches stderr too")
+        forced, _ = self.agents_ok("--force-managed")
+        self.assertEqual(self.extension.read_text(encoding="utf-8"), text,
+                         "§S2: --force-managed rewrites it to the render")
+        self.assert_reported_once(forced, "written")
+
+    def test_without_lean_ctx_a_hand_modified_copy_is_skipped_until_forced_removes_it(self):
+        edited = self.placed() + "// a hand edit\n"
+        self.extension.write_text(edited, encoding="utf-8")
+        self.write_install(ABSENT)
+        axi, _ = self.agents_ok()
+        self.assertEqual(self.extension.read_bytes(), edited.encode("utf-8"),
+                         "§S2: a hand-modified copy is left, not removed")
+        self.assert_reported_once(axi, "skipped")
+        forced, _ = self.agents_ok("--force-managed")
+        self.assertFalse(self.extension.exists(), "§S2: --force-managed removes it")
+        self.assert_reported_once(forced, "removed")
+
+    def test_an_unmarked_file_at_the_path_is_never_written_and_is_reported_unmanaged(self):
+        own = "export default function (pi) {}\n"
+        self.seed(NO_BASH_EXTENSION_REL, own)
+        for extra in ((), ("--force-managed",)):
+            with self.subTest(flags=extra):
+                axi, _ = self.agents_ok(*extra)
+                self.assertEqual(self.extension.read_bytes(), own.encode("utf-8"),
+                                 "§S2: an unmanaged file is byte-identical to its seed")
+                self.assert_reported_once(axi, "unmanaged")
 
 
 # ---------------------------------------------------------------------------

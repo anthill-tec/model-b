@@ -1,6 +1,9 @@
 # CR-MDB-121 — lean-ctx's shell is path-checked by the permission policy
 
-**Status:** PENDING. Specified 2026-12-12 from the seed (filed 2026-12-07 by the user's ruling on CR-MDB-105's
+**Status:** COMPLETED (plan 292, cycles 439–443; VERIFY 442 FIX_REQUIRED, F1, F2, S1 and S2 fixed by the user's
+ruling in FIX cycle 443; editable-install run and pre-merge gate 5899 tests, 16,694 results, 0 failed, 1 pending; empty
+`HOME` 5889 tests, 18 skips, the home left empty; clean runner 5823 tests, 0 failed, 34 skips; coverage 9746/10497,
+92.8%, no drop; merge approved by the user 2026-12-12). Specified 2026-12-12 from the seed (filed 2026-12-07 by the user's ruling on CR-MDB-105's
 spec pre-review, finding P3; DN-multi-harness-deploy-model §D27, amended 2026-12-07). Pre-review: ran — it changes
 how the workflow's only shell is gated (FOLD-FIRST; P1–P10 folded 2026-12-12).
 **Type:** feature (the generated permission policy)
@@ -79,7 +82,8 @@ unchanged and now reach the gated shells' commands.
 In the lean-ctx rendering, `init`, `agents` and `migrate` place an owned `.pi/extensions/` file (Model B's ownership
 marker, `place_owned`) that removes `bash` from the session's active tools at `session_start` (R6). Without lean-ctx
 they do not place it, and an intact copy is removed. A hand-modified copy is reported and left, as for every owned
-file. RED proves it beside pi-lens and inside a sub-agent session.
+file. A hermetic test proves it in a sandboxed Pi session; VERIFY checks it beside the installed
+pi-lens and inside a sub-agent session, in a sandbox (the suite cannot load the real packages; decided at RED 440).
 
 ### §S3 — The rule's "known gap" sentence and the documented commands
 

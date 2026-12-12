@@ -284,12 +284,14 @@ _VERDICT_ABSENT = "absent"
 def _general_purpose_tools(absent: frozenset[str] = frozenset()) -> list[str]:
     """The general-purpose definition's tools in the lean-ctx form (§S1.2):
     the built-in file tools, the ``lean-ctx`` row, SoL-Pi's tools, ``todo``,
-    then each capability row not in ``absent`` — ``code-intelligence`` less
-    the policy's ask-set and the situational tools. Read from the rows and
-    the policy's tuples at call time, never restated."""
+    then each capability row not in ``absent``, less the situational tools —
+    and the whole set less the policy's ask-set, the ``lean-ctx`` row
+    included (CR-MDB-121 §S1). Read from the rows and the policy's tuples at
+    call time, never restated."""
     # Imported here: permission_policy imports this module at load time.
     from modelb_axi import permission_policy
-    excluded = set(permission_policy.ASK_TOOLS) | _GENERAL_PURPOSE_SITUATIONAL
+    ask_tools = set(permission_policy.ASK_TOOLS)
+    excluded = ask_tools | _GENERAL_PURPOSE_SITUATIONAL
     names = [*permission_policy.BUILTIN_FILE_TOOLS]
     for rid in _GENERAL_PURPOSE_ROWS:
         names.extend(requirements.requirement(rid)["tools"])
@@ -298,7 +300,7 @@ def _general_purpose_tools(absent: frozenset[str] = frozenset()) -> list[str]:
         if rid not in absent:
             names.extend(t for t in requirements.requirement(rid)["tools"]
                          if t not in excluded)
-    return list(dict.fromkeys(names))
+    return [name for name in dict.fromkeys(names) if name not in ask_tools]
 
 
 def _pi_tool_names() -> dict[str, str]:
