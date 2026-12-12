@@ -486,6 +486,37 @@ def _modelb_version(version: str) -> str:
     return version
 
 
+def _production_branch_rule(target: str | None) -> str:
+    """Derive rule: the production branch of the init input ``target``, ``init``'s
+    ``--target`` (CR-MDB-123 §S3.1), decided by :func:`production_branch`; ``master`` with no
+    target."""
+    if not target:
+        return workflows.DEFAULT_PRODUCTION_BRANCH
+    return production_branch(Path(target).expanduser())
+
+
+def production_branch(root: Path) -> str:
+    """The production branch of the project at ``root`` (CR-MDB-123 §S3.1) — the one rule
+    ``init`` and ``migrate`` share: git flow's ``gitflow.branch.master`` as written, else
+    ``main`` when a ``main`` branch exists and ``master`` does not (the rule the
+    ``block-raw-git-flow`` hook uses), else ``master``. A ``root`` holding no ``.git`` (a
+    directory ``init`` creates) gets ``master``."""
+    root = Path(root)
+    if not (root / ".git").exists():
+        return workflows.DEFAULT_PRODUCTION_BRANCH
+    configured = (_git_output(root, "config", "--get", "gitflow.branch.master") or "").strip()
+    if configured:
+        return configured
+
+    def has(branch: str) -> bool:
+        return bool(_git_output(root, "rev-parse", "--verify", "--quiet",
+                                f"refs/heads/{branch}"))
+
+    if has("main") and not has("master"):
+        return "main"
+    return workflows.DEFAULT_PRODUCTION_BRANCH
+
+
 #: Named derive rules a schema entry's ``rule`` refers to; each takes the
 #: entry's ``inputs`` values positionally (CR-MDB-043 §S2).
 DERIVE_RULES: dict = {
@@ -495,6 +526,7 @@ DERIVE_RULES: dict = {
     "knowledge_category": _knowledge_category,
     "sandesh_address": _sandesh_address,
     "modelb_version": _modelb_version,
+    "production_branch": _production_branch_rule,
 }
 
 
@@ -602,6 +634,7 @@ VALIDATE_RULES: dict = {
     "release_targets_csv": _check_release_targets_csv,
     "orchestration_mode": _check_orchestration_mode,
     "visibility": _check_visibility,
+    "production_branch": workflows.check_production_branch,
 }
 
 _SCHEMA_FILES = (".env", ".env.local")
@@ -612,7 +645,9 @@ _SCHEMA_SOURCES = ("ask", "derive", "capture")
 #: the argparse dests of ``init``'s plan flags (CR-MDB-043 §S2).
 #: ``modelb_version`` is never a flag: it is always the installed
 #: ``modelb_axi.__version__`` (CR-MDB-082 §S5.1).
-DERIVE_INIT_INPUTS = frozenset({"repo_shape", "modelb_version"})
+#: ``target`` (``--target``) is the directory whose git state decides ``PRODUCTION_BRANCH``
+#: (CR-MDB-123 §S3.1).
+DERIVE_INIT_INPUTS = frozenset({"repo_shape", "modelb_version", "target"})
 
 
 def _is_text(value) -> bool:
@@ -736,8 +771,9 @@ def resolve_registry(schema: list[dict], inputs: dict) -> dict:
     given), a capture key empty (captured later). Each asked or derived
     value passes its validate rule; a failure raises :class:`ScaffoldError`
     naming the key and its flag. The init input ``modelb_version`` is
-    always the installed version, whatever ``inputs`` holds (CR-MDB-082 §S5.1)."""
-    inputs = {**inputs, "modelb_version": __version__}
+    always the installed version, whatever ``inputs`` holds (CR-MDB-082 §S5.1); with no init
+    input ``target``, ``PRODUCTION_BRANCH`` derives ``master`` (CR-MDB-123 §S3.1)."""
+    inputs = {"target": None, **inputs, "modelb_version": __version__}
     registry: dict = {}
     derived: set = set()
     for entry in schema:
@@ -1085,7 +1121,8 @@ def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = 
                           token: str = "", stacks: tuple[str, ...] | list[str] = (),
                           release_setup: tuple[str, ...] | list[str] = (),
                           no_commit: bool = False, key_done: bool = False,
-                          meta_done: bool = False) -> str:
+                          meta_done: bool = False,
+                          production_branch: str = workflows.DEFAULT_PRODUCTION_BRANCH) -> str:
     """The root ``AGENTS.md``'s ``## Setup`` section (CR-MDB-048 §S2): the
     setup tasks the retired queue README carried, as they stood — the dated
     scaffold line, the Crucible registration task naming its routes —
@@ -1186,7 +1223,7 @@ def _render_setup_section(mode: str, sandesh_project: str, tools: dict | None = 
         f"{project_meta_task}"
         f"{direnv_task}"
         f"{ARDUINO_KEYS_TASK if 'arduino' in stacks else ''}"
-        f"{_git_flow_task(tools, no_commit)}"
+        f"{_git_flow_task(tools, no_commit, production_branch)}"
         f"{sandesh_task}"
         f"{python_task}"
         f"{release_tasks}"
@@ -1225,15 +1262,17 @@ def _runs_git_flow_init(tools: dict | None, no_commit: bool) -> bool:
     return not no_commit and (tools or {}).get(GIT_FLOW_ID) == TOOL_PRESENT
 
 
-def _git_flow_task(tools: dict | None, no_commit: bool) -> str:
+def _git_flow_task(tools: dict | None, no_commit: bool,
+                   production_branch: str = workflows.DEFAULT_PRODUCTION_BRANCH) -> str:
     """The Setup section's git flow task (CR-MDB-100 §S5.3); empty when
-    ``init`` runs ``git flow init -d`` itself."""
+    ``init`` runs ``git flow init -d`` itself. It names ``production_branch``, the project's
+    recorded production branch (CR-MDB-123 §S3.2)."""
     if _runs_git_flow_init(tools, no_commit):
         return ""
     before_first_commit = (
         "before your first commit, run `git flow init -d`. It makes an empty initial "
-        "commit on `master` and `develop`; then commit the scaffold on `develop`. If you "
-        "have already committed, run `git branch master` first"
+        f"commit on `{production_branch}` and `develop`; then commit the scaffold on "
+        f"`develop`. If you have already committed, run `git branch {production_branch}` first"
     )
     if (tools or {}).get(GIT_FLOW_ID) == TOOL_PRESENT:
         return f"- [ ] Initialise git flow: {before_first_commit}\n"
@@ -1454,6 +1493,7 @@ def _render_agents_md(
     no_commit: bool = False,
     key_done: bool = False,
     meta_done: bool = False,
+    production_branch: str = workflows.DEFAULT_PRODUCTION_BRANCH,
 ) -> str:
     """Project ``AGENTS.md`` override (§S3.3/§S3.8): identity from the
     registry, the design-reference lines (the retired queue README's
@@ -1476,7 +1516,9 @@ def _render_agents_md(
     CR-MDB-106 §S2: ``key_done``/``meta_done`` pass to the Setup section.
 
     CR-MDB-119 §S4: the Workflow rules carry the rule for learning a tool by
-    running it, as a top-level rule."""
+    running it, as a top-level rule.
+
+    CR-MDB-123 §S3.2: ``production_branch`` passes to the Setup section's git flow task."""
     orchestrator = _workflow_orchestrator(mode, token)
     sandesh_line = (
         f"- Sandesh project: `{sandesh_project}` (`SANDESH_PROJECT`; addresses "
@@ -1537,7 +1579,8 @@ def _render_agents_md(
         "\n"
         + _render_setup_section(mode, sandesh_project or "", tools, token, stacks,
                                 release_setup or (), no_commit=no_commit,
-                                key_done=key_done, meta_done=meta_done)
+                                key_done=key_done, meta_done=meta_done,
+                                production_branch=production_branch)
         + "\n"
         f"## Skill freeze (derived from --stacks: {', '.join(stacks)})\n"
         f"{stack_lines}\n"
@@ -2322,7 +2365,9 @@ def _emit_plan(
                                  stack_skill_names=skill_names, bundle_names=bundle_names,
                                  no_commit=no_commit or existing_repository,
                                  key_done=key_done,
-                                 meta_done=meta_done)
+                                 meta_done=meta_done,
+                                 production_branch=registry.get(PRODUCTION_BRANCH_KEY)
+                                 or workflows.DEFAULT_PRODUCTION_BRANCH)
 
     # CR-MDB-106 §S2.3: a key the root .env carries is registered; its task is done.
     write("AGENTS.md", agents_md(bool(_project_key_value(target))))
@@ -2714,7 +2759,9 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
         # CR-MDB-115 §S2: rendered by the settled visibility.
         release_texts = workflows.render(stacks, release_targets, _workflow_sources(home),
                                          visibility=registry.get(PROJECT_VISIBILITY_KEY)
-                                         or _DEFAULT_VISIBILITY)
+                                         or _DEFAULT_VISIBILITY,
+                                         production_branch=registry.get(PRODUCTION_BRANCH_KEY)
+                                         or workflows.DEFAULT_PRODUCTION_BRANCH)
     except (ScaffoldError, OSError, ValueError) as exc:
         message = f"the release workflow cannot be rendered: {exc}"
         print(f"modelb-axi: error: {message}", file=sys.stderr)
@@ -3566,6 +3613,19 @@ def _recorded_visibility(root: Path) -> str | None:
                                PROJECT_VISIBILITY_KEY) or None
 
 
+#: CR-MDB-123 §S3 (R3): the root-``.env`` key recording the project's production branch, by
+#: which every render names the branch the release workflow releases from.
+PRODUCTION_BRANCH_KEY = "PRODUCTION_BRANCH"
+
+
+def _recorded_production_branch(root: Path) -> str:
+    """The ``PRODUCTION_BRANCH`` recorded in the root ``.env`` of ``root``, else ``master``
+    (CR-MDB-123 §S3.2): what ``release-workflow``, ``migrate`` and ``release-check`` render by.
+    Validation is :func:`workflows.render`'s."""
+    return (read_registry_value(root, load_schema(PROJECT_SCHEMA_PATH), PRODUCTION_BRANCH_KEY)
+            or workflows.DEFAULT_PRODUCTION_BRANCH)
+
+
 def run_release_workflow(args: argparse.Namespace, home: Path,
                          project_root: Path | None = None) -> int:
     """Entry for the ``release-workflow`` subcommand (CR-MDB-068 §S6): re-render
@@ -3607,8 +3667,10 @@ def run_release_workflow(args: argparse.Namespace, home: Path,
         else:
             visibility, visibility_warning = _settle_visibility(root, None)
         try:
+            # CR-MDB-123 §S3.2: rendered by the recorded production branch, never rewritten.
             texts = workflows.render(stacks, targets, _workflow_sources(home),
-                                     visibility=visibility["value"])
+                                     visibility=visibility["value"],
+                                     production_branch=_recorded_production_branch(root))
         except (OSError, ValueError) as exc:
             raise ScaffoldError(f"the release workflow cannot be rendered: {exc}") from exc
     except ScaffoldError as exc:
@@ -3953,6 +4015,26 @@ def _with_visibility_line(lines: list[str], value: str) -> list[str]:
     return lines
 
 
+def _with_production_branch_line(lines: list[str], value: str) -> list[str]:
+    """``lines`` with ``PRODUCTION_BRANCH=<value>`` inserted directly before the
+    ``MODELB_VERSION`` line, else appended (CR-MDB-123 §S3.3): the schema's order, every other
+    line kept byte for byte. An empty key line is set in place."""
+    lines = list(lines)
+    for idx, line in enumerate(lines):
+        if _env_key(line) == PRODUCTION_BRANCH_KEY:
+            lines[idx] = f"{PRODUCTION_BRANCH_KEY}={value}" + line[len(line.rstrip("\r\n")):]
+            return lines
+    at = next((idx for idx, line in enumerate(lines)
+               if _env_key(line) == MODELB_VERSION_KEY), None)
+    if at is None:
+        if lines and not lines[-1].endswith(("\n", "\r")):
+            lines[-1] += "\n"
+        at = len(lines)
+    eol = lines[at - 1][len(lines[at - 1].rstrip("\r\n")):] if at else "\n"
+    lines.insert(at, f"{PRODUCTION_BRANCH_KEY}={value}{eol or chr(10)}")
+    return lines
+
+
 def _plan_env_repairs(root: Path, mode_flag: str | None, prompts: dict,
                       visibility_flag: str | None = None) -> dict:
     """The ``.env`` repairs of CR-MDB-082 §S6, in memory: the orchestrator key's rename
@@ -3960,7 +4042,7 @@ def _plan_env_repairs(root: Path, mode_flag: str | None, prompts: dict,
     and where it is written, and the board follow-ups of a root rename or drop. Writes
     nothing. Returns ``mode``, ``texts`` (each changed file's new text, by relative
     path), ``entries`` (renames and drops, then mode additions), ``warnings`` and
-    ``board_followups``."""
+    ``board_followups``; and ``production_branch``, recorded or derived (CR-MDB-123 §S3.3)."""
     rels = [".env", *_sub_project_envs(root)]
     lines = {rel: _read_env_lines(root / rel) for rel in rels}
     renames, warnings, followups = [], [], []
@@ -3995,8 +4077,15 @@ def _plan_env_repairs(root: Path, mode_flag: str | None, prompts: dict,
                                          value=visibility["value"]))
     if visibility_warning:
         warnings.append(visibility_warning)
+    # CR-MDB-123 §S3.3: a missing production branch is derived as init derives it and added to
+    # the root .env only; a recorded line is kept as it is.
+    branch = _env_value(lines[".env"], PRODUCTION_BRANCH_KEY)
+    if not branch:
+        branch = production_branch(root)
+        lines[".env"] = _with_production_branch_line(lines[".env"], branch)
+        additions.append(_registry_entry(".env", PRODUCTION_BRANCH_KEY, "added", value=branch))
     changed = {entry["file"] for entry in renames + additions}
-    return {"mode": mode, "visibility": visibility,
+    return {"mode": mode, "visibility": visibility, "production_branch": branch,
             "texts": {rel: "".join(lines[rel]) for rel in rels if rel in changed},
             "entries": renames + additions, "warnings": warnings,
             "board_followups": followups}
@@ -4112,7 +4201,8 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
                 try:
                     release_texts = workflows.render(
                         stacks, targets, _workflow_sources(home),
-                        visibility=registry["repairs"]["visibility"]["value"])
+                        visibility=registry["repairs"]["visibility"]["value"],
+                        production_branch=registry["repairs"]["production_branch"])
                 except (OSError, ValueError) as exc:
                     raise ScaffoldError(
                         f"the release workflow cannot be rendered: {exc}") from exc
@@ -4813,7 +4903,8 @@ def run_release_check(args: argparse.Namespace, home: Path,
     secrets (``gh api --method GET``) and its registry checklist — as one AXI envelope (verb
     ``release-check``) with ``items`` and the counts ``ready``, ``missing`` and ``unknown``.
     For an ``npm`` target, ``npm view <name> version`` gives the npm state its token and
-    trusted-publisher items follow (CR-MDB-104 §S4.3). Read-only: it writes nothing. Exit 0 when nothing is missing, 1 when anything is, 2 on a
+    trusted-publisher items follow (CR-MDB-104 §S4.3). The envelope's ``production_branch`` is
+    the recorded ``PRODUCTION_BRANCH``, else ``master`` (CR-MDB-123 §S3.3). Read-only: it writes nothing. Exit 0 when nothing is missing, 1 when anything is, 2 on a
     refusal."""
     print("modelb-axi: release-check — report the project's release readiness",
           file=sys.stderr)
@@ -4828,9 +4919,13 @@ def run_release_check(args: argparse.Namespace, home: Path,
         targets = _release_targets(value)
         try:
             # CR-MDB-115 §S2: the recorded visibility, else private; no gh runs for it.
+            # CR-MDB-123 §S3.3: the recorded production branch, else master — a release.yml
+            # rendered for another branch is stale.
+            branch = _recorded_production_branch(root)
             texts = workflows.render(
                 stacks, targets, _workflow_sources(home),
-                visibility=_recorded_visibility(root) or _DEFAULT_VISIBILITY)
+                visibility=_recorded_visibility(root) or _DEFAULT_VISIBILITY,
+                production_branch=branch)
         except (OSError, ValueError) as exc:
             raise ScaffoldError(f"the release workflow cannot be rendered: {exc}") from exc
     except ScaffoldError as exc:
@@ -4862,6 +4957,7 @@ def run_release_check(args: argparse.Namespace, home: Path,
         project=str(root),
         stacks=stacks,
         targets=targets,
+        production_branch=branch,
         items=items,
         **counts,
     ))

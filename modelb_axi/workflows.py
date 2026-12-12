@@ -201,7 +201,8 @@ _MAVEN_HERMETIC_COMMAND = ('env MAVEN_USER_HOME="$RUNNER_TEMP/m2-user" ./mvnw -B
 _HERMETIC_COMMANDS = {
     "python": ('env UV_CACHE_DIR="$RUNNER_TEMP/uv-cache" UV_OFFLINE=1 '
                "python -m unittest discover -s tests -t ."),
-    "bun": "bun test",
+    # CR-MDB-123 §S4: under the bun client's own 30-second timeout.
+    "bun": "bun test --timeout 30000",
     "rust": "cargo test --workspace --locked --offline",
     "quarkus": _MAVEN_HERMETIC_COMMAND,
     "java": _MAVEN_HERMETIC_COMMAND,
@@ -229,8 +230,9 @@ def _rehearse_steps(source_dir: Path, parsed: list[tuple[str, str]], build: str)
 
 
 def _publish_jobs(source_dir: Path, parsed: list[tuple[str, str]], needs: str,
-                  build: str) -> list[str]:
-    guard = _fill(_read(source_dir, "release/guard.yml"), {})
+                  build: str, production_branch: str) -> list[str]:
+    guard = _fill(_read(source_dir, "release/guard.yml"),
+                  {"PRODUCTION_BRANCH": production_branch})
     jobs = []
     for name, directory in parsed:
         values = {"NEEDS": needs, "GUARD": guard, "BUILD_ASSETS": build,
@@ -246,7 +248,7 @@ def _publish_jobs(source_dir: Path, parsed: list[tuple[str, str]], needs: str,
 
 
 def _release_yml(stacks: list[str], targets: list[str], source_dir: Path,
-                 visibility: str) -> str:
+                 visibility: str, production_branch: str) -> str:
     parsed = _parsed_targets(targets)
     published = [(name, directory) for name, directory in parsed if name not in _UNPUBLISHED]
     names = [name for name, _directory in published]
@@ -256,12 +258,14 @@ def _release_yml(stacks: list[str], targets: list[str], source_dir: Path,
     build = _read(source_dir, "release/build-assets.yml")
     header = _fill(_read(source_dir, "release/header.yml"), {
         "PUBLISHES": " and the guarded publishes" if published else "",
-        "BRANCHES": _PUSH_BRANCHES[visibility],
+        "BRANCHES": _PUSH_BRANCHES[visibility].format(production=production_branch),
+        "PRODUCTION_BRANCH": production_branch,
         "SETUP": _setup(source_dir, names)})
     check = (_fill(_read(source_dir, "release/create-release-check.yml"),
                    {"VERSIONED": versioned}) if versioned else "")
     create = _fill(_read(source_dir, "release/create-release.yml"),
-                   {"NEEDS": needs, "CHECK": check})
+                   {"NEEDS": needs, "CHECK": check,
+                    "PRODUCTION_BRANCH": production_branch})
     pypi = "pypi" in names
     rehearse = _fill(_read(source_dir, "release/rehearse.yml"), {
         "NEEDS": needs, "VERSIONED": versioned,
@@ -269,7 +273,7 @@ def _release_yml(stacks: list[str], targets: list[str], source_dir: Path,
         "ID_TOKEN": "      id-token: write\n" if pypi else "",
         "TARGET_STEPS": _rehearse_steps(source_dir, published, build)})
     jobs = [*_test_jobs(source_dir, stacks), create, rehearse,
-            *_publish_jobs(source_dir, published, needs, build)]
+            *_publish_jobs(source_dir, published, needs, build, production_branch)]
     return header + "\n".join(jobs)
 
 
@@ -285,27 +289,51 @@ def ownership_state(text: str) -> str:
 
 
 #: The push branches, in flow form, by project visibility (CR-MDB-115 §S3): a public project's
-#: workflow also runs on every develop push.
+#: workflow also runs on every develop push. ``{production}`` is the production branch
+#: (CR-MDB-123 §S3.2).
 _PUSH_BRANCHES = {
-    "private": '[master, "release/**", "hotfix/**"]',
-    "public": '[develop, master, "release/**", "hotfix/**"]',
+    "private": '[{production}, "release/**", "hotfix/**"]',
+    "public": '[develop, {production}, "release/**", "hotfix/**"]',
 }
+
+#: The production branch a render names when none is given (CR-MDB-123 §S3.1): git flow's
+#: default, so a call naming only ``visibility`` renders the workflow as before.
+DEFAULT_PRODUCTION_BRANCH = "master"
+
+#: A production branch the workflow may name unquoted in YAML and shell (CR-MDB-123 §S3):
+#: letters, digits, ``.``, ``_``, ``/`` and ``-``, never ``-`` first.
+_SAFE_BRANCH = re.compile(r"[A-Za-z0-9._/][A-Za-z0-9._/-]*")
+
+
+def check_production_branch(value: str) -> str:
+    """``value`` when it is a production branch :func:`render` can name safely (CR-MDB-123
+    §S3); raises ``ValueError`` otherwise."""
+    if not isinstance(value, str) or not _SAFE_BRANCH.fullmatch(value):
+        raise ValueError(f"production branch {value!r} must be letters, digits, ., _, / and -, "
+                         "not starting with -")
+    return value
 
 
 def render(stacks: list[str], targets: list[str], source_dir: Path, *,
-           visibility: str) -> dict[str, str]:
+           visibility: str,
+           production_branch: str = DEFAULT_PRODUCTION_BRANCH) -> dict[str, str]:
     """The three release files for ``stacks``, the canonical ``targets`` (CR-MDB-068 §S2) and the
     project ``visibility``, ``public`` or ``private`` (CR-MDB-115 §S3), keyed by project-relative
     path, each under its ownership marker. Deterministic; reads ``source_dir`` only. Raises
     ``OSError`` when a part or script is missing there and ``ValueError`` for an unknown stack,
-    target or visibility."""
+    target or visibility.
+
+    CR-MDB-123 §S3.2: ``production_branch`` (default ``master``) is named in the push triggers,
+    ``create-release``'s ref, the guard and the header's comments; a value
+    :func:`check_production_branch` refuses raises ``ValueError``."""
     source_dir = Path(source_dir)
     if not isinstance(visibility, str) or visibility not in _PUSH_BRANCHES:
         raise ValueError(f"unknown visibility {visibility!r}; one of: public, private")
+    check_production_branch(production_branch)
     if not stacks:
         raise ValueError("the release workflow needs at least one stack")
     files = {RELEASE_YML: _with_marker(_release_yml(list(stacks), list(targets), source_dir,
-                                                    visibility))}
+                                                    visibility, production_branch))}
     for rel, name in _SCRIPTS.items():
         files[rel] = _with_marker(_read(source_dir, name))
     return files

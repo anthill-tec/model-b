@@ -174,6 +174,18 @@ validate = "non_empty"
 readers = ["bootstrap skill (the role's address)", "shutdown skill (stops and unregisters the address)", "Sandesh's Pi extension, sandesh-pi (the wake watcher's default address, from the environment)"]
 
 [[key]]
+name = "PRODUCTION_BRANCH"
+description = "The project's production branch, the one the release workflow releases from: git flow's gitflow.branch.master when set, else main when a main branch exists and master does not, else master."
+required = true
+file = ".env"
+scope = "root"
+source = "derive"
+rule = "production_branch"
+inputs = ["target"]
+validate = "production_branch"
+readers = ["modelb-axi init, migrate, release-workflow and release-check (render the release workflow)", "modelb-axi init (the Setup section's git flow task)"]
+
+[[key]]
 name = "MODELB_VERSION"
 description = "The Model B version that last rendered the project, recorded per clone."
 required = true

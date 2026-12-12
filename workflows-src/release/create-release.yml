@@ -1,7 +1,7 @@
   create-release:
     needs: [@@NEEDS@@]
     if: >-
-      github.ref == 'refs/heads/master' &&
+      github.ref == 'refs/heads/@@PRODUCTION_BRANCH@@' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
