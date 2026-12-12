@@ -1,6 +1,9 @@
 # CR-MDB-122 — Model B's TOON codec decodes every shape Crucible's envelopes use
 
-**Status:** PENDING. Specified 2026-12-12 from the seed filed the same day (the user's ruling on Crucible's #1851).
+**Status:** COMPLETED (plan 295, cycles 452–455; VERIFY 454 FIX_REQUIRED, F1, F2, S1, S2, N3 and N4 fixed by the
+user's ruling in FIX cycle 455; editable-install run and pre-merge gate 6004 tests, 16,971 results, 0 failed, 1 skip;
+empty `HOME` 5994 tests, 18 skips, the home left empty; clean runner 5928 tests, 0 failed, 34 skips; coverage
+9966/10714, 93.0%; merge approved by the user 2026-12-12). Specified 2026-12-12 from the seed filed the same day (the user's ruling on Crucible's #1851).
 Pre-review: ran — it rewrites the decoder every Model B tool reads envelopes with (FOLD-FIRST; P1–P10 folded
 2026-12-12, no new ruling: R1 covers them).
 **Type:** fix (the shared TOON codec)
