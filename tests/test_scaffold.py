@@ -1888,7 +1888,9 @@ class InitInAnExistingRepositoryTest(_ExistingTargetCase):
             any(re.search(r"(?i)\b(no|not|nothing|without)\b[^.]*\bcommit", s) for s in strings),
             f"§S2.5: the envelope says init made no commit; envelope={axi!r}")
         self.assertTrue(
-            any(re.search(r"git (switch -c|checkout -b) develop", s) for s in strings),
+            # Re-seeded at CR-MDB-123 FIX 451 (approved): `checkout -B` also takes a develop
+            # that `git flow init -d` already made.
+            any(re.search(r"git checkout -B develop", s) for s in strings),
             f"§S2.5: the envelope gives the command that commits on a new develop branch; "
             f"envelope={axi!r}")
         self.assertTrue(any(re.search(r"\bgit commit\b", s) for s in strings),
@@ -1899,6 +1901,28 @@ class InitInAnExistingRepositoryTest(_ExistingTargetCase):
         self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err[-800:]!r}")
         self.assertTrue((self.target / "AGENTS.md").is_file())
         self.assert_head_unmoved()
+
+    def test_the_commit_commands_commit_on_develop_whether_or_not_it_exists(self):
+        # CR-MDB-123 FIX 451 (S3): AGENTS.md's git-flow task may have run `git flow init -d`,
+        # which makes develop, before the user runs the envelope's commands.
+        for develop_exists in (False, True):
+            with self.subTest(develop_exists=develop_exists):
+                target = git_repo(self.root / f"cmds-{develop_exists}", {"README.md": "# Ours\n"})
+                rc, axi, err = self.init(target, no_commit=False)
+                self.assertEqual((rc, axi.get("ok")), (0, True), f"stderr={err[-800:]!r}")
+                if develop_exists:
+                    repo_git(target, "branch", "develop")
+                for command in axi.get("commit_commands") or []:
+                    result = subprocess.run(
+                        shlex.split(command), cwd=target, capture_output=True, text=True,
+                        env={**os.environ, **_INIT_GIT_IDENTITY_ENV}, timeout=60,
+                        stdin=subprocess.DEVNULL)
+                    self.assertEqual(result.returncode, 0, f"{command!r}: {result.stderr!r}")
+                self.assertEqual(repo_git(target, "symbolic-ref", "HEAD"), "refs/heads/develop")
+                self.assertEqual(repo_git(target, "rev-list", "--count", "HEAD"), "2",
+                                 "the scaffold commit on top of main's history")
+                self.assertEqual(repo_git(target, "status", "--porcelain"), "",
+                                 "the scaffold is committed")
 
 
 class InitInANewRepositoryTest(_ExistingTargetCase):

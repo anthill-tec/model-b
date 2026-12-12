@@ -2613,7 +2613,8 @@ def _existing_repository_fields(name: str) -> dict:
                    "committed nothing and left HEAD where it was; run commit_commands to "
                    "commit the scaffold on a new develop branch"),
         "commit_commands": [
-            "git switch -c develop",
+            # `-B`: also takes the develop that AGENTS.md's `git flow init -d` makes.
+            "git checkout -B develop",
             "git add -A",
             f'git commit -m "chore: scaffold {name} via modelb-axi init"',
         ],
