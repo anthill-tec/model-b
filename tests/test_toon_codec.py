@@ -1049,6 +1049,25 @@ class ToonEnvelopeS3Test(unittest.TestCase):
         # installed-decoder skips stay the ones AGENTS.md counts.
         self._assert_recorded_envelopes_decode_as_crucibles_decoder_reads_them()
         self._assert_quoted_keys_survive_crucibles_decoder(codec)
+        self._assert_control_characters_survive_crucibles_decoder(codec)
+
+    def _assert_control_characters_survive_crucibles_decoder(self, codec):
+        """CR-MDB-122 §S4: Model B's encoding of a key and a value holding control
+        characters decodes back to the same dict through Crucible's installed decoder."""
+        with self.subTest(oracle="control-character escapes (§S4)"):
+            wire = codec.encode(CONTROL_CHAR_PAYLOAD)
+            try:
+                theirs = _oracle_decode(wire)
+            except OracleRejected as exc:
+                raise AssertionError(
+                    f"CR-MDB-122 §S4: Crucible's installed decoder REJECTED Model B's "
+                    f"encoding of control characters ({exc}); emitted:\n{wire}"
+                ) from exc
+            self.assertEqual(
+                theirs, CONTROL_CHAR_PAYLOAD,
+                f"CR-MDB-122 §S4: Crucible's installed decoder must read every control "
+                f"character back unchanged from:\n{wire}",
+            )
 
     def _assert_recorded_envelopes_decode_as_crucibles_decoder_reads_them(self):
         """CR-MDB-122 AC1: each recorded envelope decodes, through Model B's codec, to what
@@ -1212,6 +1231,28 @@ QUOTED_KEY_WIRE = "\n".join((
     '  "1st": true',
     "  dotted.ok_1: 3",
 ))
+
+
+#: CR-MDB-122 §S4: a key and a value each holding a backspace, a form feed and another control
+#: character, which JSON's escapes write `\b`, `\f` and `\u0001` but TOON §7.1 allows only as
+#: `\uXXXX`.
+CONTROL_CHAR_PAYLOAD = {"axi": {"verb": "probe", "k\b\f\x01ey": "v\b\f\x01al"}}
+
+#: The escapes TOON §7.1 allows inside a quoted key or value.
+SPEC_ESCAPE = re.compile(r'\\(?:[\\"nrt]|u[0-9A-Fa-f]{4})')
+
+
+def _non_spec_escapes(wire: str) -> list:
+    """Every backslash sequence in ``wire`` that is not one of §7.1's escapes."""
+    found, at = [], 0
+    while (at := wire.find("\\", at)) != -1:
+        match = SPEC_ESCAPE.match(wire, at)
+        if match is None:
+            found.append(wire[at:at + 2])
+            at += 2
+        else:
+            at = match.end()
+    return found
 
 
 def _scope_probe_envelopes() -> list:
@@ -1520,6 +1561,31 @@ class ToonQuotedKeyEncodeTest(unittest.TestCase):
         self.assertEqual(
             _decode_or_fail(wire, "CR-MDB-122 AC4"), QUOTED_KEY_PAYLOAD,
             f"CR-MDB-122 AC4: every non-identifier key must survive the round trip; wire:\n{wire}",
+        )
+
+
+class ToonEncoderEscapeTest(unittest.TestCase):
+    """CR-MDB-122 §S4: the encoder writes only §7.1's escapes, in keys and values alike — any
+    other control character is written `\\uXXXX` — so everything it emits decodes back."""
+
+    def test_control_characters_in_a_key_and_a_value_are_written_with_spec_escapes_only(self):
+        wire = _codec().encode(CONTROL_CHAR_PAYLOAD)
+        self.assertEqual(
+            _non_spec_escapes(wire), [],
+            f"CR-MDB-122 §S4: only §7.1's escapes may be written (no \\b, no \\f); wire:\n{wire}",
+        )
+        raw_controls = [char for char in wire if ord(char) < 0x20 and char != "\n"]
+        self.assertEqual(
+            raw_controls, [],
+            f"CR-MDB-122 §S4: a control character is escaped, never written raw; wire:\n{wire}",
+        )
+        self.assertEqual(len(wire.splitlines()), 3, f"one line per field; wire:\n{wire}")
+
+    def test_control_characters_in_a_key_and_a_value_round_trip_through_model_bs_decoder(self):
+        wire = _codec().encode(CONTROL_CHAR_PAYLOAD)
+        self.assertEqual(
+            _decode_or_fail(wire, "CR-MDB-122 §S4"), CONTROL_CHAR_PAYLOAD,
+            f"CR-MDB-122 §S4: every control character must survive the round trip; wire:\n{wire}",
         )
 
 
