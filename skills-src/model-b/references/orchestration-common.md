@@ -154,7 +154,7 @@ Worktrees apply when `ORCHESTRATION_MODE` in the project's `.env` is `multi:<N>`
 - A feature branch starts from LOCAL `develop` HEAD.
 - **Never switch branches in a shared working tree while an agent runs in it**; file other CRs' docs before the dispatch or after the agent returns.
 - You own ONLY your CR — never run another CR's finish/merge or edit its tree.
-- Throwaway/scratch/probe files → `/tmp` via `mktemp` (absolute), NEVER anywhere in the repository tree, ignored directories included, and never a copy of a test file.
+- Scratch files go under `/tmp`; a temporary file or folder created anywhere else is removed by whoever created it as soon as its purpose is met, and one a sub-agent creates to pass its findings to the orchestrator is removed by the orchestrator once it has read it. Scratch is never anywhere in the repository tree, ignored directories included, and never a copy of a test file.
 - No detached poll-loops (`until … sleep … done`) — the test/build wrapper returns synchronously; wait on that. This binds Mainline too: gate-free is a push event (the track's completion message), never a sleep-loop monitor. One background watcher per purpose, never stacked — confirm the previous one has exited before starting another; run a status probe only when a pending decision needs its answer.
 - Keep `Depends on:` metadata CURRENT on every CR (parallel ordering derives from it; a stale dep is a hazard). Allocate the next-free CR id against CURRENT integration HEAD, never a stale tree/worktree.
 - Resync a stale branch by merging `develop` INTO it (not a long re-conflicting rebase): a CR's worktree branch with `worktree-flow.py sync --cr <cr>`; a main-tree feature branch (solo), with no worktree, by merging develop into the feature branch while on it, until behind=0 — `sync` needs `.worktrees/<cr>`.
@@ -308,6 +308,9 @@ The CR's close-out order:
 5. The spec's `**Status:**` flip, a docs-only commit and still the last commit on the branch.
 6. The merge: `git flow feature finish` (solo) or `worktree-flow.py finish` (multi-track).
 7. `cr-close`.
+8. Remove `test-reports/<agent>/` for each agent id that ran for the CR: its RED, GREEN, VERIFY,
+   FIX and spec pre-review agents. The board holds their runs. The orchestrator's own folder
+   stays, because its next run empties it.
 
 Two loops back into a fix cycle:
 
