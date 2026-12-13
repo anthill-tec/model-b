@@ -47,6 +47,7 @@ Stdlib only: unittest + ast + tokenize + importlib + re + io + sys + pathlib.
 """
 
 import ast
+import functools
 import importlib.util
 import io
 import re
@@ -56,6 +57,7 @@ import unittest
 from pathlib import Path
 
 from tests._helpers import read_text_lenient as _read
+from tests._helpers import rel_to_repo
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TESTS_DIR = REPO_ROOT / "tests"
@@ -250,12 +252,8 @@ EXISTENCE_PREDICATES = ("exists(", "is_dir(", "is_file(", "isdir(", "isfile(")
 # Local (non-third-party) import roots a test module may legitimately use.
 LOCAL_IMPORT_ROOTS = ("modelb_axi", "tests", "generator")
 
-
-def _rel(path):
-    try:
-        return str(Path(path).resolve().relative_to(REPO_ROOT))
-    except ValueError:  # pragma: no cover - defensive
-        return str(path)
+#: A path for a failure message: resolved, then relative to the repo root.
+_rel = functools.partial(rel_to_repo, resolve=True)
 
 
 def _owned_bundles():

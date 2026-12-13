@@ -28,8 +28,6 @@ Stdlib only.
 import os
 import re
 import shutil
-import subprocess
-import sys
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -39,6 +37,7 @@ from tests._helpers import (
     StackSandboxCase,
     code_string_literals,
     python3_stub,
+    run_installer_on_terminal,
     uv_stub,
     write_interpreter_fixture,
 )
@@ -702,36 +701,8 @@ class ChildInstallerOutputOnTerminalTest(StackSandboxCase):
         self.shim("cargo-llvm-cov")
 
     def _run_on_terminal(self, *extra, answers: str = "y\n" * 3 + "n\n" * 6):
-        import pty
-        import threading
-        master, slave = pty.openpty()
-        proc = subprocess.Popen(
-            [sys.executable, "-m", "modelb_axi", *self._installer_args(*extra)],
-            stdin=slave, stdout=subprocess.PIPE, stderr=slave,
-            env=self._subprocess_env(), close_fds=True,
-        )
-        os.close(slave)
-        os.write(master, answers.encode())
-        chunks: list[bytes] = []
-
-        def pump():
-            while True:
-                try:
-                    data = os.read(master, 4096)
-                except OSError:
-                    return
-                if not data:
-                    return
-                chunks.append(data)
-
-        reader = threading.Thread(target=pump, daemon=True)
-        reader.start()
-        try:
-            stdout, _ = proc.communicate(timeout=60)
-        finally:
-            reader.join(timeout=10)
-            os.close(master)
-        return proc.returncode, stdout.decode(), b"".join(chunks).decode(errors="replace")
+        return run_installer_on_terminal(self._installer_args(*extra), self._subprocess_env(),
+                                         answers)
 
     def test_confirmed_installers_write_to_the_users_terminal_not_a_capture(self):
         code, stdout, terminal = self._run_on_terminal("--stacks", "rust")

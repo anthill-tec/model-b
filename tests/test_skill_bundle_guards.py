@@ -129,6 +129,9 @@ from tests._helpers import (
 )
 from tests._helpers import installed_crucible_file
 from tests._helpers import read_text_lenient as _read
+from tests._helpers import (
+    rel_to_repo as _rel,
+)
 from tests.test_board_holds_the_queue import units as _units
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -462,13 +465,6 @@ def _iter_files(root):
     if root.is_file():
         return [root]
     return sorted(p for p in root.rglob("*") if p.is_file())
-
-
-def _rel(path, root=REPO_ROOT):
-    try:
-        return str(Path(path).relative_to(root))
-    except ValueError:  # pragma: no cover - defensive
-        return str(path)
 
 
 def _is_exempt(path, root):

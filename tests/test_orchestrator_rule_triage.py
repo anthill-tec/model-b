@@ -128,6 +128,7 @@ from tests._helpers import (
     md_section,
     read_text,
     sha256_bytes,
+    write_file,
 )
 from tests.test_archive_mapping import (
     MAP_PATH,
@@ -1411,9 +1412,7 @@ class MovedRulesOnSyntheticTextTest(unittest.TestCase):
         self.rust_source = _cells(self.lines[self.rust_line - 1])[0]
 
     def _write(self, rel: str, text: str) -> None:
-        path = self.root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        write_file(self.root, rel, text)
 
     def test_a_mapped_line_resolves_to_its_triage_row_and_a_non_row_line_is_reported(self):
         moved = {self.rust_line: ("new.toml", ("rule phrase",)), 1: ("x.toml", ("y",))}
@@ -1472,9 +1471,7 @@ class FileMoveMapOnSyntheticTreeTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
 
     def _write(self, rel: str, text: str) -> None:
-        path = self.root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        write_file(self.root, rel, text)
 
     def test_a_moved_template_resolves_to_its_reference_unless_only_the_template_is_on_disk(self):
         moves = {self.OLD: self.NEW}
@@ -1529,9 +1526,7 @@ class AbsorbRulesOnSyntheticTreeTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
 
     def _write(self, rel: str, text: str) -> None:
-        path = self.root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        write_file(self.root, rel, text)
 
     def test_heading_match_is_exact_any_level_and_ignores_fenced_comments(self):
         text = ("# Title\n\n## 7. Operating rules (every role)\n\nRule.\n\n"

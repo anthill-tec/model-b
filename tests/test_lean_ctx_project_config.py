@@ -88,7 +88,6 @@ from pathlib import Path
 from unittest import mock
 
 from modelb_axi import agents, scaffold
-from modelb_axi.cli import _build_parser
 from tests import test_agents_verb_permission_policy as _policy
 from tests import test_execution_knowledge_rules as _rules
 from tests import test_init_tool_verdicts as _verdicts
@@ -102,6 +101,7 @@ from tests._helpers import (
     VERDICT_ABSENT,
     AgentsVerbPolicyCase,
     InitProjectCase,
+    agents_verb_parser,
     complete_verdicts,
     decode_axi,
     without_project_bundles,
@@ -659,10 +659,7 @@ class AgentsVerbNamesTheLeanCtxConfigTest(_AgentsVerbConfigCase):
     line, name the lean-ctx project config and still name the permission policy."""
 
     def agents_subcommand(self) -> tuple[argparse.Action, argparse.ArgumentParser]:
-        sub = next(a for a in _build_parser()._actions  # stdlib argparse: the declared actions
-                   if isinstance(a, argparse._SubParsersAction))
-        choice = next(a for a in sub._get_subactions() if a.dest == "agents")
-        return choice, sub.choices["agents"]
+        return agents_verb_parser()
 
     def test_the_help_names_the_lean_ctx_project_config_and_the_permission_policy(self):
         choice, _parser = self.agents_subcommand()

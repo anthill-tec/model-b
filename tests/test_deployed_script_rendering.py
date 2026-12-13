@@ -30,6 +30,7 @@ from tests._helpers import (
     HOOKS_STORE,
     TOOLS_STORE,
     InstalledMachineCase,
+    assert_install_succeeded,
     deployed_scripts,
     python3_stub,
     python_shebang_scripts,
@@ -73,12 +74,6 @@ class _RenderingCase(InstalledMachineCase):
     """A real sandboxed install (``--harnesses pi --stacks bun``) whose recorded interpreter is
     the fixture's ``<bin>/python3``, plus re-runs of the installer against it."""
 
-    def recorded_python(self) -> str:
-        python = self.load_install()["install"].get("python")
-        self.assertEqual(python, str(self.bin_dir / "python3"),
-                         "fixture: the install records the fixture's python3 (§S2)")
-        return python
-
     def run_installer(self, *extra, path=None, modelb_home=None, target_root=None):
         """The installer with ``--reinstall`` (or a first install into another home), ``PATH``
         overridable; returns ``(result, axi)``."""
@@ -94,9 +89,7 @@ class _RenderingCase(InstalledMachineCase):
         return result, _decode(result.stdout)
 
     def assert_installed(self, result, axi):
-        self.assertEqual(result.returncode, 0,
-                         f"exit={result.returncode} axi={axi!r} stderr={result.stderr!r}")
-        self.assertEqual(axi.get("outcome"), "installed", f"axi={axi!r}")
+        assert_install_succeeded(self, result, axi)
 
     def manifest_hashes(self, home=None) -> dict[str, str]:
         install_toml = Path(home or self.modelb_home) / "install.toml"

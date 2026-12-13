@@ -65,6 +65,9 @@ from tests._helpers import (
     write_executable,
     write_interpreter_fixture,
 )
+from tests._helpers import (
+    requirement_row as _row,
+)
 from tests.pi_capability_sandbox import (
     AGENT_DIR_ENV,
     MODELB_PI_PACKAGE,
@@ -95,15 +98,6 @@ PROJECT_SHORT_NAME = "floorproj"
 def _requirements() -> tuple:
     from modelb_axi import requirements
     return requirements.REQUIREMENTS
-
-
-def _row(requirement_id: str) -> dict:
-    rows = [r for r in _requirements() if r.get("id") == requirement_id]
-    if len(rows) != 1:
-        raise AssertionError(
-            f"CR-MDB-047 §S1: exactly one `{requirement_id}` requirement row expected; "
-            f"found {len(rows)} among {[r.get('id') for r in _requirements()]}")
-    return rows[0]
 
 
 def _recording_shim(log: Path) -> str:

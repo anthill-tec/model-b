@@ -639,6 +639,14 @@ def build_tree(root, files=(), *, git=None) -> Path:
     return root
 
 
+def write_file(root, rel: str, text: str) -> Path:
+    """Write ``text`` to ``root/rel``, parents created; returns the file's path."""
+    path = Path(root) / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 def write_files(root, files) -> Path:
     """Write each ``{relative path: text}`` of ``files`` under ``root``, parents created, and
     return ``root`` -- the seam for a fixture tree whose files carry real content (a Cargo
@@ -876,12 +884,24 @@ def exec_wrapper(real: str) -> str:
     return f"#!/bin/sh\nexec {shlex.quote(real)} \"$@\"\n"
 
 
-def logged_lines(log: Path) -> list:
-    """Every JSON line a logging stub appended to ``log``, decoded; empty when it never ran."""
+def logged_lines(log: Path, *, skip_blank: bool = False) -> list:
+    """Every JSON line a logging stub appended to ``log``, decoded; empty when it never ran.
+    ``skip_blank`` passes over whitespace-only lines rather than decoding them."""
     log = Path(log)
     if not log.is_file():
         return []
-    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()
+            if line.strip() or not skip_blank]
+
+
+def marker_lines(marker: Path, *, strip: bool = True) -> list[str]:
+    """The lines a recording shim appended to ``marker``; empty when it never ran. A line that
+    is empty is dropped, and with ``strip`` so is one holding only whitespace."""
+    marker = Path(marker)
+    if not marker.exists():
+        return []
+    return [ln for ln in marker.read_text(encoding="utf-8").splitlines()
+            if (ln.strip() if strip else ln)]
 
 
 def gh_sandbox_bin(bin_dir, *, gh_log: Path, gh_fixture: Path, gh: bool = True,
@@ -1266,10 +1286,11 @@ def code_string_literals(source: str) -> list[str]:
             and id(n) not in skip]
 
 
-def rel_to_repo(path) -> str:
-    """``path`` relative to the repo root, or ``path`` itself when it lies outside."""
+def rel_to_repo(path, root=REPO_ROOT, *, resolve: bool = False) -> str:
+    """``path`` relative to ``root`` (the repo root by default; with ``resolve``, the path
+    resolved first), or ``path`` itself when it lies outside."""
     try:
-        return str(path.relative_to(REPO_ROOT))
+        return str((Path(path).resolve() if resolve else Path(path)).relative_to(root))
     except ValueError:  # pragma: no cover - defensive
         return str(path)
 
@@ -1382,7 +1403,6 @@ def registration_route_findings(text: str) -> list[str]:
     flat = _flattened(text)
     return ([f"does not name {label}" for label, rx in REGISTRATION_ROUTES
              if not re.search(rx, flat)] + retired_registration_words(text))
-
 
 
 def at_line(path: str, line: int) -> str:
@@ -2510,6 +2530,11 @@ class InitProjectCase(InitSandboxCase):
         self.assertEqual((rc, axi.get("ok")), (0, True), f"init must succeed; stderr={err!r}")
         return axi, err
 
+    def init_project(self, name: str, **fields) -> None:
+        """Point the case at a fresh project ``name`` that ``init`` creates with ``fields``."""
+        self.target = self.root / name
+        self.init_ok(**fields)
+
     def text(self, rel: str) -> str:
         path = self.target / rel
         self.assertTrue(path.is_file(), f"{rel} was not emitted")
@@ -2658,8 +2683,13 @@ class InstalledMachineCase(unittest.TestCase):
         with open(self.install_toml_path, "rb") as fh:
             return tomllib.load(fh)
 
+    def recorded_python(self) -> str:
+        python = self.load_install()["install"].get("python")
+        self.assertEqual(python, str(self.bin_dir / "python3"),
+                         "fixture: the install records the fixture's python3 (§S2)")
+        return python
+
     def write_install(self, data: dict) -> None:
-        from modelb_axi.config import serialize_install_toml
         self.install_toml_path.write_text(
             serialize_install_toml(
                 data["install"], data["deps"], data.get("files", []),
@@ -3155,9 +3185,7 @@ class PruneSandboxCase(unittest.TestCase):
     # -- assertions ----------------------------------------------------------
 
     def assert_installed(self, result, axi):
-        self.assertEqual(result.returncode, 0,
-                         f"exit={result.returncode} axi={axi!r} stderr={result.stderr!r}")
-        self.assertEqual(axi.get("outcome"), "installed", f"axi={axi!r}")
+        assert_install_succeeded(self, result, axi)
 
     def assert_envelope_lists(self, axi, *, removed=(), kept=()):
         for key, expected in (("removed", removed), ("kept", kept)):
@@ -3249,9 +3277,7 @@ class StackSandboxCase(unittest.TestCase):
             write_executable(self.bin_dir, name, recording_shim(self.marker, exit_code))
 
     def executions(self) -> list[str]:
-        if not self.marker.exists():
-            return []
-        return [ln for ln in self.marker.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        return marker_lines(self.marker)
 
     def sandbox_env(self) -> dict:
         return {
@@ -3304,15 +3330,10 @@ class StackSandboxCase(unittest.TestCase):
     # -- readers ----------------------------------------------------------
 
     def install_toml(self) -> dict:
-        path = self.modelb_home / "install.toml"
-        if not path.is_file():
-            self.fail(f"install.toml not written under {self.modelb_home}")
-        with open(path, "rb") as fh:
-            return tomllib.load(fh)
+        return install_toml_or_fail(self, self.modelb_home)
 
     def deployed_bundles(self) -> set[str]:
-        store = self.target_root / ".agents" / "skills"
-        return {p.name for p in store.iterdir() if p.is_dir()} if store.is_dir() else set()
+        return store_bundles(self.target_root)
 
     def stack_lines(self, stderr: str) -> list[str]:
         return [ln.strip() for ln in stderr.splitlines() if ln.strip().startswith("stack ")]
@@ -3418,10 +3439,7 @@ class AgentsVerbPolicyCase(unittest.TestCase):
             return permission_policy.render_policy(self.project, lean_ctx=lean_ctx)
 
     def seed(self, rel: str, text: str) -> Path:
-        path = self.project / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-        return path
+        return write_file(self.project, rel, text)
 
     def rendered_agent(self, rel: str) -> str:
         """The definition the verb renders at ``rel`` for a present lean-ctx."""
@@ -3476,3 +3494,108 @@ class AgentsVerbPolicyCase(unittest.TestCase):
         expected = agent_hits[0].replace(agent_rel, POLICY_REL)
         self.assertEqual([w for w in warnings if POLICY_REL in w], [expected],
                          "§S3: the policy gets the warning an agent file gets")
+
+
+# ------------------------------------------------------------------ shared sandbox steps ----
+# Bodies several test modules wrote out identically; a difference between the copies is a
+# parameter.
+
+def remove_trees(*roots, restore_modes: bool = False) -> None:
+    """Remove each of ``roots``, ignoring errors. ``restore_modes`` first makes every path
+    beneath them ``0o700``, so a test that broke permissions on purpose leaves nothing behind."""
+    if restore_modes:
+        for root in roots:
+            for path in Path(root).rglob("*"):
+                try:
+                    path.chmod(0o700)
+                except OSError:
+                    continue
+    for root in roots:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def tracked_tempdir(dirs: list, prefix: str) -> str:
+    """A fresh temp dir named with ``prefix``, appended to ``dirs`` for the test's teardown."""
+    path = tempfile.mkdtemp(prefix=prefix)
+    dirs.append(path)
+    return path
+
+
+def read_install_toml(modelb_home) -> dict:
+    """``<modelb_home>/install.toml``, parsed."""
+    with open(Path(modelb_home) / "install.toml", "rb") as fh:
+        return tomllib.load(fh)
+
+
+def install_toml_or_fail(testcase: unittest.TestCase, modelb_home) -> dict:
+    """:func:`read_install_toml`, failing ``testcase`` when the installer wrote none."""
+    path = Path(modelb_home) / "install.toml"
+    if not path.is_file():
+        testcase.fail(f"install.toml not written under {modelb_home}")
+    return read_install_toml(modelb_home)
+
+
+def assert_install_succeeded(testcase: unittest.TestCase, result, axi: dict) -> None:
+    """The installer run ``result`` exited 0 and its envelope ``axi`` reports ``installed``."""
+    testcase.assertEqual(result.returncode, 0,
+                         f"exit={result.returncode} axi={axi!r} stderr={result.stderr!r}")
+    testcase.assertEqual(axi.get("outcome"), "installed", f"axi={axi!r}")
+
+
+def store_bundles(target_root) -> set[str]:
+    """The bundle directories under ``<target_root>/.agents/skills``; empty when there is none."""
+    store = Path(target_root) / ".agents" / "skills"
+    return {p.name for p in store.iterdir() if p.is_dir()} if store.is_dir() else set()
+
+
+def agents_verb_parser() -> tuple[argparse.Action, argparse.ArgumentParser]:
+    """The CLI parser's ``agents`` sub-command: its choice action and its own parser."""
+    from modelb_axi.cli import _build_parser
+    sub = next(a for a in _build_parser()._actions  # stdlib argparse: the declared actions
+               if isinstance(a, argparse._SubParsersAction))
+    choice = next(a for a in sub._get_subactions() if a.dest == "agents")
+    return choice, sub.choices["agents"]
+
+
+def open_sandbox(testcase: unittest.TestCase, hook_path: Path, factory):
+    """A sandbox built by ``factory`` and removed at ``testcase``'s cleanup, once the hook at
+    ``hook_path`` is known to exist."""
+    testcase.assertTrue(hook_path.is_file(), f"expected the hook at {hook_path}")
+    sandbox = factory()
+    testcase.addCleanup(sandbox.cleanup)
+    return sandbox
+
+
+def run_installer_on_terminal(args, env: dict, answers: str = "") -> tuple[int, str, str]:
+    """``python -m modelb_axi <args>`` with stdin and stderr on a pseudo-terminal (``answers``
+    typed into it first) and stdout captured; returns ``(exit code, stdout, terminal text)``."""
+    import pty
+    import threading
+    master, slave = pty.openpty()
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "modelb_axi", *args],
+        stdin=slave, stdout=subprocess.PIPE, stderr=slave, env=env, close_fds=True,
+    )
+    os.close(slave)
+    if answers:
+        os.write(master, answers.encode())
+    chunks: list[bytes] = []
+
+    def pump():
+        while True:
+            try:
+                data = os.read(master, 4096)
+            except OSError:
+                return
+            if not data:
+                return
+            chunks.append(data)
+
+    reader = threading.Thread(target=pump, daemon=True)
+    reader.start()
+    try:
+        stdout, _ = proc.communicate(timeout=60)
+    finally:
+        reader.join(timeout=10)
+        os.close(master)
+    return proc.returncode, stdout.decode(), b"".join(chunks).decode(errors="replace")

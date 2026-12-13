@@ -33,13 +33,17 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import tomllib
 import unittest
 from pathlib import Path
 
 from tests._helpers import decode_axi as _decode
+from tests._helpers import (
+    install_toml_or_fail,
+    marker_lines,
+    run_installer_on_terminal,
+    write_interpreter_fixture,
+)
 from tests._helpers import write_executable as _write_exe
-from tests._helpers import write_interpreter_fixture
 from tests.pi_capability_sandbox import (
     AGENT_DIR_ENV,
     make_home,
@@ -136,16 +140,10 @@ class _SandeshSandboxCase(unittest.TestCase):
                 "--target-root", str(self.target_root), "--stacks", "bun"]
 
     def uv_runs(self) -> list[str]:
-        if not self.marker.exists():
-            return []
-        return [ln for ln in self.marker.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        return marker_lines(self.marker)
 
     def install_toml(self) -> dict:
-        path = self.modelb_home / "install.toml"
-        if not path.is_file():
-            self.fail(f"install.toml not written under {self.modelb_home}")
-        with open(path, "rb") as fh:
-            return tomllib.load(fh)
+        return install_toml_or_fail(self, self.modelb_home)
 
     def run_yes(self, *extra):
         result = subprocess.run(
@@ -165,36 +163,7 @@ class SandeshInstallOutputOnTerminalTest(_SandeshSandboxCase):
     and not the stdout envelope."""
 
     def _run_on_terminal(self, answers: str = "y\ny\n" + "n\n" * 4):
-        import pty
-        import threading
-        master, slave = pty.openpty()
-        proc = subprocess.Popen(
-            [sys.executable, "-m", "modelb_axi", *self._args()],
-            stdin=slave, stdout=subprocess.PIPE, stderr=slave,
-            env=self._env(), close_fds=True,
-        )
-        os.close(slave)
-        os.write(master, answers.encode())
-        chunks: list[bytes] = []
-
-        def pump():
-            while True:
-                try:
-                    data = os.read(master, 4096)
-                except OSError:
-                    return
-                if not data:
-                    return
-                chunks.append(data)
-
-        reader = threading.Thread(target=pump, daemon=True)
-        reader.start()
-        try:
-            stdout, _ = proc.communicate(timeout=60)
-        finally:
-            reader.join(timeout=10)
-            os.close(master)
-        return proc.returncode, stdout.decode(), b"".join(chunks).decode(errors="replace")
+        return run_installer_on_terminal(self._args(), self._env(), answers)
 
     def test_confirmed_sandesh_install_writes_to_the_users_terminal_not_a_capture(self):
         code, stdout, terminal = self._run_on_terminal()

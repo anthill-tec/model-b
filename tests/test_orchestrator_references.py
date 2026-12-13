@@ -89,7 +89,7 @@ from tests._helpers import (
 )
 from tests._helpers import rendered_definition as _rendered_definition
 from tests.test_bootstrap_shutdown_registry import docs_memory_findings
-from tests.test_rust_code_health import _consuming_skills_entry, _header_lines
+from tests.test_rust_code_health import _consuming_skills_entry
 
 GENERATOR_DIR = REPO_ROOT / "generator"
 SKILLS_DIR = GENERATOR_DIR / "skills"
@@ -413,7 +413,7 @@ def companion_findings(bullet: str, skill: str) -> list[str]:
 def consuming_skills_findings(source: str) -> list[str]:
     """§S4.4/AC5: what a script's ``# Consuming skills:`` entry lacks or still names — it has a
     non-empty value naming the ``rust-stack`` skill, and no memory template or template name."""
-    entry = _consuming_skills_entry(_header_lines(source))
+    entry = _consuming_skills_entry(provenance_header(source).splitlines())
     if not entry.startswith("Consuming skills:"):
         return ["no `# Consuming skills:` entry"]
     found = []

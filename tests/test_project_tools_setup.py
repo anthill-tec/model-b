@@ -77,6 +77,9 @@ from tests._helpers import (
     parse_env_file,
     run_module,
 )
+from tests._helpers import (
+    requirement_row as _row,
+)
 from tests.pi_capability_sandbox import AGENT_DIR_ENV
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -136,15 +139,6 @@ BUILTIN_READ_RULE = (
 
 
 # ------------------------------------------------------------------ helpers ----
-
-def _row(requirement_id: str) -> dict:
-    # MIGRATED at CR-MDB-089 (§S1): an undeclared id fails the test that names it, rather than
-    # erroring with StopIteration.
-    rows = [r for r in REQUIREMENTS if r["id"] == requirement_id]
-    if len(rows) != 1:
-        raise AssertionError(f"exactly one `{requirement_id}` requirement row expected; "
-                             f"found {len(rows)}")
-    return rows[0]
 
 
 def _always_ids() -> list[str]:

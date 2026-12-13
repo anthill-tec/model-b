@@ -36,7 +36,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -45,6 +44,7 @@ from tests._helpers import (
     PYTHON_REMEDIATION,
     UV_PYTHON_FIND_ARGS,
     decode_axi,
+    install_toml_or_fail,
     python3_stub,
     run_module,
     write_executable,
@@ -149,11 +149,7 @@ class _InterpreterSandboxCase(unittest.TestCase):
     # -- readers ----------------------------------------------------------
 
     def install_toml(self) -> dict:
-        path = self.modelb_home / "install.toml"
-        if not path.is_file():
-            self.fail(f"install.toml not written under {self.modelb_home}")
-        with open(path, "rb") as fh:
-            return tomllib.load(fh)
+        return install_toml_or_fail(self, self.modelb_home)
 
     def uv_find_calls(self) -> list[list[str]]:
         if not self.uv_log.exists():

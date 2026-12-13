@@ -57,7 +57,7 @@ from pathlib import Path
 from unittest import mock
 
 from modelb_axi import historical
-from tests._helpers import SKILLS_SRC, PruneSandboxCase
+from tests._helpers import SKILLS_SRC, PruneSandboxCase, store_bundles
 from tests._helpers import decode_axi as _decode
 from tests._helpers import is_per_project_bundle as _is_per_project_bundle
 from tests.pi_capability_sandbox import AGENT_DIR_ENV, make_provisioned_agent_dir
@@ -85,8 +85,7 @@ class UserScopeSetDeployTest(PruneSandboxCase):
     user-scope bundle and no per-project one."""
 
     def _store_bundles(self) -> set[str]:
-        store = self.target_root / ".agents" / "skills"
-        return {p.name for p in store.iterdir() if p.is_dir()} if store.is_dir() else set()
+        return store_bundles(self.target_root)
 
     def _recorded_bundles(self) -> set[str]:
         return {path.split("/")[2] for path in self.manifest_paths()

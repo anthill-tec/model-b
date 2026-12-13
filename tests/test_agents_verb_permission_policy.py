@@ -39,13 +39,13 @@ import unittest
 from pathlib import Path
 
 from modelb_axi import agents, permission_policy
-from modelb_axi.cli import _build_parser
 from tests._helpers import (
     NO_BASH_EXTENSION_REL,
     POLICY_REL,
     SANDESH_ALLOWED_TOOLS,
     SCOPE_PROBING_SKILL_REL,
     AgentsVerbPolicyCase,
+    agents_verb_parser,
     decode_axi,
     git_repo,
     gitignore_block,
@@ -535,10 +535,7 @@ class AgentsVerbNamesThePolicyTest(AgentsVerbPolicyCase):
     progress line, name the permission policy."""
 
     def _agents_subcommand(self) -> tuple[argparse.Action, argparse.ArgumentParser]:
-        sub = next(a for a in _build_parser()._actions  # stdlib argparse: the declared actions
-                   if isinstance(a, argparse._SubParsersAction))
-        choice = next(a for a in sub._get_subactions() if a.dest == "agents")
-        return choice, sub.choices["agents"]
+        return agents_verb_parser()
 
     def test_the_help_and_the_description_name_the_permission_policy(self):
         choice, parser = self._agents_subcommand()

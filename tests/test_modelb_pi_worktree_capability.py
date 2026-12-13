@@ -35,13 +35,17 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import tomllib
 import unittest
 from pathlib import Path
 
 from tests._helpers import decode_axi as _decode
+from tests._helpers import (
+    marker_lines,
+    read_install_toml,
+    run_installer_on_terminal,
+    write_interpreter_fixture,
+)
 from tests._helpers import write_executable as _write_exe
-from tests._helpers import write_interpreter_fixture
 from tests.pi_capability_sandbox import (
     AGENT_DIR_ENV,
     MODELB_PI_PACKAGE,
@@ -195,9 +199,7 @@ class _WorktreeSandboxCase(unittest.TestCase):
         return provisioned / "settings.json"
 
     def pi_runs(self) -> list[str]:
-        if not self.pi_marker.exists():
-            return []
-        return [ln for ln in self.pi_marker.read_text(encoding="utf-8").splitlines() if ln]
+        return marker_lines(self.pi_marker, strip=False)
 
     # -- runners ----------------------------------------------------------
 
@@ -243,8 +245,7 @@ class _WorktreeSandboxCase(unittest.TestCase):
         return verdicts
 
     def capabilities(self) -> dict:
-        with open(self.modelb_home / "install.toml", "rb") as fh:
-            return tomllib.load(fh).get("capabilities", {})
+        return read_install_toml(self.modelb_home).get("capabilities", {})
 
     def settings_bytes(self) -> bytes:
         return (self.agent_dir / "settings.json").read_bytes()
@@ -369,42 +370,14 @@ class WorktreeInstallUnderYesTest(_WorktreeSandboxCase):
         """The child's stdout is the user's terminal (``[ -t 1 ]``), never a
         capture re-printed later; the envelope on stdout stays clean. Driven
         through a pseudo-terminal carrying stdin and stderr."""
-        import pty
-        import threading
         self.agent_without_worktree()
         self.recording_pi(
             'if [ -t 1 ]; then echo "CHILD-STDOUT-ON-TERMINAL pi"; '
             'else echo "CHILD-STDOUT-CAPTURED pi"; fi\n'
             'echo "CHILD-STDERR pi" >&2\n'
         )
-        master, slave = pty.openpty()
-        proc = subprocess.Popen(
-            [sys.executable, "-m", "modelb_axi", "--yes", *self.installer_args()],
-            stdin=slave, stdout=subprocess.PIPE, stderr=slave,
-            env=self.subprocess_env(), close_fds=True,
-        )
-        os.close(slave)
-        chunks: list[bytes] = []
-
-        def pump():
-            while True:
-                try:
-                    data = os.read(master, 4096)
-                except OSError:
-                    return
-                if not data:
-                    return
-                chunks.append(data)
-
-        reader = threading.Thread(target=pump, daemon=True)
-        reader.start()
-        try:
-            stdout, _ = proc.communicate(timeout=60)
-        finally:
-            reader.join(timeout=10)
-            os.close(master)
-        terminal = b"".join(chunks).decode(errors="replace")
-        stdout = stdout.decode()
+        _, stdout, terminal = run_installer_on_terminal(
+            ["--yes", *self.installer_args()], self.subprocess_env())
         self.assertEqual(self.pi_runs(), [WORKTREE_PI_ARGS], f"terminal={terminal!r}")
         self.assertIn("CHILD-STDOUT-ON-TERMINAL pi", terminal)
         self.assertNotIn("CHILD-STDOUT-CAPTURED", terminal + stdout)

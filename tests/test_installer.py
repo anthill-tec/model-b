@@ -39,7 +39,13 @@ from pathlib import Path
 from tests._helpers import FAKE_SANDESH_SCRIPT as _FAKE_SANDESH_SCRIPT
 from tests._helpers import FAKE_UV_SCRIPT_WITH_INSTALL_MARKER as _FAKE_UV_SCRIPT
 from tests._helpers import decode_envelope as _decode_envelope
-from tests._helpers import fake_uv_script, run_module, write_interpreter_fixture
+from tests._helpers import (
+    fake_uv_script,
+    read_install_toml,
+    remove_trees,
+    run_module,
+    write_interpreter_fixture,
+)
 from tests._helpers import write_executable as _write_fake_executable
 from tests.pi_capability_sandbox import shared_home_without_crucible
 
@@ -759,9 +765,7 @@ class HarnessTargetingTest(unittest.TestCase):
         self._tmp_target_root = tempfile.mkdtemp(prefix="modelb-axi-target-")
 
     def tearDown(self):
-        shutil.rmtree(self._tmp_home, ignore_errors=True)
-        shutil.rmtree(self._tmp_bin, ignore_errors=True)
-        shutil.rmtree(self._tmp_target_root, ignore_errors=True)
+        remove_trees(self._tmp_home, self._tmp_bin, self._tmp_target_root)
 
     @staticmethod
     def _extract_selected_harnesses(stdout: str) -> list:
@@ -858,15 +862,7 @@ class DeployEngineTest(unittest.TestCase):
     def tearDown(self):
         # Undo any deliberately-broken permissions before cleanup so
         # rmtree can actually remove the tree.
-        for root in (self._tmp_home, self._tmp_bin, self._tmp_target_root):
-            for p in Path(root).rglob("*"):
-                try:
-                    p.chmod(0o700)
-                except OSError:
-                    continue
-        shutil.rmtree(self._tmp_home, ignore_errors=True)
-        shutil.rmtree(self._tmp_bin, ignore_errors=True)
-        shutil.rmtree(self._tmp_target_root, ignore_errors=True)
+        remove_trees(self._tmp_home, self._tmp_bin, self._tmp_target_root, restore_modes=True)
 
     def _run_install(self, *extra_args, env_overrides=None):
         # CR-MDB-036: [deps] crucible=absent needs a manifest-less HOME.
@@ -885,8 +881,7 @@ class DeployEngineTest(unittest.TestCase):
         return Path(self._tmp_target_root) / ".agents" / "skills" / "crucible"
 
     def _read_install_toml(self) -> dict:
-        with open(Path(self._tmp_home) / "install.toml", "rb") as fh:
-            return tomllib.load(fh)
+        return read_install_toml(self._tmp_home)
 
     def test_end_to_end_install_deploys_crucible_skill_once_symlinked_and_writes_install_toml(self):
         result = self._run_install()

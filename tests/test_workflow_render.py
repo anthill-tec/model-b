@@ -95,11 +95,9 @@ def _source_files() -> dict[str, bytes]:
             if path.is_file() and "__pycache__" not in path.parts}
 
 
-def tearDownModule():
-    # The artifacts are tests.test_package_publishing's, cached on that module: remove the build
-    # and drop the cache, so that module rebuilds rather than reading a removed directory.
-    publishing.tearDownModule()
-    publishing._BUILD_ROOT = None
+# The artifacts are tests.test_package_publishing's, cached on that module: its teardown removes
+# the build and drops the cache, so that module rebuilds rather than reading a removed directory.
+tearDownModule = publishing.tearDownModule
 
 
 # ------------------------------------------------------------------ the asset root ----

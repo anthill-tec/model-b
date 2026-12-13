@@ -34,9 +34,13 @@ from tests._helpers import (
     PYTHON_REMEDIATION,
     deploy_hook_scripts,
     fake_uv_script,
+    marker_lines,
     write_interpreter_fixture,
 )
 from tests._helpers import decode_axi as _decode
+from tests._helpers import (
+    requirement_row as _row,
+)
 from tests._helpers import requirements_rows as _requirements
 from tests._helpers import write_executable as _write_exe
 from tests.pi_capability_sandbox import (
@@ -71,16 +75,6 @@ _FAKE_SANDESH = fake_sandesh()
 def _marker_shim(marker: Path) -> str:
     """A fake binary that records every invocation in ``marker``."""
     return f'#!/bin/sh\nprintf \'%s\\n\' "$0 $*" >> "{marker}"\nexit 0\n'
-
-
-def _row(requirement_id: str) -> dict:
-    rows = [r for r in _requirements() if r.get("id") == requirement_id]
-    if len(rows) != 1:
-        raise AssertionError(
-            f"§S1: exactly one requirement row with id {requirement_id!r} "
-            f"expected; found {len(rows)}"
-        )
-    return rows[0]
 
 
 class _SandboxedInstallerCase(unittest.TestCase):
@@ -947,9 +941,7 @@ class ProcessAndWebPackagesPreflightTest(_SandboxedInstallerCase):
             _write_exe(self.bin_dir, name, _marker_shim(self.marker))
 
     def _runs(self) -> list[str]:
-        if not self.marker.exists():
-            return []
-        return [ln for ln in self.marker.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        return marker_lines(self.marker)
 
     def test_neither_package_provisioned_reports_both_absent_warns_and_continues(self):
         make_provisioned_agent_dir(self.agent_dir, omit=tuple(self._ROWS))
@@ -1028,9 +1020,7 @@ class CodeIntelligencePreflightTest(_SandboxedInstallerCase):
             _write_exe(self.bin_dir, name, _marker_shim(self.marker))
 
     def _runs(self) -> list[str]:
-        if not self.marker.exists():
-            return []
-        return [ln for ln in self.marker.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        return marker_lines(self.marker)
 
     def _others(self) -> list[str]:
         return [p for cap, p in TIER1_PACKAGES.items() if cap != self._ID]
@@ -1185,9 +1175,7 @@ class InteractivePiInstallOfferTest(_SandboxedInstallerCase):
         # `exit 0` shim, which reports no version and would be refused (§S2).
 
     def _pi_runs(self) -> list[str]:
-        if not self.pi_marker.exists():
-            return []
-        return [ln for ln in self.pi_marker.read_text(encoding="utf-8").splitlines() if ln]
+        return marker_lines(self.pi_marker, strip=False)
 
     def _run(self, missing: str, answer: str, *extra):
         from tests.scripted_terminal import make_responder, run_installer_interactive
@@ -1273,9 +1261,7 @@ class PiInstallReprobeTest(_SandboxedInstallerCase):
         # MIGRATED at CR-MDB-064 C2 RED (§S7): the fixture's python3, as above.
 
     def _pi_runs(self) -> list[str]:
-        if not self.pi_marker.exists():
-            return []
-        return [ln for ln in self.pi_marker.read_text(encoding="utf-8").splitlines() if ln]
+        return marker_lines(self.pi_marker, strip=False)
 
     def _pi_provisions(self):
         provisioned = make_provisioned_agent_dir(self._root / "provisioned")

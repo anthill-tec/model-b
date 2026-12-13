@@ -97,6 +97,7 @@ from tests._helpers import (
     repo_git,
     ssh_stub_source,
     write_executable,
+    write_file,
 )
 from tests.pi_capability_sandbox import AGENT_DIR_ENV, NM_HOME_ENV
 
@@ -452,10 +453,7 @@ class _CheckCase(unittest.TestCase):
         return root
 
     def write(self, rel: str, text: str) -> Path:
-        path = self.project / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-        return path
+        return write_file(self.project, rel, text)
 
     def set_env_key(self, key: str, value: str | None) -> None:
         env_path = self.project / ".env"

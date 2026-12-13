@@ -1022,11 +1022,6 @@ class _HookCase(_MigrateCase):
     """The migrate sandbox, with readers and writers for the hook wiring. The projects record
     their mode, so the mode is the recorded one (§S9 item 2)."""
 
-    def init_project(self, name: str, **fields) -> None:
-        """Point the case at a fresh project ``name`` that ``init`` creates with ``fields``."""
-        self.target = self.root / name
-        self.init_ok(**fields)
-
     def read(self, rel: str) -> str:
         return (self.target / rel).read_text(encoding="utf-8")
 

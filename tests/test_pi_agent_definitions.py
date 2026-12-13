@@ -254,6 +254,8 @@ from tests._helpers import (
     git_flow_stub,
     load_build_module,
     md_section,
+    remove_trees,
+    tracked_tempdir,
     write_executable,
     write_install_toml,
 )
@@ -1707,13 +1709,10 @@ class InstalledWheelInitRendersAgentsS6Test(unittest.TestCase):
         self._tmp_init_target = self._mkdtemp("modelb-axi-c3-e2e-init-target-")
 
     def _mkdtemp(self, prefix: str) -> str:
-        path = tempfile.mkdtemp(prefix=prefix)
-        self._tmp_dirs.append(path)
-        return path
+        return tracked_tempdir(self._tmp_dirs, prefix)
 
     def tearDown(self):
-        for root in self._tmp_dirs:
-            shutil.rmtree(root, ignore_errors=True)
+        remove_trees(*self._tmp_dirs)
 
     def test_s6_installed_wheel_init_renders_pi_agents_from_packaged_assets(self):
         uv = shutil.which("uv")

@@ -727,11 +727,9 @@ class StampVersionScriptSourceTest(unittest.TestCase):
         self.assertEqual(sorted(imported - sys.stdlib_module_names), [])
 
 
-def tearDownModule():
-    # The artifacts are tests.test_package_publishing's, cached on that module: remove the build
-    # and drop the cache, so that module rebuilds rather than reading a removed directory.
-    publishing.tearDownModule()
-    publishing._BUILD_ROOT = None
+# The artifacts are tests.test_package_publishing's, cached on that module: its teardown removes
+# the build and drops the cache, so that module rebuilds rather than reading a removed directory.
+tearDownModule = publishing.tearDownModule
 
 
 class StampVersionScriptNotShippedTest(unittest.TestCase):

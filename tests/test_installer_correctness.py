@@ -64,6 +64,7 @@ from tests._helpers import (
     decode_envelope_or_fail,
     deploy_hook_scripts,
     fake_uv_script,
+    read_install_toml,
     run_module,
     write_interpreter_fixture,
 )
@@ -228,8 +229,7 @@ class InstallTomlSchemaKeysTest(unittest.TestCase):
             shutil.rmtree(root, ignore_errors=True)
 
     def _read_install_toml(self) -> dict:
-        with open(Path(self._tmp_home) / "install.toml", "rb") as fh:
-            return tomllib.load(fh)
+        return read_install_toml(self._tmp_home)
 
     def test_fresh_install_records_target_root_and_per_class_dirs(self):
         result = _run_module(

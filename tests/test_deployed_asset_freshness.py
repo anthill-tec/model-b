@@ -485,12 +485,6 @@ class RecordedInterpreterFreshnessTest(InstalledMachineCase):
     scripts ``stale``; a recorded interpreter that no longer exists, or reports a version
     below the floor, is reported with the re-install command."""
 
-    def recorded_python(self) -> str:
-        python = self.load_install()["install"].get("python")
-        self.assertEqual(python, str(self.bin_dir / "python3"),
-                         "fixture: the install records the fixture's python3 (§S2)")
-        return python
-
     def make_pre_cr_install(self) -> None:
         """Every script deployed as its source bytes, the manifest recording the source's
         hash, no ``[install] python`` — an install made before CR-MDB-064."""

@@ -65,8 +65,10 @@ from tests._helpers import (
     ORCHESTRATION_REFERENCES,
     at_line,
     load_build_module,
+    remove_trees,
     render_script,
     run_module,
+    tracked_tempdir,
     write_interpreter_fixture,
 )
 from tests._helpers import is_per_project_bundle as _is_per_project_bundle
@@ -1059,15 +1061,9 @@ class DeployEngineAllBundlesEndToEndTest(unittest.TestCase):
         _write_fake_executable(self._tmp_bin, "sandesh", _FAKE_SANDESH_SCRIPT)
 
     def tearDown(self):
-        for root in (self._tmp_home, self._tmp_bin, self._tmp_target_root):
-            for p in Path(root).rglob("*"):
-                try:
-                    p.chmod(0o700)
-                except OSError:
-                    continue
-        shutil.rmtree(self._tmp_home, ignore_errors=True)
-        shutil.rmtree(self._tmp_bin, ignore_errors=True)
-        shutil.rmtree(self._tmp_target_root, ignore_errors=True)
+        # Undo any deliberately-broken permissions before cleanup so
+        # rmtree can actually remove the tree.
+        remove_trees(self._tmp_home, self._tmp_bin, self._tmp_target_root, restore_modes=True)
 
     def test_end_to_end_install_deploys_every_user_scope_bundle_and_no_per_project_bundle(self):
         result = _run_module(
@@ -1149,13 +1145,10 @@ class InstalledPackageAssetRootEndToEndTest(unittest.TestCase):
         _write_fake_executable(self._tmp_bin, "sandesh", _FAKE_SANDESH_SCRIPT)
 
     def _mkdtemp(self, prefix: str) -> str:
-        path = tempfile.mkdtemp(prefix=prefix)
-        self._tmp_dirs.append(path)
-        return path
+        return tracked_tempdir(self._tmp_dirs, prefix)
 
     def tearDown(self):
-        for root in self._tmp_dirs:
-            shutil.rmtree(root, ignore_errors=True)
+        remove_trees(*self._tmp_dirs)
 
     def test_installed_package_deploys_from_packaged_assets(self):
         uv = shutil.which("uv")
@@ -1331,9 +1324,7 @@ class HookScriptsDeployEndToEndTest(unittest.TestCase):
         _write_fake_executable(self._tmp_bin, "sandesh", _FAKE_SANDESH_SCRIPT)
 
     def tearDown(self):
-        shutil.rmtree(self._tmp_home, ignore_errors=True)
-        shutil.rmtree(self._tmp_bin, ignore_errors=True)
-        shutil.rmtree(self._tmp_target_root, ignore_errors=True)
+        remove_trees(self._tmp_home, self._tmp_bin, self._tmp_target_root)
 
     def test_end_to_end_install_deploys_nine_hook_scripts_with_manifest_entries(self):
         # MIGRATED at CR-MDB-100 §S2.3: block-raw-git-flow joins (eight to nine).

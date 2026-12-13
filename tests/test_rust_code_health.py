@@ -64,6 +64,7 @@ from tests._helpers import (
     git_commit_all,
     git_merge_no_ff,
     git_repo,
+    provenance_header,
     repo_git,
     run_tool,
     tool_bin_dir,
@@ -584,16 +585,6 @@ HEALTH_SOURCE = TOOL_SCRIPTS_DIR / HEALTH
 DOCSTRING_HEAD_LINES = 40
 
 
-def _header_lines(source: str) -> list:
-    """The ``#`` comment lines at the top of ``source``, before the module docstring."""
-    lines = []
-    for line in source.splitlines():
-        if not line.startswith("#"):
-            break
-        lines.append(line)
-    return lines
-
-
 def _consuming_skills_entry(header: list) -> str:
     """The ``# Consuming skills:`` entry with its indented continuation lines, joined."""
     entry, inside = [], False
@@ -620,7 +611,7 @@ class HeaderAndDocstringTest(unittest.TestCase):
     def setUpClass(cls):
         cls.source = HEALTH_SOURCE.read_text(encoding="utf-8")
         cls.docstring = ast.get_docstring(ast.parse(cls.source)) or ""
-        cls.header = _header_lines(cls.source)
+        cls.header = provenance_header(cls.source).splitlines()
 
     def test_the_consuming_skills_header_names_the_code_health_skill_as_published(self):
         entry = _consuming_skills_entry(self.header)

@@ -45,8 +45,7 @@ from tests import test_init_tool_verdicts as _verdicts
 from tests._helpers import (
     INIT_NAME,
     INIT_TOKEN,
-    InitSandboxCase,
-    complete_verdicts,
+    InitProjectCase,
     md_section,
     parse_env_file,
 )
@@ -135,23 +134,8 @@ def _git(target: Path, *args: str) -> subprocess.CompletedProcess:
                           timeout=30)
 
 
-class _Case(InitSandboxCase):
+class _Case(InitProjectCase):
     """The CR-MDB-045 init sandbox with every tool recorded present."""
-
-    def setUp(self):
-        super().setUp()
-        self.write_install(complete_verdicts("detected"))
-        self.target = self.root / "proj"
-
-    def init_ok(self, **fields) -> tuple[dict, str]:
-        rc, axi, err = self.run_init(self.target, **fields)
-        self.assertEqual((rc, axi.get("ok")), (0, True), f"init must succeed; stderr={err!r}")
-        return axi, err
-
-    def read(self, rel: str) -> str:
-        path = self.target / rel
-        self.assertTrue(path.is_file(), f"{rel} was not emitted")
-        return path.read_text(encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -209,14 +193,14 @@ class InitWritesSandeshAddressTest(_Case):
 
     def test_the_root_env_carries_the_mainline_address_once(self):
         axi, _err = self.init_ok()
-        self.assertEqual(_address_lines(self.read(".env")),
+        self.assertEqual(_address_lines(self.text(".env")),
                          [f'SANDESH_ADDRESS="Mainline - {DERIVED}"'])
         self.assertEqual((axi.get("registry") or {}).get("SANDESH_ADDRESS"),
                          f"Mainline - {DERIVED}", "the envelope's registry reports the value")
 
     def test_the_address_follows_the_sandesh_project_override(self):
         self.init_ok(sandesh_project="Foo_Bar")
-        self.assertEqual(_address_lines(self.read(".env")),
+        self.assertEqual(_address_lines(self.text(".env")),
                          ['SANDESH_ADDRESS="Mainline - Foo_Bar"'])
 
     def test_every_sub_project_env_carries_the_address_of_its_own_sandesh_project(self):
@@ -225,7 +209,7 @@ class InitWritesSandeshAddressTest(_Case):
             with self.subTest(env=rel):
                 project = parse_env_file(self.target / rel).get("SANDESH_PROJECT")
                 self.assertTrue(project, f"{rel} carries SANDESH_PROJECT")
-                self.assertEqual(_address_lines(self.read(rel)),
+                self.assertEqual(_address_lines(self.text(rel)),
                                  [f'SANDESH_ADDRESS="Mainline - {project}"'])
 
     def test_a_multi_project_env_carries_the_mainline_address_too(self):
@@ -299,7 +283,7 @@ class PreExistingEnvrcTest(_Case):
         self.assertIn(".envrc", owned, f"reported under the ownership rules; axi={axi!r}")
         self.assertTrue([w for w in axi.get("warnings", []) if ".envrc" in w],
                         f"a warning names the .envrc; {axi.get('warnings')!r}")
-        self.assertEqual(_address_lines(self.read(".env")),
+        self.assertEqual(_address_lines(self.text(".env")),
                          [f'SANDESH_ADDRESS="Mainline - {DERIVED}"'],
                          "the rest of the scaffold is still written")
 
@@ -343,7 +327,7 @@ class AgentsMdSandeshSetupTaskTest(_Case):
         self.init_ok(mode="multi:2")
         self.assertFalse((self.target / "docs/changes/README.md").exists(),
                          "CR-MDB-048 §S2: init writes no queue README")
-        section = md_section(self.read("AGENTS.md"), "## Setup")
+        section = md_section(self.text("AGENTS.md"), "## Setup")
         self.assertTrue(section, "the root AGENTS.md carries a ## Setup section")
         return section
 
@@ -400,7 +384,7 @@ class ScaffoldedEnvReadsUnderDirenvTest(_Case):
                 if e["file"] == ".env" and (not sub or e["scope"] == "root+sub")]
 
     def assert_reads_under_direnv(self, rel: str, *, sub: bool) -> dict:
-        text = self.read(rel)
+        text = self.text(rel)
         try:
             parsed = _direnv_dotenv(text)
         except ValueError as exc:
@@ -428,7 +412,7 @@ class ScaffoldedEnvReadsUnderDirenvTest(_Case):
     def test_every_whitespace_value_is_double_quoted(self):
         self.init_ok(repo_shape=MONOREPO)
         for rel in (".env", *(f"{sub}/.env" for sub in SUBS)):
-            for line in self.read(rel).splitlines():
+            for line in self.text(rel).splitlines():
                 if not line or line.startswith("#"):
                     continue
                 _key, _, value = line.partition("=")
@@ -436,7 +420,7 @@ class ScaffoldedEnvReadsUnderDirenvTest(_Case):
                     with self.subTest(env=rel, line=line):
                         self.assertTrue(len(value) >= 2 and value[0] == value[-1] == '"',
                                         f"{rel}: {line!r} is not double-quoted")
-        self.assertIn(f'PROJECT_NAME="{INIT_NAME}"', self.read(".env").splitlines())
+        self.assertIn(f'PROJECT_NAME="{INIT_NAME}"', self.text(".env").splitlines())
 
     def test_the_scaffolds_registry_reader_returns_a_quoted_value_unquoted(self):
         self.init_ok()
@@ -457,7 +441,7 @@ class AgentsMdIdentityNamesSandeshAddressTest(_Case):
 
     def test_the_identity_section_names_both_keys(self):
         self.init_ok()
-        identity = md_section(self.read("AGENTS.md"), "## Identity & naming")
+        identity = md_section(self.text("AGENTS.md"), "## Identity & naming")
         self.assertIn("`SANDESH_PROJECT`", identity)
         self.assertIn("SANDESH_ADDRESS", identity,
                       f"§S2: the identity section names SANDESH_ADDRESS; got {identity!r}")
@@ -478,12 +462,8 @@ class InitWritesWorkflowOrchestratorTest(_Case):
 
     MODES = (("solo", SOLO_ORCHESTRATOR), ("multi:2", MULTI_ORCHESTRATOR))
 
-    def init_in(self, name: str, **fields) -> None:
-        self.target = self.root / name
-        self.init_ok(**fields)
-
     def assert_env_carries(self, rel: str, expected: str) -> None:
-        text = self.read(rel)
+        text = self.text(rel)
         env = parse_env_file(self.target / rel)
         self.assertEqual(env.get(ORCHESTRATOR_KEY), expected,
                          f"§S1.2: {rel} carries {ORCHESTRATOR_KEY}={expected}; {rel}={text!r}")
@@ -493,13 +473,13 @@ class InitWritesWorkflowOrchestratorTest(_Case):
     def test_the_root_env_carries_the_modes_orchestrator_and_not_the_old_key(self):
         for mode, expected in self.MODES:
             with self.subTest(mode=mode):
-                self.init_in(f"standalone-{mode[:5]}", mode=mode)
+                self.init_project(f"standalone-{mode[:5]}", mode=mode)
                 self.assert_env_carries(".env", expected)
 
     def test_every_sub_project_env_carries_the_roots_orchestrator(self):
         for mode, expected in self.MODES:
             with self.subTest(mode=mode):
-                self.init_in(f"monorepo-{mode[:5]}", mode=mode, repo_shape=MONOREPO)
+                self.init_project(f"monorepo-{mode[:5]}", mode=mode, repo_shape=MONOREPO)
                 self.assert_env_carries(".env", expected)
                 for sub in SUBS:
                     self.assert_env_carries(f"{sub}/.env", expected)
@@ -507,8 +487,8 @@ class InitWritesWorkflowOrchestratorTest(_Case):
     def test_the_identity_section_names_the_variable_and_its_value(self):
         for mode, expected in self.MODES:
             with self.subTest(mode=mode):
-                self.init_in(f"identity-{mode[:5]}", mode=mode)
-                identity = md_section(self.read("AGENTS.md"), "## Identity & naming")
+                self.init_project(f"identity-{mode[:5]}", mode=mode)
+                identity = md_section(self.text("AGENTS.md"), "## Identity & naming")
                 self.assertTrue(
                     any(ORCHESTRATOR_KEY in ln and expected in ln for ln in identity.splitlines()),
                     f"§S1.2: an identity line names {ORCHESTRATOR_KEY} and {expected}; "
@@ -518,10 +498,10 @@ class InitWritesWorkflowOrchestratorTest(_Case):
         for mode, _expected in self.MODES:
             for shape in ("standalone", MONOREPO):
                 with self.subTest(mode=mode, shape=shape):
-                    self.init_in(f"track-{mode[:5]}-{shape[:5]}", mode=mode, repo_shape=shape)
+                    self.init_project(f"track-{mode[:5]}-{shape[:5]}", mode=mode, repo_shape=shape)
                     rels = ["AGENTS.md"] + ([f"{sub}/AGENTS.md" for sub in SUBS]
                                             if shape == MONOREPO else [])
-                    launches = [(rel, ln) for rel in rels for ln in self.read(rel).splitlines()
+                    launches = [(rel, ln) for rel in rels for ln in self.text(rel).splitlines()
                                 if TRACK_ADDRESS_MARK in ln]
                     self.assertTrue(launches, f"a Track launch line is rendered ({mode}, {shape})")
                     for rel, line in launches:

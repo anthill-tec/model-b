@@ -32,7 +32,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests._helpers import REPO_ROOT, read_text
+from tests._helpers import REPO_ROOT, read_text, write_file
 from tests.test_agent_definition_rules import _rendered_agents, _template
 from tests.test_orchestration_acceptance_model import missing_rules
 
@@ -262,9 +262,7 @@ class CitationGuardWalkerOnSyntheticTreeTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
 
     def _write(self, rel: str, text: str) -> None:
-        path = self.root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        write_file(self.root, rel, text)
 
     def test_every_guarded_surface_is_walked(self):
         hit = "see " + _cite("modelb_axi/cli.py", 4) + "\n"

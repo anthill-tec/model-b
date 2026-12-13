@@ -91,7 +91,7 @@ from modelb_axi import toon
 from modelb_axi.requirements import STACK_CLIENT_KEYS
 from tests._helpers import client_source as _client_source
 from tests._helpers import code_string_literals as _code_string_literals
-from tests._helpers import load_hook_module
+from tests._helpers import load_hook_module, logged_lines, open_sandbox
 from tests._helpers import marker_table_parity_findings as _marker_table_parity_findings
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -225,10 +225,7 @@ class _Sandbox:
         return path
 
     def invocations(self) -> list[dict]:
-        if not self.log.exists():
-            return []
-        return [json.loads(line) for line in
-                self.log.read_text(encoding="utf-8").splitlines() if line.strip()]
+        return logged_lines(self.log, skip_blank=True)
 
     def run_hook(self, *, cwd: Path | None = None,
                  env_overrides: dict | None = None) -> subprocess.CompletedProcess:
@@ -256,9 +253,7 @@ def _heading_counts(stdout: str) -> list[str]:
 
 class _SandboxCase(unittest.TestCase):
     def setUp(self):
-        self.assertTrue(HOOK_PATH.is_file(), f"expected the hook at {HOOK_PATH}")
-        self.sb = _Sandbox()
-        self.addCleanup(self.sb.cleanup)
+        self.sb = open_sandbox(self, HOOK_PATH, _Sandbox)
 
     def render(self, envelope: str) -> subprocess.CompletedProcess:
         """Run the real hook against a fixture feed through the

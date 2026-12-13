@@ -70,7 +70,6 @@ tomllib + pathlib.
 
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -81,8 +80,8 @@ from pathlib import Path
 from modelb_axi import deploy
 from tests._helpers import FAKE_SANDESH_SCRIPT as _FAKE_SANDESH_SCRIPT
 from tests._helpers import FAKE_UV_SCRIPT as _FAKE_UV_SCRIPT
+from tests._helpers import remove_trees, write_interpreter_fixture
 from tests._helpers import write_executable as _write_fake_executable
-from tests._helpers import write_interpreter_fixture
 from tests.pi_capability_sandbox import with_agent_dir
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -380,9 +379,7 @@ class ToolingDeployS4Test(unittest.TestCase):
         _write_fake_executable(self._tmp_bin, "sandesh", _FAKE_SANDESH_SCRIPT)
 
     def tearDown(self):
-        shutil.rmtree(self._tmp_home, ignore_errors=True)
-        shutil.rmtree(self._tmp_bin, ignore_errors=True)
-        shutil.rmtree(self._tmp_target_root, ignore_errors=True)
+        remove_trees(self._tmp_home, self._tmp_bin, self._tmp_target_root)
 
     @property
     def _deployed_tooling_dir(self) -> Path:

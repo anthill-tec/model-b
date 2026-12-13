@@ -58,6 +58,7 @@ from tests._helpers import (
     git_flow_calls,
     git_flow_stub,
     parse_env_file,
+    read_install_toml,
     repo_git,
     requirement_row,
     run_module,
@@ -197,8 +198,7 @@ class SandeshPiInstallerVerdictTest(unittest.TestCase):
         return [ln for ln in self.pi_log.read_text(encoding="utf-8").splitlines() if ln]
 
     def _capabilities(self) -> dict:
-        with open(self.modelb_home / "install.toml", "rb") as fh:
-            return tomllib.load(fh).get("capabilities", {})
+        return read_install_toml(self.modelb_home).get("capabilities", {})
 
     def test_yes_never_installs_an_absent_sandesh_pi_and_records_it_absent(self):
         # MIGRATED at CR-MDB-047 C1 RED (§S1: sandesh-pi is required, so only
