@@ -1,6 +1,6 @@
 # DN — Model B on four harnesses: Pi, Claude Code, Codex CLI and Antigravity CLI
 
-**Status:** OPEN — research recorded 2026-12-13 for DN-multi-harness-deploy-model §D31 (the user's ruling: four
+**Status:** RULED 2026-12-13 (§7.1); research recorded 2026-12-13 for DN-multi-harness-deploy-model §D31 (the user's ruling: four
 harnesses, full workflow parity, project roots only, release 1.1.0 after CR-MDB-128). The open decisions in §7 are the
 user's; the CRs in §8 are filed once they are ruled. Measured from published documentation only; §9 lists the live
 probes required before any RED.
@@ -191,6 +191,30 @@ Consequences:
 11. **D-OPEN-11 Dropped Pi-only tools.** Confirm the parity definition excludes SoL-Pi, pi-lens and `process`, or name substitutes.
 
 ---
+
+### 7.1 The user's rulings (2026-12-13)
+
+| # | Decision | Ruling |
+|---|---|---|
+| R1 | Trust (C1) | Model B never writes a harness's trust record; `init` prints the step per harness, `preflight` and `release-check` verify it. |
+| R2 | Antigravity permissions (C2) | A project-scope `permission-gate` hook enforces the policy; the user-scope rules file is untouched. |
+| R3 | Shell rule (C3) | Per harness: Claude Code keeps `ctx_shell` as the only shell (`deny: ["Bash"]`); on Codex and Antigravity the harness's own sandboxed shell is the shell and lean-ctx serves reads only. |
+| R4 | Tool vocabulary | Skills, references and agent bodies stay harness-neutral; `AGENTS.md` carries a glossary rendered per harness (§D18 kept; the `crucible-report-*` bundles stay byte-faithful). |
+| R5 | Worktrees | One Model B model everywhere (`.worktrees/<cr>`, `worktree-flow.py`, the write-boundary hook); entering is per harness. |
+| R6 | Missing hook events | Skipped with a recorded warning; the parity matrix lists them. |
+| R7 | Wake watcher | A real wake on Claude Code (`asyncRewake` running `sandesh notify`); Codex and Antigravity check at session start and on `Stop`; an idle wake there is raised upstream. |
+| R8 | Codex sub-agent sandbox | Accepted: a sub-agent inherits its parent's sandbox; a recorded limit. |
+| R9 | Model routing | Native models off Pi; Switchyard route ids stay Pi-only for now. |
+| R10 | Harnesses per project | Several side by side, recorded in `.env`; each is rendered. |
+| R11 | Pi-only tools | Parity excludes SoL-Pi, pi-lens and the process tool; the SoL-Pi section renders only for Pi; §D28 is scoped to Pi. |
+| R12 | Size caps (C9) | Codex's `project_doc_max_bytes` is rendered; the four large skills move detail into `references/` to stay under Antigravity's preload cap. |
+| R13 | Codex fail-open (C4) | A wrapper catches script errors; the remaining gap is documented in `hooks-src/schema.md` and the parity matrix. |
+
+C5 holds as the note says: Model B renders lean-ctx's MCP entries itself and never calls `lean-ctx init`. C6: hook-hash
+re-approval on Codex is documented, and the shims stay stable so the hashes change rarely.
+
+**Filed 2026-12-13 (user's ruling):** CR-MDB-129 to CR-MDB-138, the split below, as seeds in release 1.1.0 after
+CR-MDB-128.
 
 ## 8. CR split (≤13 points each, after CR-MDB-128, target 1.1.0)
 

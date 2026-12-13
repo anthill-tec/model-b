@@ -1709,4 +1709,5 @@ the OpenAI Codex CLI and the Google Antigravity CLI join it. §D14's "Claude Cod
   its own CLI help. The user rules on the design, and the work is filed as CRs of 13 points or fewer.
 - **Release 1.1.0, after CR-MDB-128.**
 
-Pending: the research design note, then its CRs.
+Researched in DN-four-harnesses (2026-12-13); its open decisions ruled there (§7.1, R1–R13); filed as CR-MDB-129
+to CR-MDB-138 in release 1.1.0.
