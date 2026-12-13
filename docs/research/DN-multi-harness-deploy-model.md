@@ -1693,3 +1693,20 @@ Using one extension without the other leaves most of the saving unused.
   CR-MDB-098's gap analysis drops the rule where the requirement row's probe requires 0.1.1.
 
 Pending: CR-MDB-098 (release 1.1.0), which takes this in (user 2026-11-08).
+
+### D31 — SUPERSEDES §D14's target set: Pi, Claude Code, OpenAI Codex and the Google Antigravity CLI
+
+**User ruling 2026-12-13, after release 1.0.1.** Model B supports four harnesses: Pi stays, and Claude Code,
+the OpenAI Codex CLI and the Google Antigravity CLI join it. §D14's "Claude Code is dropped" is reversed;
+§D13's choice of Pi as a target stands.
+
+- **Full workflow parity:** a supported harness gets every part of the workflow it can carry: agent
+  definitions, sub-agent dispatch, hooks, the permission policy and worktree isolation.
+- **Project roots only:** each harness's files are rendered into the project (CR-MDB-128), as §D17 already
+  renders agent definitions per project and per harness. §D18's harness-neutral skills stand.
+- **Research first:** a design note measures each harness's surfaces (agents and sub-agents, hooks and their
+  payloads, permissions, skills, MCP, project configuration, worktrees) from its published documentation and
+  its own CLI help. The user rules on the design, and the work is filed as CRs of 13 points or fewer.
+- **Release 1.1.0, after CR-MDB-128.**
+
+Pending: the research design note, then its CRs.

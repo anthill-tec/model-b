@@ -267,6 +267,14 @@ The `~/.claude` user space grew organically into 24 memory files, ~50 skills, 29
   - **Scoping comes first:** once CR-MDB-119 (scope probing) has merged, Model B applies the scoped runs to its own suite (CR-MDB-083, CR-MDB-115 and CR-MDB-119 together).
   - **The prune follows,** as a chore on develop (the 2026-12-06 amendment): a read-only survey classifying every guard test (Crucible's codes G1–G6, T and B, each with a disposition of DELETE, REWRITE or MOVE), the user's approval of the list, then the removal of exactly that list, the suite green throughout.
 
+  **AMENDED 2026-12-13 (user ruling, after release 1.0.1): four harnesses, and project roots only.**
+  - **Model B supports four harnesses,** Pi and the three DN-multi-harness-deploy-model §D31 names, each with full
+    workflow parity where the harness can carry it (§D31 reverses §D14; the guards that pin the old single-harness
+    rule change with the CRs that add each harness).
+  - **Model B works from project roots only:** nothing is deployed at user scope (CR-MDB-128, release 1.1.0), which
+    revisits the 2026-12-07 amendment's small user-scope set.
+  - **A research design note comes first,** then CRs for release 1.1.0, after CR-MDB-128.
+
   **AMENDED 2026-12-12 (user ruling, after the orchestrator left scratch in `~/.cache`): every agent cleans up its temporary files.**
   - **The goal:** no throwaway temporary files left to bloat the user's filesystem.
   - **A generic rule for every agent,** orchestrator and sub-agent alike, in every project: scratch goes under `/tmp`; a temporary file or folder created anywhere else is removed by whoever created it as soon as its purpose is met.
