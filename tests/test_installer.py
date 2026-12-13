@@ -41,6 +41,7 @@ from tests._helpers import FAKE_UV_SCRIPT_WITH_INSTALL_MARKER as _FAKE_UV_SCRIPT
 from tests._helpers import decode_envelope as _decode_envelope
 from tests._helpers import (
     fake_uv_script,
+    help_description,
     read_install_toml,
     remove_trees,
     run_module,
@@ -1169,6 +1170,79 @@ class DeployEngineTest(unittest.TestCase):
             "atomicity: install.toml must never exist after a failed "
             "deploy (it is written LAST, only on full success)",
         )
+
+
+def _words(text: str) -> str:
+    """``text`` with its whitespace runs folded to one space and lower-cased, so a help
+    string is compared by its words, never by how argparse wrapped it."""
+    return " ".join(text.split()).lower()
+
+
+def _option_help(help_text: str, flag: str) -> str:
+    """The help ``--help`` prints for ``flag``: its own line and every continuation line
+    under it, up to the next option or section."""
+    lines = help_text.splitlines()
+    start = next((i for i, ln in enumerate(lines) if ln.strip().startswith(f"{flag} ")), None)
+    if start is None:
+        raise AssertionError(f"--help prints no {flag} option:\n{help_text}")
+    block = [lines[start].strip()[len(flag):]]
+    for line in lines[start + 1:]:
+        if not line.startswith("   ") or line.strip().startswith("-"):
+            break
+        block.append(line)
+    return _words(" ".join(block))
+
+
+class TopLevelHelpSaysWhatARunDoesTest(unittest.TestCase):
+    """CR-MDB-126 §S1 AC1: the real ``modelb-axi --help`` says what a run does — without
+    ``--target-root`` (or ``MODELB_TARGET_ROOT``) nothing is deployed (``deploy_skipped``),
+    and with an install present a run with no command reports the install's freshness
+    (``already_installed``). The false claims ("default: the real user home", "scaffold
+    mode") are gone."""
+
+    def _help(self) -> str:
+        result = _run_module("--help", env_overrides={"COLUMNS": "200"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def test_target_root_help_says_without_it_nothing_is_deployed(self):
+        option = _option_help(self._help(), "--target-root")
+        for words in ("nothing is deployed", "modelb_target_root", "deploy_skipped",
+                      ".agents/"):
+            with self.subTest(words=words):
+                self.assertIn(words, option, f"§S1: --target-root's help; got {option!r}")
+
+    def test_target_root_help_no_longer_claims_the_real_user_home_default(self):
+        help_text = self._help()
+        self.assertNotIn("real user home", _words(help_text),
+                         f"§S1: the false default; {help_text!r}")
+        option = _option_help(help_text, "--target-root")
+        self.assertNotIn("default:", option, f"§S1: --target-root has no default; {option!r}")
+
+    def test_description_says_a_plain_run_reports_the_installs_freshness(self):
+        description = _words(help_description(self._help()))
+        for words in ("already_installed", "freshness", "command"):
+            with self.subTest(words=words):
+                self.assertIn(words, description, f"§S1: the description; got {description!r}")
+
+    def test_help_no_longer_says_scaffold_mode(self):
+        help_text = _words(self._help())
+        self.assertNotIn("scaffold mode", help_text, f"§S1: the false claim; {help_text!r}")
+
+    def test_option_help_reader_takes_only_the_flags_own_block(self):
+        sample = ("options:\n  --modelb-home DIR  override it\n  --target-root DIR  root for\n"
+                  "                     deployed   assets\n  --reinstall        re-enter\n")
+        self.assertEqual(_option_help(sample, "--target-root"), "dir root for deployed assets")
+        with self.assertRaises(AssertionError) as ctx:
+            _option_help(sample, "--stacks")
+        self.assertIn("no --stacks option", str(ctx.exception))
+
+    def test_help_description_reader_takes_every_paragraph_and_no_section(self):
+        sample = ("usage: x [-h]\n         [--y]\n\nfirst paragraph.\n\nsecond one.\n\n"
+                  "options:\n  -h, --help  show\n")
+        self.assertEqual(help_description(sample), "first paragraph.\n\nsecond one.\n\n")
+        self.assertEqual(help_description("usage: x\n\nonly.\n\npositional arguments:\n  C\n"),
+                         "only.\n\n")
 
 
 if __name__ == "__main__":

@@ -3561,6 +3561,14 @@ def agents_verb_parser() -> tuple[argparse.Action, argparse.ArgumentParser]:
     return choice, sub.choices["agents"]
 
 
+def help_description(help_text: str) -> str:
+    """The description a ``--help`` prints: everything after the usage block and before its
+    first argument section (``positional arguments:`` or ``options:``), every paragraph."""
+    after_usage = help_text.split("\n\n", 1)[1] if "\n\n" in help_text else ""
+    return re.split(r"^(?:positional arguments|options):$", after_usage, maxsplit=1,
+                    flags=re.MULTILINE)[0]
+
+
 def open_sandbox(testcase: unittest.TestCase, hook_path: Path, factory):
     """A sandbox built by ``factory`` and removed at ``testcase``'s cleanup, once the hook at
     ``hook_path`` is known to exist."""

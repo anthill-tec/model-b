@@ -34,6 +34,7 @@ from tests._helpers import (
     REPO_ROOT,
     declaration_schema_fixture,
     decode_axi,
+    help_description,
     proposed_toml,
     run_module,
     write_declaration_manifest,
@@ -2415,27 +2416,32 @@ class PythonSchemaStatesVerbsTest(_PythonCase):
 class AgentsHelpNamesTheOwnershipExceptionTest(unittest.TestCase):
     """§S4.3 (P11): the ``agents`` help says its declaration edits to the project's own
     ``package.json``, ``crucible.toml`` and ``vitest.config.*`` are the exception to the marker
-    rule, and that ``--force-managed`` has no effect on them — the paragraph the real ``--help``
-    prints, as argparse renders it at 80 columns."""
+    rule, and that ``--force-managed`` has no effect on them — in the description the real
+    ``--help`` prints at 80 columns, no flag or file name split across a line.
 
-    PARAGRAPH = (
-        "Re-render the agent definitions of the project in the current\n"
-        "directory from its .env PROJECT_STACKS, into each installed\n"
-        "harness's project agent directory, and, for Pi, the project's\n"
-        "permission policy, and the project's lean-ctx project config\n"
-        "(.lean-ctx.toml). Files are owned by marker: hand-modified files\n"
-        "are skipped unless --force-managed; files without a marker are\n"
-        "never written. For a bun, rust, arduino, java, quarkus or python\n"
-        "project it also brings the test declaration up to the current\n"
-        "shape. The one exception to the marker rule is that declaration:\n"
-        "its edits to the project's own package.json, crucible.toml and\n"
-        "vitest.config.* touch only the declaration's keys and lines, and\n"
-        "--force-managed has no effect on them.")
+    MIGRATED at CR-MDB-126 (§S1): was the whole description pinned byte for byte; CR-MDB-126
+    §S1 makes the description name everything the verb renders, so the ownership exception is
+    now asserted by its words (whitespace folded), and the hand-wrap by each flag and file name
+    sitting whole on one line."""
+
+    EXCEPTION = (
+        "For a bun, rust, arduino, java, quarkus or python project it also brings the test "
+        "declaration up to the current shape. The one exception to the marker rule is that "
+        "declaration: its edits to the project's own package.json, crucible.toml and "
+        "vitest.config.* touch only the declaration's keys and lines, and --force-managed has "
+        "no effect on them.")
+    WHOLE_ON_ONE_LINE = ("--force-managed", "package.json", "crucible.toml", "vitest.config.*")
 
     def test_agents_help_prints_the_ownership_exception(self):
         result = run_module("agents", "--help", env_overrides={"COLUMNS": "80"})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.split("\n\n")[1], self.PARAGRAPH)
+        description = help_description(result.stdout)
+        self.assertIn(self.EXCEPTION, " ".join(description.split()))
+        lines = description.splitlines()
+        for name in self.WHOLE_ON_ONE_LINE:
+            with self.subTest(name=name):
+                self.assertTrue(any(name in line for line in lines),
+                                f"{name} split across a line:\n{description}")
 
 
 if __name__ == "__main__":

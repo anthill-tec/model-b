@@ -49,8 +49,10 @@ from tests._helpers import (
     decode_axi,
     git_repo,
     gitignore_block,
+    help_description,
     no_bash_extension_problems,
     repo_git,
+    run_module,
     without_project_bundles,
 )
 from tests._helpers import POLICY_STACK as STACK
@@ -554,6 +556,34 @@ class AgentsVerbNamesThePolicyTest(AgentsVerbPolicyCase):
         self.assertFalse(_names_the_policy("re-render project agent definitions"))
         self.assertFalse(_names_the_policy("the policy and its permissions"))
         self.assertFalse(_names_the_policy(None))
+
+
+class AgentsHelpNamesEverythingTheVerbRendersTest(unittest.TestCase):
+    """CR-MDB-126 §S1 AC1: the real ``modelb-axi agents --help`` names everything the verb
+    renders — the agent definitions, the stack skills, the permission policy, the
+    bash-removing extension, the lean-ctx project config, the ``.gitignore`` block and Pi
+    trust. Compared by words, never by how the description is wrapped."""
+
+    #: Each rendered thing, and the words its mention in the description carries.
+    RENDERED = (
+        ("the agent definitions", ("agent definitions",)),
+        ("the stack skills", ("stack skills",)),
+        ("the permission policy", ("permission policy",)),
+        ("the bash-removing extension", ("bash", "extension")),
+        ("the lean-ctx project config", ("lean-ctx project config",)),
+        ("the .gitignore block", (".gitignore",)),
+        ("Pi trust", ("trust",)),
+    )
+
+    def test_agents_help_names_everything_the_verb_renders(self):
+        result = run_module("agents", "--help", env_overrides={"COLUMNS": "80"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        description = " ".join(help_description(result.stdout).split()).lower()
+        for thing, words in self.RENDERED:
+            for word in words:
+                with self.subTest(thing=thing, word=word):
+                    self.assertIn(word, description,
+                                  f"§S1: agents --help names {thing}; got {description!r}")
 
 
 if __name__ == "__main__":

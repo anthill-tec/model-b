@@ -23,6 +23,11 @@ Orchestrator rulings (2026-09-24, on the cycle-111 RED design):
   trimmed, regions joined by exactly one blank line, the file ending in a
   single newline. No marker lines, no title, no banner. :func:`render_readme`
   below is this test's own oracle; the README is compared to it byte for byte.
+  MIGRATED at CR-MDB-126 (§S2; was: no title, no banner): the README opens with
+  a fixed header — ``# @anthill-tec/modelb-pi``, a blank line, one line saying
+  it is Model B's Pi package providing worktree isolation for sub-agent
+  dispatch, a blank line — and the rest of it (:func:`split_readme_header`) is
+  compared to :func:`render_readme` byte for byte.
 - D2 \u2014 the marked-region convention has one parser,
   ``tests.test_install_guide.parse_marked_regions``, reused here.
 - D3 \u2014 the README is a target of every ``build.py`` invocation (like
@@ -162,6 +167,20 @@ def render_readme(guide_text: str) -> str:
             body.pop()
         blocks.append("\n".join(body))
     return "\n\n".join(blocks) + "\n"
+
+
+def split_readme_header(text: str) -> tuple[str, str]:
+    """``(description, body)`` of a package README that opens with the CR-MDB-126 §S2
+    header: ``# @anthill-tec/modelb-pi``, a blank line, ONE description line, a blank
+    line, then the body (the guide's regions)."""
+    lines = text.split("\n")
+    if (len(lines) < 5 or lines[0] != f"# {PACKAGE_NAME}" or lines[1] != ""
+            or not lines[2].strip() or lines[2].lstrip().startswith("#")
+            or lines[3] != "" or not lines[4].strip()):
+        raise AssertionError(
+            f"the README must open with '# {PACKAGE_NAME}', a blank line, one description "
+            f"line and a blank line; it opens {lines[:5]!r}")
+    return lines[2], "\n".join(lines[4:])
 
 
 def _manifest() -> dict:
@@ -341,12 +360,29 @@ class PiPackageReadmeTest(unittest.TestCase):
     either."""
 
     def test_readme_equals_the_guides_marked_regions_as_rendered(self):
+        # MIGRATED at CR-MDB-126 (§S2): was the whole README; the regions now follow
+        # the fixed header.
         self.assertTrue(PI_README.is_file(), f"{PI_README_REL} must exist")
         expected = render_readme(GUIDE.read_text(encoding="utf-8"))
+        _description, body = split_readme_header(PI_README.read_text(encoding="utf-8"))
         self.assertEqual(
-            PI_README.read_text(encoding="utf-8"), expected,
-            f"{PI_README_REL} must be exactly the guide's marked regions (ruling D1)",
+            body, expected,
+            f"{PI_README_REL} must be the header, then exactly the guide's marked regions "
+            "(ruling D1, CR-MDB-126 §S2)",
         )
+
+    def test_readme_opens_with_the_package_name_as_its_title(self):
+        self.assertTrue(PI_README.is_file(), f"{PI_README_REL} must exist")
+        first = PI_README.read_text(encoding="utf-8").split("\n", 1)[0]
+        self.assertEqual(first, f"# {PACKAGE_NAME}", "CR-MDB-126 §S2: the title")
+
+    def test_readme_says_in_one_line_it_is_model_bs_pi_package_for_worktree_isolation(self):
+        self.assertTrue(PI_README.is_file(), f"{PI_README_REL} must exist")
+        description, _body = split_readme_header(PI_README.read_text(encoding="utf-8"))
+        words = " ".join(description.split()).lower().replace("\u2019", "'")
+        for phrase in ("model b's pi package", "worktree isolation", "sub-agent dispatch"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, words, f"CR-MDB-126 §S2: the line; got {description!r}")
 
     def test_list_names_the_readme_target_once(self):
         result = _run_build("--list")
@@ -462,6 +498,19 @@ class PiPackageOracleProofTest(unittest.TestCase):
             render_readme(guide),
             "## One\n\nbody one\n\n## Two\n```\n<!-- install-guide:end two -->\n```\n",
         )
+
+    def test_split_readme_header_takes_the_one_line_and_the_body(self):
+        text = f"# {PACKAGE_NAME}\n\nWhat it is.\n\n## Quick start\n\nbody\n"
+        self.assertEqual(split_readme_header(text), ("What it is.", "## Quick start\n\nbody\n"))
+
+    def test_split_readme_header_refuses_a_readme_without_the_header(self):
+        for bad in ("## Quick start\n\nbody\n",                          # no title (the old shape)
+                    "# modelb-pi\n\nWhat it is.\n\n## Quick start\n",    # another title
+                    f"# {PACKAGE_NAME}\n\nWhat\nit is.\n\n## Quick start\n",  # two lines
+                    f"# {PACKAGE_NAME}\n\n## Quick start\n\nbody\n"):       # no line
+            with self.subTest(text=bad), self.assertRaises(AssertionError) as ctx:
+                split_readme_header(bad)
+            self.assertIn("must open with", str(ctx.exception))
 
     def test_render_readme_refuses_malformed_regions(self):
         with self.assertRaises(AssertionError) as ctx:

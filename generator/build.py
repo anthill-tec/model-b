@@ -86,6 +86,12 @@ CODEC_BANNER = """\
 # marked regions, a target of every invocation like the codec copy.
 GUIDE_SOURCE = REPO_ROOT / "docs" / "install-guide.md"
 PI_README_TARGET = REPO_ROOT / "pi-package" / "README.md"
+# The README's fixed header (CR-MDB-126 §S2): the package name as the title,
+# one line saying what the package is, then the guide's regions.
+PI_README_HEADER = (
+    "# @anthill-tec/modelb-pi\n\n"
+    "Model B's Pi package, providing worktree isolation for sub-agent dispatch.\n\n"
+)
 
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
 _MARKER_PREFIX = "<!-- install-guide:"
@@ -164,8 +170,8 @@ def _marked_regions(lines: list[str]) -> list[tuple[int, int]]:
     return regions
 
 def render_pi_readme() -> str:
-    """The generated ``pi-package/README.md``: the guide's marked regions in
-    order, marker lines dropped, each region's edge blank lines trimmed,
+    """The generated ``pi-package/README.md``: the fixed header, then the
+    guide's marked regions in order, marker lines dropped, each region's edge blank lines trimmed,
     regions joined by one blank line, ending in a single newline."""
     lines = GUIDE_SOURCE.read_text(encoding="utf-8").splitlines()
     blocks = []
@@ -176,7 +182,7 @@ def render_pi_readme() -> str:
         while body and not body[-1].strip():
             body.pop()
         blocks.append("\n".join(body))
-    return "\n\n".join(blocks) + "\n"
+    return PI_README_HEADER + "\n\n".join(blocks) + "\n"
 
 def cmd_build(stacks, roles, general_purpose: bool = True) -> int:
     AGENTS_DIR.mkdir(parents=True, exist_ok=True)
