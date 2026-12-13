@@ -42,7 +42,14 @@ from pathlib import Path
 
 from modelb_axi import scaffold
 from tests import test_init_tool_verdicts as _verdicts
-from tests._helpers import md_section, parse_env_file
+from tests._helpers import (
+    INIT_NAME,
+    INIT_TOKEN,
+    InitSandboxCase,
+    complete_verdicts,
+    md_section,
+    parse_env_file,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_PATH = REPO_ROOT / "modelb_axi" / "project_schema.toml"
@@ -62,7 +69,7 @@ MONOREPO = "monorepo:" + ",".join(SUBS)
 TRACK_LAUNCH_RE = re.compile(
     r"(?m)^"
     r"(?=.*\bWORKFLOW_ORCHESTRATOR=track<N>-(?:<token>|<PROJECT_TOKEN>|"
-    + re.escape(_verdicts.TOKEN) + r")(?![\w-]))"
+    + re.escape(INIT_TOKEN) + r")(?![\w-]))"
     r'(?=.*\bSANDESH_ADDRESS="Track <N> - (?:<Project>|' + re.escape(DERIVED) + r')")'
     r".*$")
 #: A rendered Track launch: any line setting a Track's ``SANDESH_ADDRESS``.
@@ -71,8 +78,8 @@ TRACK_ADDRESS_MARK = 'SANDESH_ADDRESS="Track <N>'
 ORCHESTRATOR_KEY = "WORKFLOW_ORCHESTRATOR"
 RETIRED_ORCHESTRATOR_KEY = "ORCHESTRATOR_LABEL"
 #: §S1.2: the mode's derived orchestrator, ``vidushi-<token>`` solo, ``Mainline-<token>`` multi.
-SOLO_ORCHESTRATOR = f"vidushi-{_verdicts.TOKEN}"
-MULTI_ORCHESTRATOR = f"Mainline-{_verdicts.TOKEN}"
+SOLO_ORCHESTRATOR = f"vidushi-{INIT_TOKEN}"
+MULTI_ORCHESTRATOR = f"Mainline-{INIT_TOKEN}"
 
 
 def _address_lines(env_text: str) -> list[str]:
@@ -128,12 +135,12 @@ def _git(target: Path, *args: str) -> subprocess.CompletedProcess:
                           timeout=30)
 
 
-class _Case(_verdicts._InitSandboxCase):
+class _Case(InitSandboxCase):
     """The CR-MDB-045 init sandbox with every tool recorded present."""
 
     def setUp(self):
         super().setUp()
-        self.write_install(_verdicts._complete_verdicts("detected"))
+        self.write_install(complete_verdicts("detected"))
         self.target = self.root / "proj"
 
     def init_ok(self, **fields) -> tuple[dict, str]:
@@ -407,7 +414,7 @@ class ScaffoldedEnvReadsUnderDirenvTest(_Case):
     def test_a_standalone_env_reads_under_direnv_with_every_key(self):
         self.init_ok()
         parsed = self.assert_reads_under_direnv(".env", sub=False)
-        self.assertEqual(parsed["PROJECT_NAME"], _verdicts.NAME)
+        self.assertEqual(parsed["PROJECT_NAME"], INIT_NAME)
         self.assertEqual(parsed["SANDESH_ADDRESS"], f"Mainline - {DERIVED}")
 
     def test_every_monorepo_env_reads_under_direnv_with_every_key(self):
@@ -416,7 +423,7 @@ class ScaffoldedEnvReadsUnderDirenvTest(_Case):
         for sub in SUBS:
             with self.subTest(sub=sub):
                 parsed = self.assert_reads_under_direnv(f"{sub}/.env", sub=True)
-                self.assertIn(_verdicts.NAME, parsed["PROJECT_NAME"])
+                self.assertIn(INIT_NAME, parsed["PROJECT_NAME"])
 
     def test_every_whitespace_value_is_double_quoted(self):
         self.init_ok(repo_shape=MONOREPO)
@@ -429,13 +436,13 @@ class ScaffoldedEnvReadsUnderDirenvTest(_Case):
                     with self.subTest(env=rel, line=line):
                         self.assertTrue(len(value) >= 2 and value[0] == value[-1] == '"',
                                         f"{rel}: {line!r} is not double-quoted")
-        self.assertIn(f'PROJECT_NAME="{_verdicts.NAME}"', self.read(".env").splitlines())
+        self.assertIn(f'PROJECT_NAME="{INIT_NAME}"', self.read(".env").splitlines())
 
     def test_the_scaffolds_registry_reader_returns_a_quoted_value_unquoted(self):
         self.init_ok()
         schema = scaffold.load_schema(SCHEMA_PATH)
         self.assertEqual(scaffold.read_registry_value(self.target, schema, "PROJECT_NAME"),
-                         _verdicts.NAME)
+                         INIT_NAME)
         self.assertEqual(scaffold.read_registry_value(self.target, schema, "SANDESH_ADDRESS"),
                          f"Mainline - {DERIVED}")
 
@@ -526,7 +533,7 @@ class InitWritesWorkflowOrchestratorTest(_Case):
     def test_the_track_launch_pattern_needs_both_settings_on_one_line(self):
         """The detector bites: the old form (no orchestrator), a missing address, the two split
         across lines, and another project's token are each refused; the new form passes."""
-        token = _verdicts.TOKEN
+        token = INIT_TOKEN
         good = (f'launch a Track with `env WORKFLOW_ORCHESTRATOR=track<N>-{token} '
                 f'SANDESH_ADDRESS="Track <N> - {DERIVED}" pi`')
         self.assertRegex(good, TRACK_LAUNCH_RE)

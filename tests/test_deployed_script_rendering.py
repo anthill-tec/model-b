@@ -29,6 +29,7 @@ from pathlib import Path
 from tests._helpers import (
     HOOKS_STORE,
     TOOLS_STORE,
+    InstalledMachineCase,
     deployed_scripts,
     python3_stub,
     python_shebang_scripts,
@@ -37,7 +38,6 @@ from tests._helpers import decode_axi as _decode
 from tests._helpers import render_script as render
 from tests._helpers import sha256_bytes as _sha256
 from tests._helpers import write_executable as _write_exe
-from tests.test_deployed_asset_freshness import _InstalledMachineCase
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TOOLS_SRC = REPO_ROOT / "scripts"
@@ -69,7 +69,7 @@ class ScriptSetPreconditionTest(unittest.TestCase):
         )
 
 
-class _RenderingCase(_InstalledMachineCase):
+class _RenderingCase(InstalledMachineCase):
     """A real sandboxed install (``--harnesses pi --stacks bun``) whose recorded interpreter is
     the fixture's ``<bin>/python3``, plus re-runs of the installer against it."""
 

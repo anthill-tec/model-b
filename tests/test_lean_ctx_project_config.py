@@ -63,11 +63,11 @@ project text merely contains their name, so a comment naming one resets that set
 project — :func:`override_hazards` pins that the render names none of them, its marker included.
 
 Isolation (NON-NEGOTIABLE): every ``init`` runs in process in the sandbox of
-``tests.test_init_tool_verdicts`` (through ``tests.test_project_setup_section._Case``) — a
+``tests.test_init_tool_verdicts`` (through ``tests._helpers.InitProjectCase``) — a
 hand-written ``install.toml`` under a per-test temp ``MODELB_HOME``, ``HOME`` and
 ``PI_CODING_AGENT_DIR`` pinned to per-test temp dirs. Every ``agents`` run drives
 ``python3 -m modelb_axi agents`` in the seeded sandbox of
-``tests.test_agents_verb_permission_policy._AgentsVerbPolicyCase`` (``HOME``, ``MODELB_HOME``,
+``tests._helpers.AgentsVerbPolicyCase`` (``HOME``, ``MODELB_HOME``,
 ``XDG_DATA_HOME`` and ``PI_CODING_AGENT_DIR`` under a per-test temp dir). No test reads the real
 ``~/.config/lean-ctx``, ``~/.pi`` or ``~/.crucible``, and none runs ``lean-ctx``.
 
@@ -97,7 +97,12 @@ from tests import test_project_setup_section as _setup
 from tests import test_project_tools_setup as _tools
 from tests._helpers import (
     NO_BASH_EXTENSION_REL,
+    POLICY_REL,
     SCOPE_PROBING_SKILL_REL,
+    VERDICT_ABSENT,
+    AgentsVerbPolicyCase,
+    InitProjectCase,
+    complete_verdicts,
     decode_axi,
     without_project_bundles,
 )
@@ -384,7 +389,7 @@ class LeanCtxConfigModuleSourceTest(unittest.TestCase):
 
 # ------------------------------------------------------------------ §S2 init writes it ----
 
-class InitWritesTheLeanCtxConfigTest(_setup._Case):
+class InitWritesTheLeanCtxConfigTest(InitProjectCase):
     """§S2 AC — ``init`` writes one ``.lean-ctx.toml`` at the root, whatever the shape and the
     recorded lean-ctx verdict, and leaves an existing unmarked one alone."""
 
@@ -452,7 +457,7 @@ class InitWritesTheLeanCtxConfigTest(_setup._Case):
         for verdict, reported in (("detected", _verdicts.PRESENT), ("absent", _verdicts.ABSENT),
                                   ("unknown", _verdicts.UNKNOWN), (None, _verdicts.UNKNOWN)):
             with self.subTest(verdict=verdict):
-                verdicts = _verdicts._complete_verdicts("detected")
+                verdicts = complete_verdicts("detected")
                 if verdict is None:
                     del verdicts["lean-ctx"]
                 else:
@@ -495,7 +500,7 @@ def missing_verb_phrases(text: str | None) -> list[str]:
     return [phrase for phrase in VERB_PHRASES if phrase not in normalised]
 
 
-class _AgentsVerbConfigCase(_policy._AgentsVerbPolicyCase):
+class _AgentsVerbConfigCase(AgentsVerbPolicyCase):
     """The seeded sandbox of ``tests.test_agents_verb_permission_policy``, and the config in it."""
 
     def setUp(self):
@@ -542,8 +547,8 @@ class AgentsVerbPlacesTheLeanCtxConfigTest(_AgentsVerbConfigCase):
                          "§S3: the written config is render_config()")
         self.assert_listed_once(axi, "written", CONFIG_RELPATH)
         written = axi.get("written") or []
-        self.assertIn(_policy.POLICY_REL, written, "fixture precondition: the policy is written")
-        self.assertGreater(written.index(CONFIG_RELPATH), written.index(_policy.POLICY_REL),
+        self.assertIn(POLICY_REL, written, "fixture precondition: the policy is written")
+        self.assertGreater(written.index(CONFIG_RELPATH), written.index(POLICY_REL),
                            f"§S3: the config is placed after the permission policy; {written!r}")
 
     def test_an_identical_config_is_reported_unchanged_only_and_left_byte_identical(self):
@@ -600,7 +605,7 @@ class AgentsVerbPlacesTheLeanCtxConfigTest(_AgentsVerbConfigCase):
         self.assert_listed_once(axi, "unchanged", CONFIG_RELPATH)
 
     def test_lean_ctx_recorded_absent_writes_the_same_config(self):
-        self.write_install(_policy.ABSENT)
+        self.write_install(VERDICT_ABSENT)
         axi, _ = self.agents_ok()
         self.assertEqual(self.config.read_text(encoding="utf-8") if self.config.is_file() else None,
                          config_module().render_config(),
@@ -634,7 +639,7 @@ class AgentsVerbLeanCtxConfigFailurePathsTest(_AgentsVerbConfigCase):
         # Pi-only), before the lean-ctx config.
         self.assertEqual(sorted(without_project_bundles(axi.get("written") or [])),
                          sorted((*_policy.AGENT_RELS, _policy.GENERAL_PURPOSE_REL,
-                                 SCOPE_PROBING_SKILL_REL, _policy.POLICY_REL,
+                                 SCOPE_PROBING_SKILL_REL, POLICY_REL,
                                  NO_BASH_EXTENSION_REL)),
                          "§S3: written lists the agent files, the stack skill, the policy and "
                          "the no-bash extension")
@@ -890,7 +895,7 @@ class SetupLeanCtxTaskDetectorTest(unittest.TestCase):
         self.assertEqual(setup_lean_ctx_task_findings(body), [])
 
 
-class ProjectConfigNoteTest(_setup._Case):
+class ProjectConfigNoteTest(InitProjectCase):
     """§S4 AC (PRD D5, ruled 2026-10-29): the render, and the root and ``a/AGENTS.md`` of a
     scaffolded monorepo, each carry the note in their one lean-ctx section, whatever the verdict;
     the ``## Setup`` section names no lean-ctx task."""

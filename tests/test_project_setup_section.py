@@ -49,7 +49,6 @@ the real ``~/.local/share/modelb``, ``~/.pi`` or ``~/.crucible``.
 Stdlib only.
 """
 
-import datetime
 import inspect
 import re
 import subprocess
@@ -63,6 +62,9 @@ from modelb_axi.requirements import REQUIREMENTS
 from tests import test_init_tool_verdicts as _verdicts
 from tests._helpers import (
     GIT_FLOW_ID,
+    INIT_TOKEN,
+    InitProjectCase,
+    complete_verdicts,
     git_flow_calls,
     md_section,
     registration_route_findings,
@@ -86,8 +88,8 @@ ONTOLOGY_PATH = "~/.agents/skills/model-b/SKILL.md"
 #: ``Mainline-<token>`` multi) — the ``<label>`` CR-MDB-057 §S3's project-meta task named.
 #: MIGRATED at CR-MDB-118 (§S1.2): the task now names ``"$WORKFLOW_ORCHESTRATOR"``
 #: (:data:`ORCHESTRATOR_REF`) and never registers or writes under one of these literal names.
-SOLO_LABEL = f"vidushi-{_verdicts.TOKEN}"
-MULTI_LABEL = f"Mainline-{_verdicts.TOKEN}"
+SOLO_LABEL = f"vidushi-{INIT_TOKEN}"
+MULTI_LABEL = f"Mainline-{INIT_TOKEN}"
 #: CR-MDB-118 §S1.2: the orchestrator id the ``project-meta`` task passes, the variable itself.
 ORCHESTRATOR_REF = '"$WORKFLOW_ORCHESTRATOR"'
 
@@ -217,7 +219,7 @@ def project_meta_task_findings(body: str, *, label: str, multi: bool, project: s
 
 def setup_task_findings(body: str, *, today: str, multi: bool, project: str,
                         crucible_absent: bool = False, sandesh_absent: bool = False,
-                        token: str = _verdicts.TOKEN) -> list[str]:
+                        token: str = INIT_TOKEN) -> list[str]:
     """What the Setup section ``body`` lacks of the README's setup tasks (CR-MDB-048 §S2): the
     dated scaffold line; one Crucible registration task naming ``CRUCIBLE_PROJECT_KEY`` in
     ``.env`` (its remediation first when Crucible is absent, none when present); one
@@ -332,41 +334,13 @@ def workflow_rules_findings(rules: str) -> list[str]:
 
 # ------------------------------------------------------------------ sandbox ----
 
-class _Case(_verdicts._InitSandboxCase):
-    """The CR-MDB-045 init sandbox; every tool recorded present unless a test says otherwise."""
-
-    def setUp(self):
-        super().setUp()
-        self.write_install(_verdicts._complete_verdicts("detected"))
-        self.target = self.root / "proj"
-        self.today = datetime.date.today().isoformat()
-
-    def install_with(self, **states) -> None:
-        verdicts = _verdicts._complete_verdicts("detected")
-        verdicts.update(states)
-        self.write_install(verdicts)
-
-    def init_ok(self, **fields) -> tuple[dict, str]:
-        rc, axi, err = self.run_init(self.target, **fields)
-        self.assertEqual((rc, axi.get("ok")), (0, True), f"init must succeed; stderr={err!r}")
-        return axi, err
-
-    def text(self, rel: str) -> str:
-        path = self.target / rel
-        self.assertTrue(path.is_file(), f"{rel} was not emitted")
-        return path.read_text(encoding="utf-8")
-
-    def on_disk(self) -> set:
-        return {p.relative_to(self.target).as_posix() for p in self.target.rglob("*")
-                if p.is_file() and ".git" not in p.relative_to(self.target).parts}
-
 
 SHAPES = (("solo", "standalone"), ("solo", MONOREPO), (MULTI, "standalone"), (MULTI, MONOREPO))
 
 
 # ------------------------------------------------------------------ docs/changes/ ----
 
-class ScaffoldDocsChangesTest(_Case):
+class ScaffoldDocsChangesTest(InitProjectCase):
     """AC — ``init`` writes no ``docs/changes/README.md`` and writes ``docs/changes/.gitkeep``;
     ``planned`` lists ``.gitkeep`` and not the README; ``emitted`` matches the files on disk."""
 
@@ -432,7 +406,7 @@ class ScaffoldDocsChangesTest(_Case):
 
 # ------------------------------------------------------------------ the Setup section ----
 
-class RootSetupSectionTest(_Case):
+class RootSetupSectionTest(InitProjectCase):
     """AC — the root ``AGENTS.md`` has ONE ``## Setup`` section carrying every setup task the
     README carried, with the same absent-tool remediations and the multi-mode Sandesh/direnv
     task; no sub-project ``AGENTS.md`` has one."""
@@ -482,7 +456,7 @@ class RootSetupSectionTest(_Case):
                 self.assertNotIn("CRUCIBLE_PROJECT_KEY", text, "no setup task in a sub-project")
 
 
-class RootSetupProjectMetaTaskTest(_Case):
+class RootSetupProjectMetaTaskTest(InitProjectCase):
     """CR-MDB-057 §S3/AC — the Setup section ``init`` writes carries the ``project-meta`` task
     directly after the Crucible registration task (before the Sandesh task in multi mode):
     register the orchestrator under the project's real label, mirror the root ``.env``'s keys
@@ -538,7 +512,7 @@ RETIRED_PACKAGE = "unittest-xml-reporting"
 PYTHON_TASK_LEAD = "Create the python test interpreter"
 
 
-class RootSetupPythonInterpreterTaskTest(_Case):
+class RootSetupPythonInterpreterTaskTest(InitProjectCase):
     """CR-MDB-063 §S4/AC, through the real ``run_init`` in the CR-MDB-045 sandbox: when the
     project's stacks include ``python``, the ``## Setup`` section carries ONE unchecked task —
     led by §S4's lead, its commands the requirements route data — after the ``project-meta``
@@ -629,7 +603,7 @@ GIT_FLOW_INIT = "`git flow init -d`"
 GIT_BRANCH_MASTER = "`git branch master`"
 
 
-class RootSetupGitFlowTaskTest(_Case):
+class RootSetupGitFlowTaskTest(InitProjectCase):
     """CR-MDB-100 §S5.3 (AC4): when ``init`` has not run ``git flow init -d`` itself, the Setup
     section carries ONE git flow task, directly after the direnv task and before the Sandesh
     task (multi mode):
@@ -640,7 +614,7 @@ class RootSetupGitFlowTaskTest(_Case):
       under ``--no-commit`` with the ``git branch master`` step too.
 
     With git-flow recorded present and a commit, ``init`` ran it (the sandbox's stand-in
-    ``git-flow``, :class:`tests.test_init_tool_verdicts._InitSandboxCase`) and there is no task.
+    ``git-flow``, :class:`tests._helpers.InitSandboxCase`) and there is no task.
     An unrecorded git-flow is also listed in the capability contract as ``unknown`` with its
     remediation (§S5.1)."""
 
@@ -667,7 +641,7 @@ class RootSetupGitFlowTaskTest(_Case):
         return tasks[found[0]]
 
     def install_git_flow(self, verdict: str | None) -> None:
-        verdicts = _verdicts._complete_verdicts("detected")
+        verdicts = complete_verdicts("detected")
         if verdict is None:
             verdicts.pop(GIT_FLOW_ID, None)
         else:
@@ -745,7 +719,7 @@ ARDUINO_KEYS_TASK = (
 ARDUINO_KEY_PREFIX = "ARDUINO_"
 
 
-class RootSetupArduinoKeysTaskTest(_Case):
+class RootSetupArduinoKeysTaskTest(InitProjectCase):
     """CR-MDB-084 §S4/AC2, through the real ``run_init`` in the CR-MDB-045 sandbox: an arduino
     project's ``## Setup`` section carries exactly the §S4.1 line once, directly after the direnv
     task and directly before the git flow task (when ``init`` has not run git flow itself); a
@@ -768,7 +742,7 @@ class RootSetupArduinoKeysTaskTest(_Case):
             for mode in ("solo", MULTI):
                 with self.subTest(stacks=stacks, mode=mode):
                     self.target = self.root / f"proj-{stacks.replace(',', '-')}-{mode.replace(':', '')}"
-                    verdicts = _verdicts._complete_verdicts("detected")
+                    verdicts = complete_verdicts("detected")
                     verdicts.pop(GIT_FLOW_ID, None)
                     self.write_install(verdicts)
                     tasks = self.tasks_of(stacks=stacks, mode=mode)
@@ -782,7 +756,7 @@ class RootSetupArduinoKeysTaskTest(_Case):
                                      f"§S4.1: exactly once; tasks={tasks!r}")
 
     def test_with_init_running_git_flow_the_task_still_follows_the_direnv_task(self):
-        self.write_install(_verdicts._complete_verdicts("detected"))
+        self.write_install(complete_verdicts("detected"))
         tasks = self.tasks_of(stacks="arduino", no_commit=False)
         self.assertEqual([ln for ln in tasks if "git flow" in ln], [],
                          f"precondition: init ran git flow, so no git flow task; tasks={tasks!r}")
@@ -811,7 +785,7 @@ class RootSetupArduinoKeysTaskTest(_Case):
 
 # ------------------------------------------------------------------ header lines ----
 
-class RootHeaderLinesTest(_Case):
+class RootHeaderLinesTest(InitProjectCase):
     """AC — the root ``AGENTS.md`` carries Design contract, Evidence base and Ontology lines, the
     Ontology citing ``~/.agents/skills/model-b/SKILL.md``; no target release, no queue table."""
 
@@ -827,7 +801,7 @@ class RootHeaderLinesTest(_Case):
 
 # ------------------------------------------------------------------ Workflow rules ----
 
-class RootWorkflowRulesTest(_Case):
+class RootWorkflowRulesTest(InitProjectCase):
     """AC — the Workflow rules name the board and the Setup section, not the README."""
 
     def test_the_workflow_rules_name_the_board_the_specs_and_the_setup_section(self):
@@ -847,7 +821,7 @@ class RootWorkflowRulesTest(_Case):
 
 # ------------------------------------------------------------------ readers ----
 
-class SetupReadersTest(_Case):
+class SetupReadersTest(InitProjectCase):
     """AC — ``init``'s stderr note, ``setup_required``'s note and ``project_schema.toml`` name the
     Setup section, not the README; ``setup_required`` keeps its shape and keys."""
 
@@ -920,7 +894,7 @@ def sandesh_task_findings(task: str) -> list[str]:
     return out
 
 
-class RegistrationWordsTest(_Case):
+class RegistrationWordsTest(InitProjectCase):
     """CR-MDB-106 §S3 (AC5): without ``--register``, the Setup section's registration task names
     ``modelb-axi init --register`` and ``project-create … --write-env``, and no Setup task says
     "manual in scaffold v1" or pastes a key; in multi mode the Sandesh task names bootstrap as
@@ -1250,7 +1224,7 @@ def project_trust_line_findings(section: str) -> list[str]:
     return out
 
 
-class ProjectTrustContractLineTest(_Case):
+class ProjectTrustContractLineTest(InitProjectCase):
     """CR-MDB-095 §S3.2 (AC5) — a real in-process ``init`` with Pi among the harnesses writes the
     capability contract's "project trust (Pi)" line stating the trust writer."""
 

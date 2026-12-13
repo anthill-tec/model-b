@@ -14,24 +14,44 @@ look-alikes behave differently they stay two helpers — ``read_text`` (strict U
 Stdlib only.
 """
 
+import argparse
 import ast
 import contextlib
+import datetime
 import hashlib
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 import re
 import shlex
 import shutil
+import site
 import subprocess
 import sys
 import tempfile
 import textwrap
+import tomllib
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from tests.pi_capability_sandbox import SANDESH_VERSION_FLOOR, with_agent_dir
+from modelb_axi import agents, permission_policy, scaffold
+from modelb_axi.config import serialize_install_toml
+from modelb_axi.requirements import STACK_TOOLCHAINS
+from tests.pi_capability_sandbox import (
+    AGENT_DIR_ENV,
+    NM_HOME_ENV,
+    SANDESH_VERSION_FLOOR,
+    make_agent_dir,
+    make_home,
+    make_provisioned_agent_dir,
+    parse_group_line,
+    shared_empty_nm_home,
+    with_agent_dir,
+)
+from tests.scripted_terminal import run_installer_interactive
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -2316,3 +2336,1131 @@ FAKE_UV_SCRIPT_WITH_INSTALL_MARKER = fake_uv_script(install_marker=True)
 #: Presence on ``PATH`` is all the pre-flight's detection needs. CR-MDB-052 §S1 item 7: the one
 #: copy of nine modules' fake ``sandesh``.
 FAKE_SANDESH_SCRIPT = "#!/bin/sh\necho 'sandesh 0.4.0'\nexit 0\n"
+
+
+# ------------------------------------------------------------------ shared test bases ----
+# The sandboxes several test modules subclass, each with what it needs: a test case is never
+# imported from another test module.
+
+# ---- from test_init_tool_verdicts ----
+
+PROJECT_SCHEMA_PATH = REPO_ROOT / "modelb_axi" / "project_schema.toml"
+
+
+SANDESH_PI_ID = "sandesh-pi"
+
+
+#: The rows every project's ``tools`` map carries (scope ``always``), tier 1
+#: then tier 2, as §S1 leaves them: the five Pi extensions, then uv, Sandesh,
+#: Crucible and the PATH tools. MIGRATED at CR-MDB-047 C1 RED (§S1): the
+#: ``watcher`` row is ``worktree``, and ``direnv`` is a tier-2 PATH tool.
+#: MIGRATED at CR-MDB-089 (§S1): the processes and web-search rows follow sandesh-pi;
+#: ``EXPECTED_TOOL_IDS``, built from this tuple, gains both keys with it.
+#: MIGRATED at CR-MDB-095 (§S1.2): the always-scoped code-intelligence row (pi-lens) joins them.
+TIER1_IDS = ("dispatch", "lean-ctx", "permissions", "worktree", SANDESH_PI_ID,
+             "processes", "web-search", "code-intelligence")
+
+
+#: MIGRATED at CR-MDB-100 (§S5.1): the tier-2 PATH tool ``git-flow`` joins them, after ``gh``
+#: and before ``jq``; ``EXPECTED_TOOL_IDS``, built from this tuple, gains its key with it.
+ALWAYS_TIER2_IDS = ("uv", "sandesh", "crucible", "python3", "bash", "gh", GIT_FLOW_ID, "jq",
+                    "direnv")
+
+
+# The scaffold inputs of every in-process ``init`` below.
+INIT_NAME, INIT_TOKEN, INIT_ACRONYM, INIT_OWNER, INIT_STACK = (
+    "Verdict Project", "verdproj", "VRD", "tester", "python")
+
+
+def complete_verdicts(verdict: str = "detected") -> dict:
+    """``[capabilities]`` as a ``--stacks python`` installer run records it
+    once every row is judged ``verdict``: the always-scoped rows by id, the
+    python client as ``python.client``, each python toolchain probe as
+    ``python.<probe>``."""
+    verdicts: dict[str, str] = dict.fromkeys(TIER1_IDS + ALWAYS_TIER2_IDS, verdict)
+    verdicts[f"{INIT_STACK}.client"] = verdict
+    for probe in STACK_TOOLCHAINS[INIT_STACK]:
+        verdicts[f"{INIT_STACK}.{probe['name']}"] = verdict
+    return verdicts
+
+
+def verdict_install_toml_text(home: Path, capabilities: dict | None, deps: dict) -> str:
+    """A post-§S4 (or, with ``capabilities`` ``None``, a pre-CR-MDB-036)
+    ``install.toml``: every value a TOML basic string, every
+    ``[capabilities]`` key quoted (``"python.client"`` stays one flat key)."""
+    scripts = home / ".agents" / "hooks" / "scripts"
+    lines = [
+        "[install]",
+        'version = "0.1.0"',
+        'harnesses = ["pi"]',
+        f'asset_root = "{home / "no-asset-root-here"}"',
+        f'hooks_scripts_dir = "{scripts}"',
+        f'stacks = ["{INIT_STACK}"]',
+        "",
+        "[deps]",
+        *(f'{key} = "{value}"' for key, value in deps.items()),
+    ]
+    if capabilities is not None:
+        lines += ["", "[capabilities]"]
+        lines += [f'"{key}" = "{value}"' for key, value in capabilities.items()]
+    return "\n".join(lines) + "\n"
+
+
+def write_verdict_install_toml(home: Path, capabilities: dict | None, deps: dict) -> Path:
+    """``home/install.toml`` holding :func:`verdict_install_toml_text`, its store holding every
+    hook script (``deploy_hook_scripts``, CR-MDB-062 §S8) so init's script check finds
+    each one it wires — the fixture every ``InitSandboxCase`` subclass writes through."""
+    deploy_hook_scripts(home / ".agents" / "hooks" / "scripts")
+    install_toml = home / "install.toml"
+    install_toml.write_text(verdict_install_toml_text(home, capabilities, deps), encoding="utf-8")
+    return install_toml
+
+
+class InitSandboxCase(unittest.TestCase):
+    """A per-test sandbox for an in-process ``scaffold.run_init``: an empty
+    Pi agent dir (a probe would find every extension absent) and a home
+    WITHOUT Crucible's manifest (a probe would find Crucible absent), so a
+    verdict the run reports can only have come from ``install.toml``."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="modelb-cr045-init-")).resolve()
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.modelb_home = self.root / "modelb-home"
+        self.modelb_home.mkdir()
+        self.home = make_home(self.root / "home", crucible_manifest=False)
+        self.agent_dir = make_agent_dir(self.root / "pi-agent", packages=[], on_disk=())
+        # CR-MDB-100 §S5.4: a stand-in `git-flow` first on every run's PATH, so an `init` that
+        # runs `git flow init -d` (git-flow recorded present, with a commit) never reaches the
+        # host's git-flow, and a clean runner, which has none, runs the same.
+        self.git_flow_log = self.root / "git-flow-calls.log"
+        self.stub_bin = self.root / "stub-bin"
+        self.stub_bin.mkdir()
+        write_executable(self.stub_bin, "git-flow", git_flow_stub(self.git_flow_log))
+
+    def write_install(self, capabilities: dict | None, deps: dict | None = None) -> None:
+        if deps is None:
+            deps = {"uv": "detected", "sandesh": "detected", "crucible": "detected"}
+        write_verdict_install_toml(self.modelb_home, capabilities, deps)
+
+    def run_init(self, target: Path, *, schema: Path = PROJECT_SCHEMA_PATH, env: dict | None = None,
+                 **fields):
+        """``scaffold.run_init`` in process; returns ``(rc, axi, stderr)``. ``PATH`` holds the
+        sandbox's stand-in ``git-flow`` first; ``env`` (e.g. a :func:`tool_env`) replaces the
+        process environment's entries it names, the sandbox's ``HOME``, agent dir and
+        no-mistakes home always winning."""
+        overrides = {"PATH": f"{self.stub_bin}{os.pathsep}{os.environ.get('PATH', '')}"}
+        overrides.update(env or {})
+        overrides.update({"HOME": str(self.home), AGENT_DIR_ENV: str(self.agent_dir),
+                          NM_HOME_ENV: shared_empty_nm_home()})
+        args = argparse.Namespace(
+            name=INIT_NAME, token=INIT_TOKEN, acronym=INIT_ACRONYM, mode="solo",
+            repo_shape="standalone", stacks=INIT_STACK, owner=INIT_OWNER,
+            target=str(target), dry_run=False, no_commit=True, register=False,
+        )
+        for key, value in fields.items():
+            setattr(args, key, value)
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.object(scaffold, "PROJECT_SCHEMA_PATH", schema),
+            mock.patch.dict(os.environ, overrides),
+            contextlib.redirect_stdout(out), contextlib.redirect_stderr(err),
+        ):
+            rc = scaffold.run_init(args, self.modelb_home)
+        return rc, decode_axi(out.getvalue()), err.getvalue()
+
+    def tools_of(self, target: Path, **fields) -> tuple[dict, str]:
+        rc, axi, err = self.run_init(target, **fields)
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"init must succeed; stderr={err!r}")
+        tools = axi.get("tools")
+        if not isinstance(tools, dict):
+            self.fail(f"§S2: the init envelope carries a `tools` map; got {axi!r}")
+        return tools, err
+
+
+# ---- from test_project_setup_section ----
+
+class InitProjectCase(InitSandboxCase):
+    """The CR-MDB-045 init sandbox; every tool recorded present unless a test says otherwise."""
+
+    def setUp(self):
+        super().setUp()
+        self.write_install(complete_verdicts("detected"))
+        self.target = self.root / "proj"
+        self.today = datetime.date.today().isoformat()
+
+    def install_with(self, **states) -> None:
+        verdicts = complete_verdicts("detected")
+        verdicts.update(states)
+        self.write_install(verdicts)
+
+    def init_ok(self, **fields) -> tuple[dict, str]:
+        rc, axi, err = self.run_init(self.target, **fields)
+        self.assertEqual((rc, axi.get("ok")), (0, True), f"init must succeed; stderr={err!r}")
+        return axi, err
+
+    def text(self, rel: str) -> str:
+        path = self.target / rel
+        self.assertTrue(path.is_file(), f"{rel} was not emitted")
+        return path.read_text(encoding="utf-8")
+
+    def on_disk(self) -> set:
+        return {p.relative_to(self.target).as_posix() for p in self.target.rglob("*")
+                if p.is_file() and ".git" not in p.relative_to(self.target).parts}
+
+
+# ---- from test_deployed_asset_freshness ----
+
+FAKE_TOOL_SCRIPT = "#!/bin/sh\necho fake\nexit 0\n"
+
+
+#: Runs ``modelb_axi.cli.main`` with an audit hook logging every path
+#: OPENED (builtins/io/os.open all raise the ``open`` audit event).
+OPEN_LOGGING_WRAPPER = r"""
+import json, os, sys
+_log_path = os.environ["MODELB_TEST_OPEN_LOG"]
+_opened = []
+def _hook(event, args):
+    if event == "open" and args:
+        target = args[0]
+        if isinstance(target, (str, bytes, os.PathLike)):
+            _opened.append(os.fsdecode(target))
+sys.addaudithook(_hook)
+import atexit
+def _dump():
+    snapshot = list(_opened)
+    with open(_log_path, "w", encoding="utf-8") as fh:
+        json.dump(snapshot, fh)
+atexit.register(_dump)
+from modelb_axi.cli import main
+sys.exit(main(sys.argv[1:]))
+"""
+
+
+def sha256_file(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+class InstalledMachineCase(unittest.TestCase):
+    """A REAL sandboxed install (``--harnesses pi --stacks bun``) into a
+    sandbox target root, then helpers to mutate the deployed tree and the
+    manifest, and to run bare ``modelb-axi`` against it."""
+
+    #: The sandbox root's prefix (a subclass may put a space in it).
+    ROOT_PREFIX = "modelb-cr037-freshness-"
+
+    def setUp(self):
+        self._root = Path(tempfile.mkdtemp(prefix=self.ROOT_PREFIX))
+        self.modelb_home = self._root / "modelb-home"
+        self.target_root = self._root / "target"
+        self.bin_dir = self._root / "bin"
+        self.home = self._root / "home"
+        self.agent_dir = self._root / "agent"
+        self.cwd = self._root / "cwd"
+        #: XDG_DATA_HOME for every run — a sandbox, never the real one;
+        #: the default home (``<it>/modelb``) is NOT ``self.modelb_home``.
+        self.xdg_data_home = self._root / "xdg-data"
+        for d in (self.modelb_home, self.target_root, self.bin_dir, self.cwd,
+                  self.xdg_data_home):
+            d.mkdir(parents=True)
+        make_home(self.home, crucible_manifest=False)
+        make_provisioned_agent_dir(self.agent_dir)
+        # MIGRATED at CR-MDB-064 C2 RED (§S7): the shared installer fixture — a `python3`
+        # at the 3.14 floor (the interpreter is required, CR-MDB-064 §S2) and a `uv`
+        # answering `uv python find --system '>=3.14'`. uv reports an interpreter in a
+        # whitespace-free dir, so a sandbox whose root holds a space (a subclass's
+        # ROOT_PREFIX) records that one: a path holding whitespace is rejected (§S2).
+        clean = Path(tempfile.mkdtemp(prefix="modelb-cr064-python-"))
+        self.addCleanup(shutil.rmtree, clean, True)
+        uv_python = write_executable(clean, "python3.14", python3_stub())
+        write_interpreter_fixture(self.bin_dir, uv_body=FAKE_UV_SCRIPT, uv_found=uv_python)
+        write_executable(self.bin_dir, "sandesh", FAKE_SANDESH_SCRIPT)
+        for name in ("bun", "node"):
+            write_executable(self.bin_dir, name, FAKE_TOOL_SCRIPT)
+        self._install()
+
+    def tearDown(self):
+        shutil.rmtree(self._root, ignore_errors=True)
+
+    # -- runners ----------------------------------------------------------
+
+    def _env(self, extra=None) -> dict:
+        env = dict(os.environ)
+        env.pop("MODELB_TARGET_ROOT", None)
+        existing_pp = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = str(REPO_ROOT) + (os.pathsep + existing_pp if existing_pp else "")
+        env.update({
+            "HOME": str(self.home),
+            "PATH": str(self.bin_dir),
+            "MODELB_HOME": str(self.modelb_home),
+            "XDG_DATA_HOME": str(self.xdg_data_home),
+            AGENT_DIR_ENV: str(self.agent_dir),
+        })
+        env.update(extra or {})
+        return env
+
+    def _install(self):
+        result = subprocess.run(
+            [sys.executable, "-m", "modelb_axi", "--yes", "--harnesses", "pi",
+             "--modelb-home", str(self.modelb_home),
+             "--target-root", str(self.target_root), "--stacks", "bun"],
+            capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL,
+            env=self._env(), cwd=str(self.cwd),
+        )
+        axi = decode_axi(result.stdout)
+        if result.returncode != 0 or axi.get("outcome") != "installed":
+            self.fail(
+                f"fixture precondition: the sandboxed install must succeed; "
+                f"exit={result.returncode} axi={axi!r} stderr={result.stderr!r}"
+            )
+
+    def run_bare(self):
+        """Bare ``modelb-axi --yes`` on the installed machine."""
+        result = subprocess.run(
+            [sys.executable, "-m", "modelb_axi", "--yes",
+             "--modelb-home", str(self.modelb_home)],
+            capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+            env=self._env(), cwd=str(self.cwd),
+        )
+        return result, decode_axi(result.stdout)
+
+    def run_bare_logging_opens(self):
+        """As :meth:`run_bare`, returning the list of every path opened."""
+        log_path = self._root / "open-log.json"
+        result = subprocess.run(
+            [sys.executable, "-c", OPEN_LOGGING_WRAPPER, "--yes",
+             "--modelb-home", str(self.modelb_home)],
+            capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+            env=self._env({"MODELB_TEST_OPEN_LOG": str(log_path)}), cwd=str(self.cwd),
+        )
+        if not log_path.is_file():
+            self.fail(f"open log not written; exit={result.returncode} stderr={result.stderr!r}")
+        return result, decode_axi(result.stdout), json.loads(log_path.read_text(encoding="utf-8"))
+
+    # -- manifest ----------------------------------------------------------
+
+    @property
+    def install_toml_path(self) -> Path:
+        return self.modelb_home / "install.toml"
+
+    def load_install(self) -> dict:
+        with open(self.install_toml_path, "rb") as fh:
+            return tomllib.load(fh)
+
+    def write_install(self, data: dict) -> None:
+        from modelb_axi.config import serialize_install_toml
+        self.install_toml_path.write_text(
+            serialize_install_toml(
+                data["install"], data["deps"], data.get("files", []),
+                data.get("capabilities"),
+            ),
+            encoding="utf-8",
+        )
+
+    def manifest_paths(self) -> list[str]:
+        return [entry["path"] for entry in self.load_install().get("files", [])]
+
+    def set_manifest_hash(self, rel: str, sha: str) -> None:
+        data = self.load_install()
+        hits = [e for e in data["files"] if e["path"] == rel]
+        self.assertEqual(len(hits), 1, f"fixture: exactly one manifest entry for {rel}")
+        hits[0]["sha256"] = sha
+        self.write_install(data)
+
+    # -- states ------------------------------------------------------------
+
+    def make_stale(self, rel: str) -> None:
+        """deployed = manifest ≠ packaged source: the deployed file and its
+        manifest hash both carry an OLDER revision (ruling 4)."""
+        deployed = self.target_root / rel
+        self.assertIn(rel, self.manifest_paths(), f"fixture: {rel} must be deployed")
+        deployed.write_bytes(deployed.read_bytes() + b"\n# an older packaged revision\n")
+        self.set_manifest_hash(rel, sha256_file(deployed))
+
+    def make_hand_modified(self, rel: str) -> None:
+        """deployed ≠ manifest (the manifest still holds the source hash)."""
+        deployed = self.target_root / rel
+        self.assertIn(rel, self.manifest_paths(), f"fixture: {rel} must be deployed")
+        deployed.write_bytes(deployed.read_bytes() + b"\n# edited by hand\n")
+
+    def make_retired(self, rel: str) -> None:
+        """A manifest entry (deployed = manifest) whose packaged source the
+        running package no longer ships."""
+        source = REPO_ROOT / "skills-src" / Path(rel).relative_to(".agents/skills")
+        self.assertFalse(source.exists(), f"fixture: {source} must not be packaged")
+        deployed = self.target_root / rel
+        deployed.parent.mkdir(parents=True, exist_ok=True)
+        deployed.write_text("---\nname: crucible-report-retired\n---\n", encoding="utf-8")
+        data = self.load_install()
+        data["files"].append({"path": rel, "sha256": sha256_file(deployed)})
+        self.write_install(data)
+
+    # -- assertions ----------------------------------------------------------
+
+    def _hint(self, stderr: str, state: str) -> str:
+        """The one stderr hint line for ``state`` (``<state>: re-run …``)."""
+        hits = [ln.strip() for ln in stderr.splitlines()
+                if ln.strip().startswith(f"{state}:")]
+        self.assertEqual(len(hits), 1, f"exactly one `{state}:` hint; stderr={stderr!r}")
+        return hits[0]
+
+    def assert_already_installed(self, result, axi):
+        self.assertEqual(result.returncode, 0,
+                         f"exit={result.returncode} stdout={result.stdout!r} stderr={result.stderr!r}")
+        self.assertEqual(axi.get("outcome"), "already_installed", f"axi={axi!r}")
+        self.assertIs(axi.get("ok"), True, f"findings never flip ok; axi={axi!r}")
+
+    def assert_lists(self, axi, *, stale=(), hand_modified=(), retired=(), kept=()):
+        for key, expected in (("stale", stale), ("hand_modified", hand_modified),
+                              ("retired", retired), ("kept", kept)):
+            with self.subTest(list=key):
+                self.assertEqual(
+                    axi.get(key), sorted(expected),
+                    f"§S2: envelope `{key}` must be exactly {sorted(expected)!r}; "
+                    f"axi={axi!r}",
+                )
+
+
+# ---- from test_stack_skills ----
+
+GENERATOR_DIR = REPO_ROOT / "generator"
+
+#: §S1.3 — where a project's stack skills render, relative to its root.
+STACK_SKILLS_RELDIR = ".agents/skills"
+
+
+def skill_md(name: str, description: str, body: str) -> str:
+    """A skill source's ``SKILL.md``: frontmatter ``name`` and ``description``, then ``body``."""
+    return f"---\nname: {name}\ndescription: {description}\n---\n\n{body}"
+
+
+#: Synthetic declaration: skill name -> the stacks it renders for.
+STACK_SKILL_FIXTURE_DECLARATION = {
+    "alpha-stack": ["rust"],
+    "ghost-stack": ["java"],
+    "hollow-stack": ["arduino"],
+}
+
+
+#: Synthetic sources: skill name -> {path relative to the skill's source dir: text}.
+STACK_SKILL_FIXTURE_SOURCES = {
+    "alpha-stack": {
+        "SKILL.md": skill_md(
+            "alpha-stack",
+            "Synthetic stack skill for the rust stack: fixture material only.",
+            "# Alpha stack\n\nRead [the alpha notes](references/alpha-notes.md) when a task "
+            "needs them, and [the beta notes](references/beta-notes.md).\n",
+        ),
+        "references/alpha-notes.md": "# Alpha notes\n\nThe first synthetic reference.\n",
+        "references/beta-notes.md": "# Beta notes\n\nThe second synthetic reference.\n",
+    },
+    "ghost-stack": {
+        "SKILL.md": skill_md(
+            "ghost-stack",
+            "Synthetic stack skill for a stack with no stack file: fixture material only.",
+            "# Ghost stack\n\nNo references.\n",
+        ),
+    },
+    # Declared, but its source has no SKILL.md: it renders nothing (§S1.2).
+    "hollow-stack": {
+        "references/orphan.md": "# Orphan\n\nA reference with no SKILL.md beside it.\n",
+    },
+}
+
+
+def stack_skills_declaration_text(declaration: dict) -> str:
+    """``generator/stack-skills.toml`` for ``declaration`` (skill name -> stacks): one
+    ``[skills.<name>]`` table per skill carrying ``stacks`` — the one place the shape is written."""
+    out = []
+    for name, stacks in declaration.items():
+        out.append(f"[skills.{name}]")
+        out.append("stacks = [" + ", ".join(f'"{s}"' for s in stacks) + "]")
+        out.append("")
+    return "\n".join(out)
+
+
+def write_skill_sources(generator_dir: Path, declaration: dict, sources: dict) -> None:
+    """Write the declaration file and every skill source under ``generator_dir``."""
+    generator_dir.mkdir(parents=True, exist_ok=True)
+    (generator_dir / "stack-skills.toml").write_text(
+        stack_skills_declaration_text(declaration), encoding="utf-8"
+    )
+    for name, files in sources.items():
+        for rel, text in files.items():
+            path = generator_dir / "skills" / name / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+
+
+def build_stack_skill_asset_root(dest: Path) -> Path:
+    """A private asset root: the repository's agent templates and stack files, and the
+    SYNTHETIC skill declaration and sources (never the real ones). MIGRATED (CR-MDB-060 §S3.1;
+    was a copy of ``skills-src/memory-templates/`` too): ``init`` seeds no memory templates."""
+    shutil.copytree(GENERATOR_DIR / "templates", dest / "generator" / "templates")
+    shutil.copytree(GENERATOR_DIR / "stacks", dest / "generator" / "stacks")
+    write_skill_sources(dest / "generator", STACK_SKILL_FIXTURE_DECLARATION, STACK_SKILL_FIXTURE_SOURCES)
+    return dest
+
+
+def expected_skill_files(stacks: list[str]) -> list[str]:
+    """The project-relative files a render for ``stacks`` writes, derived from the fixture data:
+    every file of each declared skill naming one of ``stacks`` whose source has a SKILL.md."""
+    out = []
+    for name, declared in STACK_SKILL_FIXTURE_DECLARATION.items():
+        files = STACK_SKILL_FIXTURE_SOURCES.get(name, {})
+        if set(declared) & set(stacks) and "SKILL.md" in files:
+            out.extend(f"{STACK_SKILLS_RELDIR}/{name}/{rel}" for rel in files)
+    return sorted(out)
+
+
+def skill_files(project: Path) -> list[str]:
+    """Every file under ``<project>/.agents/skills``, project-relative (posix), sorted."""
+    root = project / STACK_SKILLS_RELDIR
+    if not root.is_dir():
+        return []
+    return sorted(
+        p.relative_to(project).as_posix() for p in root.rglob("*") if p.is_file()
+    )
+
+
+def stack_skill_rel(name: str, path: str) -> str:
+    """The project-relative path of ``path`` within the rendered skill ``name``."""
+    return f"{STACK_SKILLS_RELDIR}/{name}/{path}"
+
+
+class StackSkillSandbox(unittest.TestCase):
+    """Per-test sandbox: ``HOME``, a provisioned Pi agent dir, ``MODELB_HOME`` (its
+    ``install.toml`` naming the private asset root and a hook-script store),
+    ``XDG_DATA_HOME``; ``init`` and ``agents`` run in process against it."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="modelb-stack-skills-")).resolve()
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.home = make_home(self.root / "home", crucible_manifest=False)
+        self.agent_dir = make_provisioned_agent_dir(self.root / "agent")
+        self.xdg = self.root / "xdg"
+        self.xdg.mkdir()
+        self.asset_root = build_stack_skill_asset_root(self.root / "assets")
+        self.modelb_home = self.root / "modelb-home"
+        # The shared install fixture (every hook script deployed into the store it names — a
+        # fixture the hook-script gate drives), pointed at the private asset root and recording
+        # lean-ctx as detected.
+        install_toml = write_install_toml(str(self.modelb_home))
+        text = install_toml.read_text(encoding="utf-8")
+        asset_lines = re.findall(r"(?m)^asset_root = .*$", text)
+        self.assertEqual(
+            len(asset_lines), 1, f"precondition: one asset_root line; got {text!r}"
+        )
+        self.assertEqual(
+            text.count("\n[files]\n"),
+            1,
+            f"precondition: one [files] table; got {text!r}",
+        )
+        text = text.replace(asset_lines[0], f'asset_root = "{self.asset_root}"', 1)
+        text = text.replace(
+            "\n[files]\n", '\n[capabilities]\n"lean-ctx" = "detected"\n\n[files]\n', 1
+        )
+        install_toml.write_text(text, encoding="utf-8")
+
+    def _environ(self):
+        return mock.patch.dict(
+            os.environ,
+            {
+                "HOME": str(self.home),
+                AGENT_DIR_ENV: str(self.agent_dir),
+                "MODELB_HOME": str(self.modelb_home),
+                "XDG_DATA_HOME": str(self.xdg),
+            },
+        )
+
+    def init(self, target: Path, stacks: str, **fields):
+        """``scaffold.run_init`` in process; returns ``(rc, axi, stderr)``."""
+        args = argparse.Namespace(
+            name="X",
+            token="xproj",
+            acronym="XP",
+            mode="solo",
+            repo_shape="standalone",
+            stacks=stacks,
+            owner="tester",
+            target=str(target),
+            dry_run=False,
+            no_commit=True,
+            register=False,
+            force_managed=False,
+        )
+        for key, value in fields.items():
+            setattr(args, key, value)
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            self._environ(),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
+            rc = scaffold.run_init(args, self.modelb_home)
+        return rc, decode_axi(out.getvalue()), err.getvalue()
+
+    def init_ok(self, target: Path, stacks: str, **fields):
+        rc, axi, err = self.init(target, stacks, **fields)
+        self.assertEqual(
+            rc, 0, f"precondition: init must succeed; axi={axi!r} stderr={err!r}"
+        )
+        return axi
+
+    def agents(
+        self, project: Path, stacks: str | None = None, force_managed: bool = False
+    ):
+        """``scaffold.run_agents`` in process from ``project``'s root; ``(rc, axi, stderr)``."""
+        args = argparse.Namespace(stacks=stacks, force_managed=force_managed)
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            self._environ(),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
+            rc = scaffold.run_agents(args, self.modelb_home, project_root=project)
+        return rc, decode_axi(out.getvalue()), err.getvalue()
+
+    def agents_ok(
+        self, project: Path, stacks: str | None = None, force_managed: bool = False
+    ) -> dict:
+        rc, axi, err = self.agents(project, stacks, force_managed)
+        self.assertEqual(
+            rc, 0, f"`modelb-axi agents` must succeed; axi={axi!r} stderr={err!r}"
+        )
+        return axi
+
+    def source(self, name: str, path: str) -> Path:
+        return self.asset_root / "generator" / "skills" / name / path
+
+    def assert_rendered(self, project: Path, stacks: list[str], why: str) -> None:
+        self.assertEqual(
+            skill_files(project),
+            expected_skill_files(stacks),
+            f"{why}: .agents/skills must hold exactly the declared skills of {stacks}",
+        )
+
+
+class RepoAssetsSandbox(StackSkillSandbox):
+    """The same sandbox, its ``install.toml`` pointed at the REPOSITORY's own assets (its real
+    stack-skill declaration and sources) instead of the synthetic asset root — for the tests
+    that check what ``init`` and ``agents`` render from the real skills (CR-MDB-086 §S2.2,
+    CR-MDB-060 §S1.2/§S3)."""
+
+    def setUp(self):
+        super().setUp()
+        install = self.modelb_home / "install.toml"
+        text = install.read_text(encoding="utf-8")
+        line = f'asset_root = "{self.asset_root}"'
+        self.assertEqual(text.count(line), 1, f"precondition: one asset_root line; got {text!r}")
+        install.write_text(text.replace(line, f'asset_root = "{REPO_ROOT}"'), encoding="utf-8")
+
+
+# ---- from test_installer_prune ----
+
+SKILLS_SRC = REPO_ROOT / "skills-src"
+
+
+#: The bundles an earlier installer deployed for a ``rust`` selection
+#: (CR-MDB-036 §S7, CR-MDB-023 §S4) and a prior manifest still records.
+#: MIGRATED at CR-MDB-120 (§S1): the installer deploys neither for any stack
+#: selection, so the fixtures seed them (``seed_prior_bundles``) rather than
+#: install them; a ``--reinstall`` removes them through the same prune.
+RUST_ONLY_BUNDLES = ("crucible-report-rust", "code-health")
+
+
+RUST_REPORT_SKILL = ".agents/skills/crucible-report-rust/SKILL.md"
+
+
+CODE_HEALTH_SKILL = ".agents/skills/code-health/SKILL.md"
+
+
+class PruneSandboxCase(unittest.TestCase):
+    """Per-test sandbox plus helpers to install, rewrite the manifest and
+    re-run the installer against it."""
+
+    def setUp(self):
+        self._root = Path(tempfile.mkdtemp(prefix="modelb-cr040-prune-"))
+        self.modelb_home = self._root / "modelb-home"
+        self.target_root = self._root / "target"
+        self.bin_dir = self._root / "bin"
+        self.home = self._root / "home"
+        self.agent_dir = self._root / "agent"
+        self.xdg_data_home = self._root / "xdg-data"
+        self.cwd = self._root / "cwd"
+        for d in (self.modelb_home, self.target_root, self.bin_dir,
+                  self.xdg_data_home, self.cwd):
+            d.mkdir(parents=True)
+        make_home(self.home, crucible_manifest=False)
+        make_provisioned_agent_dir(self.agent_dir)
+        # MIGRATED at CR-MDB-064 C2 RED (§S7): the shared installer fixture — a `python3`
+        # at the 3.14 floor (the interpreter is required, CR-MDB-064 §S2) and a `uv`
+        # answering `uv python find --system '>=3.14'`, otherwise this module's fake.
+        write_interpreter_fixture(self.bin_dir, uv_body=FAKE_UV_SCRIPT)
+        write_executable(self.bin_dir, "sandesh", FAKE_SANDESH_SCRIPT)
+        write_executable(self.bin_dir, "pi", FAKE_TOOL_SCRIPT)
+        self.addCleanup(shutil.rmtree, self._root, True)
+
+    # -- runners ----------------------------------------------------------
+
+    def env(self, agent_dir: Path | None = None) -> dict:
+        env = dict(os.environ)
+        env.pop("MODELB_TARGET_ROOT", None)
+        # User site-packages stay reachable once HOME is a sandbox.
+        env.setdefault("PYTHONUSERBASE", site.getuserbase())
+        existing_pp = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = str(REPO_ROOT) + (os.pathsep + existing_pp if existing_pp else "")
+        env.update({
+            "HOME": str(self.home),
+            "PATH": str(self.bin_dir),
+            "MODELB_HOME": str(self.modelb_home),
+            "XDG_DATA_HOME": str(self.xdg_data_home),
+            AGENT_DIR_ENV: str(agent_dir or self.agent_dir),
+        })
+        return env
+
+    def run_argv(self, argv: list[str], agent_dir: Path | None = None):
+        result = subprocess.run(
+            [sys.executable, "-m", "modelb_axi", *argv],
+            capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL,
+            env=self.env(agent_dir), cwd=str(self.cwd),
+        )
+        return result, decode_axi(result.stdout)
+
+    def run_installer(self, *extra, target_root: Path | None = None,
+                      harnesses: str = "pi", agent_dir: Path | None = None):
+        """A ``--yes`` installer run into ``target_root`` (default: the sandbox's)."""
+        return self.run_argv(
+            ["--yes", "--harnesses", harnesses, "--modelb-home", str(self.modelb_home),
+             "--target-root", str(target_root or self.target_root), *extra],
+            agent_dir=agent_dir,
+        )
+
+    def install(self, *extra, target_root: Path | None = None):
+        """A fixture install that must succeed."""
+        result, axi = self.run_installer(*extra, target_root=target_root)
+        if result.returncode != 0 or axi.get("outcome") != "installed":
+            self.fail(f"fixture precondition: the sandboxed install must succeed; "
+                      f"exit={result.returncode} axi={axi!r} stderr={result.stderr!r}")
+        return result, axi
+
+    def reinstall(self, *extra, target_root: Path | None = None):
+        return self.run_installer("--reinstall", *extra, target_root=target_root)
+
+    def run_bare(self):
+        """Bare ``modelb-axi --yes`` on the installed sandbox (``already_installed``)."""
+        return self.run_argv(["--yes", "--modelb-home", str(self.modelb_home)])
+
+    # -- manifest ----------------------------------------------------------
+
+    @property
+    def install_toml_path(self) -> Path:
+        return self.modelb_home / "install.toml"
+
+    def load_install(self) -> dict:
+        with open(self.install_toml_path, "rb") as fh:
+            return tomllib.load(fh)
+
+    def write_install(self, data: dict) -> None:
+        self.install_toml_path.write_text(
+            serialize_install_toml(data["install"], data["deps"], data.get("files", []),
+                                   data.get("capabilities")),
+            encoding="utf-8",
+        )
+
+    def manifest_paths(self) -> set[str]:
+        return {entry["path"] for entry in self.load_install().get("files", [])}
+
+    def manifest_hashes(self, rel: str) -> list[str]:
+        """Every hash the current manifest records for ``rel`` (one entry expected)."""
+        return [entry["sha256"] for entry in self.load_install().get("files", [])
+                if entry["path"] == rel]
+
+    def sha(self, path: Path) -> str:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+    def record_deployed(self, rel: str, content: bytes, *, deployed_at: Path | None = None,
+                        write: bool = True) -> Path:
+        """Write ``content`` at ``<root>/rel`` and add a manifest entry whose
+        hash matches it (a file Model B deployed and nobody edited)."""
+        path = (deployed_at or self.target_root) / rel
+        if write:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        data = self.load_install()
+        data.setdefault("files", []).append(
+            {"path": rel, "sha256": hashlib.sha256(content).hexdigest()})
+        self.write_install(data)
+        return path
+
+    def append_entry(self, rel: str, sha: str) -> None:
+        """Append a raw ``{path, sha256}`` entry to the manifest as written."""
+        data = self.load_install()
+        data.setdefault("files", []).append({"path": rel, "sha256": sha})
+        self.write_install(data)
+
+    def drop_install_keys(self, *keys: str) -> None:
+        data = self.load_install()
+        for key in keys:
+            data["install"].pop(key, None)
+        self.write_install(data)
+
+    # -- trees -------------------------------------------------------------
+
+    def snapshot(self, root: Path) -> dict:
+        return {str(p.relative_to(root)): p.read_bytes()
+                for p in sorted(Path(root).rglob("*")) if p.is_file()}
+
+    def seed_prior_bundles(self, bundles=RUST_ONLY_BUNDLES) -> set[str]:
+        """Record ``bundles`` as an earlier installer deployed them: every
+        source file written at its store path, with a manifest entry carrying
+        its hash unless the manifest already records it. Returns the seeded
+        target-root-relative paths (MIGRATED at CR-MDB-120 §S1)."""
+        data = self.load_install()
+        recorded = {entry["path"] for entry in data.get("files", [])}
+        seeded = set()
+        for bundle in bundles:
+            for src in sorted((SKILLS_SRC / bundle).rglob("*")):
+                if not src.is_file():
+                    continue
+                rel = f".agents/skills/{src.relative_to(SKILLS_SRC).as_posix()}"
+                dest = self.target_root / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(src.read_bytes())
+                if rel not in recorded:
+                    data.setdefault("files", []).append({"path": rel, "sha256": self.sha(src)})
+                seeded.add(rel)
+        self.write_install(data)
+        return seeded
+
+    def rust_only_files(self) -> set[str]:
+        """Every file the rust-only bundles deploy, target-root-relative;
+        each bundle's ``SKILL.md`` is named so none can vanish."""
+        files = {f".agents/skills/{p.relative_to(SKILLS_SRC)}"
+                 for bundle in RUST_ONLY_BUNDLES
+                 for p in (SKILLS_SRC / bundle).rglob("*") if p.is_file()}
+        return files | {RUST_REPORT_SKILL, CODE_HEALTH_SKILL}
+
+    # -- assertions ----------------------------------------------------------
+
+    def assert_installed(self, result, axi):
+        self.assertEqual(result.returncode, 0,
+                         f"exit={result.returncode} axi={axi!r} stderr={result.stderr!r}")
+        self.assertEqual(axi.get("outcome"), "installed", f"axi={axi!r}")
+
+    def assert_envelope_lists(self, axi, *, removed=(), kept=()):
+        for key, expected in (("removed", removed), ("kept", kept)):
+            with self.subTest(list=key):
+                value = axi.get(key)
+                self.assertIsInstance(
+                    value, list,
+                    f"§S2: the installed envelope always carries `{key}` as a list; axi={axi!r}")
+                self.assertEqual(sorted(value), sorted(expected),
+                                 f"§S2: envelope `{key}` must be exactly {sorted(expected)!r}")
+                self.assertEqual(len(value), len(set(value)), f"`{key}` lists a path twice")
+
+    def stderr_lines_naming(self, stderr: str, rel: str) -> list[str]:
+        return [ln for ln in stderr.splitlines() if rel in ln]
+
+    def warnings_naming(self, axi, needle: str) -> list[str]:
+        return [w for w in axi.get("warnings", []) if needle in w]
+
+
+# ---- from test_installer_stack_selection ----
+
+def recording_shim(marker: Path, exit_code: int = 0) -> str:
+    """A fake binary that appends ``<name> <args>`` to ``marker`` on every
+    EXECUTION, then exits ``exit_code``."""
+    return (
+        "#!/bin/sh\n"
+        f'printf \'%s %s\\n\' "${{0##*/}}" "$*" >> "{marker}"\n'
+        f"exit {exit_code}\n"
+    )
+
+
+# Wraps the installer so every shutil.which / subprocess.Popen call is
+# logged BEFORE modelb_axi is imported (so a `from shutil import which`
+# in any module is covered too). The log path comes from the env.
+COUNTING_WRAPPER = r"""
+import atexit, json, os, shutil, subprocess, sys
+_log = {"which": [], "popen": []}
+_orig_which = shutil.which
+def _which(cmd, *a, **k):
+    _log["which"].append(str(cmd))
+    return _orig_which(cmd, *a, **k)
+shutil.which = _which
+_OrigPopen = subprocess.Popen
+class _Popen(_OrigPopen):
+    def __init__(self, args, *a, **k):
+        _log["popen"].append(args if isinstance(args, str) else [str(x) for x in args])
+        super().__init__(args, *a, **k)
+subprocess.Popen = _Popen
+_path = os.environ["MODELB_TEST_PROBE_LOG"]
+def _dump():
+    with open(_path, "w", encoding="utf-8") as fh:
+        json.dump(_log, fh)
+atexit.register(_dump)
+from modelb_axi.cli import main
+sys.exit(main(sys.argv[1:]))
+"""
+
+
+class StackSandboxCase(unittest.TestCase):
+    """Per-test sandbox: MODELB_HOME, target root, fake-bin PATH (uv +
+    sandesh), sandbox HOME without a Crucible manifest, provisioned agent
+    dir (all tier-1 capabilities detected)."""
+
+    def setUp(self):
+        self._root = Path(tempfile.mkdtemp(prefix="modelb-cr036-stacks-"))
+        self.modelb_home = self._root / "modelb-home"
+        self.target_root = self._root / "target"
+        self.bin_dir = self._root / "bin"
+        self.home = self._root / "home"
+        self.agent_dir = self._root / "agent"
+        self.marker = self._root / "executed"
+        for d in (self.modelb_home, self.target_root, self.bin_dir):
+            d.mkdir(parents=True)
+        make_home(self.home, crucible_manifest=False)
+        make_provisioned_agent_dir(self.agent_dir)
+        # MIGRATED at CR-MDB-064 C2 RED (§S7): the shared installer fixture — a
+        # `python3` at the 3.14 floor (the interpreter is required, §S2) and a `uv`
+        # answering `uv python find --system '>=3.14'`, otherwise this module's fake.
+        write_interpreter_fixture(self.bin_dir, uv_body=FAKE_UV_SCRIPT)
+        write_executable(self.bin_dir, "sandesh", FAKE_SANDESH_SCRIPT)
+
+    def tearDown(self):
+        shutil.rmtree(self._root, ignore_errors=True)
+
+    # -- fixtures ---------------------------------------------------------
+
+    def shim(self, *names, exit_code: int = 0):
+        for name in names:
+            write_executable(self.bin_dir, name, recording_shim(self.marker, exit_code))
+
+    def executions(self) -> list[str]:
+        if not self.marker.exists():
+            return []
+        return [ln for ln in self.marker.read_text(encoding="utf-8").splitlines() if ln.strip()]
+
+    def sandbox_env(self) -> dict:
+        return {
+            "HOME": str(self.home),
+            "PATH": str(self.bin_dir),
+            AGENT_DIR_ENV: str(self.agent_dir),
+        }
+
+    # -- runners ----------------------------------------------------------
+
+    def _subprocess_env(self, extra=None) -> dict:
+        env = dict(os.environ)
+        env.pop(AGENT_DIR_ENV, None)
+        env.pop("MODELB_HOME", None)
+        env.pop("MODELB_TARGET_ROOT", None)
+        existing_pp = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = str(REPO_ROOT) + (os.pathsep + existing_pp if existing_pp else "")
+        env.update(self.sandbox_env())
+        env.update(extra or {})
+        return env
+
+    def _installer_args(self, *extra) -> list[str]:
+        return ["--harnesses", "pi", "--modelb-home", str(self.modelb_home),
+                "--target-root", str(self.target_root), *extra]
+
+    def run_installer(self, *extra):
+        """A ``--yes`` subprocess run (stdin is /dev/null)."""
+        return subprocess.run(
+            [sys.executable, "-m", "modelb_axi", "--yes", *self._installer_args(*extra)],
+            capture_output=True, text=True, timeout=60,
+            stdin=subprocess.DEVNULL, env=self._subprocess_env(),
+        )
+
+    def run_counting(self, *extra):
+        """A ``--yes`` subprocess run logging every ``shutil.which`` name
+        and every ``subprocess.Popen`` argv. Returns ``(result, log)``."""
+        log_path = self._root / "probe-log.json"
+        result = subprocess.run(
+            [sys.executable, "-c", COUNTING_WRAPPER, "--yes", *self._installer_args(*extra)],
+            capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+            env=self._subprocess_env({"MODELB_TEST_PROBE_LOG": str(log_path)}),
+        )
+        if not log_path.exists():
+            self.fail(f"probe log not written; exit={result.returncode} stderr={result.stderr!r}")
+        return result, json.loads(log_path.read_text(encoding="utf-8"))
+
+    def run_interactive(self, responder, *extra):
+        return run_installer_interactive(self._installer_args(*extra), self.sandbox_env(), responder)
+
+    # -- readers ----------------------------------------------------------
+
+    def install_toml(self) -> dict:
+        path = self.modelb_home / "install.toml"
+        if not path.is_file():
+            self.fail(f"install.toml not written under {self.modelb_home}")
+        with open(path, "rb") as fh:
+            return tomllib.load(fh)
+
+    def deployed_bundles(self) -> set[str]:
+        store = self.target_root / ".agents" / "skills"
+        return {p.name for p in store.iterdir() if p.is_dir()} if store.is_dir() else set()
+
+    def stack_lines(self, stderr: str) -> list[str]:
+        return [ln.strip() for ln in stderr.splitlines() if ln.strip().startswith("stack ")]
+
+    def stack_group(self, stderr: str, stack: str) -> dict:
+        verdicts = parse_group_line(stderr, f"stack {stack}:")
+        if verdicts is None:
+            self.fail(f"§S3: no `stack {stack}:` line on stderr; stderr={stderr!r}")
+        return verdicts
+
+    def assert_installed(self, result):
+        axi = decode_axi(result.stdout)
+        self.assertEqual(
+            result.returncode, 0,
+            f"exit={result.returncode} stdout={result.stdout!r} stderr={result.stderr!r}",
+        )
+        self.assertEqual(axi.get("outcome"), "installed", f"axi={axi!r}")
+        return axi
+
+
+# ---- from test_agents_verb_permission_policy ----
+
+POLICY_REL = str(Path(".pi") / "extensions" / "pi-permission-system" / "config.json")
+
+
+POLICY_STACK = "python"
+
+
+VERDICT_DETECTED, VERDICT_ABSENT = "detected", "absent"
+
+
+class AgentsVerbPolicyCase(unittest.TestCase):
+    """A seeded sandbox project and the sandbox the verb runs in."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="modelb-cr077-agents-policy-")).resolve()
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.home = make_home(self.root / "home", crucible_manifest=False)
+        self.agent_dir = make_agent_dir(self.root / "pi-agent", packages=[], on_disk=())
+        self.modelb_home = self.root / "modelb-home"
+        self.modelb_home.mkdir()
+        self.xdg = self.root / "xdg"
+        self.xdg.mkdir()
+        self.project = self.root / "proj"
+        self.project.mkdir()
+        (self.project / ".env").write_text(f"PROJECT_STACKS={POLICY_STACK}\n", encoding="utf-8")
+        self.policy = self.project / POLICY_REL
+        self.path = os.environ.get("PATH", "")
+        self.write_install(VERDICT_DETECTED)
+
+    # ---------------------------------------------------------------- fixtures ----
+
+    def write_install(self, lean_ctx: str) -> None:
+        """The sandbox ``install.toml``: the ``pi`` harness and ``lean_ctx`` as the
+        recorded lean-ctx verdict; its asset root absent, so the agents render from this
+        checkout's ``generator/``."""
+        (self.modelb_home / "install.toml").write_text(
+            "[install]\n"
+            'version = "0.1.0"\n'
+            'harnesses = ["pi"]\n'
+            f'asset_root = "{self.modelb_home / "no-asset-root-here"}"\n'
+            f'stacks = ["{POLICY_STACK}"]\n'
+            "\n[deps]\n"
+            'uv = "detected"\n'
+            "\n[capabilities]\n"
+            f'"lean-ctx" = "{lean_ctx}"\n',
+            encoding="utf-8",
+        )
+
+    def env(self) -> dict:
+        env = dict(os.environ)
+        existing = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = str(REPO_ROOT) + (os.pathsep + existing if existing else "")
+        env.update({"HOME": str(self.home), "MODELB_HOME": str(self.modelb_home),
+                    "XDG_DATA_HOME": str(self.xdg), AGENT_DIR_ENV: str(self.agent_dir),
+                    "PATH": self.path})
+        for name in ("HOME", "MODELB_HOME", "XDG_DATA_HOME", AGENT_DIR_ENV):
+            self.assertTrue(env[name].startswith(str(self.root)), f"sandbox guard: {name}")
+        return env
+
+    def run_agents(self, *extra: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
+        """``python3 -m modelb_axi --modelb-home <sandbox> agents <extra>`` from the project's
+        root (or ``cwd``)."""
+        return subprocess.run(
+            [sys.executable, "-m", "modelb_axi", "--modelb-home", str(self.modelb_home),
+             "agents", *extra],
+            cwd=str(cwd or self.project), capture_output=True, text=True, timeout=120,
+            stdin=subprocess.DEVNULL, env=self.env(),
+        )
+
+    def agents_ok(self, *extra: str) -> tuple[dict, subprocess.CompletedProcess]:
+        result = self.run_agents(*extra)
+        axi = decode_axi(result.stdout)
+        self.assertEqual((result.returncode, axi.get("ok")), (0, True),
+                         f"the verb succeeds; stdout={result.stdout!r} stderr={result.stderr!r}")
+        return axi, result
+
+    def expected_policy(self, lean_ctx: bool) -> str:
+        """``render_policy(<project>, lean_ctx=...)`` under the subprocess's ``HOME`` and
+        ``PATH``. MIGRATED at CR-MDB-094 (§S5): the policy is rendered for the project root the
+        verb writes under, its ``.pi``, ``.lean-ctx.toml`` and ``.env`` reads included."""
+        with mock.patch.dict(os.environ, {"HOME": str(self.home), "PATH": self.path}):
+            return permission_policy.render_policy(self.project, lean_ctx=lean_ctx)
+
+    def seed(self, rel: str, text: str) -> Path:
+        path = self.project / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def rendered_agent(self, rel: str) -> str:
+        """The definition the verb renders at ``rel`` for a present lean-ctx."""
+        texts = agents.render_definitions(
+            [POLICY_STACK], ["pi"], GENERATOR_DIR / "templates", GENERATOR_DIR / "stacks",
+            lean_ctx=True)
+        return texts[rel]
+
+    def hand_modified_policy(self) -> str:
+        """The current render's marker line over a hand-edited body."""
+        first, _, rest = self.expected_policy(True).partition("\n")
+        data = json.loads(rest)
+        # MIGRATED at CR-MDB-121 (§S1): the render allows bash itself now, so the hand edit
+        # changes the fallback instead.
+        data["permission"]["*"] = "deny"
+        edited = f"{first}\n{json.dumps(data, indent=2)}\n"
+        self.assertEqual(permission_policy.ownership_state(edited), agents.OWNED_HAND_MODIFIED,
+                         "fixture precondition: a hand-modified policy")
+        return edited
+
+    def older_intact_policy(self) -> str:
+        """A render from before the Sandesh tools were allowed: the current body less every
+        ``sandesh_*`` entry, under an intact marker."""
+        _first, _, rest = self.expected_policy(True).partition("\n")
+        data = json.loads(rest)
+        for name in [k for k in data["permission"] if k.startswith("sandesh_")]:
+            del data["permission"][name]
+        body = json.dumps(data, indent=2) + "\n"
+        older = f"{permission_policy.MARKER_PREFIX}{sha256_text(body)}\n{body}"
+        self.assertEqual(permission_policy.ownership_state(older), agents.OWNED_INTACT,
+                         "fixture precondition: an intact marker")
+        self.assertNotEqual(older, self.expected_policy(True),
+                            "fixture precondition: an older render, not today's")
+        return older
+
+    # -------------------------------------------------------------- assertions ----
+
+    def assert_listed_once(self, axi: dict, bucket: str, rel: str = POLICY_REL) -> None:
+        """``rel`` sits in ``bucket`` exactly once and in no other outcome list."""
+        for key in ("written", "unchanged", "skipped", "unmanaged"):
+            listed = axi.get(key) or []
+            with self.subTest(bucket=key):
+                self.assertEqual(listed.count(rel), 1 if key == bucket else 0,
+                                 f"§S3: {rel} is reported in `{bucket}` only; {key}={listed!r}")
+
+    def assert_same_warning(self, axi: dict, agent_rel: str) -> None:
+        """The policy's warning is the one ``agent_rel`` gets, with the policy's path."""
+        warnings = axi.get("warnings") or []
+        agent_hits = [w for w in warnings if agent_rel in w]
+        self.assertEqual(len(agent_hits), 1,
+                         f"fixture precondition: one warning for {agent_rel}; {warnings!r}")
+        expected = agent_hits[0].replace(agent_rel, POLICY_REL)
+        self.assertEqual([w for w in warnings if POLICY_REL in w], [expected],
+                         "§S3: the policy gets the warning an agent file gets")

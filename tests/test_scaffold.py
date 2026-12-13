@@ -51,7 +51,12 @@ from tests._helpers import (
     CR_ID_PATTERN,
     GITIGNORE_BLOCK_PATHS,
     HOOKS_README_OPENING,
+    INIT_NAME,
+    INIT_STACK,
+    INIT_TOKEN,
     TOOL_LEARNING_RULE,
+    InitSandboxCase,
+    complete_verdicts,
     declaration_schema_fixture,
     decode_envelope,
     decode_envelope_or_fail,
@@ -1644,13 +1649,13 @@ def _envelope_strings(value) -> list[str]:
     return []
 
 
-class _ExistingTargetCase(_verdicts._InitSandboxCase):
+class _ExistingTargetCase(InitSandboxCase):
     """The CR-MDB-045 in-process init sandbox, every tool recorded present, with a git identity
     on every run."""
 
     def setUp(self):
         super().setUp()
-        self.write_install(_verdicts._complete_verdicts("detected"))
+        self.write_install(complete_verdicts("detected"))
 
     def init(self, target: Path, **fields):
         return self.run_init(target, env=_INIT_GIT_IDENTITY_ENV, **fields)
@@ -1732,7 +1737,7 @@ class InitRefusesToOverwriteTest(_ExistingTargetCase):
                                  "way")
 
     def test_each_file_init_would_overwrite_is_refused(self):
-        command = _scaffold._hook_instances([_verdicts.STACK], "solo")[0]["command"]
+        command = _scaffold._hook_instances([INIT_STACK], "solo")[0]["command"]
         cases = {
             ".env.local": "MY_SECRET=local-only\n",
             "hooks/README.md": "# Our hooks\n\nWritten by hand.\n",
@@ -1810,7 +1815,7 @@ class InitKeepsWhatItMergesTest(_ExistingTargetCase):
             self.assertEqual(
                 (env.get("CRUCIBLE_PROJECT_KEY"), env.get("ARDUINO_CRUCIBLE_PROJECT_DIR"),
                  env.get("CRUCIBLE_MAVEN_DIR"), env.get("PROJECT_TOKEN")),
-                (_CARRIED_PROJECT_KEY, "fw", "svc", _verdicts.TOKEN),
+                (_CARRIED_PROJECT_KEY, "fw", "svc", INIT_TOKEN),
                 "§S2.2: the carried keys are carried into the registry init writes")
 
         with self.subTest(file="a sub-project .env holding only carried keys"):
@@ -1819,7 +1824,7 @@ class InitKeepsWhatItMergesTest(_ExistingTargetCase):
                                      repo_shape=f"monorepo:{_SUB_PROJECT}")
             env = _parse_env_file(target / rel)
             self.assertEqual(env.get("PROJECT_TOKEN"),
-                             _verdicts.TOKEN, "the sub-project registry is written")
+                             INIT_TOKEN, "the sub-project registry is written")
             # Strengthened at CR-MDB-123 FIX 451 (approved): the carried key survives.
             self.assertEqual(env.get("CRUCIBLE_PROJECT_KEY"), _CARRIED_PROJECT_KEY,
                              "§S2.2: the sub-project's carried key is carried into its registry")
@@ -1849,7 +1854,7 @@ class InitKeepsWhatItMergesTest(_ExistingTargetCase):
             self.assertNotEqual((target / "hooks" / "README.md").read_text(encoding="utf-8"),
                                 marked, "a marked hook file is rendered again, as before")
 
-        command = _scaffold._hook_instances([_verdicts.STACK], "solo")[0]["command"]
+        command = _scaffold._hook_instances([INIT_STACK], "solo")[0]["command"]
         with self.subTest(file=f".pi/extensions/{command}.ts with Model B's marker"):
             rel = f".pi/extensions/{command}.ts"
             marked = _hooks.marked(rel, "// an older Pi extension\n")
@@ -1941,7 +1946,7 @@ class InitInANewRepositoryTest(_ExistingTargetCase):
                 self.assertEqual(repo_git(target, "symbolic-ref", "HEAD"), "refs/heads/develop")
                 self.assertEqual(repo_git(target, "rev-list", "--count", "HEAD"), "1")
                 self.assertEqual(repo_git(target, "log", "-1", "--format=%s"),
-                                 f"chore: scaffold {_verdicts.NAME} via modelb-axi init")
+                                 f"chore: scaffold {INIT_NAME} via modelb-axi init")
 
 
 # ---------------------------------------------------------------------------
@@ -2778,7 +2783,7 @@ def _stacks_named(line: str) -> list[str]:
     return [s for s in _SIX_STACKS if re.search(rf"(?<![\w-]){s}(?![\w-])", line)]
 
 
-class ScaffoldedAgentsMdMergedBulletsTest(_verdicts._InitSandboxCase):
+class ScaffoldedAgentsMdMergedBulletsTest(InitSandboxCase):
     """CR-MDB-125 §S1 / AC2, through the real in-process ``init``: the render that fits the
     100-line budget merges the run-context rule into the board bullet before it, writes the
     Sandesh project and address as one identity bullet, and writes one ``crucible-client``
@@ -2787,7 +2792,7 @@ class ScaffoldedAgentsMdMergedBulletsTest(_verdicts._InitSandboxCase):
     ``tests.test_init_tool_verdicts`` seeds them, through ``install.toml``'s ``[capabilities]``."""
 
     def _capabilities(self, clients: dict) -> dict:
-        verdicts = _verdicts._complete_verdicts("detected")
+        verdicts = complete_verdicts("detected")
         for stack, verdict in clients.items():
             verdicts[f"{stack}.client"] = verdict
         return verdicts
@@ -2839,7 +2844,7 @@ class ScaffoldedAgentsMdMergedBulletsTest(_verdicts._InitSandboxCase):
     # -- one Sandesh identity bullet ---------------------------------------------------------
 
     def test_the_sandesh_project_and_address_are_one_bullet_with_every_fact(self):
-        derived, token = _verdicts.DERIVED_CHANNEL, _verdicts.TOKEN
+        derived, token = _verdicts.DERIVED_CHANNEL, INIT_TOKEN
         for mode in ("solo", "multi:3"):
             with self.subTest(mode=mode):
                 identity = _bullets(_md_section(

@@ -34,22 +34,18 @@ Stdlib only.
 
 import argparse
 import json
-import os
 import re
-import shutil
-import subprocess
-import sys
-import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from modelb_axi import agents, permission_policy
 from modelb_axi.cli import _build_parser
 from tests._helpers import (
     NO_BASH_EXTENSION_REL,
+    POLICY_REL,
     SANDESH_ALLOWED_TOOLS,
     SCOPE_PROBING_SKILL_REL,
+    AgentsVerbPolicyCase,
     decode_axi,
     git_repo,
     gitignore_block,
@@ -57,14 +53,12 @@ from tests._helpers import (
     repo_git,
     without_project_bundles,
 )
-from tests._helpers import sha256_text as _sha256
-from tests.pi_capability_sandbox import AGENT_DIR_ENV, make_agent_dir, make_home
+from tests._helpers import POLICY_STACK as STACK
+from tests._helpers import VERDICT_ABSENT as ABSENT
+from tests._helpers import VERDICT_DETECTED as DETECTED
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-GENERATOR_DIR = REPO_ROOT / "generator"
 
-POLICY_REL = str(Path(".pi") / "extensions" / "pi-permission-system" / "config.json")
-STACK = "python"
 ROLES = ("red", "green", "verify", "fix")
 AGENT_RELS = tuple(str(Path(".pi") / "agents" / f"{STACK}-{role}-agent.md") for role in ROLES)
 #: MIGRATED at CR-MDB-103 (§S2.2): the verb also places the project's one general-purpose
@@ -76,7 +70,6 @@ PYTHON_BUNDLE_REL = ".agents/skills/crucible-report-python/SKILL.md"
 SKIPPED_AGENT_REL = AGENT_RELS[0]
 UNMANAGED_AGENT_REL = AGENT_RELS[1]
 
-DETECTED, ABSENT = "detected", "absent"
 #: A lean-ctx tool named anywhere in a policy.
 _CTX_TOOL_RE = re.compile(r"\bctx_\w+")
 
@@ -90,145 +83,11 @@ def _permission(text: str) -> dict:
     return json.loads(body)["permission"]
 
 
-class _AgentsVerbPolicyCase(unittest.TestCase):
-    """A seeded sandbox project and the sandbox the verb runs in."""
-
-    def setUp(self):
-        self.root = Path(tempfile.mkdtemp(prefix="modelb-cr077-agents-policy-")).resolve()
-        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
-        self.home = make_home(self.root / "home", crucible_manifest=False)
-        self.agent_dir = make_agent_dir(self.root / "pi-agent", packages=[], on_disk=())
-        self.modelb_home = self.root / "modelb-home"
-        self.modelb_home.mkdir()
-        self.xdg = self.root / "xdg"
-        self.xdg.mkdir()
-        self.project = self.root / "proj"
-        self.project.mkdir()
-        (self.project / ".env").write_text(f"PROJECT_STACKS={STACK}\n", encoding="utf-8")
-        self.policy = self.project / POLICY_REL
-        self.path = os.environ.get("PATH", "")
-        self.write_install(DETECTED)
-
-    # ---------------------------------------------------------------- fixtures ----
-
-    def write_install(self, lean_ctx: str) -> None:
-        """The sandbox ``install.toml``: the ``pi`` harness and ``lean_ctx`` as the
-        recorded lean-ctx verdict; its asset root absent, so the agents render from this
-        checkout's ``generator/``."""
-        (self.modelb_home / "install.toml").write_text(
-            "[install]\n"
-            'version = "0.1.0"\n'
-            'harnesses = ["pi"]\n'
-            f'asset_root = "{self.modelb_home / "no-asset-root-here"}"\n'
-            f'stacks = ["{STACK}"]\n'
-            "\n[deps]\n"
-            'uv = "detected"\n'
-            "\n[capabilities]\n"
-            f'"lean-ctx" = "{lean_ctx}"\n',
-            encoding="utf-8",
-        )
-
-    def env(self) -> dict:
-        env = dict(os.environ)
-        existing = env.get("PYTHONPATH", "")
-        env["PYTHONPATH"] = str(REPO_ROOT) + (os.pathsep + existing if existing else "")
-        env.update({"HOME": str(self.home), "MODELB_HOME": str(self.modelb_home),
-                    "XDG_DATA_HOME": str(self.xdg), AGENT_DIR_ENV: str(self.agent_dir),
-                    "PATH": self.path})
-        for name in ("HOME", "MODELB_HOME", "XDG_DATA_HOME", AGENT_DIR_ENV):
-            self.assertTrue(env[name].startswith(str(self.root)), f"sandbox guard: {name}")
-        return env
-
-    def run_agents(self, *extra: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
-        """``python3 -m modelb_axi --modelb-home <sandbox> agents <extra>`` from the project's
-        root (or ``cwd``)."""
-        return subprocess.run(
-            [sys.executable, "-m", "modelb_axi", "--modelb-home", str(self.modelb_home),
-             "agents", *extra],
-            cwd=str(cwd or self.project), capture_output=True, text=True, timeout=120,
-            stdin=subprocess.DEVNULL, env=self.env(),
-        )
-
-    def agents_ok(self, *extra: str) -> tuple[dict, subprocess.CompletedProcess]:
-        result = self.run_agents(*extra)
-        axi = decode_axi(result.stdout)
-        self.assertEqual((result.returncode, axi.get("ok")), (0, True),
-                         f"the verb succeeds; stdout={result.stdout!r} stderr={result.stderr!r}")
-        return axi, result
-
-    def expected_policy(self, lean_ctx: bool) -> str:
-        """``render_policy(<project>, lean_ctx=...)`` under the subprocess's ``HOME`` and
-        ``PATH``. MIGRATED at CR-MDB-094 (§S5): the policy is rendered for the project root the
-        verb writes under, its ``.pi``, ``.lean-ctx.toml`` and ``.env`` reads included."""
-        with mock.patch.dict(os.environ, {"HOME": str(self.home), "PATH": self.path}):
-            return permission_policy.render_policy(self.project, lean_ctx=lean_ctx)
-
-    def seed(self, rel: str, text: str) -> Path:
-        path = self.project / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-        return path
-
-    def rendered_agent(self, rel: str) -> str:
-        """The definition the verb renders at ``rel`` for a present lean-ctx."""
-        texts = agents.render_definitions(
-            [STACK], ["pi"], GENERATOR_DIR / "templates", GENERATOR_DIR / "stacks",
-            lean_ctx=True)
-        return texts[rel]
-
-    def hand_modified_policy(self) -> str:
-        """The current render's marker line over a hand-edited body."""
-        first, _, rest = self.expected_policy(True).partition("\n")
-        data = json.loads(rest)
-        # MIGRATED at CR-MDB-121 (§S1): the render allows bash itself now, so the hand edit
-        # changes the fallback instead.
-        data["permission"]["*"] = "deny"
-        edited = f"{first}\n{json.dumps(data, indent=2)}\n"
-        self.assertEqual(permission_policy.ownership_state(edited), agents.OWNED_HAND_MODIFIED,
-                         "fixture precondition: a hand-modified policy")
-        return edited
-
-    def older_intact_policy(self) -> str:
-        """A render from before the Sandesh tools were allowed: the current body less every
-        ``sandesh_*`` entry, under an intact marker."""
-        _first, _, rest = self.expected_policy(True).partition("\n")
-        data = json.loads(rest)
-        for name in [k for k in data["permission"] if k.startswith("sandesh_")]:
-            del data["permission"][name]
-        body = json.dumps(data, indent=2) + "\n"
-        older = f"{permission_policy.MARKER_PREFIX}{_sha256(body)}\n{body}"
-        self.assertEqual(permission_policy.ownership_state(older), agents.OWNED_INTACT,
-                         "fixture precondition: an intact marker")
-        self.assertNotEqual(older, self.expected_policy(True),
-                            "fixture precondition: an older render, not today's")
-        return older
-
-    # -------------------------------------------------------------- assertions ----
-
-    def assert_listed_once(self, axi: dict, bucket: str, rel: str = POLICY_REL) -> None:
-        """``rel`` sits in ``bucket`` exactly once and in no other outcome list."""
-        for key in ("written", "unchanged", "skipped", "unmanaged"):
-            listed = axi.get(key) or []
-            with self.subTest(bucket=key):
-                self.assertEqual(listed.count(rel), 1 if key == bucket else 0,
-                                 f"§S3: {rel} is reported in `{bucket}` only; {key}={listed!r}")
-
-    def assert_same_warning(self, axi: dict, agent_rel: str) -> None:
-        """The policy's warning is the one ``agent_rel`` gets, with the policy's path."""
-        warnings = axi.get("warnings") or []
-        agent_hits = [w for w in warnings if agent_rel in w]
-        self.assertEqual(len(agent_hits), 1,
-                         f"fixture precondition: one warning for {agent_rel}; {warnings!r}")
-        expected = agent_hits[0].replace(agent_rel, POLICY_REL)
-        self.assertEqual([w for w in warnings if POLICY_REL in w], [expected],
-                         "§S3: the policy gets the warning an agent file gets")
-
-
 # ---------------------------------------------------------------------------
 # §S3 — the wired path
 # ---------------------------------------------------------------------------
 
-class AgentsVerbPlacesThePolicyTest(_AgentsVerbPolicyCase):
+class AgentsVerbPlacesThePolicyTest(AgentsVerbPolicyCase):
     """§S3 AC "the wired path", one test per bullet."""
 
     def test_an_absent_policy_is_written_after_the_agents_and_reported_in_written(self):
@@ -340,7 +199,7 @@ class AgentsVerbPlacesThePolicyTest(_AgentsVerbPolicyCase):
 PROCESS_AND_WEB_TOOLS = ("process", "web_fetch", "web_search")
 
 
-class AgentsVerbAllowsTheProcessAndWebToolsTest(_AgentsVerbPolicyCase):
+class AgentsVerbAllowsTheProcessAndWebToolsTest(AgentsVerbPolicyCase):
     """CR-MDB-089 §S3, the wired path: ``python3 -m modelb_axi agents`` in a seeded sandbox
     project rewrites an intact policy rendered without the three tools to the new render, and
     skips a hand-modified one unless ``--force-managed``."""
@@ -392,7 +251,7 @@ class AgentsVerbAllowsTheProcessAndWebToolsTest(_AgentsVerbPolicyCase):
         self.assert_listed_once(forced, "written")
 
 
-class AgentsVerbPlacesTheNoBashExtensionTest(_AgentsVerbPolicyCase):
+class AgentsVerbPlacesTheNoBashExtensionTest(AgentsVerbPolicyCase):
     """CR-MDB-121 §S2 (AC2), the wired path: ``python3 -m modelb_axi agents`` places the owned
     ``.pi/extensions/`` extension that removes Pi's ``bash`` when lean-ctx is recorded present,
     and never without it; an intact copy is removed when lean-ctx is no longer present; a
@@ -495,7 +354,7 @@ class AgentsVerbPlacesTheNoBashExtensionTest(_AgentsVerbPolicyCase):
 # §S3 — failure paths
 # ---------------------------------------------------------------------------
 
-class AgentsVerbPolicyFailurePathsTest(_AgentsVerbPolicyCase):
+class AgentsVerbPolicyFailurePathsTest(AgentsVerbPolicyCase):
     """§S3 AC "failure paths"."""
 
     def test_an_unwritable_policy_path_exits_3_with_ok_false_naming_the_error(self):
@@ -544,7 +403,7 @@ UNTRACK_COMMAND = "git rm -r --cached"
 _UNTRACK_PATHS_RE = re.compile(r"git rm -r --cached((?: +[^\s`'\"]+)+)")
 
 
-class AgentsVerbGitignoreBlockTest(_AgentsVerbPolicyCase):
+class AgentsVerbGitignoreBlockTest(AgentsVerbPolicyCase):
     """CR-MDB-094 §S1.5, §S1.6, §S2 and §S3 (AC2, AC3): ``agents`` applies the block on every
     run, reports it in the envelope's ``gitignore`` and never in ``written``; it names each
     tracked file the block covers in ``tracked_ignored`` with the ``git rm -r --cached`` advice
@@ -671,7 +530,7 @@ def _names_the_policy(text: str | None) -> bool:
     return "permission policy" in " ".join((text or "").split()).lower()
 
 
-class AgentsVerbNamesThePolicyTest(_AgentsVerbPolicyCase):
+class AgentsVerbNamesThePolicyTest(AgentsVerbPolicyCase):
     """§S3 AC "text": the ``agents`` subparser's help and description, and its stderr
     progress line, name the permission policy."""
 

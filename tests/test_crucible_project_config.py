@@ -45,6 +45,7 @@ from pathlib import Path
 
 from modelb_axi import scaffold
 from tests import test_project_setup_section as _setup
+from tests._helpers import InitProjectCase
 from tests.test_board_holds_the_queue import norm_units
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -126,7 +127,7 @@ class ClientSteeringVariableGateTest(unittest.TestCase):
 GATE_SKIP = ["push", "pr", "ci"]
 
 
-class ScaffoldCrucibleTomlTest(_setup._Case):
+class ScaffoldCrucibleTomlTest(InitProjectCase):
     """§S2/AC — ``init`` writes exactly one ``crucible.toml``, at the root, with ``[gate]``
     ``skip = ["push", "pr", "ci"]`` (CR-MDB-104 §S2.1) and no ``[client]``; ``plan_files`` lists
     it and ``emitted`` matches the files on disk."""

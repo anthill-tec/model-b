@@ -40,35 +40,25 @@ are never touched.
 Stdlib only.
 """
 
-import hashlib
-import json
-import os
 import re
 import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
-import tomllib
 import unittest
 from pathlib import Path
 
-from tests._helpers import FAKE_SANDESH_SCRIPT as _FAKE_SANDESH
-from tests._helpers import FAKE_UV_SCRIPT as _FAKE_UV
-from tests._helpers import decode_axi as _decode
+from tests._helpers import FAKE_TOOL_SCRIPT as _FAKE_TOOL
 from tests._helpers import (
+    InstalledMachineCase,
     deployed_scripts,
     python3_stub,
     python_shebang_scripts,
     render_script,
-    write_interpreter_fixture,
 )
+from tests._helpers import decode_axi as _decode
+from tests._helpers import sha256_file as _sha256
 from tests._helpers import write_executable as _write_exe
-from tests.pi_capability_sandbox import (
-    AGENT_DIR_ENV,
-    make_home,
-    make_provisioned_agent_dir,
-)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -86,216 +76,8 @@ RETIRED_REL = ".agents/skills/crucible-report-retired/SKILL.md"
 #: only because an earlier installer did (seeded by the fixture).
 BUN_REPORT_REL = ".agents/skills/crucible-report-bun/SKILL.md"
 
-_FAKE_TOOL = "#!/bin/sh\necho fake\nexit 0\n"
 
-#: Runs ``modelb_axi.cli.main`` with an audit hook logging every path
-#: OPENED (builtins/io/os.open all raise the ``open`` audit event).
-_OPEN_LOGGING_WRAPPER = r"""
-import json, os, sys
-_log_path = os.environ["MODELB_TEST_OPEN_LOG"]
-_opened = []
-def _hook(event, args):
-    if event == "open" and args:
-        target = args[0]
-        if isinstance(target, (str, bytes, os.PathLike)):
-            _opened.append(os.fsdecode(target))
-sys.addaudithook(_hook)
-import atexit
-def _dump():
-    snapshot = list(_opened)
-    with open(_log_path, "w", encoding="utf-8") as fh:
-        json.dump(snapshot, fh)
-atexit.register(_dump)
-from modelb_axi.cli import main
-sys.exit(main(sys.argv[1:]))
-"""
-
-
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-
-
-class _InstalledMachineCase(unittest.TestCase):
-    """A REAL sandboxed install (``--harnesses pi --stacks bun``) into a
-    sandbox target root, then helpers to mutate the deployed tree and the
-    manifest, and to run bare ``modelb-axi`` against it."""
-
-    #: The sandbox root's prefix (a subclass may put a space in it).
-    ROOT_PREFIX = "modelb-cr037-freshness-"
-
-    def setUp(self):
-        self._root = Path(tempfile.mkdtemp(prefix=self.ROOT_PREFIX))
-        self.modelb_home = self._root / "modelb-home"
-        self.target_root = self._root / "target"
-        self.bin_dir = self._root / "bin"
-        self.home = self._root / "home"
-        self.agent_dir = self._root / "agent"
-        self.cwd = self._root / "cwd"
-        #: XDG_DATA_HOME for every run — a sandbox, never the real one;
-        #: the default home (``<it>/modelb``) is NOT ``self.modelb_home``.
-        self.xdg_data_home = self._root / "xdg-data"
-        for d in (self.modelb_home, self.target_root, self.bin_dir, self.cwd,
-                  self.xdg_data_home):
-            d.mkdir(parents=True)
-        make_home(self.home, crucible_manifest=False)
-        make_provisioned_agent_dir(self.agent_dir)
-        # MIGRATED at CR-MDB-064 C2 RED (§S7): the shared installer fixture — a `python3`
-        # at the 3.14 floor (the interpreter is required, CR-MDB-064 §S2) and a `uv`
-        # answering `uv python find --system '>=3.14'`. uv reports an interpreter in a
-        # whitespace-free dir, so a sandbox whose root holds a space (a subclass's
-        # ROOT_PREFIX) records that one: a path holding whitespace is rejected (§S2).
-        clean = Path(tempfile.mkdtemp(prefix="modelb-cr064-python-"))
-        self.addCleanup(shutil.rmtree, clean, True)
-        uv_python = _write_exe(clean, "python3.14", python3_stub())
-        write_interpreter_fixture(self.bin_dir, uv_body=_FAKE_UV, uv_found=uv_python)
-        _write_exe(self.bin_dir, "sandesh", _FAKE_SANDESH)
-        for name in ("bun", "node"):
-            _write_exe(self.bin_dir, name, _FAKE_TOOL)
-        self._install()
-
-    def tearDown(self):
-        shutil.rmtree(self._root, ignore_errors=True)
-
-    # -- runners ----------------------------------------------------------
-
-    def _env(self, extra=None) -> dict:
-        env = dict(os.environ)
-        env.pop("MODELB_TARGET_ROOT", None)
-        existing_pp = env.get("PYTHONPATH", "")
-        env["PYTHONPATH"] = str(REPO_ROOT) + (os.pathsep + existing_pp if existing_pp else "")
-        env.update({
-            "HOME": str(self.home),
-            "PATH": str(self.bin_dir),
-            "MODELB_HOME": str(self.modelb_home),
-            "XDG_DATA_HOME": str(self.xdg_data_home),
-            AGENT_DIR_ENV: str(self.agent_dir),
-        })
-        env.update(extra or {})
-        return env
-
-    def _install(self):
-        result = subprocess.run(
-            [sys.executable, "-m", "modelb_axi", "--yes", "--harnesses", "pi",
-             "--modelb-home", str(self.modelb_home),
-             "--target-root", str(self.target_root), "--stacks", "bun"],
-            capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL,
-            env=self._env(), cwd=str(self.cwd),
-        )
-        axi = _decode(result.stdout)
-        if result.returncode != 0 or axi.get("outcome") != "installed":
-            self.fail(
-                f"fixture precondition: the sandboxed install must succeed; "
-                f"exit={result.returncode} axi={axi!r} stderr={result.stderr!r}"
-            )
-
-    def run_bare(self):
-        """Bare ``modelb-axi --yes`` on the installed machine."""
-        result = subprocess.run(
-            [sys.executable, "-m", "modelb_axi", "--yes",
-             "--modelb-home", str(self.modelb_home)],
-            capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
-            env=self._env(), cwd=str(self.cwd),
-        )
-        return result, _decode(result.stdout)
-
-    def run_bare_logging_opens(self):
-        """As :meth:`run_bare`, returning the list of every path opened."""
-        log_path = self._root / "open-log.json"
-        result = subprocess.run(
-            [sys.executable, "-c", _OPEN_LOGGING_WRAPPER, "--yes",
-             "--modelb-home", str(self.modelb_home)],
-            capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
-            env=self._env({"MODELB_TEST_OPEN_LOG": str(log_path)}), cwd=str(self.cwd),
-        )
-        if not log_path.is_file():
-            self.fail(f"open log not written; exit={result.returncode} stderr={result.stderr!r}")
-        return result, _decode(result.stdout), json.loads(log_path.read_text(encoding="utf-8"))
-
-    # -- manifest ----------------------------------------------------------
-
-    @property
-    def install_toml_path(self) -> Path:
-        return self.modelb_home / "install.toml"
-
-    def load_install(self) -> dict:
-        with open(self.install_toml_path, "rb") as fh:
-            return tomllib.load(fh)
-
-    def write_install(self, data: dict) -> None:
-        from modelb_axi.config import serialize_install_toml
-        self.install_toml_path.write_text(
-            serialize_install_toml(
-                data["install"], data["deps"], data.get("files", []),
-                data.get("capabilities"),
-            ),
-            encoding="utf-8",
-        )
-
-    def manifest_paths(self) -> list[str]:
-        return [entry["path"] for entry in self.load_install().get("files", [])]
-
-    def set_manifest_hash(self, rel: str, sha: str) -> None:
-        data = self.load_install()
-        hits = [e for e in data["files"] if e["path"] == rel]
-        self.assertEqual(len(hits), 1, f"fixture: exactly one manifest entry for {rel}")
-        hits[0]["sha256"] = sha
-        self.write_install(data)
-
-    # -- states ------------------------------------------------------------
-
-    def make_stale(self, rel: str) -> None:
-        """deployed = manifest ≠ packaged source: the deployed file and its
-        manifest hash both carry an OLDER revision (ruling 4)."""
-        deployed = self.target_root / rel
-        self.assertIn(rel, self.manifest_paths(), f"fixture: {rel} must be deployed")
-        deployed.write_bytes(deployed.read_bytes() + b"\n# an older packaged revision\n")
-        self.set_manifest_hash(rel, _sha256(deployed))
-
-    def make_hand_modified(self, rel: str) -> None:
-        """deployed ≠ manifest (the manifest still holds the source hash)."""
-        deployed = self.target_root / rel
-        self.assertIn(rel, self.manifest_paths(), f"fixture: {rel} must be deployed")
-        deployed.write_bytes(deployed.read_bytes() + b"\n# edited by hand\n")
-
-    def make_retired(self, rel: str) -> None:
-        """A manifest entry (deployed = manifest) whose packaged source the
-        running package no longer ships."""
-        source = REPO_ROOT / "skills-src" / Path(rel).relative_to(".agents/skills")
-        self.assertFalse(source.exists(), f"fixture: {source} must not be packaged")
-        deployed = self.target_root / rel
-        deployed.parent.mkdir(parents=True, exist_ok=True)
-        deployed.write_text("---\nname: crucible-report-retired\n---\n", encoding="utf-8")
-        data = self.load_install()
-        data["files"].append({"path": rel, "sha256": _sha256(deployed)})
-        self.write_install(data)
-
-    # -- assertions ----------------------------------------------------------
-
-    def _hint(self, stderr: str, state: str) -> str:
-        """The one stderr hint line for ``state`` (``<state>: re-run …``)."""
-        hits = [ln.strip() for ln in stderr.splitlines()
-                if ln.strip().startswith(f"{state}:")]
-        self.assertEqual(len(hits), 1, f"exactly one `{state}:` hint; stderr={stderr!r}")
-        return hits[0]
-
-    def assert_already_installed(self, result, axi):
-        self.assertEqual(result.returncode, 0,
-                         f"exit={result.returncode} stdout={result.stdout!r} stderr={result.stderr!r}")
-        self.assertEqual(axi.get("outcome"), "already_installed", f"axi={axi!r}")
-        self.assertIs(axi.get("ok"), True, f"findings never flip ok; axi={axi!r}")
-
-    def assert_lists(self, axi, *, stale=(), hand_modified=(), retired=(), kept=()):
-        for key, expected in (("stale", stale), ("hand_modified", hand_modified),
-                              ("retired", retired), ("kept", kept)):
-            with self.subTest(list=key):
-                self.assertEqual(
-                    axi.get(key), sorted(expected),
-                    f"§S2: envelope `{key}` must be exactly {sorted(expected)!r}; "
-                    f"axi={axi!r}",
-                )
-
-
-class DeployedAssetFreshnessTest(_InstalledMachineCase):
+class DeployedAssetFreshnessTest(InstalledMachineCase):
     """§S2 with a recorded ``target_root``: each state lands in its own
     list, and only there."""
 
@@ -382,7 +164,7 @@ class DeployedAssetFreshnessTest(_InstalledMachineCase):
                              f"a report never rewrites {rel}")
 
 
-class MovedBundleFreshnessTest(_InstalledMachineCase):
+class MovedBundleFreshnessTest(InstalledMachineCase):
     """CR-MDB-040 §S2 (VERIFY F3): a recorded path a ``--reinstall`` would
     not deploy is judged by what that re-run would do with it — unchanged:
     ``retired``; edited: ``kept`` (never ``hand_modified``), with a hint that
@@ -457,7 +239,7 @@ def _tree_snapshot(root: Path) -> dict:
             for p in sorted(Path(root).rglob("*")) if p.is_file()}
 
 
-class _ExecutedHintCase(_InstalledMachineCase):
+class _ExecutedHintCase(InstalledMachineCase):
     """VERIFY (cycle 100) findings 1 and 3: the printed re-run is EXECUTED
     — parsed with ``shlex.split`` as a shell would — and must act on the
     very install it was printed for. A ``pi`` shim stands in for the
@@ -577,7 +359,7 @@ class ReinstallHintKeepsTheRecordedHarnessesTest(_ExecutedHintCase):
         self.assertEqual(self.recorded_harnesses(), ["pi"],
                          "following the hint must still record the install's harness")
 
-class FreshnessUnknownWithoutTargetRootTest(_InstalledMachineCase):
+class FreshnessUnknownWithoutTargetRootTest(InstalledMachineCase):
     """§S2: an install.toml older than CR-MDB-033 (no ``target_root`` nor
     the per-class dirs) yields ``freshness: unknown`` and a warning naming
     the re-run — and guesses no location: copies of the deployed tree are
@@ -696,7 +478,7 @@ class FreshnessUnknownQuotesPathsWithSpacesTest(FreshnessUnknownWithoutTargetRoo
     ROOT_PREFIX = "modelb cr037 unknown spaced "
 
 
-class RecordedInterpreterFreshnessTest(_InstalledMachineCase):
+class RecordedInterpreterFreshnessTest(InstalledMachineCase):
     """CR-MDB-064 §S3: ``deployed_freshness`` judges a script against its source rendered
     with the recorded interpreter (``[install] python``). A fresh install is current; an
     install with no recorded interpreter (made before CR-MDB-064) has its python-shebang

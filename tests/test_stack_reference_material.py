@@ -171,18 +171,20 @@ from tests import test_project_registry_schema as registry_gate
 from tests import test_raw_runner_guard as runner_gate
 from tests import test_skill_bundle_guards as bundle_gate
 from tests import test_skill_frontmatter as frontmatter_gate
-from tests import test_stack_skills as skills_gate
 from tests import test_tooling_detachment as tooling_gate
 from tests import test_worktree_flow_surfaces as worktree_gate
 from tests._helpers import (
     ORCHESTRATION_REFERENCES,
     REPO_ROOT,
+    RepoAssetsSandbox,
     installed_crucible_file,
     md_section,
     read_text,
     read_text_lenient,
     retired_phrases,  # MIGRATED at CR-MDB-093 (§S4)
+    skill_files,
     split_frontmatter,
+    stack_skill_rel,
 )
 from tests._helpers import provenance_header as _header_comment
 from tests._helpers import rendered_definition as _rendered
@@ -1416,7 +1418,7 @@ class NativeBuildDetectorTest(unittest.TestCase):
                 self.assertEqual(native_build_findings(text), [])
 
 
-class JavaStackInitTest(skills_gate._RepoAssetsSandbox):
+class JavaStackInitTest(RepoAssetsSandbox):
     """CR-MDB-086 §S2.2/AC4 — ``init --stacks quarkus`` and ``init --stacks java``, sandboxed with
     the Pi harness and the repository's own assets, render ``java-stack`` with its five references
     and seed no moved reference into ``docs/memory/``. MIGRATED (CR-MDB-060 §S1.1/§S3.1/AC4): the
@@ -1432,9 +1434,9 @@ class JavaStackInitTest(skills_gate._RepoAssetsSandbox):
                 self.init_ok(target, stack)
                 # MIGRATED at CR-MDB-120 (§S2): .agents/skills/ also holds the stack's
                 # per-project bundle, so the check is scoped to java-stack's own files.
-                prefix = skills_gate.rel(JAVA_STACK, "")
+                prefix = stack_skill_rel(JAVA_STACK, "")
                 self.assertEqual(
-                    {p for p in skills_gate.skill_files(target) if p.startswith(prefix)},
+                    {p for p in skill_files(target) if p.startswith(prefix)},
                     RENDERED_JAVA_STACK,
                     f"AC4: init --stacks {stack} writes .agents/skills/java-stack/ and its "
                     "five references",

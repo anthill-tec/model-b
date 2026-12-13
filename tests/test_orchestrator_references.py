@@ -78,11 +78,14 @@ from tests._helpers import (
     ORCHESTRATION_REFERENCES,
     ORCHESTRATION_TEMPLATE_MOVES,
     REPO_ROOT,
+    RepoAssetsSandbox,
     md_section,
     provenance_header,
     read_text,
     run_hook,
+    skill_files,
     split_frontmatter,
+    stack_skill_rel,
 )
 from tests._helpers import rendered_definition as _rendered_definition
 from tests.test_bootstrap_shutdown_registry import docs_memory_findings
@@ -635,7 +638,7 @@ class StackSkillsRouteTheOrchestratorTest(unittest.TestCase):
         self.assertEqual(skills_lines_naming(texts, ARDUINO_STACK), [], "§S1.2/AC2")
 
 
-class ArduinoStackInitTest(skills_gate._RepoAssetsSandbox):
+class ArduinoStackInitTest(RepoAssetsSandbox):
     """§S1.2/AC2 — ``init --stacks arduino`` (sandboxed, Pi harness, the repository's own assets)
     renders ``arduino-stack`` with its reference, and the ``AGENTS.md`` stack line names it."""
 
@@ -647,10 +650,10 @@ class ArduinoStackInitTest(skills_gate._RepoAssetsSandbox):
     def test_init_renders_arduino_stack_and_its_orchestration_reference(self):
         # MIGRATED at CR-MDB-120 (§S2): .agents/skills/ also holds the stack's per-project
         # bundle, so the check is scoped to arduino-stack's own files (presence and absence).
-        prefix = skills_gate.rel(ARDUINO_STACK, "")
+        prefix = stack_skill_rel(ARDUINO_STACK, "")
         self.assertEqual(
-            [p for p in skills_gate.skill_files(self.target) if p.startswith(prefix)],
-            [skills_gate.rel(ARDUINO_STACK, "SKILL.md"), skills_gate.rel(ARDUINO_STACK, ORCHESTRATION_REL)],
+            [p for p in skill_files(self.target) if p.startswith(prefix)],
+            [stack_skill_rel(ARDUINO_STACK, "SKILL.md"), stack_skill_rel(ARDUINO_STACK, ORCHESTRATION_REL)],
             "§S1.2/AC2: init --stacks arduino renders .agents/skills/arduino-stack/",
         )
 
@@ -759,7 +762,7 @@ class OperationalCommandsDroppedTest(unittest.TestCase):
 # ------------------------------------------------------------------ §S3 ----
 
 
-class InitWritesNoDocsMemoryTest(skills_gate._RepoAssetsSandbox):
+class InitWritesNoDocsMemoryTest(RepoAssetsSandbox):
     """§S3.1–2/AC4 — ``init`` (sandboxed, Pi harness, the repository's own assets) writes no
     ``docs/memory/`` for any stack, and names none; the template directory and its scaffold
     machinery are gone."""
@@ -827,7 +830,7 @@ class InitHelpDetectorTest(unittest.TestCase):
         self.assertEqual(help_memory_findings("memorytest memorable"), [])
 
 
-class OlderProjectKeepsDocsMemoryTest(skills_gate._RepoAssetsSandbox):
+class OlderProjectKeepsDocsMemoryTest(RepoAssetsSandbox):
     """§S3.3/AC7 — a project scaffolded before this CR keeps its ``docs/memory/`` untouched;
     ``modelb-axi agents``, run at its root, renders its stack skills, the orchestration reference
     included."""
@@ -860,16 +863,16 @@ class OlderProjectKeepsDocsMemoryTest(skills_gate._RepoAssetsSandbox):
         axi = self.agents_ok(self.target)
         self.assertEqual(self._memory_snapshot(), self.before,
                          "§S3.3/AC7: docs/memory/ is left untouched, byte for byte")
-        reference = skills_gate.rel("rust-stack", ORCHESTRATION_REL)
+        reference = stack_skill_rel("rust-stack", ORCHESTRATION_REL)
         # MIGRATED at CR-MDB-120 (§S2): .agents/skills/ also holds the rust stack's per-project
         # bundles, so the check is scoped to the declared stack skills' directories.
         declared = stack_skills.load_declaration(GENERATOR_DIR)
         self.assertEqual(
-            [p for p in skills_gate.skill_files(self.target) if p.split("/")[2] in declared],
+            [p for p in skill_files(self.target) if p.split("/")[2] in declared],
             sorted(stack_skills.render_skills(GENERATOR_DIR, ["rust"])),
             "§S3.3: agents renders the project's stack skills from the installation's sources",
         )
-        self.assertIn(reference, skills_gate.skill_files(self.target),
+        self.assertIn(reference, skill_files(self.target),
                       "§S3.3/AC7: the orchestration reference is rendered")
         self.assertIn(reference, skills_gate._listed(axi, "written"),
                       f"§S3.3: the envelope names it written; axi={axi!r}")

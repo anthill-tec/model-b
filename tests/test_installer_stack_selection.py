@@ -25,21 +25,18 @@ real ``~/.pi``, ``~/.crucible`` and toolchains are never touched.
 Stdlib only.
 """
 
-import json
 import os
 import re
 import shutil
 import subprocess
 import sys
-import tempfile
-import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests._helpers import FAKE_SANDESH_SCRIPT as _FAKE_SANDESH
 from tests._helpers import FAKE_UV_SCRIPT as _FAKE_UV
 from tests._helpers import (
+    StackSandboxCase,
     code_string_literals,
     python3_stub,
     uv_stub,
@@ -49,10 +46,8 @@ from tests._helpers import decode_axi as _decode
 from tests._helpers import is_per_project_bundle as _is_per_project_bundle
 from tests._helpers import write_executable as _write_exe
 from tests.pi_capability_sandbox import (
-    AGENT_DIR_ENV,
     make_home,
     make_provisioned_agent_dir,
-    parse_group_line,
 )
 from tests.scripted_terminal import (
     last_line,
@@ -176,16 +171,6 @@ def _is_interpreter_probe(argv) -> bool:
     return len(parts) >= 3 and Path(parts[0]).name == "uv" and parts[1:3] == ["python", "find"]
 
 
-def _recording_shim(marker: Path, exit_code: int = 0) -> str:
-    """A fake binary that appends ``<name> <args>`` to ``marker`` on every
-    EXECUTION, then exits ``exit_code``."""
-    return (
-        "#!/bin/sh\n"
-        f'printf \'%s %s\\n\' "${{0##*/}}" "$*" >> "{marker}"\n'
-        f"exit {exit_code}\n"
-    )
-
-
 def _always_bundles() -> set[str]:
     return {
         p.name for p in SKILLS_SRC.iterdir()
@@ -193,147 +178,6 @@ def _always_bundles() -> set[str]:
         and (p / "SKILL.md").is_file()
     }
 
-# Wraps the installer so every shutil.which / subprocess.Popen call is
-# logged BEFORE modelb_axi is imported (so a `from shutil import which`
-# in any module is covered too). The log path comes from the env.
-_COUNTING_WRAPPER = r"""
-import atexit, json, os, shutil, subprocess, sys
-_log = {"which": [], "popen": []}
-_orig_which = shutil.which
-def _which(cmd, *a, **k):
-    _log["which"].append(str(cmd))
-    return _orig_which(cmd, *a, **k)
-shutil.which = _which
-_OrigPopen = subprocess.Popen
-class _Popen(_OrigPopen):
-    def __init__(self, args, *a, **k):
-        _log["popen"].append(args if isinstance(args, str) else [str(x) for x in args])
-        super().__init__(args, *a, **k)
-subprocess.Popen = _Popen
-_path = os.environ["MODELB_TEST_PROBE_LOG"]
-def _dump():
-    with open(_path, "w", encoding="utf-8") as fh:
-        json.dump(_log, fh)
-atexit.register(_dump)
-from modelb_axi.cli import main
-sys.exit(main(sys.argv[1:]))
-"""
-
-class _StackSandboxCase(unittest.TestCase):
-    """Per-test sandbox: MODELB_HOME, target root, fake-bin PATH (uv +
-    sandesh), sandbox HOME without a Crucible manifest, provisioned agent
-    dir (all tier-1 capabilities detected)."""
-
-    def setUp(self):
-        self._root = Path(tempfile.mkdtemp(prefix="modelb-cr036-stacks-"))
-        self.modelb_home = self._root / "modelb-home"
-        self.target_root = self._root / "target"
-        self.bin_dir = self._root / "bin"
-        self.home = self._root / "home"
-        self.agent_dir = self._root / "agent"
-        self.marker = self._root / "executed"
-        for d in (self.modelb_home, self.target_root, self.bin_dir):
-            d.mkdir(parents=True)
-        make_home(self.home, crucible_manifest=False)
-        make_provisioned_agent_dir(self.agent_dir)
-        # MIGRATED at CR-MDB-064 C2 RED (§S7): the shared installer fixture — a
-        # `python3` at the 3.14 floor (the interpreter is required, §S2) and a `uv`
-        # answering `uv python find --system '>=3.14'`, otherwise this module's fake.
-        write_interpreter_fixture(self.bin_dir, uv_body=_FAKE_UV)
-        _write_exe(self.bin_dir, "sandesh", _FAKE_SANDESH)
-
-    def tearDown(self):
-        shutil.rmtree(self._root, ignore_errors=True)
-
-    # -- fixtures ---------------------------------------------------------
-
-    def shim(self, *names, exit_code: int = 0):
-        for name in names:
-            _write_exe(self.bin_dir, name, _recording_shim(self.marker, exit_code))
-
-    def executions(self) -> list[str]:
-        if not self.marker.exists():
-            return []
-        return [ln for ln in self.marker.read_text(encoding="utf-8").splitlines() if ln.strip()]
-
-    def sandbox_env(self) -> dict:
-        return {
-            "HOME": str(self.home),
-            "PATH": str(self.bin_dir),
-            AGENT_DIR_ENV: str(self.agent_dir),
-        }
-
-    # -- runners ----------------------------------------------------------
-
-    def _subprocess_env(self, extra=None) -> dict:
-        env = dict(os.environ)
-        env.pop(AGENT_DIR_ENV, None)
-        env.pop("MODELB_HOME", None)
-        env.pop("MODELB_TARGET_ROOT", None)
-        existing_pp = env.get("PYTHONPATH", "")
-        env["PYTHONPATH"] = str(REPO_ROOT) + (os.pathsep + existing_pp if existing_pp else "")
-        env.update(self.sandbox_env())
-        env.update(extra or {})
-        return env
-
-    def _installer_args(self, *extra) -> list[str]:
-        return ["--harnesses", "pi", "--modelb-home", str(self.modelb_home),
-                "--target-root", str(self.target_root), *extra]
-
-    def run_installer(self, *extra):
-        """A ``--yes`` subprocess run (stdin is /dev/null)."""
-        return subprocess.run(
-            [sys.executable, "-m", "modelb_axi", "--yes", *self._installer_args(*extra)],
-            capture_output=True, text=True, timeout=60,
-            stdin=subprocess.DEVNULL, env=self._subprocess_env(),
-        )
-
-    def run_counting(self, *extra):
-        """A ``--yes`` subprocess run logging every ``shutil.which`` name
-        and every ``subprocess.Popen`` argv. Returns ``(result, log)``."""
-        log_path = self._root / "probe-log.json"
-        result = subprocess.run(
-            [sys.executable, "-c", _COUNTING_WRAPPER, "--yes", *self._installer_args(*extra)],
-            capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
-            env=self._subprocess_env({"MODELB_TEST_PROBE_LOG": str(log_path)}),
-        )
-        if not log_path.exists():
-            self.fail(f"probe log not written; exit={result.returncode} stderr={result.stderr!r}")
-        return result, json.loads(log_path.read_text(encoding="utf-8"))
-
-    def run_interactive(self, responder, *extra):
-        return run_installer_interactive(self._installer_args(*extra), self.sandbox_env(), responder)
-
-    # -- readers ----------------------------------------------------------
-
-    def install_toml(self) -> dict:
-        path = self.modelb_home / "install.toml"
-        if not path.is_file():
-            self.fail(f"install.toml not written under {self.modelb_home}")
-        with open(path, "rb") as fh:
-            return tomllib.load(fh)
-
-    def deployed_bundles(self) -> set[str]:
-        store = self.target_root / ".agents" / "skills"
-        return {p.name for p in store.iterdir() if p.is_dir()} if store.is_dir() else set()
-
-    def stack_lines(self, stderr: str) -> list[str]:
-        return [ln.strip() for ln in stderr.splitlines() if ln.strip().startswith("stack ")]
-
-    def stack_group(self, stderr: str, stack: str) -> dict:
-        verdicts = parse_group_line(stderr, f"stack {stack}:")
-        if verdicts is None:
-            self.fail(f"§S3: no `stack {stack}:` line on stderr; stderr={stderr!r}")
-        return verdicts
-
-    def assert_installed(self, result):
-        axi = _decode(result.stdout)
-        self.assertEqual(
-            result.returncode, 0,
-            f"exit={result.returncode} stdout={result.stdout!r} stderr={result.stderr!r}",
-        )
-        self.assertEqual(axi.get("outcome"), "installed", f"axi={axi!r}")
-        return axi
 
 def _declined_record(axi: dict, toml_text: str, name: str) -> bool:
     """A decline naming ``name`` is recorded in the envelope warnings or
@@ -348,7 +192,7 @@ def _declined_record(axi: dict, toml_text: str, name: str) -> bool:
 # §S7 — a stack selector on the installer
 # ---------------------------------------------------------------------------
 
-class StackSelectorBundleScopeTest(_StackSandboxCase):
+class StackSelectorBundleScopeTest(StackSandboxCase):
     """§S7 AC1/AC2: every user-scope bundle, the hook scripts and the tool
     scripts always deploy; no agent definition is written. MIGRATED at
     CR-MDB-120 (§S1): ``--stacks`` no longer scopes the ``crucible-report-*``
@@ -419,7 +263,7 @@ class StackSelectorBundleScopeTest(_StackSandboxCase):
         self.assertEqual(sorted(self.install_toml()["install"]["stacks"]), sorted(ALL_STACKS))
         self._assert_always_assets_deployed()
 
-class StackSelectorValidationTest(_StackSandboxCase):
+class StackSelectorValidationTest(StackSandboxCase):
     """§S7 AC1: ``init``'s vocabulary is accepted; an unsupported name is
     rejected with a message listing the supported stacks."""
 
@@ -440,7 +284,7 @@ class StackSelectorValidationTest(_StackSandboxCase):
         self.assertFalse((self.modelb_home / "install.toml").exists())
         self.assertEqual(list(self.target_root.iterdir()), [], "§S7: nothing deployed")
 
-class StackSelectionOfferTest(_StackSandboxCase):
+class StackSelectionOfferTest(StackSandboxCase):
     """§S7 AC3: with neither ``--stacks`` nor ``--yes`` the selection is
     offered; ``--yes`` takes the default (all) without reading stdin, and
     selection is never inferred from the machine."""
@@ -493,7 +337,7 @@ class StackSelectionOfferTest(_StackSandboxCase):
         self.assert_installed(result)
         self.assertEqual(sorted(self.install_toml()["install"]["stacks"]), sorted(ALL_STACKS))
 
-class StackSelectionPersistenceTest(_StackSandboxCase):
+class StackSelectionPersistenceTest(StackSandboxCase):
     """§S7 AC4: the selection round-trips through ``install.toml``; a
     re-run with a wider ``--stacks`` records the wider selection and leaves
     every other manifest entry unchanged. MIGRATED at CR-MDB-120 (§S1): it
@@ -531,7 +375,7 @@ class StackSelectionPersistenceTest(_StackSandboxCase):
 # §S8 — toolchains: probed cheaply, installed only on confirmation
 # ---------------------------------------------------------------------------
 
-class ToolchainProbeScopeTest(_StackSandboxCase):
+class ToolchainProbeScopeTest(StackSandboxCase):
     """§S8 AC1/AC2: only the selected stack's row is probed (counted), by
     resolution, never execution. MIGRATED at CR-MDB-117 (§S1.2): no toolchain
     probe runs a subprocess — python's module import checks are gone."""
@@ -624,7 +468,7 @@ class ToolchainProbeScopeTest(_StackSandboxCase):
         others = sorted({t for t in log["which"] if t in TOOLCHAIN_BINARIES})
         self.assertEqual(others, [], f"§S8: python selection probes no other stack; which={log['which']}")
 
-class ToolchainAbsentWarningTest(_StackSandboxCase):
+class ToolchainAbsentWarningTest(StackSandboxCase):
     """§S8 AC3: an absent toolchain WARNs, records ``absent``, names the
     provider's installer, and the install succeeds. MIGRATED at CR-MDB-117
     (§S1.2): python records and warns about neither ``xmlrunner`` nor
@@ -670,7 +514,7 @@ class ToolchainAbsentWarningTest(_StackSandboxCase):
                          f"no warning names {RETIRED_PACKAGE}; warnings={warnings!r}")
 
 
-class ToolchainInstallerConfirmationTest(_StackSandboxCase):
+class ToolchainInstallerConfirmationTest(StackSandboxCase):
     """§S8 AC4: under ``--yes`` no toolchain installer runs; interactively
     one runs only after an explicit yes; an elevated-privilege installer is
     never run; declining is recorded. Fixture: rust selected, ``cargo`` and
@@ -741,7 +585,7 @@ class ToolchainInstallerConfirmationTest(_StackSandboxCase):
 # §S4 — per-stack "<stack>.<probe>" verdict keys
 # ---------------------------------------------------------------------------
 
-class StackVerdictKeysTest(_StackSandboxCase):
+class StackVerdictKeysTest(StackSandboxCase):
     """§S4 AC2: each selected stack's client and toolchain verdicts are
     recorded under quoted ``"<stack>.<probe>"`` keys (``"<stack>.client"``
     for Crucible's client); an unselected stack records none."""
@@ -835,7 +679,7 @@ def _terminal_shim(marker: Path) -> str:
     )
 
 
-class ChildInstallerOutputOnTerminalTest(_StackSandboxCase):
+class ChildInstallerOutputOnTerminalTest(StackSandboxCase):
     """Findings 1+8 (§S3/§S8): a confirmed provider installer and a
     confirmed ``pi install`` are NOT captured — the child's stdout goes to
     the user's stderr (the terminal), so its prompts and errors are
@@ -909,7 +753,7 @@ class ChildInstallerOutputOnTerminalTest(_StackSandboxCase):
         self.assertEqual(code, 0, f"stdout={stdout!r} terminal={terminal!r}")
 
 
-class ProviderInstallerReprobeTest(_StackSandboxCase):
+class ProviderInstallerReprobeTest(StackSandboxCase):
     """Finding 2 + the re-probe rule (§S8): after a CONFIRMED provider
     installer, that one tool is re-probed — ``installed`` only if it is now
     found, else ``absent`` with a warning naming where it was expected.
@@ -1072,7 +916,7 @@ def _non_command_spans(warnings: list[str], commands: set[str]) -> list[str]:
     return [s for w in warnings for s in _backticked(w) if s not in commands]
 
 
-class WarningCommandShapeTest(_StackSandboxCase):
+class WarningCommandShapeTest(StackSandboxCase):
     """Finding 7: a warning separates the command from the prose — every
     backticked span is exactly a command from the requirements data,
     never prose such as ``install Rust with rustup: …``.
@@ -1147,7 +991,7 @@ class Python3ProbeDataTest(unittest.TestCase):
                 )
 
 
-class Python3ProbePreflightTest(_StackSandboxCase):
+class Python3ProbePreflightTest(StackSandboxCase):
     """§S1 AC through the real installer (``run_preflight``): a six-stack
     pre-flight prints six ``stack <name>:`` lines, each beginning
     ``python3=``; with no offer accepted ``python3`` is resolved once; each
@@ -1416,7 +1260,7 @@ class Python3OfferRemediationTest(unittest.TestCase):
                 self.assertEqual(len(self._own(warnings, stack)), 1, f"{warnings!r}")
 
 
-class Python3OfferOnAUvOnlyMachineTest(_StackSandboxCase):
+class Python3OfferOnAUvOnlyMachineTest(StackSandboxCase):
     """§S1 through the real installer: a machine whose only 3.14 is uv's
     passes the §D22 interpreter check (``uv python find``) but has no
     ``python3`` on PATH, so every stack's client cannot run. Interactively
@@ -1631,7 +1475,7 @@ class ElevatedNoteRemediationTest(unittest.TestCase):
         self.assertTrue(node[0].endswith(_ELEVATED_NOTE), f"elevated: {node[0]!r}")
 
 
-class DuplicateStackNamesTest(_StackSandboxCase):
+class DuplicateStackNamesTest(StackSandboxCase):
     """Finding 10 (§S7): duplicate names in ``--stacks`` are de-duplicated
     (first occurrence order kept) before anything is recorded or
     deployed."""
@@ -1651,7 +1495,7 @@ class DuplicateStackNamesTest(_StackSandboxCase):
         self.assertEqual(parse_stacks("rust, python,rust,python"), ["rust", "python"])
 
 
-class StacksRejectedEnvelopeTest(_StackSandboxCase):
+class StacksRejectedEnvelopeTest(StackSandboxCase):
     """Finding 4: the ``stacks_rejected`` outcome is ``ok=false`` and its
     envelope warnings carry the rejection listing the supported stacks —
     both for ``--stacks`` and for an interactive answer."""

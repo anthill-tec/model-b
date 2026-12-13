@@ -61,8 +61,15 @@ from modelb_axi import agents, scaffold
 from modelb_axi.requirements import REQUIREMENTS, STACK_TOOLCHAINS
 from tests import test_init_tool_verdicts as _verdicts
 from tests._helpers import (
+    INIT_ACRONYM,
+    INIT_NAME,
+    INIT_OWNER,
+    INIT_STACK,
+    INIT_TOKEN,
     NO_BASH_EXTENSION_REL,
     SHELL_GATE_RULE,
+    InitSandboxCase,
+    complete_verdicts,
     decode_axi,
     md_section,
     no_bash_extension_problems,
@@ -81,10 +88,10 @@ PI_AGENTS_RELDIR = Path(".pi") / "agents"
 
 KEY = "KNOWLEDGE_CATEGORY"
 OVERRIDE_FLAG = "--knowledge-category"
-TOKEN = _verdicts.TOKEN
+TOKEN = INIT_TOKEN
 DERIVED_CATEGORY = f"{TOKEN}-workflow"
 SANDESH_ID = _verdicts.DERIVED_CHANNEL
-STACK = _verdicts.STACK
+STACK = INIT_STACK
 PRESENT, ABSENT, UNKNOWN = _verdicts.PRESENT, _verdicts.ABSENT, _verdicts.UNKNOWN
 
 #: Every stack with agent definitions, for the per stack x role sweeps.
@@ -400,7 +407,7 @@ def _tool_usage_sections(text: str) -> list[str]:
             if heading.lower().startswith("tool usage")]
 
 
-class _ProjectCase(_verdicts._InitSandboxCase):
+class _ProjectCase(InitSandboxCase):
     """The C1 sandbox (temp ``install.toml``, empty Pi agent dir, a home
     without Crucible's manifest) plus a verdict builder."""
 
@@ -409,7 +416,7 @@ class _ProjectCase(_verdicts._InitSandboxCase):
         ``states`` maps a ``[capabilities]`` key (``_`` for ``-`` and
         ``.``: ``lean_ctx``, ``python_client``) to a verdict, or to ``None``
         to leave that key unrecorded."""
-        verdicts = _verdicts._complete_verdicts("detected")
+        verdicts = complete_verdicts("detected")
         by_alias = {k.replace("-", "_").replace(".", "_"): k for k in verdicts}
         for alias, verdict in states.items():
             key = by_alias[alias]
@@ -689,9 +696,9 @@ class KnowledgeCategoryCliFlagTest(_ProjectCase):
         for name, value in env.items():
             self.assertTrue(value.startswith(str(self.root)), f"sandbox guard: {name}")
         result = run_module(
-            "--yes", "init", "--name", _verdicts.NAME, "--token", TOKEN,
-            "--acronym", _verdicts.ACRONYM, "--mode", "solo", "--repo-shape", "standalone",
-            "--stacks", STACK, "--owner", _verdicts.OWNER, "--target", str(target),
+            "--yes", "init", "--name", INIT_NAME, "--token", TOKEN,
+            "--acronym", INIT_ACRONYM, "--mode", "solo", "--repo-shape", "standalone",
+            "--stacks", STACK, "--owner", INIT_OWNER, "--target", str(target),
             "--no-commit", "--modelb-home", str(self.modelb_home),
             OVERRIDE_FLAG, "cli-kb", env_overrides=env, timeout=180,
         )

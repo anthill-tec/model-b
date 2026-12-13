@@ -67,7 +67,6 @@ from pathlib import Path
 from unittest import mock
 
 from modelb_axi import agents, cli, scaffold, workflows
-from tests import test_project_setup_section as _setup
 from tests._helpers import (
     DEFAULT_PRODUCTION_BRANCH,
     GH_NOT_FOUND,
@@ -78,6 +77,7 @@ from tests._helpers import (
     VISIBILITY_DEFAULT_WARNING,
     VISIBILITY_ORIGIN,
     GhFixtureAnswers,
+    InitProjectCase,
     decode_axi,
     gh_sandbox_bin,
     gh_visibility_answer,
@@ -251,7 +251,7 @@ class RenderCallersTest(unittest.TestCase):
 
 # ------------------------------------------------------------------ the sandbox ----
 
-class _VerbCase(_setup._Case):
+class _VerbCase(InitProjectCase):
     """A project created by ``init`` (python, solo, no release target) in the CR-MDB-045 sandbox,
     and the verb run from its directory."""
 

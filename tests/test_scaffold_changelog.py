@@ -34,7 +34,11 @@ import unittest
 
 from modelb_axi import scaffold
 from tests import test_project_setup_section as _setup
-from tests._helpers import CHANGELOG_UNRELEASED_HEADING, changelog_form_faults
+from tests._helpers import (
+    CHANGELOG_UNRELEASED_HEADING,
+    InitProjectCase,
+    changelog_form_faults,
+)
 
 CHANGELOG = "CHANGELOG.md"
 #: §S1: a compare link at the foot, ``[label]: url`` — the starting form has none.
@@ -103,7 +107,7 @@ class ScaffoldChangelogPlanTest(unittest.TestCase):
                                  "§S5: a sub-project gets none")
 
 
-class ScaffoldChangelogSkeletonTest(_setup._Case):
+class ScaffoldChangelogSkeletonTest(InitProjectCase):
     """§S5/AC — solo, ``multi:2`` and ``monorepo:a,b``: one root ``CHANGELOG.md`` in §S1's
     starting form, planned once and emitted once, never written as ``<sub>/CHANGELOG.md``."""
 
@@ -135,7 +139,7 @@ class ScaffoldChangelogSkeletonTest(_setup._Case):
         self.assertFalse(self.target.exists(), "--dry-run writes nothing")
 
 
-class ExistingChangelogTest(_setup._Case):
+class ExistingChangelogTest(InitProjectCase):
     """§S5/AC — an existing root ``CHANGELOG.md`` is never overwritten: left as it is and
     reported ``unmanaged``, as ``.envrc`` is."""
 

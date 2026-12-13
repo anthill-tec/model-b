@@ -113,11 +113,13 @@ from tests._helpers import (
     GIT_ISOLATION_ENV,
     HOOK_MARKER_TS,
     HOOKS_README_TRUST_NOTE,
+    INIT_TOKEN,
     NO_BASH_EXTENSION_REL,
     PRODUCTION_BRANCH_KEY,
     VISIBILITY_DEFAULT_WARNING,
     VISIBILITY_ORIGIN,
     GhFixtureAnswers,
+    InitProjectCase,
     client_source,
     declaration_schema_fixture,
     decode_axi,
@@ -244,7 +246,7 @@ class MigrateParserTest(unittest.TestCase):
 
 # ------------------------------------------------------------------ the sandbox ----
 
-class _MigrateCase(_setup._Case):
+class _MigrateCase(InitProjectCase):
     """A project created by ``init`` (python, solo, no release target) in the CR-MDB-045 sandbox,
     a logging ``git`` first on every verb's ``PATH``, and a recording stub Crucible client in the
     sandbox ``~/.crucible/``."""
@@ -1350,7 +1352,7 @@ ORCHESTRATOR_KEY = "WORKFLOW_ORCHESTRATOR"
 RETIRED_KEY = "ORCHESTRATOR_LABEL"
 SOLO_LABEL, MULTI_LABEL = _setup.SOLO_LABEL, _setup.MULTI_LABEL
 #: A ``WORKFLOW_ORCHESTRATOR`` with neither prefix: the prefix signal gives none (§S6.3).
-OTHER_LABEL = f"orchestrator-{_setup._verdicts.TOKEN}"
+OTHER_LABEL = f"orchestrator-{INIT_TOKEN}"
 MULTI, MONOREPO = _setup.MULTI, _setup.MONOREPO
 
 #: §S6.3 — the four forms of a signal in ``<signals>``, and the form when neither gives one.

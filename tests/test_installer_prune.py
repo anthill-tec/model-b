@@ -43,41 +43,27 @@ import os
 import re
 import shlex
 import shutil
-import site
 import stat
-import subprocess
-import sys
 import tempfile
-import tomllib
 import unittest
 from pathlib import Path
 
-from modelb_axi.config import serialize_install_toml
 from modelb_axi.deploy import DeployError
-from tests._helpers import FAKE_SANDESH_SCRIPT as _FAKE_SANDESH
-from tests._helpers import FAKE_UV_SCRIPT as _FAKE_UV
-from tests._helpers import decode_axi as _decode
-from tests._helpers import md_section, write_interpreter_fixture
-from tests._helpers import write_executable as _write_exe
+from tests._helpers import (
+    CODE_HEALTH_SKILL,
+    RUST_ONLY_BUNDLES,
+    RUST_REPORT_SKILL,
+    PruneSandboxCase,
+    md_section,
+)
 from tests.pi_capability_sandbox import (
-    AGENT_DIR_ENV,
-    make_home,
     make_provisioned_agent_dir,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SKILLS_SRC = REPO_ROOT / "skills-src"
 INSTALL_GUIDE = REPO_ROOT / "docs" / "install-guide.md"
 PI_README = REPO_ROOT / "pi-package" / "README.md"
 
-#: The bundles an earlier installer deployed for a ``rust`` selection
-#: (CR-MDB-036 §S7, CR-MDB-023 §S4) and a prior manifest still records.
-#: MIGRATED at CR-MDB-120 (§S1): the installer deploys neither for any stack
-#: selection, so the fixtures seed them (``seed_prior_bundles``) rather than
-#: install them; a ``--reinstall`` removes them through the same prune.
-RUST_ONLY_BUNDLES = ("crucible-report-rust", "code-health")
-RUST_REPORT_SKILL = ".agents/skills/crucible-report-rust/SKILL.md"
-CODE_HEALTH_SKILL = ".agents/skills/code-health/SKILL.md"
 #: A bundle retired by CR-MDB-031, still recorded by pre-1.0 manifests.
 RETIRED_SKILL = ".agents/skills/chezmoi/SKILL.md"
 RETIRED_REFERENCE = ".agents/skills/chezmoi/references/cheatsheet.md"
@@ -94,205 +80,12 @@ LIVE_SKILL_ALIASES = (
     ".agents/skills//model-b/SKILL.md",
 )
 
-_FAKE_TOOL = "#!/bin/sh\necho fake\nexit 0\n"
-
-
-class _PruneSandboxCase(unittest.TestCase):
-    """Per-test sandbox plus helpers to install, rewrite the manifest and
-    re-run the installer against it."""
-
-    def setUp(self):
-        self._root = Path(tempfile.mkdtemp(prefix="modelb-cr040-prune-"))
-        self.modelb_home = self._root / "modelb-home"
-        self.target_root = self._root / "target"
-        self.bin_dir = self._root / "bin"
-        self.home = self._root / "home"
-        self.agent_dir = self._root / "agent"
-        self.xdg_data_home = self._root / "xdg-data"
-        self.cwd = self._root / "cwd"
-        for d in (self.modelb_home, self.target_root, self.bin_dir,
-                  self.xdg_data_home, self.cwd):
-            d.mkdir(parents=True)
-        make_home(self.home, crucible_manifest=False)
-        make_provisioned_agent_dir(self.agent_dir)
-        # MIGRATED at CR-MDB-064 C2 RED (§S7): the shared installer fixture — a `python3`
-        # at the 3.14 floor (the interpreter is required, CR-MDB-064 §S2) and a `uv`
-        # answering `uv python find --system '>=3.14'`, otherwise this module's fake.
-        write_interpreter_fixture(self.bin_dir, uv_body=_FAKE_UV)
-        _write_exe(self.bin_dir, "sandesh", _FAKE_SANDESH)
-        _write_exe(self.bin_dir, "pi", _FAKE_TOOL)
-        self.addCleanup(shutil.rmtree, self._root, True)
-
-    # -- runners ----------------------------------------------------------
-
-    def env(self, agent_dir: Path | None = None) -> dict:
-        env = dict(os.environ)
-        env.pop("MODELB_TARGET_ROOT", None)
-        # User site-packages stay reachable once HOME is a sandbox.
-        env.setdefault("PYTHONUSERBASE", site.getuserbase())
-        existing_pp = env.get("PYTHONPATH", "")
-        env["PYTHONPATH"] = str(REPO_ROOT) + (os.pathsep + existing_pp if existing_pp else "")
-        env.update({
-            "HOME": str(self.home),
-            "PATH": str(self.bin_dir),
-            "MODELB_HOME": str(self.modelb_home),
-            "XDG_DATA_HOME": str(self.xdg_data_home),
-            AGENT_DIR_ENV: str(agent_dir or self.agent_dir),
-        })
-        return env
-
-    def run_argv(self, argv: list[str], agent_dir: Path | None = None):
-        result = subprocess.run(
-            [sys.executable, "-m", "modelb_axi", *argv],
-            capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL,
-            env=self.env(agent_dir), cwd=str(self.cwd),
-        )
-        return result, _decode(result.stdout)
-
-    def run_installer(self, *extra, target_root: Path | None = None,
-                      harnesses: str = "pi", agent_dir: Path | None = None):
-        """A ``--yes`` installer run into ``target_root`` (default: the sandbox's)."""
-        return self.run_argv(
-            ["--yes", "--harnesses", harnesses, "--modelb-home", str(self.modelb_home),
-             "--target-root", str(target_root or self.target_root), *extra],
-            agent_dir=agent_dir,
-        )
-
-    def install(self, *extra, target_root: Path | None = None):
-        """A fixture install that must succeed."""
-        result, axi = self.run_installer(*extra, target_root=target_root)
-        if result.returncode != 0 or axi.get("outcome") != "installed":
-            self.fail(f"fixture precondition: the sandboxed install must succeed; "
-                      f"exit={result.returncode} axi={axi!r} stderr={result.stderr!r}")
-        return result, axi
-
-    def reinstall(self, *extra, target_root: Path | None = None):
-        return self.run_installer("--reinstall", *extra, target_root=target_root)
-
-    def run_bare(self):
-        """Bare ``modelb-axi --yes`` on the installed sandbox (``already_installed``)."""
-        return self.run_argv(["--yes", "--modelb-home", str(self.modelb_home)])
-
-    # -- manifest ----------------------------------------------------------
-
-    @property
-    def install_toml_path(self) -> Path:
-        return self.modelb_home / "install.toml"
-
-    def load_install(self) -> dict:
-        with open(self.install_toml_path, "rb") as fh:
-            return tomllib.load(fh)
-
-    def write_install(self, data: dict) -> None:
-        self.install_toml_path.write_text(
-            serialize_install_toml(data["install"], data["deps"], data.get("files", []),
-                                   data.get("capabilities")),
-            encoding="utf-8",
-        )
-
-    def manifest_paths(self) -> set[str]:
-        return {entry["path"] for entry in self.load_install().get("files", [])}
-
-    def manifest_hashes(self, rel: str) -> list[str]:
-        """Every hash the current manifest records for ``rel`` (one entry expected)."""
-        return [entry["sha256"] for entry in self.load_install().get("files", [])
-                if entry["path"] == rel]
-
-    def sha(self, path: Path) -> str:
-        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-
-    def record_deployed(self, rel: str, content: bytes, *, deployed_at: Path | None = None,
-                        write: bool = True) -> Path:
-        """Write ``content`` at ``<root>/rel`` and add a manifest entry whose
-        hash matches it (a file Model B deployed and nobody edited)."""
-        path = (deployed_at or self.target_root) / rel
-        if write:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(content)
-        data = self.load_install()
-        data.setdefault("files", []).append(
-            {"path": rel, "sha256": hashlib.sha256(content).hexdigest()})
-        self.write_install(data)
-        return path
-
-    def append_entry(self, rel: str, sha: str) -> None:
-        """Append a raw ``{path, sha256}`` entry to the manifest as written."""
-        data = self.load_install()
-        data.setdefault("files", []).append({"path": rel, "sha256": sha})
-        self.write_install(data)
-
-    def drop_install_keys(self, *keys: str) -> None:
-        data = self.load_install()
-        for key in keys:
-            data["install"].pop(key, None)
-        self.write_install(data)
-
-    # -- trees -------------------------------------------------------------
-
-    def snapshot(self, root: Path) -> dict:
-        return {str(p.relative_to(root)): p.read_bytes()
-                for p in sorted(Path(root).rglob("*")) if p.is_file()}
-
-    def seed_prior_bundles(self, bundles=RUST_ONLY_BUNDLES) -> set[str]:
-        """Record ``bundles`` as an earlier installer deployed them: every
-        source file written at its store path, with a manifest entry carrying
-        its hash unless the manifest already records it. Returns the seeded
-        target-root-relative paths (MIGRATED at CR-MDB-120 §S1)."""
-        data = self.load_install()
-        recorded = {entry["path"] for entry in data.get("files", [])}
-        seeded = set()
-        for bundle in bundles:
-            for src in sorted((SKILLS_SRC / bundle).rglob("*")):
-                if not src.is_file():
-                    continue
-                rel = f".agents/skills/{src.relative_to(SKILLS_SRC).as_posix()}"
-                dest = self.target_root / rel
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_bytes(src.read_bytes())
-                if rel not in recorded:
-                    data.setdefault("files", []).append({"path": rel, "sha256": self.sha(src)})
-                seeded.add(rel)
-        self.write_install(data)
-        return seeded
-
-    def rust_only_files(self) -> set[str]:
-        """Every file the rust-only bundles deploy, target-root-relative;
-        each bundle's ``SKILL.md`` is named so none can vanish."""
-        files = {f".agents/skills/{p.relative_to(SKILLS_SRC)}"
-                 for bundle in RUST_ONLY_BUNDLES
-                 for p in (SKILLS_SRC / bundle).rglob("*") if p.is_file()}
-        return files | {RUST_REPORT_SKILL, CODE_HEALTH_SKILL}
-
-    # -- assertions ----------------------------------------------------------
-
-    def assert_installed(self, result, axi):
-        self.assertEqual(result.returncode, 0,
-                         f"exit={result.returncode} axi={axi!r} stderr={result.stderr!r}")
-        self.assertEqual(axi.get("outcome"), "installed", f"axi={axi!r}")
-
-    def assert_envelope_lists(self, axi, *, removed=(), kept=()):
-        for key, expected in (("removed", removed), ("kept", kept)):
-            with self.subTest(list=key):
-                value = axi.get(key)
-                self.assertIsInstance(
-                    value, list,
-                    f"§S2: the installed envelope always carries `{key}` as a list; axi={axi!r}")
-                self.assertEqual(sorted(value), sorted(expected),
-                                 f"§S2: envelope `{key}` must be exactly {sorted(expected)!r}")
-                self.assertEqual(len(value), len(set(value)), f"`{key}` lists a path twice")
-
-    def stderr_lines_naming(self, stderr: str, rel: str) -> list[str]:
-        return [ln for ln in stderr.splitlines() if rel in ln]
-
-    def warnings_naming(self, axi, needle: str) -> list[str]:
-        return [w for w in axi.get("warnings", []) if needle in w]
-
 
 # ---------------------------------------------------------------------------
 # §S1 AC1 — a narrowed --stacks prunes what is no longer deployed
 # ---------------------------------------------------------------------------
 
-class NarrowedStacksReinstallPruneTest(_PruneSandboxCase):
+class NarrowedStacksReinstallPruneTest(PruneSandboxCase):
     """A prior manifest recording the ``crucible-report-rust`` and
     ``code-health`` files (seeded, MIGRATED at CR-MDB-120 §S1), then
     ``--reinstall --stacks python``, removes every one of them and their
@@ -363,7 +156,7 @@ class NarrowedStacksReinstallPruneTest(_PruneSandboxCase):
 # §S1 AC2 — a retired bundle is removed on --reinstall
 # ---------------------------------------------------------------------------
 
-class RetiredBundlePruneTest(_PruneSandboxCase):
+class RetiredBundlePruneTest(PruneSandboxCase):
     """A prior manifest recording ``.agents/skills/chezmoi/SKILL.md`` with
     its deployed file (hash matching) loses it on ``--reinstall``."""
 
@@ -392,7 +185,7 @@ class RetiredBundlePruneTest(_PruneSandboxCase):
 # §S1 AC3/AC4 — the prior root
 # ---------------------------------------------------------------------------
 
-class PriorManifestWithoutTargetRootPruneTest(_PruneSandboxCase):
+class PriorManifestWithoutTargetRootPruneTest(PruneSandboxCase):
     """A manifest written before CR-MDB-033 records no ``target_root``: the
     prune runs against this run's ``--target-root``."""
 
@@ -416,7 +209,7 @@ class PriorManifestWithoutTargetRootPruneTest(_PruneSandboxCase):
                          str(self.target_root))
 
 
-class PriorManifestAtAnotherTargetRootPruneTest(_PruneSandboxCase):
+class PriorManifestAtAnotherTargetRootPruneTest(PruneSandboxCase):
     """A recorded ``target_root`` different from this run's prunes nothing;
     a warning names the prior root and says its files were left in place."""
 
@@ -453,7 +246,7 @@ class PriorManifestAtAnotherTargetRootPruneTest(_PruneSandboxCase):
 # §S1 AC5 — a hand-modified leftover is kept
 # ---------------------------------------------------------------------------
 
-class HandModifiedLeftoverKeptTest(_PruneSandboxCase):
+class HandModifiedLeftoverKeptTest(PruneSandboxCase):
     """A hand-edited leftover is kept, with or without ``--force-managed``;
     it is listed in ``kept`` and warned about by path. The new manifest
     keeps its entry with the RECORDED hash, so the next ``--reinstall``
@@ -532,7 +325,7 @@ class HandModifiedLeftoverKeptTest(_PruneSandboxCase):
 # §S1 AC6 — unmanaged files and corrupt entries are never removed
 # ---------------------------------------------------------------------------
 
-class UnmanagedAndCorruptEntriesNeverRemovedTest(_PruneSandboxCase):
+class UnmanagedAndCorruptEntriesNeverRemovedTest(PruneSandboxCase):
     """Files never in the manifest, and files a corrupt prior entry names
     outside the three store directories, survive a prune that otherwise
     runs (a retired entry beside them is removed)."""
@@ -609,7 +402,7 @@ class UnmanagedAndCorruptEntriesNeverRemovedTest(_PruneSandboxCase):
 # §S1 AC7 — store roots are never removed; empty bundle directories are
 # ---------------------------------------------------------------------------
 
-class StoreRootsAndEmptyBundleDirsTest(_PruneSandboxCase):
+class StoreRootsAndEmptyBundleDirsTest(PruneSandboxCase):
     """Nested retired bundle directories are removed up to the store root;
     each store root survives."""
 
@@ -645,7 +438,7 @@ class StoreRootsAndEmptyBundleDirsTest(_PruneSandboxCase):
 # §S1 AC8 — failed runs remove nothing; a pruning OSError writes no manifest
 # ---------------------------------------------------------------------------
 
-class FailedRunRemovesNothingTest(_PruneSandboxCase):
+class FailedRunRemovesNothingTest(PruneSandboxCase):
     """A run failing in pre-flight, validation or deploy removes nothing
     and leaves the prior manifest; the next successful run then prunes."""
 
@@ -699,7 +492,7 @@ class FailedRunRemovesNothingTest(_PruneSandboxCase):
         self._assert_next_run_prunes()
 
 
-class PruneOSErrorWritesNoInstallTomlTest(_PruneSandboxCase):
+class PruneOSErrorWritesNoInstallTomlTest(PruneSandboxCase):
     """An ``OSError`` while pruning fails the run with no ``install.toml``
     written; the next run completes the prune, skipping what is gone."""
 
@@ -752,7 +545,7 @@ class PruneOSErrorWritesNoInstallTomlTest(_PruneSandboxCase):
 # §S2 — removed/kept always present on the installed outcome
 # ---------------------------------------------------------------------------
 
-class InstalledEnvelopeRemovedKeptTest(_PruneSandboxCase):
+class InstalledEnvelopeRemovedKeptTest(PruneSandboxCase):
     """``removed`` and ``kept`` are always present on ``installed``, and
     empty when there is nothing to report."""
 
@@ -783,7 +576,7 @@ class InstalledEnvelopeRemovedKeptTest(_PruneSandboxCase):
 # §S2 — the `retired` hint and the install guide
 # ---------------------------------------------------------------------------
 
-class RetiredHintReportTest(_PruneSandboxCase):
+class RetiredHintReportTest(PruneSandboxCase):
     """The ``already_installed`` report's ``retired`` hint names the
     ``--reinstall`` re-run, not a manual removal; following the printed
     re-run removes the unchanged retired file."""
@@ -865,7 +658,7 @@ class RetiredHintDocsTest(unittest.TestCase):
 # VERIFY F1 — a prior entry spelled differently from a deployed path
 # ---------------------------------------------------------------------------
 
-class PriorEntrySpelledDifferentlyNeverPrunesTest(_PruneSandboxCase):
+class PriorEntrySpelledDifferentlyNeverPrunesTest(PruneSandboxCase):
     """VERIFY F1 (§S1): a prior entry that normalises to a path this run
     deployed (``x/../``, ``./``, ``//``) IS that path — it never removes the
     live file, and the new manifest and the disk agree."""
@@ -913,7 +706,7 @@ class PriorEntrySpelledDifferentlyNeverPrunesTest(_PruneSandboxCase):
 # VERIFY F2 — a bundle directory that is a symbolic link
 # ---------------------------------------------------------------------------
 
-class SymlinkedBundleDirectoryPruneTest(_PruneSandboxCase):
+class SymlinkedBundleDirectoryPruneTest(PruneSandboxCase):
     """VERIFY F2 (§S1): a retired bundle directory that is a symbolic link —
     its unchanged files are removed and listed in ``removed``, the link is
     left, and the run ends ``installed``; a retry has nothing to report."""
@@ -952,7 +745,7 @@ class SymlinkedBundleDirectoryPruneTest(_PruneSandboxCase):
 # VERIFY F3 — the already_installed report of a kept leftover
 # ---------------------------------------------------------------------------
 
-class DeselectedStackKeptReportTest(_PruneSandboxCase):
+class DeselectedStackKeptReportTest(PruneSandboxCase):
     """VERIFY F3 (§S2): after a narrowed ``--reinstall`` keeps an edited
     leftover, the ``already_installed`` report lists it in ``kept`` — not
     ``hand_modified`` — with a hint that offers no ``--force-managed``."""
@@ -992,7 +785,7 @@ class DeselectedStackKeptReportTest(_PruneSandboxCase):
 # VERIFY F6 — duplicate prior entries: the first wins
 # ---------------------------------------------------------------------------
 
-class DuplicatePriorEntriesTest(_PruneSandboxCase):
+class DuplicatePriorEntriesTest(PruneSandboxCase):
     """VERIFY F6 (§S1): prior entries are de-duplicated by normalised path
     before any use — the first wins for the prune decision and for the
     recorded hash of a kept entry; a duplicated corrupt entry gets ONE

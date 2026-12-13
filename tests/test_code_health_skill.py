@@ -26,7 +26,7 @@ it scoped to the Rust stack.
 
 Isolation (NON-NEGOTIABLE): every installer run pins HOME, PATH (fake-bin),
 PI_CODING_AGENT_DIR, ``--modelb-home`` and ``--target-root`` to per-test
-sandboxes via ``tests.test_installer_stack_selection._StackSandboxCase``;
+sandboxes via ``tests._helpers.StackSandboxCase``;
 the wheel is built into a temp dir by ``tests.test_package_publishing``'s
 own builders. Stdlib only.
 """
@@ -40,8 +40,7 @@ import unittest
 from pathlib import Path
 
 from modelb_axi import deploy
-from tests._helpers import ORCHESTRATION_REFERENCES
-from tests.test_installer_stack_selection import _StackSandboxCase
+from tests._helpers import ORCHESTRATION_REFERENCES, StackSandboxCase
 from tests.test_package_publishing import (
     build_sdist,
     build_wheel,
@@ -730,7 +729,7 @@ class CodeHealthBundleScopeS4Test(unittest.TestCase):
                          "CR-MDB-120 §S1: code-health is never deployed at user scope")
 
 
-class CodeHealthInstallS4Test(_StackSandboxCase):
+class CodeHealthInstallS4Test(StackSandboxCase):
     """§S4 AC1 -- sandboxed installer runs (HOME, PATH, agent dir,
     --modelb-home, --target-root all sandboxed), for the Pi-only roster
     (CR-MDB-031 §S1: flipped from claude-code; the per-harness skills-dir

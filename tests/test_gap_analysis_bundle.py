@@ -39,8 +39,13 @@ import tomllib
 import unittest
 
 from modelb_axi import deploy
-from tests._helpers import REPO_ROOT, files_under, read_text, split_frontmatter
-from tests.test_installer_stack_selection import _StackSandboxCase
+from tests._helpers import (
+    REPO_ROOT,
+    StackSandboxCase,
+    files_under,
+    read_text,
+    split_frontmatter,
+)
 
 BUNDLE = "gap-analysis"
 BUNDLE_DIR = REPO_ROOT / "skills-src" / BUNDLE
@@ -131,7 +136,7 @@ class GapAnalysisPackagedTest(unittest.TestCase):
         self.assertNotIn("code-health", names)
 
 
-class GapAnalysisDeployedTest(_StackSandboxCase):
+class GapAnalysisDeployedTest(StackSandboxCase):
     def sandbox_env(self) -> dict:
         env = super().sandbox_env()
         env["MODELB_HOME"] = str(self.modelb_home)

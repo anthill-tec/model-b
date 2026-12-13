@@ -40,7 +40,6 @@ from unittest import mock
 from modelb_axi import scaffold
 from tests import test_claude_era_retirement as _retirement
 from tests import test_harness_capability_contract as _capability
-from tests import test_init_tool_verdicts as _verdicts
 from tests import test_installer_correctness as _correctness
 from tests import test_installer_sandesh_requirements as _sandesh_requirements
 from tests import test_pi_agent_definitions as _agent_definitions
@@ -56,6 +55,7 @@ from tests._helpers import (
     run_module,
     write_declaration_manifest,
     write_install_toml,
+    write_verdict_install_toml,
 )
 from tests.pi_capability_sandbox import with_agent_dir
 from tests.test_installer_assets import HOOK_SCRIPT_NAMES
@@ -482,8 +482,8 @@ class InstallFixturesDeployHookScriptsTest(unittest.TestCase):
             "test_project_trust._TrustSandbox.write_install_toml": project_trust,
             "test_pi_agent_definitions._write_install_toml_c3":
                 lambda: _agent_definitions._write_install_toml_c3(home, home / "assets"),
-            "test_init_tool_verdicts._write_install_toml":
-                lambda: _verdicts._write_install_toml(home, None, {"uv": "detected"}),
+            "_helpers.write_verdict_install_toml":
+                lambda: write_verdict_install_toml(home, None, {"uv": "detected"}),
             "test_installer_correctness._write_full_install_toml":
                 lambda: _correctness._write_full_install_toml(str(home)),
             "test_installer_sandesh_requirements.InitReadsTheRecordedVerdictsTest.write_install":

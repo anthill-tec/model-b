@@ -34,9 +34,7 @@ four pinned. No test reads the real ``~/.local/share/modelb``, ``~/.pi`` or
 Stdlib only.
 """
 
-import argparse
 import contextlib
-import io
 import os
 import re
 import shutil
@@ -49,11 +47,14 @@ from pathlib import Path
 from unittest import mock
 
 from modelb_axi import scaffold
-from modelb_axi.requirements import REQUIREMENTS, STACK_TOOLCHAINS
+from modelb_axi.requirements import REQUIREMENTS
 from tests._helpers import (
+    ALWAYS_TIER2_IDS,
     GIT_FLOW_ID,
+    SANDESH_PI_ID,
+    TIER1_IDS,
+    InitSandboxCase,
     decode_axi,
-    deploy_hook_scripts,
     git_flow_calls,
     git_flow_stub,
     parse_env_file,
@@ -65,100 +66,43 @@ from tests._helpers import (
     write_executable,
     write_interpreter_fixture,
 )
+from tests._helpers import INIT_ACRONYM as ACRONYM
+from tests._helpers import INIT_NAME as NAME
+from tests._helpers import INIT_OWNER as OWNER
+from tests._helpers import INIT_STACK as STACK
+from tests._helpers import INIT_TOKEN as TOKEN
+from tests._helpers import PROJECT_SCHEMA_PATH as SCHEMA_PATH
+from tests._helpers import complete_verdicts as _complete_verdicts
 from tests.pi_capability_sandbox import (
     AGENT_DIR_ENV,
-    NM_HOME_ENV,
     fake_sandesh,
-    make_agent_dir,
     make_home,
     make_provisioned_agent_dir,
     npm_spec,
     parse_group_line,
-    shared_empty_nm_home,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SCHEMA_PATH = REPO_ROOT / "modelb_axi" / "project_schema.toml"
 
-SANDESH_PI_ID = "sandesh-pi"
 SANDESH_PI_PACKAGE = "@anthill-tec/sandesh-pi"
 SANDESH_PI_REMEDIATION = "pi install npm:@anthill-tec/sandesh-pi"
 
 PRESENT, ABSENT, UNKNOWN = "present", "absent", "unknown"
 
-#: The rows every project's ``tools`` map carries (scope ``always``), tier 1
-#: then tier 2, as §S1 leaves them: the five Pi extensions, then uv, Sandesh,
-#: Crucible and the PATH tools. MIGRATED at CR-MDB-047 C1 RED (§S1): the
-#: ``watcher`` row is ``worktree``, and ``direnv`` is a tier-2 PATH tool.
-#: MIGRATED at CR-MDB-089 (§S1): the processes and web-search rows follow sandesh-pi;
-#: ``EXPECTED_TOOL_IDS``, built from this tuple, gains both keys with it.
-#: MIGRATED at CR-MDB-095 (§S1.2): the always-scoped code-intelligence row (pi-lens) joins them.
-TIER1_IDS = ("dispatch", "lean-ctx", "permissions", "worktree", SANDESH_PI_ID,
-             "processes", "web-search", "code-intelligence")
 #: CR-MDB-095 §S1.6: the global-policy verdict's row — scope ``no-mistakes-pi``, so the
 #: ``tools`` map lists it only when ``install.toml`` records a verdict for it.
 NO_MISTAKES_ROW = "no-mistakes-output"
-#: MIGRATED at CR-MDB-100 (§S5.1): the tier-2 PATH tool ``git-flow`` joins them, after ``gh``
-#: and before ``jq``; ``EXPECTED_TOOL_IDS``, built from this tuple, gains its key with it.
-ALWAYS_TIER2_IDS = ("uv", "sandesh", "crucible", "python3", "bash", "gh", GIT_FLOW_ID, "jq",
-                    "direnv")
 #: The stack-scoped rows, judged for the project's own stacks.
 STACK_ROW_IDS = ("crucible-client", "toolchain")
 #: Every key the ``tools`` field carries for a one-stack project — exactly these.
 EXPECTED_TOOL_IDS = frozenset(TIER1_IDS + ALWAYS_TIER2_IDS + STACK_ROW_IDS)
 
-# The scaffold inputs of every in-process ``init`` below.
-NAME, TOKEN, ACRONYM, OWNER, STACK = "Verdict Project", "verdproj", "VRD", "tester", "python"
 DERIVED_CHANNEL = "VerdictProject"
 
 #: A stderr line telling the user to re-run the installer (§S2).
 RERUN_INSTALLER_RE = re.compile(r"(?i)re-?run[^\n]*\b(installer|modelb-axi)\b")
 
 _FAKE_UV = "#!/bin/sh\necho uv-fake\nexit 0\n"
-
-
-def _complete_verdicts(verdict: str = "detected") -> dict:
-    """``[capabilities]`` as a ``--stacks python`` installer run records it
-    once every row is judged ``verdict``: the always-scoped rows by id, the
-    python client as ``python.client``, each python toolchain probe as
-    ``python.<probe>``."""
-    verdicts: dict[str, str] = dict.fromkeys(TIER1_IDS + ALWAYS_TIER2_IDS, verdict)
-    verdicts[f"{STACK}.client"] = verdict
-    for probe in STACK_TOOLCHAINS[STACK]:
-        verdicts[f"{STACK}.{probe['name']}"] = verdict
-    return verdicts
-
-
-def _install_toml_text(home: Path, capabilities: dict | None, deps: dict) -> str:
-    """A post-§S4 (or, with ``capabilities`` ``None``, a pre-CR-MDB-036)
-    ``install.toml``: every value a TOML basic string, every
-    ``[capabilities]`` key quoted (``"python.client"`` stays one flat key)."""
-    scripts = home / ".agents" / "hooks" / "scripts"
-    lines = [
-        "[install]",
-        'version = "0.1.0"',
-        'harnesses = ["pi"]',
-        f'asset_root = "{home / "no-asset-root-here"}"',
-        f'hooks_scripts_dir = "{scripts}"',
-        f'stacks = ["{STACK}"]',
-        "",
-        "[deps]",
-        *(f'{key} = "{value}"' for key, value in deps.items()),
-    ]
-    if capabilities is not None:
-        lines += ["", "[capabilities]"]
-        lines += [f'"{key}" = "{value}"' for key, value in capabilities.items()]
-    return "\n".join(lines) + "\n"
-
-
-def _write_install_toml(home: Path, capabilities: dict | None, deps: dict) -> Path:
-    """``home/install.toml`` holding :func:`_install_toml_text`, its store holding every
-    hook script (``deploy_hook_scripts``, CR-MDB-062 §S8) so init's script check finds
-    each one it wires — the fixture every ``_InitSandboxCase`` subclass writes through."""
-    deploy_hook_scripts(home / ".agents" / "hooks" / "scripts")
-    install_toml = home / "install.toml"
-    install_toml.write_text(_install_toml_text(home, capabilities, deps), encoding="utf-8")
-    return install_toml
 
 
 # ---------------------------------------------------------------------------
@@ -301,68 +245,8 @@ class SandeshPiInstallerVerdictTest(unittest.TestCase):
 # §S2 — init reads the installation's verdicts
 # ---------------------------------------------------------------------------
 
-class _InitSandboxCase(unittest.TestCase):
-    """A per-test sandbox for an in-process ``scaffold.run_init``: an empty
-    Pi agent dir (a probe would find every extension absent) and a home
-    WITHOUT Crucible's manifest (a probe would find Crucible absent), so a
-    verdict the run reports can only have come from ``install.toml``."""
 
-    def setUp(self):
-        self.root = Path(tempfile.mkdtemp(prefix="modelb-cr045-init-")).resolve()
-        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
-        self.modelb_home = self.root / "modelb-home"
-        self.modelb_home.mkdir()
-        self.home = make_home(self.root / "home", crucible_manifest=False)
-        self.agent_dir = make_agent_dir(self.root / "pi-agent", packages=[], on_disk=())
-        # CR-MDB-100 §S5.4: a stand-in `git-flow` first on every run's PATH, so an `init` that
-        # runs `git flow init -d` (git-flow recorded present, with a commit) never reaches the
-        # host's git-flow, and a clean runner, which has none, runs the same.
-        self.git_flow_log = self.root / "git-flow-calls.log"
-        self.stub_bin = self.root / "stub-bin"
-        self.stub_bin.mkdir()
-        write_executable(self.stub_bin, "git-flow", git_flow_stub(self.git_flow_log))
-
-    def write_install(self, capabilities: dict | None, deps: dict | None = None) -> None:
-        if deps is None:
-            deps = {"uv": "detected", "sandesh": "detected", "crucible": "detected"}
-        _write_install_toml(self.modelb_home, capabilities, deps)
-
-    def run_init(self, target: Path, *, schema: Path = SCHEMA_PATH, env: dict | None = None,
-                 **fields):
-        """``scaffold.run_init`` in process; returns ``(rc, axi, stderr)``. ``PATH`` holds the
-        sandbox's stand-in ``git-flow`` first; ``env`` (e.g. a :func:`tool_env`) replaces the
-        process environment's entries it names, the sandbox's ``HOME``, agent dir and
-        no-mistakes home always winning."""
-        overrides = {"PATH": f"{self.stub_bin}{os.pathsep}{os.environ.get('PATH', '')}"}
-        overrides.update(env or {})
-        overrides.update({"HOME": str(self.home), AGENT_DIR_ENV: str(self.agent_dir),
-                          NM_HOME_ENV: shared_empty_nm_home()})
-        args = argparse.Namespace(
-            name=NAME, token=TOKEN, acronym=ACRONYM, mode="solo",
-            repo_shape="standalone", stacks=STACK, owner=OWNER,
-            target=str(target), dry_run=False, no_commit=True, register=False,
-        )
-        for key, value in fields.items():
-            setattr(args, key, value)
-        out, err = io.StringIO(), io.StringIO()
-        with (
-            mock.patch.object(scaffold, "PROJECT_SCHEMA_PATH", schema),
-            mock.patch.dict(os.environ, overrides),
-            contextlib.redirect_stdout(out), contextlib.redirect_stderr(err),
-        ):
-            rc = scaffold.run_init(args, self.modelb_home)
-        return rc, decode_axi(out.getvalue()), err.getvalue()
-
-    def tools_of(self, target: Path, **fields) -> tuple[dict, str]:
-        rc, axi, err = self.run_init(target, **fields)
-        self.assertEqual((rc, axi.get("ok")), (0, True), f"init must succeed; stderr={err!r}")
-        tools = axi.get("tools")
-        if not isinstance(tools, dict):
-            self.fail(f"§S2: the init envelope carries a `tools` map; got {axi!r}")
-        return tools, err
-
-
-class InitToolsEnvelopeTest(_InitSandboxCase):
+class InitToolsEnvelopeTest(InitSandboxCase):
     """§S2 AC: the envelope's ``tools`` maps every tier-1 and tier-2 row, plus
     the project's stack's ``crucible-client`` and ``toolchain``, to
     ``present``, ``absent`` or ``unknown`` — read from ``install.toml``."""
@@ -474,7 +358,7 @@ def _contract_subjects(agents_md: str) -> list[str]:
     return subjects
 
 
-class OldModuleVerdictsTest(_InitSandboxCase):
+class OldModuleVerdictsTest(InitSandboxCase):
     """CR-MDB-117 AC2: an ``install.toml`` written before the CR still holds
     ``python.xmlrunner`` and ``python.coverage = "absent"`` verdicts. ``init``
     against it maps the python ``toolchain`` from ``python3`` alone — present,
@@ -542,7 +426,7 @@ class StackPython3KeyReadTest(unittest.TestCase):
         self.assertEqual(tools.get("toolchain"), ABSENT, tools)
 
 
-class InitNeverProbesTest(_InitSandboxCase):
+class InitNeverProbesTest(InitSandboxCase):
     """§S2 AC "runs no probe": every verdict below CONTRADICTS the sandboxed
     machine — the agent dir lists no extension, the home has no Crucible
     manifest, and ``python3`` is on this PATH — so only a read of
@@ -581,7 +465,7 @@ class InitNeverProbesTest(_InitSandboxCase):
                               f"no pre-flight `{prefix}` report on init's stderr; err={err!r}")
 
 
-class InitUnknownVerdictsTest(_InitSandboxCase):
+class InitUnknownVerdictsTest(InitSandboxCase):
     """§S2 AC: a missing verdict is ``unknown`` — an ``install.toml`` written
     before ``[capabilities]`` existed, or a row the installation never
     probed — and stderr says to re-run the installer."""
@@ -625,7 +509,7 @@ class InitUnknownVerdictsTest(_InitSandboxCase):
                           f"every row has a verdict: nothing to re-run; err={err!r}")
 
 
-class InitProcessAndWebVerdictsTest(_InitSandboxCase):
+class InitProcessAndWebVerdictsTest(InitSandboxCase):
     """CR-MDB-089 §S1 "init": the envelope's ``tools`` field carries the ``processes`` and
     ``web-search`` verdicts the installation recorded, and against an ``install.toml`` that
     predates the two rows, the "records no verdict" note names both ids."""
@@ -659,7 +543,7 @@ class InitProcessAndWebVerdictsTest(_InitSandboxCase):
         self.assertEqual(tools.get("sandesh-pi"), PRESENT, "a recorded row keeps its verdict")
 
 
-class InitCr095RowsVerdictsTest(_InitSandboxCase):
+class InitCr095RowsVerdictsTest(InitSandboxCase):
     """CR-MDB-095 §S1.2 (AC2) and §S1.6 (AC7): ``init`` reads the ``code-intelligence``
     verdict like any always-scoped row — an ``install.toml`` recording none is reported
     (``unknown`` and named in the one "records no verdict" note). ``no-mistakes-output`` is
@@ -710,7 +594,7 @@ class InitCr095RowsVerdictsTest(_InitSandboxCase):
 # §S3 — a key conditional on a tool
 # ---------------------------------------------------------------------------
 
-class ConditionalSchemaKeyTest(_InitSandboxCase):
+class ConditionalSchemaKeyTest(InitSandboxCase):
     """§S3 AC: ``load_schema`` rejects a ``when`` naming an undeclared id, and
     a ``when`` key is rendered only when its tool is present (§S2) — in the
     root ``.env`` and, for a ``root+sub`` key, each sub-project's."""
@@ -847,7 +731,7 @@ class ConditionalSchemaKeyTest(_InitSandboxCase):
 GIT_FLOW_INIT = "git flow init -d"
 
 
-class InitRunsGitFlowInitTest(_InitSandboxCase):
+class InitRunsGitFlowInitTest(InitSandboxCase):
     """CR-MDB-100 §S5.2 (AC4): after its one commit and ``git checkout -b develop``, ``init``
     runs ``git flow init -d`` in the new repository when the installation recorded git-flow
     present — never under ``--no-commit``, ``--dry-run``, or with git-flow recorded absent or

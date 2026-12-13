@@ -64,7 +64,7 @@ from unittest import mock
 from modelb_axi import deploy, harness, hooks, scaffold
 from modelb_axi.harness import UnknownHarnessError
 from tests import test_deployed_asset_freshness as freshness
-from tests._helpers import at_line, decode_axi
+from tests._helpers import InstalledMachineCase, at_line, decode_axi
 from tests.pi_capability_sandbox import AGENT_DIR_ENV, shared_provisioned_agent_dir
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -450,7 +450,7 @@ class DeployHasNoHarnessLinkWriterTest(unittest.TestCase):
                          "targeting ~/.claude) must be deleted with its call")
 
 
-class PiOnlyInstallCreatesNoSymlinkTest(freshness._InstalledMachineCase):
+class PiOnlyInstallCreatesNoSymlinkTest(InstalledMachineCase):
     """§S1 AC — a REAL sandboxed Pi install (``--harnesses pi --stacks bun`` into a sandbox
     ``--target-root``; ``HOME``/``PATH``/``MODELB_HOME``/``XDG_DATA_HOME``/``PI_CODING_AGENT_DIR``
     pinned by the fixture) creates no symlink anywhere under ``<target-root>`` and nothing under
@@ -580,7 +580,7 @@ class MemoryTemplateFamilyTest(_SandboxedInitCase):
 
 # ------------------------------------------------------------------ stale harness id ----
 
-class StaleHarnessIdRefusedTest(freshness._InstalledMachineCase):
+class StaleHarnessIdRefusedTest(InstalledMachineCase):
     """§S1 AC — after a real sandboxed install, ``install.toml`` is rewritten to record
     ``harnesses = ["claude-code"]`` (the real July install's shape). Each of ``init``, ``agents``
     and the installer flow (``--reinstall`` without ``--harnesses``) must exit non-zero, write

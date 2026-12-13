@@ -57,6 +57,7 @@ from pathlib import Path
 from unittest import mock
 
 from modelb_axi import historical
+from tests._helpers import SKILLS_SRC, PruneSandboxCase
 from tests._helpers import decode_axi as _decode
 from tests._helpers import is_per_project_bundle as _is_per_project_bundle
 from tests.pi_capability_sandbox import AGENT_DIR_ENV, make_provisioned_agent_dir
@@ -66,7 +67,6 @@ from tests.scripted_terminal import (
     make_responder,
     run_installer_interactive,
 )
-from tests.test_installer_prune import SKILLS_SRC, _PruneSandboxCase
 from tests.test_installer_stack_selection import ALL_STACKS
 
 #: The user-scope set (CR-MDB-120, the user's ruling 1), each checked for presence.
@@ -80,7 +80,7 @@ MOVED_REPORT_SKILL = ".agents/skills/crucible-report-python/SKILL.md"
 CODE_HEALTH_SKILL = ".agents/skills/code-health/SKILL.md"
 
 
-class UserScopeSetDeployTest(_PruneSandboxCase):
+class UserScopeSetDeployTest(PruneSandboxCase):
     """AC1: for any stack selection the installer deploys, and records, each
     user-scope bundle and no per-project one."""
 
@@ -126,7 +126,7 @@ class UserScopeSetDeployTest(_PruneSandboxCase):
         self._assert_user_scope_set_only()
 
 
-class _PriorManifestWithMovedBundlesCase(_PruneSandboxCase):
+class _PriorManifestWithMovedBundlesCase(PruneSandboxCase):
     """An install for python and rust whose manifest also records every file
     of ``crucible-report-python`` and ``code-health``, deployed unchanged, as
     the installer before CR-MDB-120 wrote them (seeded where this one did not)."""
@@ -227,7 +227,7 @@ HISTORICAL_OTHER = "rust-green-agent.md"
 LEFT_ALONE = ("inbox-analyst.md", "my-own-agent.md", "eda-red-agent.md")
 
 
-class _HistoricalDefinitionsCase(_PruneSandboxCase):
+class _HistoricalDefinitionsCase(PruneSandboxCase):
     """Helpers over the shared installer sandbox for Pi's global agent
     directory and the per-run backup under ``MODELB_HOME``."""
 

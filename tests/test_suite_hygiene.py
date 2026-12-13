@@ -85,7 +85,11 @@ import unittest
 from pathlib import Path
 
 from tests import test_deployed_asset_freshness as freshness
-from tests._helpers import md_section, retired_phrases  # CR-MDB-093 §S4: moved here
+from tests._helpers import (  # CR-MDB-093 §S4: moved here
+    InstalledMachineCase,
+    md_section,
+    retired_phrases,
+)
 from tests.test_agent_definition_rules import missing_rules
 from tests.test_board_holds_the_queue import norm_units
 
@@ -236,7 +240,7 @@ class OneCopyOfEachHelperS3Test(unittest.TestCase):
 
 # ------------------------------------------------------------------ §S4 Pi-only ----
 
-class PiOnlyInstallWritesNothingClaudeShapedS4Test(freshness._InstalledMachineCase):
+class PiOnlyInstallWritesNothingClaudeShapedS4Test(InstalledMachineCase):
     """§S4 — the existing Pi-only sandboxed install e2e (``--harnesses pi --stacks bun`` into a
     sandbox ``--target-root``, ``HOME``/``PATH``/``MODELB_HOME``/``XDG_DATA_HOME``/
     ``PI_CODING_AGENT_DIR`` all pinned by the fixture) writes nothing under

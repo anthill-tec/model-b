@@ -50,7 +50,7 @@ import unittest
 from pathlib import Path
 
 from tests import test_deployed_asset_freshness as freshness
-from tests._helpers import REPO_ROOT, at_line
+from tests._helpers import REPO_ROOT, InstalledMachineCase, at_line
 from tests.test_client_path_anchoring import (
     TOOL_BASELINE,
     _ratchet_violations,
@@ -471,7 +471,7 @@ class SkillsReadmeD18Test(unittest.TestCase):
         self.assertEqual(_d18_rule_sentences("Skills name capabilities. Use the CLI. Never a tool."), [])
 
 
-class SkillsReadmeNotDeployedTest(freshness._InstalledMachineCase):
+class SkillsReadmeNotDeployedTest(InstalledMachineCase):
     """AC 14 — the README is never deployed: absent from a sandboxed Pi install's manifest and from
     the deployed store (the shared fixture pins HOME/PATH/MODELB_HOME/XDG_DATA_HOME/
     PI_CODING_AGENT_DIR to a sandbox)."""

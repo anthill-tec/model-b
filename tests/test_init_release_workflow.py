@@ -75,6 +75,7 @@ from tests._helpers import (
     VISIBILITY_DEFAULT_WARNING,
     VISIBILITY_ORIGIN,
     GhFixtureAnswers,
+    InitProjectCase,
     gh_answer,
     gh_sandbox_bin,
     gh_visibility_answer,
@@ -184,7 +185,7 @@ class InitPlansReleaseFilesTest(unittest.TestCase):
                                  [], "§S5: no sub-project gets a release workflow")
 
 
-class _ReleaseInitCase(_setup._Case):
+class _ReleaseInitCase(InitProjectCase):
     """The CR-MDB-045 init sandbox plus the expected render."""
 
     def expected(self, stacks: list[str], targets: list[str]) -> dict:
