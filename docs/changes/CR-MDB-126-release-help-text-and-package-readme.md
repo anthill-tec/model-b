@@ -1,6 +1,8 @@
 # CR-MDB-126 — Release fix: the CLI help says what the verbs do, and the npm package README says what it is
 
-**Status:** PENDING. Filed 2026-12-13 as a release fix into 1.0.0, by the user's ruling on the release's
+**Status:** COMPLETED (plan 298, cycles 462–463; VERIFY 463 APPROVE, no findings; pre-merge gate on
+`release/1.0.0` 6025 tests, 17,046 results, 0 failed, 1 skip; coverage 9970/10718, 93.0%; approved by the user
+2026-12-13). Filed 2026-12-13 as a release fix into 1.0.0, by the user's ruling on the release's
 documentation review (findings #4, #9, #17). It commits on `release/1.0.0` and reaches develop at `finish`
 (`git-workflow` § Releases). Pre-review: none — no trigger: help strings and one rendered header.
 **Type:** fix (user-facing text in shipped code)
