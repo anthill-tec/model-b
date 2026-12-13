@@ -39,7 +39,7 @@ import subprocess
 import sys
 import tomllib
 import unicodedata
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from modelb_axi import (
     __version__,
@@ -4911,6 +4911,57 @@ def _global_policy_items() -> list[dict]:
     return items
 
 
+def _package_repository(directory: Path) -> tuple[str | None, str]:
+    """``(repository URL or None, why not)`` from ``<directory>/package.json``'s ``repository``:
+    a string, or an object's ``url``, with a ``git+`` prefix and a ``.git`` suffix dropped
+    (CR-MDB-127 §S2). The why not completes a sentence whose subject is the file."""
+    try:
+        document = json.loads((directory / "package.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None, "is absent"
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        return None, f"cannot be read ({exc})"
+    repository = document.get("repository") if isinstance(document, dict) else None
+    if isinstance(repository, dict):
+        repository = repository.get("url")
+    if not isinstance(repository, str) or not repository.strip():
+        return None, "names no repository URL"
+    return repository.strip().removeprefix("git+").removesuffix(".git"), ""
+
+
+def _repository_url_items(root: Path, parsed: list[tuple[str, str]],
+                          repository: tuple[str, str] | None, why: str) -> list[dict]:
+    """One item per ``npm`` target: its ``package.json``'s repository URL against the origin's
+    GitHub repository URL, which npm provenance requires it to match (CR-MDB-127 §S2). Matching
+    is ready; absent or different is missing; an origin that is not a GitHub repository is
+    unknown."""
+    items = []
+    for name, directory in parsed:
+        if name != "npm":
+            continue
+        item = f"npm:{directory} repository"
+        manifest = (PurePosixPath(directory) / "package.json").as_posix()
+        if repository is None:
+            items.append(_check_item(
+                _AREA_LOCAL, item, _UNKNOWN,
+                f"{why}; check by hand that {manifest}'s repository URL is the GitHub repository "
+                "that publishes it, or npm provenance refuses the publish"))
+            continue
+        expected = f"https://github.com/{repository[0]}/{repository[1]}"
+        url, problem = _package_repository(root / directory)
+        if url == expected:
+            items.append(_check_item(_AREA_LOCAL, item, _READY,
+                                     f"{manifest}'s repository is {expected}"))
+            continue
+        found = (f"{manifest} {problem}" if problem
+                 else f"{manifest}'s repository is {url}")
+        items.append(_check_item(
+            _AREA_LOCAL, item, _MISSING,
+            f"{found}; set its repository URL to {expected}, or npm provenance refuses the "
+            "publish"))
+    return items
+
+
 def _local_check_items(root: Path, stacks: list[str], parsed: list[tuple[str, str]],
                        texts: dict[str, str]) -> list[dict]:
     """The rendered files, the versions, the prerequisites, the test jobs and the changelog."""
@@ -4992,6 +5043,7 @@ def run_release_check(args: argparse.Namespace, home: Path,
     npm_dir = next((directory for name, directory in parsed if name == "npm"), None)
     npm = _npm_state(root / npm_dir) if npm_dir is not None else None
     items = (_local_check_items(root, stacks, parsed, texts)
+             + _repository_url_items(root, parsed, repository, why)
              + _github_check_items(root, names, secrets, repository, why, npm)
              + _registry_check_items(names, repository, npm))
     counts = {state: sum(1 for i in items if i["state"] == state)

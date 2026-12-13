@@ -256,6 +256,15 @@ class PiPackageManifestTest(unittest.TestCase):
     def test_license_is_mit(self):
         self.assertEqual(_manifest().get("license"), "MIT")
 
+    def test_repository_is_model_bs_github_repository_as_a_git_object(self):
+        """CR-MDB-127 §S1 AC1 — npm provenance matches ``repository.url`` against the repository
+        that built the package, and refuses the publish (E422) when it does not."""
+        self.assertEqual(
+            _manifest().get("repository"),
+            {"type": "git", "url": "https://github.com/anthill-tec/model-b"},
+            "CR-MDB-127 §S1: package.json names its repository for npm provenance",
+        )
+
     def test_peer_dependencies_are_exactly_the_pi_coding_agent_at_any_version(self):
         self.assertEqual(_manifest().get("peerDependencies"), PEER_DEPENDENCIES)
 
