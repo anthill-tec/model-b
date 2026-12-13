@@ -41,6 +41,7 @@ from pathlib import Path
 from modelb_axi import toon
 from tests._helpers import (
     REPO_ROOT,
+    SCOPE_PROBE_FIXTURES,
     TOOL_SCRIPTS_DIR,
     decode_envelope,
     git_commit_all,
@@ -54,7 +55,6 @@ from tests._helpers import (
 )
 
 SCOPE_PROBE = TOOL_SCRIPTS_DIR / "scope-probe.py"
-FIXTURES = REPO_ROOT / "tests" / "fixtures" / "scope-probe"
 
 #: The manifest's client keys the tool drives (§S1: ``quarkus``/``java`` -> ``mvn``).
 STUB_CLIENTS = ("python", "bun", "rust", "mvn")
@@ -140,7 +140,7 @@ CAUSE_TOKENS = ("dup-probe", "nope", "ghost-probe", "/etc/passwd", "../outside.p
 
 def _fixture(name: str) -> str:
     """The recorded Crucible 0.5.0 envelope ``tests/fixtures/scope-probe/<name>.envelope``."""
-    return (FIXTURES / f"{name}.envelope").read_text(encoding="utf-8")
+    return (SCOPE_PROBE_FIXTURES / f"{name}.envelope").read_text(encoding="utf-8")
 
 
 def _replace_once(text: str, old: str, new: str) -> str:

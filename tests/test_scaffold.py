@@ -47,6 +47,7 @@ from modelb_axi import requirements as _requirements
 from modelb_axi import scaffold as _scaffold
 from tests import test_init_tool_verdicts as _verdicts
 from tests._helpers import (
+    ALL_STACK_TOKENS,
     CLEANUP_RULE,
     CR_ID_PATTERN,
     GITIGNORE_BLOCK_PATHS,
@@ -2742,8 +2743,6 @@ class CapabilityContractPython3LineTest(unittest.TestCase):
                           "required; java, arduino toolchain", "present", None)
 
 
-#: Every stack token ``init`` accepts, in the order the largest project selects them.
-_SIX_STACKS = ("arduino", "bun", "python", "quarkus", "rust", "java")
 #: The ``crucible-client`` row's remediation, read from the requirements data.
 _CLIENT_REMEDIATION = next(r["remediation"] for r in _requirements.REQUIREMENTS
                            if r["id"] == "crucible-client")
@@ -2779,8 +2778,8 @@ def _client_lines(contract: str) -> list[str]:
 
 
 def _stacks_named(line: str) -> list[str]:
-    """The stack tokens ``line`` names, as whole words, in :data:`_SIX_STACKS` order."""
-    return [s for s in _SIX_STACKS if re.search(rf"(?<![\w-]){s}(?![\w-])", line)]
+    """The stack tokens ``line`` names, as whole words, in :data:`ALL_STACK_TOKENS` order."""
+    return [s for s in ALL_STACK_TOKENS if re.search(rf"(?<![\w-]){s}(?![\w-])", line)]
 
 
 class ScaffoldedAgentsMdMergedBulletsTest(InitSandboxCase):
@@ -2798,7 +2797,7 @@ class ScaffoldedAgentsMdMergedBulletsTest(InitSandboxCase):
         return verdicts
 
     def _agents_md(self, name: str, clients: dict | None = None,
-                   stacks=_SIX_STACKS, mode: str = "multi:3") -> str:
+                   stacks=ALL_STACK_TOKENS, mode: str = "multi:3") -> str:
         if clients is None:
             clients = dict.fromkeys(stacks, "detected")
         self.write_install(self._capabilities(clients))
@@ -2871,13 +2870,13 @@ class ScaffoldedAgentsMdMergedBulletsTest(InitSandboxCase):
         for verdict, state in (("detected", "present"), ("absent", "absent")):
             with self.subTest(verdict=verdict):
                 contract = _md_section(
-                    self._agents_md(f"agree-{verdict}", dict.fromkeys(_SIX_STACKS, verdict)),
+                    self._agents_md(f"agree-{verdict}", dict.fromkeys(ALL_STACK_TOKENS, verdict)),
                     "## Harness capability contract")
                 lines = _client_lines(contract)
                 self.assertEqual(len(lines), 1,
                                  f"§S1.3: one crucible-client line; contract={contract!r}")
                 line = lines[0]
-                self.assertEqual(_stacks_named(line), list(_SIX_STACKS),
+                self.assertEqual(_stacks_named(line), list(ALL_STACK_TOKENS),
                                  f"§S1.3: the line names every stack; {line!r}")
                 self.assertRegex(line, _CLIENT_LABEL_RE)
                 self.assertRegex(line, rf"\): {state}\b", f"the shared state; {line!r}")
@@ -2888,7 +2887,7 @@ class ScaffoldedAgentsMdMergedBulletsTest(InitSandboxCase):
                                      f"the remediation, once; {line!r}")
 
     def test_two_verdicts_split_the_clients_into_one_line_per_group(self):
-        clients = dict.fromkeys(_SIX_STACKS, "absent")
+        clients = dict.fromkeys(ALL_STACK_TOKENS, "absent")
         clients["python"] = clients["rust"] = "detected"
         contract = _md_section(self._agents_md("split-two", clients),
                                "## Harness capability contract")

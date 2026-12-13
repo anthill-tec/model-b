@@ -51,7 +51,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests._helpers import md_section, read_text
+from tests._helpers import ALL_STACK_TOKENS, md_section, read_text
 from tests._helpers import run_module as _run_module
 from tests._helpers import write_install_toml as _write_install_toml
 
@@ -157,8 +157,8 @@ class ReferenceLibraryCitationsResolveTest(unittest.TestCase):
 # ------------------------------------------------------------------ criterion 1 AGENTS.md ----
 
 # MIGRATED at CR-MDB-125 (§S2): every stack token ``init`` accepts — the five generated stacks
-# and ``java`` — so the measured input is the largest; was the five generated stacks only.
-ALL_STACKS = ("arduino", "bun", "python", "quarkus", "rust", "java")
+# and ``java`` (``_helpers.ALL_STACK_TOKENS``) — so the measured input is the largest; was the
+# five generated stacks only.
 #: The largest ``--mode`` and ``--repo-shape`` the budget test renders (CR-MDB-125 §S2).
 LARGEST_MODE = "multi:3"
 LARGEST_REPO_SHAPE = "monorepo:fw,web"
@@ -191,7 +191,7 @@ class ScaffoldedAgentsMdLineBudgetTest(unittest.TestCase):
             "--yes", "init",
             "--name", "Budget", "--token", "budget", "--acronym", "BDG",
             "--mode", LARGEST_MODE, "--repo-shape", LARGEST_REPO_SHAPE,
-            "--stacks", ",".join(ALL_STACKS), "--owner", "tester",
+            "--stacks", ",".join(ALL_STACK_TOKENS), "--owner", "tester",
             "--target", str(cls.target), "--modelb-home", str(modelb_home), "--no-commit",
             env_overrides={
                 "HOME": str(cls._sandbox / "home"),
@@ -215,7 +215,7 @@ class ScaffoldedAgentsMdLineBudgetTest(unittest.TestCase):
         self.assertEqual(self.result.returncode, 0,
                          f"precondition: init must succeed; stderr={self.result.stderr[-2000:]!r}")
         self.assertTrue(self.text.strip(), "init must write a non-empty AGENTS.md")
-        missing = [s for s in ALL_STACKS if s not in self.text]
+        missing = [s for s in ALL_STACK_TOKENS if s not in self.text]
         self.assertEqual(missing, [],
                              "the measured AGENTS.md must be the all-stacks one (each stack named)")
         for sub in ("fw", "web"):

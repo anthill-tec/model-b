@@ -73,6 +73,18 @@ ORCHESTRATION_TEMPLATE_MOVES = {
 
 #: CR-MDB-119 §S2 — where ``init`` and ``agents`` render the ``scope-probing`` stack skill.
 SCOPE_PROBING_SKILL_REL = ".agents/skills/scope-probing/SKILL.md"
+#: CR-MDB-119's recorded Crucible 0.5.0 `pre-merge-gate --scope` envelopes, one `axi:` block each,
+#: and beside each its `<name>.expected.json`: the reference decoder's (`@toon-format/toon` 4.1.1)
+#: output for it (CR-MDB-122 AC1).
+SCOPE_PROBE_FIXTURES = REPO_ROOT / "tests" / "fixtures" / "scope-probe"
+
+#: Every stack token ``init`` accepts, in its roster order (the user's ruling: read from
+#: ``scaffold.KNOWN_STACKS``, the roster ``--stacks`` is validated against).
+ALL_STACK_TOKENS: tuple[str, ...] = scaffold.KNOWN_STACKS
+
+#: CR-MDB-123 §S3.2 -- release targets whose publish jobs carry the guard, so every place that
+#: names the production branch is rendered.
+GUARDED_TARGETS = ["pypi", "github-assets"]
 
 #: CR-MDB-121 §S2 — the owned project extension that removes Pi's built-in ``bash`` from the
 #: session's active tools at ``session_start`` and again at ``before_agent_start`` (pi-subagents sets a

@@ -71,6 +71,7 @@ from tests._helpers import (
     GH_VISIBILITY_ARGV,
     GH_VISIBILITY_CALL,
     GIT_ISOLATION_ENV,
+    GUARDED_TARGETS,
     PRODUCTION_BRANCH_KEY,
     VISIBILITY_DEFAULT_WARNING,
     VISIBILITY_ORIGIN,
@@ -589,7 +590,6 @@ class InitSettlesVisibilityTest(GhFixtureAnswers, _ReleaseInitCase):
 #: CR-MDB-123 §S3.2 -- release targets whose publish jobs carry the guard, so every place that
 #: names the production branch is rendered.
 GUARDED = "pypi,github-assets"
-GUARDED_TARGETS = ["pypi", "github-assets"]
 #: CR-MDB-100 §S5.3 -- the opening of the Setup section's git flow task.
 GIT_FLOW_TASK = "- [ ] Initialise git flow:"
 

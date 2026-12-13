@@ -73,6 +73,7 @@ from tests._helpers import (
     GH_VISIBILITY_ARGV,
     GH_VISIBILITY_CALL,
     GIT_ISOLATION_ENV,
+    GUARDED_TARGETS,
     PRODUCTION_BRANCH_KEY,
     VISIBILITY_DEFAULT_WARNING,
     VISIBILITY_ORIGIN,
@@ -724,9 +725,6 @@ class ReleaseWorkflowVisibilityTest(GhFixtureAnswers, _VerbCase):
 
 # ------------------------------------------------------------------ the production branch ----
 
-#: CR-MDB-123 §S3.2 -- targets whose publish jobs carry the guard, so every place that names the
-#: production branch is rendered.
-GUARDED_TARGETS = ["pypi", "github-assets"]
 #: CR-MDB-123 §S3.2 -- each place that names the production branch, as rendered for ``main``:
 #: the push triggers by visibility, ``create-release``'s ref, the guard's four places and the
 #: header's comments.

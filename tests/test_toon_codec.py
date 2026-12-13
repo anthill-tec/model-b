@@ -86,7 +86,11 @@ from pathlib import Path
 
 from modelb_axi import axi  # repo-local envelope emit seam
 from modelb_axi import toon as CODEC  # Model B's one owned codec
-from tests._helpers import decode_envelope_or_fail, installed_crucible_file
+from tests._helpers import (
+    SCOPE_PROBE_FIXTURES,
+    decode_envelope_or_fail,
+    installed_crucible_file,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -96,11 +100,6 @@ WORKTREE_FLOW = SCRIPTS_DIR / "worktree-flow.py"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 GENERATOR_BUILD = REPO_ROOT / "generator" / "build.py"
 MODELB_TOON = REPO_ROOT / "modelb_axi" / "toon.py"
-
-#: CR-MDB-119's recorded Crucible 0.5.0 `pre-merge-gate --scope` envelopes, one `axi:` block each,
-#: and beside each its `<name>.expected.json`: the reference decoder's (`@toon-format/toon` 4.1.1)
-#: output for it (CR-MDB-122 AC1).
-SCOPE_PROBE_FIXTURES = REPO_ROOT / "tests" / "fixtures" / "scope-probe"
 
 #: Crucible's spec-conformant port, used as an out-of-process oracle only. It ships beside the
 #: installed clients, resolved through ``~/.crucible/crucible-clients.json`` (CR-MDB-032 S1).
