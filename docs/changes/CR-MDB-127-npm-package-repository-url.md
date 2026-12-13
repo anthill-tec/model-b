@@ -1,6 +1,7 @@
 # CR-MDB-127 — Release fix: the Pi package names its repository, and release-check says when an npm package does not
 
-**Status:** PENDING. Filed 2026-12-13 as a release fix into hotfix 1.0.1, by the user's ruling after 1.0.0's npm
+**Status:** COMPLETED (plan 299, cycles 464–465; VERIFY 465 APPROVE, no findings; pre-merge gate on
+`hotfix/1.0.1` 6032 tests, 17,078 results, 0 failed, 1 skip; approved by the user 2026-12-13). Filed 2026-12-13 as a release fix into hotfix 1.0.1, by the user's ruling after 1.0.0's npm
 publish failed. It commits on `hotfix/1.0.1` and reaches master and develop at `finish` (`git-workflow` § Releases).
 Pre-review: none — no trigger: one manifest field and one readiness item.
 **Type:** fix (the shipped Pi package manifest and `release-check`)
