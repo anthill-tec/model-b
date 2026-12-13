@@ -682,7 +682,8 @@ class SkillBundleGuardsMetaTest(unittest.TestCase):
              if isinstance(node, ast.FunctionDef)
              and node.name == "test_client_examples_use_verbs_the_released_clients_expose"),
             None)
-        self.assertIsNotNone(verbs_test, "the extended verbs test exists")
+        if verbs_test is None:
+            self.fail("the extended verbs test exists")
         called = {node.func.attr for node in ast.walk(verbs_test)
                   if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)}
         self.assertIn("skipTest", called,
