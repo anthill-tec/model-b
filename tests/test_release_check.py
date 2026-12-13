@@ -46,6 +46,10 @@ Class map:
   publisher`` follow the npm state ``npm view <name> version`` reports (run once, in the package's
   directory, whatever the origin) and whether the secrets list can be read;
   ``CARGO_REGISTRY_TOKEN`` is unchanged.
+- ``ReleaseCheckNpmRepositoryTest`` (CR-MDB-127 §S2) — the npm package's ``repository`` against
+  the origin's GitHub repository URL: ``ready`` matching (a string or an object's ``url``, with
+  and without ``git+`` and ``.git``), ``missing`` absent or different (naming the expected URL and
+  npm provenance), ``unknown`` for an origin that is not a GitHub repository.
 - ``ReleaseCheckReadOnlyTest`` — the sandbox byte for byte unchanged; only the admitted
   subprocesses (``ssh -G`` for an alias and ``npm view`` for the npm target: CR-MDB-104).
 - ``ReleaseCheckCliEntryTest`` — ``python -m modelb_axi release-check`` in a sandbox project.
@@ -195,7 +199,10 @@ TAG_PATTERN = "[0-9]*.[0-9]*.[0-9]*"
 #: Each target's version source, by name: its file under the target's dir and its text.
 VERSION_SOURCES = {
     "pypi": ("pyproject.toml", f'[project]\nname = "widget"\nversion = "{VERSION}"\n'),
-    "npm": ("package.json", f'{{\n  "name": "widget",\n  "version": "{VERSION}"\n}}\n'),
+    # MIGRATED at CR-MDB-127 (§S2): the package names the origin's repository, so a ready npm
+    # project stays ready once release-check compares the two (was: no repository field).
+    "npm": ("package.json", (f'{{\n  "name": "widget",\n  "version": "{VERSION}",\n'
+                              '  "repository": "https://github.com/acme/widget"\n}\n')),
     "crates": ("Cargo.toml", f'[package]\nname = "widget"\nversion = "{VERSION}"\n'),
     "maven-central": ("pom.xml", (
         "<project>\n  <modelVersion>4.0.0</modelVersion>\n  <groupId>io.acme</groupId>\n"
@@ -542,6 +549,12 @@ class _CheckCase(unittest.TestCase):
 
     def in_state(self, run: Run, state: str) -> list:
         return [i for i in self.items(run) if i.get("state") == state]
+
+    def repository_items(self, run: Run) -> list:
+        """The items, in any area, whose ``item`` names ``repository`` as a whole word: the npm
+        package's repository URL item (CR-MDB-127 §S2). No other item's name carries it."""
+        return [i for i in self.items(run)
+                if re.search(r"\brepository\b", str(i.get("item", "")), re.IGNORECASE)]
 
     @staticmethod
     def text(item: dict) -> str:
@@ -995,7 +1008,21 @@ class ReleaseCheckVersionTest(_CheckCase):
                     self.write(rel, broken)
                 name, directory = workflows.parse_target(target)
                 line = self.script_line(f"{name}:{directory}")
-                item = self.assert_only_missing(run=self.check())
+                run = self.check()
+                if broken is None:
+                    # MIGRATED at CR-MDB-127 (§S2): with package.json absent its repository
+                    # field is absent too, so the npm repository item is missing beside the
+                    # version (was: assert_only_missing — the version item alone).
+                    self.assert_ran(run, 1)
+                    missing = self.in_state(run, "missing")
+                    self.assertEqual(run.axi.get("missing"), 2,
+                                     f"§S5: the version and the repository; got {missing!r}")
+                    repository = self.repository_items(run)
+                    self.assertEqual([i["state"] for i in repository], ["missing"],
+                                     f"CR-MDB-127 §S2: got {repository!r}")
+                    item = next((i for i in missing if i not in repository), {})
+                else:
+                    item = self.assert_only_missing(run)
                 self.assertIn(line, item["detail"], f"§S5: the script's line; got {item!r}")
                 self.assertEqual(item["area"], "local")
 
@@ -1589,13 +1616,18 @@ class ReleaseCheckNpmStateTest(_CheckCase):
             secrets=("RELEASE_PAT", "NPM_TOKEN") if token else ("RELEASE_PAT",)))
         directory = workflows.parse_target(target)[1]
         manifest = self.project / directory / "package.json"
+        # MIGRATED at CR-MDB-127 (§S2): each rewritten manifest keeps the matching repository,
+        # so only the cause under test changes (was: no repository field).
+        repository = '  "repository": "https://github.com/acme/widget"\n'
         if package == "no-name":
-            manifest.write_text(f'{{\n  "version": "{VERSION}"\n}}\n', encoding="utf-8")
+            manifest.write_text(f'{{\n  "version": "{VERSION}",\n{repository}}}\n',
+                                encoding="utf-8")
         elif package == "missing":
             manifest.unlink()
         elif package == "dash-name":
-            manifest.write_text(f'{{\n  "name": "-x",\n  "version": "{VERSION}"\n}}\n',
-                                encoding="utf-8")
+            manifest.write_text(
+                f'{{\n  "name": "-x",\n  "version": "{VERSION}",\n{repository}}}\n',
+                encoding="utf-8")
 
     def one(self, run: Run, area: str, name: str) -> dict:
         found = [i for i in self.area(run, area) if i.get("item") == name]
@@ -1759,6 +1791,133 @@ class ReleaseCheckNpmStateTest(_CheckCase):
                 self.assert_ready(run)
                 self.assert_item(self.one(run, "github", "secret CARGO_REGISTRY_TOKEN"),
                                  "unknown", "first publish")
+
+# ------------------------------------------- CR-MDB-127 §S2: the npm repository URL ----
+
+#: The repository URL the default origin (``acme/widget`` on GitHub) names.
+EXPECTED_REPOSITORY_URL = "https://github.com/acme/widget"
+#: §S2 — each way ``package.json`` may name it: with and without ``git+``, with and without ``.git``.
+MATCHING_REPOSITORY_URLS = (
+    "https://github.com/acme/widget",
+    "https://github.com/acme/widget.git",
+    "git+https://github.com/acme/widget",
+    "git+https://github.com/acme/widget.git",
+)
+#: §S2 — a repository URL that is not the origin's: another repository, another owner, and the
+#: empty URL 1.0.0's publish was refused for.
+OTHER_REPOSITORY_URLS = (
+    "https://github.com/acme/gadget",
+    "git+https://github.com/someone/widget.git",
+    "",
+)
+#: A ``package.json`` without a ``repository`` key.
+NO_REPOSITORY = object()
+
+
+class ReleaseCheckNpmRepositoryTest(_CheckCase):
+    """CR-MDB-127 §S2 — for an ``npm:<dir>`` target, ``<dir>/package.json``'s ``repository`` (a
+    string or an object's ``url``, a ``git+`` prefix and a ``.git`` suffix ignored) compared with
+    the origin's GitHub repository URL: npm provenance refuses a publish whose ``repository.url``
+    does not match the repository that built it."""
+
+    def manifest_project(self, repository, *, target: str = "npm:pkg",
+                               origin: str | None = GITHUB_ORIGINS[1]) -> None:
+        """A python project releasing ``target``, its ``package.json`` naming ``widget`` and
+        carrying ``repository`` (:data:`NO_REPOSITORY`: no such key)."""
+        self.make_project(targets=(target,), origin=origin)
+        manifest: dict = {"name": "widget", "version": VERSION}
+        if repository is not NO_REPOSITORY:
+            manifest["repository"] = repository
+        directory = workflows.parse_target(target)[1]
+        self.write(str(PurePosixPath(directory) / "package.json"),
+                   json.dumps(manifest, indent=2) + "\n")
+
+    def repository_item(self, run: Run) -> dict:
+        found = self.repository_items(run)
+        self.assertEqual(len(found), 1,
+                         f"CR-MDB-127 §S2: exactly one npm repository item; "
+                         f"got {self.items(run)!r}")
+        return found[0]
+
+    def assert_missing_naming_url_and_provenance(self, run: Run) -> None:
+        """Exit 1, the repository item the one missing item, its detail naming the expected URL
+        and npm provenance as the reason."""
+        missing = self.assert_only_missing(run, EXPECTED_REPOSITORY_URL)
+        self.assertEqual(missing, self.repository_item(run),
+                         "CR-MDB-127 §S2: the repository item is what is missing")
+        self.assertIn("provenance", missing["detail"].lower(),
+                      f"CR-MDB-127 §S2: the reason is npm provenance; got {missing!r}")
+        self.assertIn("npm", missing["detail"].lower(), missing)
+
+    # ------------------------------------------------------------------ ready ----
+
+    def test_a_matching_repository_is_ready_as_a_string_or_an_objects_url(self):
+        for url in MATCHING_REPOSITORY_URLS:
+            for form, repository in (("string", url), ("object", {"type": "git", "url": url})):
+                with self.subTest(url=url, form=form):
+                    self.manifest_project(repository)
+                    run = self.check()
+                    self.assert_ready(run)
+                    item = self.repository_item(run)
+                    self.assertEqual(item["state"], "ready", f"CR-MDB-127 §S2: got {item!r}")
+
+    def test_every_github_origin_form_matches_the_https_repository_url(self):
+        for origin in GITHUB_ORIGINS:
+            with self.subTest(origin=origin):
+                self.manifest_project(EXPECTED_REPOSITORY_URL, origin=origin)
+                run = self.check()
+                self.assert_ready(run)
+                self.assertEqual(self.repository_item(run)["state"], "ready",
+                                 "CR-MDB-127 §S2: the origin's repository, whatever its form")
+
+    def test_the_package_json_is_read_from_the_targets_directory(self):
+        with self.subTest(target="npm"):
+            self.manifest_project(EXPECTED_REPOSITORY_URL, target="npm")
+            run = self.check()
+            self.assert_ready(run)
+            self.assertEqual(self.repository_item(run)["state"], "ready")
+        with self.subTest(target="npm:pkg", root_manifest="matching"):
+            # A matching package.json outside the target's directory does not count.
+            self.manifest_project(NO_REPOSITORY)
+            self.write("package.json", json.dumps(
+                {"name": "root", "repository": EXPECTED_REPOSITORY_URL}) + "\n")
+            self.assert_missing_naming_url_and_provenance(self.check())
+        with self.subTest(target="pypi"):
+            self.make_project()
+            self.assertEqual(self.repository_items(self.check()), [],
+                             "CR-MDB-127 §S2: no npm target, no repository item")
+
+    # ---------------------------------------------------------------- missing ----
+
+    def test_an_absent_repository_is_missing_naming_the_expected_url_and_provenance(self):
+        for label, repository in (("no repository key", NO_REPOSITORY),
+                                  ("an object without a url", {"type": "git"})):
+            for target in ("npm:pkg", "npm"):
+                with self.subTest(case=label, target=target):
+                    self.manifest_project(repository, target=target)
+                    self.assert_missing_naming_url_and_provenance(self.check())
+
+    def test_a_different_repository_is_missing_naming_the_expected_url_and_provenance(self):
+        for url in OTHER_REPOSITORY_URLS:
+            for form, repository in (("string", url), ("object", {"type": "git", "url": url})):
+                with self.subTest(url=url, form=form):
+                    self.manifest_project(repository)
+                    self.assert_missing_naming_url_and_provenance(self.check())
+
+    # ---------------------------------------------------------------- unknown ----
+
+    def test_an_origin_that_is_not_a_github_repository_is_unknown_naming_what_to_check(self):
+        for origin in (*OTHER_HOST_ORIGINS, None):
+            with self.subTest(origin=origin):
+                self.manifest_project(EXPECTED_REPOSITORY_URL, origin=origin)
+                run = self.check()
+                self.assert_ready(run)
+                item = self.repository_item(run)
+                self.assertEqual(item["state"], "unknown", f"CR-MDB-127 §S2: got {item!r}")
+                for needle in ("package.json", "repository"):
+                    self.assertIn(needle, item["detail"],
+                                  f"CR-MDB-127 §S2: what to check by hand names {needle!r}; "
+                                  f"got {item!r}")
 
 # ------------------------------------------------------------------ read-only ----
 

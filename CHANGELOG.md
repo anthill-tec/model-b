@@ -6,6 +6,21 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-13
+
+A fix release: 1.0.0 reached PyPI, but its Pi package was refused by npm. 1.0.1 publishes both.
+
+### Upgrading
+
+- If you installed `modelb-axi` 1.0.0, upgrade it: `uv tool install --reinstall --python 3.14 modelb-axi`.
+- `@anthill-tec/modelb-pi` is first published at 1.0.1: install it with `pi install npm:@anthill-tec/modelb-pi`.
+
+### Fixed
+
+- The Pi package `@anthill-tec/modelb-pi` names its repository, so npm accepts its provenance-signed publish.
+- `modelb-axi release-check` reports an `npm` release target whose `package.json` lacks a repository URL matching
+  the GitHub origin, which npm's provenance check would refuse at publish.
+
 ## [1.0.0] - 2026-12-13
 
 The first release of Model B: agent skills, sub-agent definitions, lifecycle hooks and workflow
@@ -170,5 +185,6 @@ If you ran Model B from a source copy before this release:
   - `release-check` resolves an SSH host alias in the origin.
 - Defects found in the rust code-health tools are fixed.
 
-[Unreleased]: https://github.com/anthill-tec/model-b/compare/1.0.0...HEAD
+[Unreleased]: https://github.com/anthill-tec/model-b/compare/1.0.1...HEAD
+[1.0.1]: https://github.com/anthill-tec/model-b/compare/1.0.0...1.0.1
 [1.0.0]: https://github.com/anthill-tec/model-b/releases/tag/1.0.0
