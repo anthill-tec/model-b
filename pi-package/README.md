@@ -1,3 +1,7 @@
+# @anthill-tec/modelb-pi
+
+Model B's Pi package, providing worktree isolation for sub-agent dispatch.
+
 ## Quick start
 
 If you already have Pi and the `modelb-axi` command (see [Prerequisites](#prerequisites), step

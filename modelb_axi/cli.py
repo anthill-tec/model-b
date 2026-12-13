@@ -112,9 +112,10 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="modelb-axi",
         description=(
-            "Model B universal installer / scaffold entrypoint. "
-            "Adaptive: runs the installer flow when no install.toml exists "
-            "under $MODELB_HOME, scaffold mode when one does."
+            "Model B's installer and project scaffolder. Run with no command, "
+            "it runs the installer when no install.toml exists under "
+            "$MODELB_HOME; when one exists, it reports the install's freshness "
+            "(already_installed). Project work uses a command."
         ),
     )
     parser.add_argument(
@@ -136,7 +137,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "--target-root", metavar="DIR",
         help=(
             "root for deployed assets (the .agents/ skills, hooks and "
-            "scripts stores); default: the real user home"
+            "scripts stores; e.g. ~); without it, or MODELB_TARGET_ROOT, "
+            "nothing is deployed (outcome deploy_skipped)"
         ),
     )
     parser.add_argument(
@@ -179,17 +181,19 @@ def _add_agents_parser(subparsers) -> None:
     agents_cmd = subparsers.add_parser(
         "agents",
         help=(
-            "re-render the agent definitions, the permission policy and the "
-            "lean-ctx project config of the project in the current directory"
+            "re-render the agent definitions, stack skills, permission policy, "
+            "bash-removing extension, lean-ctx project config, .gitignore block "
+            "and Pi trust of the project in the current directory"
         ),
         # Hand-wrapped, so no flag or file name is split across a line.
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description=(
-            "Re-render the agent definitions of the project in the current\n"
-            "directory from its .env PROJECT_STACKS, into each installed\n"
-            "harness's project agent directory, and, for Pi, the project's\n"
-            "permission policy, and the project's lean-ctx project config\n"
-            "(.lean-ctx.toml). Files are owned by marker: hand-modified files\n"
+            "Re-render the project in the current directory from its .env\n"
+            "PROJECT_STACKS: its agent definitions, into each installed\n"
+            "harness's project agent directory; its stack skills; its\n"
+            "permission policy and the extension that removes bash; its\n"
+            "lean-ctx project config (.lean-ctx.toml); its .gitignore block;\n"
+            "and its Pi trust. Files are owned by marker: hand-modified files\n"
             "are skipped unless --force-managed; files without a marker are\n"
             "never written. For a bun, rust, arduino, java, quarkus or python\n"
             "project it also brings the test declaration up to the current\n"
