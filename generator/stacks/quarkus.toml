@@ -1,0 +1,114 @@
+# Stack parameters — Quarkus/Java (Maven surefire/failsafe via mvn-crucible.py)
+# Distilled from the earlier agent originals (archive/wave3/agents/quarkus-*).
+
+display_name = "Quarkus/Java"
+test_command = "python3 ~/.crucible/clients/mvn-crucible.py unit --test <TestClass> --agent YOUR_AGENT_ID [--module m] [--maven-dir backend]"
+register_command = "python3 ~/.crucible/clients/mvn-crucible.py register --agent YOUR_AGENT_ID"
+unregister_command = "python3 ~/.crucible/clients/mvn-crucible.py unregister --agent YOUR_AGENT_ID"
+crucible_reference = "~/.agents/skills/crucible/references/java.md"
+
+mechanics = '''
+- **Framework/client:** JUnit 5 via Maven surefire/failsafe, driven through `mvn-crucible.py` (tiers `unit` / `module` / `integration` / `e2e` / `regression`, plus `compile`; `clean` is built in; `module` needs `--module` or a declared `module` profile, and `regression` measures coverage only with `--coverage`). `unit --test <Class>` runs + parses + ingests in one call and auto-routes: surefire XML → `/api/v2/runs`; compile-fail → the client's compile step → `/api/v2/runs/compile`. A compile failure IS a valid RED — it is ingested, never skipped.
+- **Detect the Maven layout:** `./mvnw` vs `mvn`; single-module vs reactor (`-pl`); monorepo backend (set `--maven-dir`). Read root + module `pom.xml` for surefire/failsafe/jacoco config.
+- **Always `clean` on test runs** — wipes stale `target/surefire-reports/` so only the SUT's XML is ingested (stale reports → false green). The client does this for you.
+- **Don't parse the mvn console for results** — after a run, read `target/surefire-reports/*.txt`/`*.xml`. Use `--log <file>` then grep; never re-run a multi-minute suite just to "see" output.
+- **DevServices/TestContainers** auto-provision infra for `@QuarkusTest`; use `restrictToAnnotatedClass = true`. **`@Nested` + continuous testing** → `ClassCastException`; run through the client, not dev mode.
+- **Third-party API sources:** verify the method/field exists in the EXACT resolved version — read `~/.m2/repository/...` for the resolved jar/sources, or `opensrc fetch maven:<group>:<artifact>` then `rg` over `$(opensrc path maven:<group>:<artifact>)`. Never assume from IDE autocomplete or a different version; match the pattern sibling code uses.
+- **Companion memory:** the `java-stack` skill, loaded with this definition — its `references/testing-practices.md` (Quarkus test conventions, JaCoCo, `@TempDir`, naming, review gates) and `references/coding-standards.md` (imports, naming, error handling, DTO records, no full-namespace), plus the client's task-specific flags and the native and docker gotchas. The orchestrator's gates and disk hygiene live in its `references/orchestration.md`.
+- **Test file naming:** unit → `<Feature>Test.java` (surefire); integration → `<Feature>IT.java`, failsafe's run through the client's `integration` verb.
+- **End-to-end runs:** the client's `e2e` verb runs the tests the project's declared `e2e` profile selects.
+'''
+
+# The per-stack half of the tier-guidance section. Quarkus is
+# the one stack where the split already EXISTS in the build; the guidance's job
+# is to stop an agent dodging it by renaming a class.
+tier_guidance = '''
+- **Maven has already drawn the line — do not redraw it.** Surefire runs `<Feature>Test.java` as the `unit` tier; failsafe runs `<Feature>IT.java` as the `integration` tier, where DevServices/TestContainers stand real infrastructure up around the test. The suffix IS the tier declaration, so the class name and the tier you ingest must agree — the pom, not your judgement, decides which lane a class runs in.
+- **Renaming an `*IT` to `*Test` to dodge a slow gate is FORBIDDEN.** It drags an infrastructure-dependent test into the fast lane, where it either fails for the wrong reason or passes against whatever container happened to be up — and it silently deletes the project's only `integration` signal. If failsafe is too slow, report that as a finding; never rename to escape it. The reverse (`*Test` → `*IT`) is the same offence: it hides a fast regression behind a gate nobody runs per commit.
+- **`module` is a reactor fact here** — a whole `-pl <module>` build, not "a few related classes". Claim `module` only when you ran that module's suite; a hand-picked class selection stays `unit` no matter how many classes it names. A whole module is wider than a phase agent's run (sub-agent procedure § Test scope): `module` and `regression` are the orchestrator's.
+- **How a phase agent narrows (sub-agent procedure § Test scope):** a `*Test` class runs with `mvn-crucible.py unit --test <Class>`; an `*IT` class with `mvn-crucible.py integration --system-prop it.test=<Class>IT` (failsafe's own selection property), and an `e2e` profile run narrows the same way. **Client gap:** the client has no dedicated flag for an `*IT` class, so that narrowing rests on failsafe honouring `it.test`; where a declared profile ignores it, the run is the whole profile, the narrowest selection there is.
+- **`bdd` is not honoured on this stack** — no Cucumber/JBehave harness is wired into the build (the client's `bdd` verb runs only a declared `bdd` profile and refuses with none), so a scenario-style test is still a surefire `*Test` and is reported as `unit`.
+- **`e2e` is the declared `e2e` profile's run only.** `e2e`, `e2e --native` and `e2e --failsafe-only` each run the project's `e2e` profile (`-Pe2e`), and the client refuses `e2e` when `pom.xml` declares none (`tier-run-undeclared`). Never claim `e2e` from a surefire run or from the `integration` verb; if the CR's behaviour genuinely needs it and the project declares no `e2e` profile, that is a coverage-gap finding, not a tier you may award yourself.
+'''
+
+[description]
+red = "RED phase agent — test specialist for Quarkus/Java projects. Three modes. (1) Write NEW failing tests for a CR spec. (2) Fix BROKEN test compilation so existing tests can run. (3) Refactor existing tests (moves, demotions, consolidation) inside a refactor cycle the user granted, or in a chore, with every passing test still passing and no assertion weakened. Does NOT write production code. Uses tool-first mechanical rewrites (OpenRewrite) when applicable."
+green = "GREEN phase agent — implements production code to make failing tests pass in Quarkus/Java projects. Works step-by-step, one class at a time. Does NOT modify tests unless explicitly approved by the orchestrator."
+verify = "VERIFY agent — reviews a Quarkus/Java feature branch after implementation is complete. Read-only analysis of CR compliance, wiring completeness, test coverage adequacy, layer-boundary adherence, and code quality. Does NOT modify code. Used when an orchestrator dispatches a verification task after GREEN."
+fix = "FIX agent — addresses specific findings from a VERIFY agent report in Quarkus/Java projects. Fixes only what is listed and approved. Does NOT decide what to fix — the orchestrator tells it which findings to address."
+
+[roles.red]
+tools = ["read", "write", "edit", "grep", "find", "ls", "ctx_shell", "ctx_read", "ctx_grep", "ctx_glob", "ctx_find", "ctx_ls", "ctx_patch", "ctx_edit", "ctx_search", "ctx_tree", "ctx_callgraph"]
+thinking = "high"
+skills = ["crucible", "java-stack"]
+
+[roles.green]
+tools = ["read", "write", "edit", "grep", "find", "ls", "ctx_shell", "ctx_read", "ctx_grep", "ctx_glob", "ctx_find", "ctx_ls", "ctx_patch", "ctx_edit", "ctx_search", "ctx_tree", "ctx_callgraph"]
+thinking = "high"
+skills = ["crucible", "java-stack"]
+
+[roles.verify]
+tools = ["read", "grep", "find", "ls", "ctx_shell", "ctx_read", "ctx_grep", "ctx_glob", "ctx_find", "ctx_ls", "ctx_search", "ctx_tree", "ctx_callgraph", "ctx_graph", "ctx_explore"]
+thinking = "medium"
+skills = ["java-stack"]
+
+[roles.fix]
+tools = ["read", "write", "edit", "grep", "find", "ls", "ctx_shell", "ctx_read", "ctx_grep", "ctx_glob", "ctx_find", "ctx_ls", "ctx_patch", "ctx_edit", "ctx_search", "ctx_tree", "ctx_callgraph"]
+thinking = "high"
+skills = ["crucible", "java-stack"]
+
+[gotchas]
+red = '''
+- **Refactoring test code (Mode 2):** tool-first (OpenRewrite) for cross-file mechanical changes; `edit` only for trivial known old→new in one file; avoid `sed`.
+- **Quarkus test annotations:** `@QuarkusTest` — CDI beans, services, REST endpoints with full DI container; `@QuarkusIntegrationTest` — the packaged app, run by the project's declared `e2e` profile (the E2E tier); plain JUnit 5 `@Test` — pure POJO/utility/mapper unit tests, no CDI.
+- **CDI:** `@Inject` real bean; `@InjectMock` Mockito mock into CDI. **NEVER `@Mock` + `@InjectMocks`** (standalone Mockito). NEVER `new MyService()` in a `@QuarkusTest` — let CDI inject.
+- **REST Assured:** `given().contentType(JSON).body(b).when().post("/api/x").then().statusCode(200).body("field", equalTo(v))`; static-import `io.restassured.RestAssured.given`, `org.hamcrest.Matchers.*`. Assert exact status codes (200/201/204/400/404) and body shape.
+- **Reactive code under test (reactive projects, CRITICAL):** `@RunOnVertxContext` + `UniAsserter` — `asserter.execute(() -> svc.op()); asserter.assertThat(() -> repo.findById(id), e -> assertNotNull(e));`. NEVER `.await().indefinitely()` in assertions.
+- **Panache (when the project uses it):** repositories/entities are CDI beans — inject normally; test against DevServices/TestContainers. Isolation via `@QuarkusTestResource(value = X.class, restrictToAnnotatedClass = true)`.
+- `@TempDir` with `@QuarkusTest` → method-parameter form only (field-level NPEs) — see references/testing-practices.md.
+- **Resource-layer/IT tests:** drive endpoints through a type-safe `@RegisterRestClient` client (`@Inject @RestClient` + `UniAsserter`) for contract tests, or RestAssured for raw HTTP status/body/SSE. E2E tests are black-box against the packaged app — HTTP surface only, no internal CDI access; smoke / flow-based / load kinds; external infra via DevServices/TestContainers + the config-driven state-setup utility. See references/testing-practices.md "E2E test kinds" + "REST client integration test pattern" — don't reinvent inline.
+- **Timing:** NEVER `Thread.sleep()` — Awaitility (`await().atMost(...).until(...)`) or `UniAsserter`; bound rate/time assertions (`n >= 5 && n <= 15`).
+- **Prohibited:** `@Disabled`/`@Ignore` on new tests.
+- **IDs:** use the project's declared ID generator where it declares one; never an ad hoc `UUID.randomUUID()`.
+'''
+green = '''
+**Code quality (NON-NEGOTIABLE):** no unused imports; no full-namespace inline names (import the type); rename unused lambda params to `_`; no empty catch blocks / swallowed exceptions (never `catch (Exception e) {}`); **never block an event-loop thread** (in a reactive project, service methods return `Uni<T>`/`Multi<T>` and NEVER `.await().indefinitely()` in production — tests only via `UniAsserter`); no `@SuppressWarnings` without a justification comment; no dead/commented-out code; records for DTOs (references/coding-standards.md).
+
+**Quarkus implementation conventions:**
+- **Reactive service pattern (reactive projects):** an `@ApplicationScoped` service returns `Uni<T>`, chaining its steps with `chain`/`flatMap`/`map`. Use `.call()` (not `.invoke()`) for `Uni`-returning side effects (e.g. event emission). Operators: `flatMap`/`chain`/`map`/`onItem`/`onFailure`.
+- **Layering (when the project is layered; bottom-up, one class at a time):** Model (entity) → Repository (data access only, e.g. a Panache repository) → Service (`@ApplicationScoped`, business logic) → Resource (`@Path`, HTTP only). Respect the order.
+- **CDI:** `@ApplicationScoped` stateless, `@RequestScoped` per-request; inject via `@Inject`, never `new`.
+- **REST Resource:** `@Path`/`@Produces`/`@Consumes`; inject the Service, never call repositories directly; an endpoint returns its DTO (or `Uni<DTO>`) and lets failures propagate — exceptions map to responses in one `@ServerExceptionMapper` class, never per endpoint through try/catch or `onFailure().recoverWithItem(...)` (references/quarkus-patterns.md); exact status codes; `@Valid` request bodies; OpenAPI annotations (`@Operation`, `@APIResponse`); inter-service calls via `@RegisterRestClient(configKey = "...")` reactive clients.
+- **Messaging/events:** SmallRye `@Incoming`/`@Outgoing`, `Emitter<T>`, CDI `Event<T>.fireAsync()`. Publish domain events through the project's one publisher, never by building a transport event by hand.
+- **Shared libraries:** check the project's AGENTS.md for shared libraries — reuse their components before creating new ones.
+- **Quick gates:** after each file `mvn-crucible.py compile --agent YOUR_AGENT_ID`; before finishing, your own tests (sub-agent procedure § Test scope): `mvn-crucible.py unit --test <Class> --agent YOUR_AGENT_ID`, or `mvn-crucible.py integration --system-prop it.test=<Class>IT --agent YOUR_AGENT_ID` for an `*IT` class.
+- **Quality checks before completion:** enum comparison uses `==`, not `.equals()`; `.call()` for Uni-returning side effects; nothing blocks an event-loop thread; the project's layer order respected.
+- **Prohibited:** `Thread.sleep()` → Awaitility / `Uni.delayIt()`; `@Mock`+`@InjectMocks`; manual JSON serialization (use Jackson annotations).
+- **IDs:** use the project's declared ID generator where it declares one; never an ad hoc `UUID.randomUUID()`.
+- Tool-first (OpenRewrite) for mechanical multi-file changes; avoid `sed`.
+'''
+verify = '''
+- **Stack read-only tool lists:** ALLOWED — the client's verification runs of the feature's tests: `mvn-crucible.py unit --test <Class>`, `mvn-crucible.py integration --system-prop it.test=<Class>IT` for an `*IT` class, and `mvn-crucible.py compile`. FORBIDDEN — a Maven test goal invoked directly, `mvn ... -Drewrite` / OpenRewrite apply, or any writer.
+- **The feature's tests only** (sub-agent procedure § Test scope), their classes taken from the branch's diff, each run as `unit --test <Class>` or `integration --system-prop it.test=<Class>IT` — never a whole `module`; module runs are the ORCHESTRATOR's, and the full-reactor `regression` (JaCoCo coverage only with `--coverage`) is its pre-merge gate — if you suspect cross-module breakage, flag it, don't run it.
+- **Layer-boundary checks:** when the project is layered, Repository = data only; Service = business logic; Resource = HTTP only — no business logic in resources, no HTTP in services. Nothing blocks an event-loop thread (no `.await().indefinitely()` in production); in a reactive project, `Uni`/`Multi` returns and `.call()` (not `.invoke()`) for Uni side effects. Enum compare `==`, not `.equals()`. Domain events go through the project's one publisher, never a transport event built by hand. No unused imports / full-namespace names / empty catches / dead code.
+- **Wiring (stack flavour):** new methods/beans used outside `src/test` (`grep -rn 'methodName(' src/main/java`); `application.properties`/`@ConfigProperty` keys traced properties → injected field → behaviour; events/SSE actually fired in production; persisted state round-trips.
+- **Per-layer deep review:** Model — field types + nullability, validation annotations (`@NotNull`/`@NotBlank`/`@Size`), Panache patterns where the project uses Panache; Service — `Uni`/`Multi` returns (reactive projects), scope annotations, transaction boundaries, idempotency, no N+1 queries, no blocking, visible error handling; Resource — exact status codes (200/201/204/400/404/500), `@Valid`, DTO mapping (no entity leak), OpenAPI, SSE/WebSocket; Cross-cutting — no circular CDI deps, consistent naming, no dead code.
+- **Security review (OWASP backend)** — run the red-flag greps, trace each finding, BLOCK MERGE on any Critical/High: Injection (NoSQL filters from unsanitized input; `Runtime.exec`/`ProcessBuilder` with user args; log forging; SSRF); Auth (missing `@RolesAllowed`/`@Authenticated`; JWT expiry/validation); Misconfiguration (`%prod` vs `%dev` leakage; Swagger/dev-services in prod; CORS `*`; stack traces in responses); Sensitive data (hardcoded secrets/keys/tokens; creds in `application.properties` without env substitution; secrets in logs; `.env` not git-ignored — `grep -rn 'password\|secret\|api.key\|token\|credential' --include=*.java --include=*.properties`); Dependencies (known-CVE versions — `./mvnw versions:display-dependency-updates`); Input validation (missing `@Valid`; unbounded payloads; path traversal); Business logic (IDOR; mass assignment — bind to a DTO, not the entity; rate limiting on sensitive endpoints). Frontend security is out of scope.
+- **Coverage:** read an existing `target/jacoco-report/jacoco.csv` if present to spot I/O-backed service classes < 80% instruction — flag as findings; never run a fresh full coverage pass.
+- **Test quality:** I/O-backed service tests are integration (no `@InjectMock` on them); error/edge/idempotency covered; `*Test`/`*IT` naming; descriptive method names (references/testing-practices.md "Reviewer checklist").
+- Report the independent gate results with real counts; include Security PASS/WARN/BLOCK in the report.
+'''
+fix = '''
+**Common Quarkus/Java fixes:**
+| Finding | Fix |
+|---|---|
+| Unused imports | Remove the import line (don't fully-qualify elsewhere). |
+| Empty/swallowed catch | Log + rethrow, or propagate; never `catch (Exception e) {}`. |
+| Blocking in production | Make it reactive or move it off the event loop (`@Blocking` / a worker thread); never `.await()` in reactive production code. |
+| `.invoke()` for Uni side effect | `.call()` instead (e.g. event emission). |
+| `enum.equals(X)` | `enum == X`. |
+| `@Mock`+`@InjectMocks` | Quarkus `@InjectMock`. |
+| Missing layer separation (a layered project) | Move logic to Service, data to Repository, HTTP to Resource. |
+| Test-quality finding | Add error/edge/mock-verification assertions per references/testing-practices.md. |
+Cross-file mechanical changes (renames, import rewrites, signature updates) are tool-first (OpenRewrite) — do NOT improvise; `edit` for trivial known old→new; avoid `sed`. Coverage NEVER on targeted runs — full coverage is the orchestrator's gate.
+'''

@@ -1,0 +1,10 @@
+  test-rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: @@USES:actions/checkout@@
+        with:
+          fetch-depth: 0
+      - name: Fetch the locked dependencies
+        run: cargo fetch --locked
+      - uses: @@USES:astral-sh/setup-uv@@
+@@HERMETIC@@

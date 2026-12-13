@@ -1,0 +1,34 @@
+  test-python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: @@USES:actions/checkout@@
+        with:
+          fetch-depth: 0
+      - uses: @@USES:actions/setup-python@@
+        with:
+          python-version: "3.14"
+      - uses: @@USES:astral-sh/setup-uv@@
+      - name: Install the project
+        run: |
+          target=$(python -c '
+          import pathlib, tomllib
+          path = pathlib.Path("pyproject.toml")
+          data = tomllib.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+          if "project" in data:
+              extras = data["project"].get("optional-dependencies", {})
+              print(".[dev]" if "dev" in extras else ".")
+          ')
+          if [ -n "$target" ]; then
+            python -m pip install -e "$target"
+          fi
+      - name: Cache the build backend
+        run: |
+          if python -c '
+          import pathlib, sys, tomllib
+          path = pathlib.Path("pyproject.toml")
+          data = tomllib.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+          sys.exit(0 if "build-system" in data else 1)
+          '; then
+            UV_CACHE_DIR="$RUNNER_TEMP/uv-cache" uv build --out-dir "$RUNNER_TEMP/warm-build"
+          fi
+@@HERMETIC@@

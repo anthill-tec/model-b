@@ -1,0 +1,18 @@
+# Stack skills (CR-MDB-085 §S1.2): one [skills.<name>] table per skill, naming the stacks it
+# renders for — `stacks = ["<stack>", …]`. A skill's source is generator/skills/<name>/ (a
+# SKILL.md, and a references/ directory only when it has references). A stack with or without a
+# stack file may be named. No [skills] table declares no skill.
+
+[skills.rust-stack]
+stacks = ["rust"]
+
+[skills.java-stack]
+stacks = ["quarkus", "java"]
+
+[skills.arduino-stack]
+stacks = ["arduino"]
+
+# CR-MDB-119 §S2: the orchestrator's skill for probing a declared gate-scope map, for the
+# stacks the scope-probe tool drives (R3).
+[skills.scope-probing]
+stacks = ["python", "bun", "rust", "quarkus", "java"]

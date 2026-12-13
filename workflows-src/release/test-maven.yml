@@ -1,0 +1,14 @@
+  test-@@STACK@@:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: @@USES:actions/checkout@@
+        with:
+          fetch-depth: 0
+      - uses: @@USES:actions/setup-java@@
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Build and test once online
+        run: MAVEN_USER_HOME="$RUNNER_TEMP/m2-user" ./mvnw -B -Dmaven.repo.local="$RUNNER_TEMP/m2" verify
+      - uses: @@USES:astral-sh/setup-uv@@
+@@HERMETIC@@

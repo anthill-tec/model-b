@@ -1,0 +1,198 @@
+# Model B project-settings schema (CR-MDB-043 §S1; PRD D3.1, amended 2026-09-26).
+#
+# One [[key]] table per project-registry key. `modelb-axi init` asks, derives,
+# validates and renders a project's settings from this file alone (§S2).
+# It carries RULES only — never a project's value.
+#
+# Fields (§S1):
+#   name, description   the key and what it holds
+#   required            `init` refuses to run without it (ask keys)
+#   file                `.env` or `.env.local`, both gitignored and machine-local
+#                       (`.env` by the managed block, CR-MDB-094 §S1.1)
+#   scope               `root`, or `root+sub` when a monorepo sub-project's
+#                       `.env` carries it too
+#   source              `ask` (with its `flag`), `derive` (a named `rule` over
+#                       `inputs` — schema keys or `init` inputs such as
+#                       `repo_shape` —
+#                       optionally overridden by an `override` flag), or
+#                       `capture` (a named manual or tool `step`)
+#   validate            a named rule (modelb_axi.scaffold.VALIDATE_RULES)
+#   readers             the skills or tools that read the key
+#   when                optional: a requirement id (modelb_axi.requirements);
+#                       the key is rendered only when the installation
+#                       recorded that tool present (CR-MDB-045 §S3)
+#
+# Rendering order in each file is the order of the tables below.
+
+[[key]]
+name = "PROJECT_NAME"
+description = "The project's display name."
+required = true
+file = ".env"
+scope = "root+sub"
+source = "ask"
+flag = "--name"
+validate = "non_empty"
+readers = ["model-b skill (naming registry)", "modelb-axi init (AGENTS.md, its Setup section)"]
+
+[[key]]
+name = "PROJECT_TOKEN"
+description = "The project's canonical token (lower-case short name)."
+required = true
+file = ".env"
+scope = "root+sub"
+source = "ask"
+flag = "--token"
+validate = "non_empty"
+readers = ["model-b skill (naming registry)", "bootstrap/shutdown skills (a Track's Crucible id, track<N>-<PROJECT_TOKEN>)"]
+
+[[key]]
+name = "PROJECT_ACRONYM"
+description = "The project's acronym; CR ids are CR-<ACRONYM>-NNN."
+required = true
+file = ".env"
+scope = "root+sub"
+source = "ask"
+flag = "--acronym"
+validate = "non_empty"
+readers = ["model-b skill (naming registry, CR ids)"]
+
+[[key]]
+name = "ORCHESTRATION_MODE"
+description = "The orchestration mode: `solo`, or `multi:<N>` (N Tracks)."
+required = true
+file = ".env"
+scope = "root+sub"
+source = "ask"
+flag = "--mode"
+validate = "orchestration_mode"
+readers = ["bootstrap skill (Step 0.5, the rules it loads)", "orchestration-common (§ Worktree isolation)", "shutdown skill", "modelb-axi init (the hooks and AGENTS.md)", "modelb-axi migrate (the hook wiring)"]
+
+[[key]]
+name = "WORKFLOW_ORCHESTRATOR"
+description = "The orchestrator's id, which every orchestrator uses in every client and Sandesh call; mode-aware: vidushi-<token> solo, Mainline-<token> multi, and a Track sets track<N>-<token> at launch."
+required = true
+file = ".env"
+scope = "root+sub"
+source = "derive"
+rule = "workflow_orchestrator"
+inputs = ["ORCHESTRATION_MODE", "PROJECT_TOKEN"]
+validate = "non_empty"
+readers = ["model-b skill (orchestrator id)", "bootstrap/shutdown skills (the orchestrator's Crucible id)", "init's Setup section (the project-meta task's orchestrator)"]
+
+[[key]]
+name = "REPO_OWNER"
+description = "The remote's owning account or organization."
+required = true
+file = ".env"
+scope = "root+sub"
+source = "ask"
+flag = "--owner"
+validate = "non_empty"
+readers = ["model-b skill (wave-boundary gate)", "Crucible stack clients (gate-run)"]
+
+[[key]]
+name = "PROJECT_STACKS"
+description = "The project's stacks, comma-separated; the set `modelb-axi agents` renders."
+required = true
+file = ".env"
+scope = "root"
+source = "ask"
+flag = "--stacks"
+validate = "stack_csv"
+readers = ["modelb-axi agents", "bootstrap/shutdown skills (the stack whose Crucible client they resolve)"]
+
+[[key]]
+name = "RELEASE_TARGETS"
+description = "Where a release publishes, comma-separated: `pypi`, `npm`, `crates`, `maven-central`, `arduino`, `github-assets`, each `name` or `name:dir`, `arduino` as `arduino:<file>:<MACRO>` (a version source that publishes nothing); empty for no publish target. The release workflow is rendered from it."
+required = false
+file = ".env"
+scope = "root"
+source = "ask"
+flag = "--release-targets"
+validate = "release_targets_csv"
+readers = ["modelb-axi init (renders the release workflow)", "modelb-axi release-workflow (re-renders it)", "modelb-axi release-check (reads each target's readiness)"]
+
+[[key]]
+name = "PROJECT_VISIBILITY"
+description = "The project repository's visibility, `public` or `private`: a public project's release workflow also runs its tests on every develop push. Settled from `--visibility`, else from `gh repo view` for a GitHub origin, else `private`."
+required = false
+file = ".env"
+scope = "root"
+source = "ask"
+flag = "--visibility"
+validate = "visibility"
+readers = ["modelb-axi init, migrate, release-workflow and release-check (render the release workflow)", "model-b skill (the naming registry)", "bootstrap skill (the visibility check)"]
+
+[[key]]
+name = "CRUCIBLE_PROJECT_KEY"
+description = "The Crucible projectKey, captured when the project is registered in Crucible."
+required = true
+file = ".env"
+scope = "root"
+source = "capture"
+step = "the project is registered on the Crucible board: `modelb-axi init --register` for a new project, or `project-create … --write-env` with the project's client (see the Setup section of AGENTS.md)"
+validate = "no_whitespace"
+readers = ["Crucible stack clients (~/.crucible/clients/<stack>-crucible.py)", "worktree-flow.py", "model-b skill"]
+
+[[key]]
+name = "SANDESH_PROJECT"
+description = "The Sandesh project id exactly as Sandesh knows it (case-sensitive), matching Sandesh's rule [A-Za-z][A-Za-z0-9_]*; derived as PROJECT_NAME with every character outside [A-Za-z0-9_] removed."
+required = true
+file = ".env"
+scope = "root+sub"
+source = "derive"
+rule = "sandesh_id"
+inputs = ["PROJECT_NAME"]
+override = "--sandesh-project"
+validate = "sandesh_id"
+readers = ["modelb-axi init (AGENTS.md identity section, the Sandesh setup task in AGENTS.md's Setup section)", "bootstrap/shutdown skills (pass --project to the sandesh CLI)"]
+
+[[key]]
+name = "KNOWLEDGE_CATEGORY"
+description = "The lean-ctx knowledge-store category holding the project's execution knowledge."
+required = true
+file = ".env"
+scope = "root+sub"
+source = "derive"
+rule = "knowledge_category"
+inputs = ["PROJECT_TOKEN"]
+override = "--knowledge-category"
+validate = "kebab_id"
+readers = ["modelb-axi init (the AGENTS.md lean-ctx section)", "orchestration-common § \"Memory\" (where execution knowledge is kept)", "bootstrap skill (loads the category)", "shutdown skill (lists the category, to reconcile at shutdown)"]
+
+[[key]]
+name = "SANDESH_ADDRESS"
+description = "The project's Mainline Sandesh address, Mainline - <SANDESH_PROJECT>; a Track overrides it at launch."
+required = true
+file = ".env"
+scope = "root+sub"
+source = "derive"
+rule = "sandesh_address"
+inputs = ["SANDESH_PROJECT"]
+validate = "non_empty"
+readers = ["bootstrap skill (the role's address)", "shutdown skill (stops and unregisters the address)", "Sandesh's Pi extension, sandesh-pi (the wake watcher's default address, from the environment)"]
+
+[[key]]
+name = "PRODUCTION_BRANCH"
+description = "The project's production branch, the one the release workflow releases from: git flow's gitflow.branch.master when set, else main when a main branch exists and master does not, else master."
+required = true
+file = ".env"
+scope = "root"
+source = "derive"
+rule = "production_branch"
+inputs = ["target"]
+validate = "production_branch"
+readers = ["modelb-axi init, migrate, release-workflow and release-check (render the release workflow)", "modelb-axi init (the Setup section's git flow task)"]
+
+[[key]]
+name = "MODELB_VERSION"
+description = "The Model B version that last rendered the project, recorded per clone."
+required = true
+file = ".env"
+scope = "root"
+source = "derive"
+rule = "modelb_version"
+inputs = ["modelb_version"]
+validate = "non_empty"
+readers = ["bootstrap skill (the version check)", "modelb-axi migrate"]

@@ -1,0 +1,78 @@
+{
+  "axi": {
+    "verb": "pre-merge-gate",
+    "ok": true,
+    "tier": "unit",
+    "events": [
+      "evt-1797003157196-2",
+      "evt-1797003216648-3",
+      "evt-1797003251216-4"
+    ],
+    "run": {
+      "passed": 7273,
+      "failed": 0,
+      "pending": 0,
+      "total": 7273,
+      "files": 345
+    },
+    "suites": [
+      {
+        "suite": "test:unit",
+        "stack": "bun",
+        "gated": true,
+        "tier": "unit",
+        "client": "bun-crucible.py",
+        "passed": 3053,
+        "failed": 0,
+        "pending": 0,
+        "total": 3053,
+        "files": 221,
+        "outcome": "pass"
+      },
+      {
+        "suite": "test:client-unit",
+        "stack": "python",
+        "gated": true,
+        "tier": "unit",
+        "client": "python-crucible.py",
+        "passed": 4220,
+        "failed": 0,
+        "pending": 0,
+        "total": 4220,
+        "files": 124,
+        "outcome": "pass"
+      }
+    ],
+    "scope": "scoped",
+    "help": [
+      "cycle-done <id>",
+      "status"
+    ],
+    "scopeSelection": {
+      "scope": "scoped",
+      "reason": null,
+      "base": "develop",
+      "changedPaths": 2,
+      "suites": {
+        "test:client-unit": [
+          "tests/client/unit/**"
+        ],
+        "test:unit": [
+          "tests/unit/**"
+        ]
+      },
+      "full": [],
+      "unmapped": []
+    },
+    "context": {
+      "projectKey": "019f6228-63a7-7000-b3d4-ebe7f5dbe6c6",
+      "agentId": "vidushi-CRU"
+    },
+    "warnings": [
+      {
+        "code": "no-cycle",
+        "detail": "this run has no cycle attribution — its agent is bound to no cycle and no --cycle was supplied, so the stored run cannot be traced to the cycle it belongs to; supply `--cycle <id>` now (nothing backfills a stored run's cycle) or leave it project-scoped deliberately"
+      }
+    ]
+  }
+}

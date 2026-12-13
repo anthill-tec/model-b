@@ -1,0 +1,104 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "modelb-axi"
+dynamic = ["version"]
+description = "Installs agent skills, sub-agents and lifecycle hooks into coding-agent harnesses, and scaffolds new projects to use them."
+readme = "docs/install-guide.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.14"
+classifiers = [
+    "Environment :: Console",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.14",
+]
+
+# PEP 753 well-known labels (CR-MDB-058 §S3). `master` holds the released copy; the
+# default branch is `develop`. No Homepage.
+[project.urls]
+Changelog = "https://github.com/anthill-tec/model-b/blob/master/CHANGELOG.md"
+"Release Notes" = "https://github.com/anthill-tec/model-b/releases"
+
+[project.scripts]
+modelb-axi = "modelb_axi.cli:main"
+
+# One version source: modelb_axi/__init__.py `__version__`, read at build time.
+[tool.hatch.version]
+path = "modelb_axi/__init__.py"
+
+# Flat layout next to unrelated repo dirs (tests/, docs/, audits/, contracts/, ...):
+# contracts/ is repo-only documentation with no runtime consumer (CR-MDB-031 §S4). Ship
+# the modelb_axi package as code, plus the asset roots (CR-MDB-014 §S2 tail)
+# force-included INSIDE the package under modelb_axi/_assets/ so an installed
+# wheel resolves default_asset_root() to real package data. Hatchling prunes
+# __pycache__/.venv from force-include walks by default (EXCLUDED_DIRECTORIES).
+[tool.hatch.build.targets.wheel]
+packages = ["modelb_axi"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"skills-src" = "modelb_axi/_assets/skills-src"
+"generator" = "modelb_axi/_assets/generator"
+"scripts" = "modelb_axi/_assets/scripts"
+"hooks-src" = "modelb_axi/_assets/hooks-src"
+"workflows-src" = "modelb_axi/_assets/workflows-src"
+
+# uv caches a local-directory build and, by default, rebuilds it only when
+# pyproject.toml/setup.py/setup.cfg change -- so `uv tool install .` after a
+# source change could install a STALE wheel missing new modules or assets (the
+# CR-MDB-014/022 missing-asset class; CR-MDB-025 §S6 AC2). Key the cache on
+# everything the wheel ships.
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "LICENSE" },
+    { file = "docs/install-guide.md" },
+    { file = "modelb_axi/**/*.py" },
+    { file = "skills-src/**" },
+    { file = "generator/**" },
+    { file = "scripts/**" },
+    { file = "hooks-src/**" },
+    { file = "workflows-src/**" },
+]
+
+# Coverage (CR-MDB-073 §S1): the areas the pre-merge gate measures and tools/coverage-check.py
+# reports; AGENTS.md's --cov-source is `source`, comma-joined, in this order. The subprocess patch
+# traces the scripts and hooks the tests run as subprocesses. scripts/toon.py is generated from
+# modelb_axi/toon.py, so the report omits the twin (a [run] omit misses subprocess data).
+[tool.coverage.run]
+source = ["modelb_axi", "scripts", "hooks-src/scripts", "workflows-src", "tools"]
+patch = ["subprocess"]
+
+[tool.coverage.report]
+omit = ["scripts/toon.py"]
+
+# Lint (CR-MDB-053 §S1): Model B's pinned ruff rule set, run by the pre-merge gate's lint step.
+# Ruff is a development tool (`uv tool install ruff`), never a runtime dependency. The
+# extensionless hook scripts are included; the generated and non-shipped trees are excluded.
+# PLW1510 is not selected: its hits are deliberate subprocess.run calls whose return code the
+# caller reads.
+[tool.ruff]
+required-version = ">=0.16"
+target-version = "py314"
+extend-include = ["hooks-src/scripts/*"]
+extend-exclude = ["scripts/toon.py", ".github/scripts", "tests", "archive", "generator/agents"]
+
+[tool.ruff.lint]
+select = ["F", "I", "BLE001", "PIE810", "RUF059", "SIM102", "SIM105"]
+
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "modelb_axi",
+    "pyproject.toml",
+    "LICENSE",
+    "docs/install-guide.md",
+    "skills-src",
+    "generator",
+    "scripts",
+    "hooks-src",
+    "workflows-src",
+]

@@ -1,0 +1,208 @@
+{
+  "axi": {
+    "verb": "pre-merge-gate",
+    "ok": true,
+    "tier": "regression",
+    "events": [
+      "evt-1797003267158-8",
+      "evt-1797003538145-9",
+      "evt-1797003574525-10",
+      "evt-1797005143277-11"
+    ],
+    "run": {
+      "passed": 16770,
+      "failed": 0,
+      "pending": 0,
+      "total": 16770,
+      "files": 857
+    },
+    "suites": [
+      {
+        "suite": "test:unit",
+        "stack": "bun",
+        "gated": true,
+        "tier": "unit",
+        "coveredBy": "the whole bun suite this gate ran",
+        "passed": 5350,
+        "failed": 0,
+        "pending": 0,
+        "total": 5350,
+        "files": 426,
+        "outcome": "pass"
+      },
+      {
+        "suite": "test:integration",
+        "stack": "bun",
+        "gated": true,
+        "tier": "integration",
+        "coveredBy": "the whole bun suite this gate ran",
+        "passed": 5350,
+        "failed": 0,
+        "pending": 0,
+        "total": 5350,
+        "files": 426,
+        "outcome": "pass"
+      },
+      {
+        "suite": "test:client-unit",
+        "stack": "python",
+        "gated": true,
+        "tier": "unit",
+        "client": "python-crucible.py",
+        "passed": 4220,
+        "failed": 0,
+        "pending": 0,
+        "total": 4220,
+        "files": 124,
+        "outcome": "pass"
+      },
+      {
+        "suite": "test:client-integration",
+        "stack": "python",
+        "gated": true,
+        "tier": "integration",
+        "client": "python-crucible.py",
+        "passed": 7200,
+        "failed": 0,
+        "pending": 0,
+        "total": 7200,
+        "files": 307,
+        "outcome": "pass"
+      },
+      {
+        "suite": "test:e2e",
+        "stack": "bun",
+        "gated": false,
+        "tier": "e2e",
+        "excluded": "excluded from the gate fleet-wide — who runs the e2e suite and who ingests it is DN open question 5 (`docs/research/DN-testing-tiers-in-crucible-projects.md`), still unanswered; this gate defers to that answer rather than invent one"
+      }
+    ],
+    "scope": "full",
+    "coverageRuns": [
+      {
+        "suite": "the whole bun suite this gate ran",
+        "stack": "bun",
+        "lines": 97.7,
+        "functions": 98.6,
+        "event": "evt-1797003538145-9",
+        "fileCount": 48,
+        "moreFiles": 38,
+        "files": [
+          {
+            "file": "tests/helpers/client-board.ts",
+            "linesPercent": 48.7,
+            "linesCovered": 37,
+            "linesTotal": 76,
+            "functionsPercent": 80,
+            "functionsCovered": 4,
+            "functionsTotal": 5
+          },
+          {
+            "file": "tests/helpers/test-install.ts",
+            "linesPercent": 78.8,
+            "linesCovered": 52,
+            "linesTotal": 66,
+            "functionsPercent": 88.9,
+            "functionsCovered": 8,
+            "functionsTotal": 9
+          },
+          {
+            "file": "tests/helpers/declared-tracks.ts",
+            "linesPercent": 80,
+            "linesCovered": 12,
+            "linesTotal": 15,
+            "functionsPercent": 75,
+            "functionsCovered": 3,
+            "functionsTotal": 4
+          },
+          {
+            "file": "src/server.ts",
+            "linesPercent": 85.8,
+            "linesCovered": 247,
+            "linesTotal": 288,
+            "functionsPercent": 91.7,
+            "functionsCovered": 33,
+            "functionsTotal": 36
+          },
+          {
+            "file": "tests/helpers/ui-mount.ts",
+            "linesPercent": 86.8,
+            "linesCovered": 112,
+            "linesTotal": 129,
+            "functionsPercent": 86.7,
+            "functionsCovered": 13,
+            "functionsTotal": 15
+          },
+          {
+            "file": "src/limits.ts",
+            "linesPercent": 89.7,
+            "linesCovered": 113,
+            "linesTotal": 126,
+            "functionsPercent": 100,
+            "functionsCovered": 14,
+            "functionsTotal": 14
+          },
+          {
+            "file": "tests/helpers/isolated-store-preload.ts",
+            "linesPercent": 90.8,
+            "linesCovered": 59,
+            "linesTotal": 65,
+            "functionsPercent": 80,
+            "functionsCovered": 4,
+            "functionsTotal": 5
+          },
+          {
+            "file": "tests/helpers/coverage-percent-oracle.ts",
+            "linesPercent": 90.9,
+            "linesCovered": 40,
+            "linesTotal": 44,
+            "functionsPercent": 100,
+            "functionsCovered": 4,
+            "functionsTotal": 4
+          },
+          {
+            "file": "tests/helpers/served-app.ts",
+            "linesPercent": 93.2,
+            "linesCovered": 82,
+            "linesTotal": 88,
+            "functionsPercent": 90,
+            "functionsCovered": 9,
+            "functionsTotal": 10
+          },
+          {
+            "file": "tests/helpers/playwright-bdd-run.ts",
+            "linesPercent": 94.1,
+            "linesCovered": 96,
+            "linesTotal": 102,
+            "functionsPercent": 91.3,
+            "functionsCovered": 21,
+            "functionsTotal": 23
+          }
+        ]
+      }
+    ],
+    "help": [
+      "cycle-done <id>",
+      "status"
+    ],
+    "scopeSelection": {
+      "scope": "full",
+      "reason": "all-ignored",
+      "base": "develop",
+      "changedPaths": 1,
+      "suites": {},
+      "full": [],
+      "unmapped": []
+    },
+    "context": {
+      "projectKey": "019f6228-63a7-7000-b3d4-ebe7f5dbe6c6",
+      "agentId": "vidushi-CRU"
+    },
+    "warnings": [
+      {
+        "code": "no-cycle",
+        "detail": "this run has no cycle attribution — its agent is bound to no cycle and no --cycle was supplied, so the stored run cannot be traced to the cycle it belongs to; supply `--cycle <id>` now (nothing backfills a stored run's cycle) or leave it project-scoped deliberately"
+      }
+    ]
+  }
+}

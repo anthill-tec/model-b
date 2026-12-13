@@ -1,0 +1,23 @@
+# Per-project skill bundles (CR-MDB-120 §S1): one [bundles.<name>] table per bundle, naming the
+# stacks it is rendered for — `stacks = ["<stack>", …]`. A bundle's source stays in
+# skills-src/<name>/. The installer never deploys a declared bundle at user scope; `init` and
+# `agents` render each one a project's stacks name into the project. No [bundles] table declares
+# no bundle.
+
+[bundles.crucible-report-arduino]
+stacks = ["arduino"]
+
+[bundles.crucible-report-bun]
+stacks = ["bun"]
+
+[bundles.crucible-report-java]
+stacks = ["quarkus", "java"]
+
+[bundles.crucible-report-python]
+stacks = ["python"]
+
+[bundles.crucible-report-rust]
+stacks = ["rust"]
+
+[bundles.code-health]
+stacks = ["rust"]

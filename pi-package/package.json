@@ -1,0 +1,14 @@
+{
+  "name": "@anthill-tec/modelb-pi",
+  "version": "1.0.0",
+  "description": "Model B workflow extensions for the Pi coding agent.",
+  "keywords": ["pi-package"],
+  "license": "MIT",
+  "files": ["extensions", "CHANGELOG.md"],
+  "pi": {
+    "extensions": ["extensions/worktree.ts"]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  }
+}
