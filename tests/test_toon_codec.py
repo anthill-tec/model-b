@@ -85,6 +85,7 @@ import unittest
 from pathlib import Path
 
 from modelb_axi import axi  # repo-local envelope emit seam
+from modelb_axi import toon as CODEC  # Model B's one owned codec
 from tests._helpers import decode_envelope_or_fail, installed_crucible_file
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -181,22 +182,6 @@ def _oracle_decode(text: str):
         tail = [ln for ln in result.stderr.strip().splitlines() if ln.strip()]
         raise OracleRejected(tail[-1] if tail else "oracle exited non-zero")
     return json.loads(result.stdout)
-
-
-def _model_b_codec():
-    """Model B's one hand-maintained codec, or ``None`` while it is absent.
-
-    Imported defensively so the §S2/AC1 landmine guard — which must stay green
-    through this cycle — still runs before the codec exists.
-    """
-    try:
-        from modelb_axi import toon
-    except ImportError:
-        return None
-    return toon
-
-
-CODEC = _model_b_codec()
 
 
 def _rel(path: Path) -> str:
@@ -487,15 +472,6 @@ def _array_block(text: str, key: str):
 class ToonCodecS2Test(unittest.TestCase):
     """§S2 — one TOON codec, owned by Model B, with no third-party dependency."""
 
-    def _require_codec(self):
-        if CODEC is None:
-            self.fail(
-                f"§S2/AC2: {_rel(MODELB_TOON)} does not exist, so Model B has "
-                "no owned codec to exercise — it is the prerequisite for every "
-                "other assertion in this module"
-            )
-        return CODEC
-
     def test_s2_no_model_b_file_declares_a_toon_dependency(self):
         """STANDING LANDMINE GUARD — expected GREEN at RED and forever after.
 
@@ -534,22 +510,21 @@ class ToonCodecS2Test(unittest.TestCase):
             f"§S2/AC2: the single hand-maintained TOON implementation must "
             f"live at {_rel(MODELB_TOON)}; it does not exist",
         )
-        codec = self._require_codec()
         # The module under test must be the REPO's, not an installed wheel's.
         self.assertEqual(
-            Path(codec.__file__).resolve(), MODELB_TOON.resolve(),
+            Path(CODEC.__file__).resolve(), MODELB_TOON.resolve(),
             f"§S2/AC2: `modelb_axi.toon` must resolve to {_rel(MODELB_TOON)} "
-            f"in this repo, got {codec.__file__}",
+            f"in this repo, got {CODEC.__file__}",
         )
         missing = [
             name for name in ("encode", "decode")
-            if not callable(getattr(codec, name, None))
+            if not callable(getattr(CODEC, name, None))
         ]
         self.assertEqual(
             missing, [],
             f"§S2/AC2: {_rel(MODELB_TOON)} must expose BOTH `encode` and "
             f"`decode`; missing/not callable: {missing}. It currently exports: "
-            f"{sorted(n for n in vars(codec) if not n.startswith('_'))}",
+            f"{sorted(n for n in vars(CODEC) if not n.startswith('_'))}",
         )
         # EXACTLY ONE. `scripts/toon.py` is exempt because it is GENERATED
         # from this module (asserted separately), not hand-maintained.
@@ -808,15 +783,6 @@ class ToonEnvelopeS3Test(unittest.TestCase):
         }
     }
 
-    def _require_codec(self):
-        if CODEC is None:
-            self.fail(
-                f"§S3: {_rel(MODELB_TOON)} does not exist, so Model B has no "
-                "`decode` and the round trip cannot even be attempted — §S2's "
-                "codec is the prerequisite for every §S3 assertion"
-            )
-        return CODEC
-
     def _require_oracle(self):
         oracle, reason = installed_crucible_file("python", _TOON_ORACLE_SIBLING)
         if oracle is None:
@@ -827,9 +793,8 @@ class ToonEnvelopeS3Test(unittest.TestCase):
 
     def _assert_string_survives(self, label, value, why):
         """Round-trip ``value`` in BOTH scalar and list-item position."""
-        codec = self._require_codec()
         payload = {"axi": {"verb": "probe", "note": value, "warnings": [value]}}
-        text = codec.encode(payload)
+        text = CODEC.encode(payload)
         decoded = decode_envelope_or_fail(self, text, f"§S3/AC4 type preservation ({label})")
         note = decoded.get("axi", {}).get("note")
         items = decoded.get("axi", {}).get("warnings")
@@ -852,7 +817,6 @@ class ToonEnvelopeS3Test(unittest.TestCase):
         )
 
     def test_s3_the_four_envelope_shapes_round_trip(self):
-        codec = self._require_codec()
         for label, payload in (
             ("empty list", self.EMPTY_LIST_ENVELOPE),
             ("non-empty scalar list", self.NONEMPTY_LIST_ENVELOPE),
@@ -860,9 +824,9 @@ class ToonEnvelopeS3Test(unittest.TestCase):
             ("scalar-only envelope", self.SCALAR_ENVELOPE),
         ):
             with self.subTest(shape=label):
-                text = codec.encode(payload)
+                text = CODEC.encode(payload)
                 self.assertEqual(
-                    codec.decode(text), payload,
+                    CODEC.decode(text), payload,
                     f"§S3/AC1: decode(encode(x)) == x must hold for the "
                     f"{label} shape; encoded text was:\n{text}",
                 )
@@ -952,12 +916,11 @@ class ToonEnvelopeS3Test(unittest.TestCase):
         delimiter, a structural token or another scalar TYPE is JSON-quoted.
         """
         self._require_oracle()
-        codec = self._require_codec()
 
         # The exact defect shape from the degrade path, first.
         payload = {"axi": {"verb": "next", "ok": True,
                            "warnings": [DEGRADE_WARNING], "help": []}}
-        text = codec.encode(payload)
+        text = CODEC.encode(payload)
         header, items = _array_block(text, "warnings")
         self.assertIsNotNone(
             header, f"§S3/AC2: no `warnings` array block emitted in:\n{text}"
@@ -996,7 +959,7 @@ class ToonEnvelopeS3Test(unittest.TestCase):
         must_stay_bare = (DEGRADE_WARNING, "schedule_db unavailable")
         for value in must_quote:
             with self.subTest(quoting=value, expected="quoted"):
-                wire = codec.encode({"warnings": [value]})
+                wire = CODEC.encode({"warnings": [value]})
                 _, wire_items = _array_block(wire, "warnings")
                 inline = wire.splitlines()[0]
                 rendered = wire_items[0] if wire_items else inline.split(":", 1)[1].strip()
@@ -1014,7 +977,7 @@ class ToonEnvelopeS3Test(unittest.TestCase):
                 )
         for value in must_stay_bare:
             with self.subTest(quoting=value, expected="bare"):
-                wire = codec.encode({"warnings": [value]})
+                wire = CODEC.encode({"warnings": [value]})
                 self.assertNotIn(
                     '"', wire,
                     f"§S3/AC6: {value!r} is safe unquoted (a plain em dash is "
@@ -1030,15 +993,15 @@ class ToonEnvelopeS3Test(unittest.TestCase):
         # CR-MDB-122 AC1 and AC4's Crucible halves live in this oracle-gated test, so the
         # installed-decoder skips stay the ones AGENTS.md counts.
         self._assert_recorded_envelopes_decode_as_crucibles_decoder_reads_them()
-        self._assert_quoted_keys_survive_crucibles_decoder(codec)
-        self._assert_control_characters_survive_crucibles_decoder(codec)
-        self._assert_boundary_whitespace_survives_crucibles_decoder(codec)
+        self._assert_quoted_keys_survive_crucibles_decoder()
+        self._assert_control_characters_survive_crucibles_decoder()
+        self._assert_boundary_whitespace_survives_crucibles_decoder()
 
-    def _assert_boundary_whitespace_survives_crucibles_decoder(self, codec):
+    def _assert_boundary_whitespace_survives_crucibles_decoder(self):
         """CR-MDB-122 S2 (FIX 455): Model B's encoding of values with Unicode whitespace at
         either end decodes back to the same dict through Crucible's installed decoder."""
         with self.subTest(oracle="whitespace at a value's end (S2)"):
-            wire = codec.encode(BOUNDARY_WHITESPACE_PAYLOAD)
+            wire = CODEC.encode(BOUNDARY_WHITESPACE_PAYLOAD)
             try:
                 theirs = _oracle_decode(wire)
             except OracleRejected as exc:
@@ -1052,11 +1015,11 @@ class ToonEnvelopeS3Test(unittest.TestCase):
                 f"unchanged from:\n{wire}",
             )
 
-    def _assert_control_characters_survive_crucibles_decoder(self, codec):
+    def _assert_control_characters_survive_crucibles_decoder(self):
         """CR-MDB-122 §S4: Model B's encoding of a key and a value holding control
         characters decodes back to the same dict through Crucible's installed decoder."""
         with self.subTest(oracle="control-character escapes (§S4)"):
-            wire = codec.encode(CONTROL_CHAR_PAYLOAD)
+            wire = CODEC.encode(CONTROL_CHAR_PAYLOAD)
             try:
                 theirs = _oracle_decode(wire)
             except OracleRejected as exc:
@@ -1086,11 +1049,11 @@ class ToonEnvelopeS3Test(unittest.TestCase):
                     f"Crucible's installed decoder does",
                 )
 
-    def _assert_quoted_keys_survive_crucibles_decoder(self, codec):
+    def _assert_quoted_keys_survive_crucibles_decoder(self):
         """CR-MDB-122 AC4: Model B's encoding of a non-identifier key, in every §S4
         position, decodes back to the same dict through Crucible's installed decoder."""
         with self.subTest(oracle="quoted keys (§S4)"):
-            wire = codec.encode(QUOTED_KEY_PAYLOAD)
+            wire = CODEC.encode(QUOTED_KEY_PAYLOAD)
             try:
                 theirs = _oracle_decode(wire)
             except OracleRejected as exc:
@@ -1149,7 +1112,6 @@ class ToonEnvelopeS3Test(unittest.TestCase):
         )
 
     def test_s3_the_surviving_list_verb_decodes_on_a_queue_only_project(self):
-        codec = self._require_codec()
         rejected = []
         with tempfile.TemporaryDirectory(prefix="mdb022-wf-") as tmp:
             project_dir = _queue_only_project(Path(tmp))
@@ -1157,7 +1119,7 @@ class ToonEnvelopeS3Test(unittest.TestCase):
                 label = " ".join(argv)
                 result = _run_worktree_flow(project_dir, argv)
                 try:
-                    decoded = codec.decode(result.stdout)
+                    decoded = CODEC.decode(result.stdout)
                 except ValueError as exc:
                     rejected.append(
                         f"  {label}: {type(exc).__name__}: {exc} "
@@ -1273,14 +1235,19 @@ def _names_line(message: str, text: str, line_no: int) -> bool:
     return bool(re.search(rf"\bline {line_no}\b", message, re.IGNORECASE)) or offending in message
 
 
-class _ModelBCodecTestCase(unittest.TestCase):
-    """The CR-MDB-122 classes below reach Model B's codec through ``ToonCodecS2Test``'s
-    ``_require_codec``, so a missing codec is a test FAILURE, not an attribute error."""
+def _assert_decodes(testcase: unittest.TestCase, section: str, cases) -> None:
+    """Each ``(label, text, expected)`` case decodes, through Model B's codec, to ``expected``,
+    one subtest per label, its failure naming CR-MDB-122's ``section``."""
+    for label, text, expected in cases:
+        with testcase.subTest(shape=label):
+            testcase.assertEqual(
+                decode_envelope_or_fail(testcase, text, f"CR-MDB-122 {section} ({label})"),
+                expected,
+                f"CR-MDB-122 {section} ({label}): decoded wrongly from:\n{text}",
+            )
 
-    _require_codec = ToonCodecS2Test._require_codec
 
-
-class ToonRecordedEnvelopeDecodeTest(_ModelBCodecTestCase):
+class ToonRecordedEnvelopeDecodeTest(unittest.TestCase):
     """CR-MDB-122 AC1: the five recorded Crucible 0.5.0 envelopes decode to the reference
     decoder's output, committed beside each as ``<name>.expected.json``."""
 
@@ -1302,20 +1269,12 @@ class ToonRecordedEnvelopeDecodeTest(_ModelBCodecTestCase):
                 )
 
 
-class ToonQuotedKeyDecodeTest(_ModelBCodecTestCase):
+class ToonQuotedKeyDecodeTest(unittest.TestCase):
     """CR-MDB-122 §S1: a double-quoted key ends at its closing quote, in every position, and
     quoted keys and values use TOON §7.1's escapes."""
 
-    def _assert_decodes(self, cases):
-        for label, text, expected in cases:
-            with self.subTest(shape=label):
-                self.assertEqual(
-                    decode_envelope_or_fail(self, text, f"CR-MDB-122 §S1 ({label})"), expected,
-                    f"CR-MDB-122 §S1 ({label}): decoded wrongly from:\n{text}",
-                )
-
     def test_a_quoted_key_keeps_its_colon_brackets_braces_and_commas(self):
-        self._assert_decodes((
+        _assert_decodes(self, "§S1", (
             ("scalar field", '"a:b": 1', {"a:b": 1}),
             ("structural characters", '"x[1]{y},z": v', {"x[1]{y},z": "v"}),
             ("a key starting with a hash is not a comment", '"#k": 1', {"#k": 1}),
@@ -1336,7 +1295,7 @@ class ToonQuotedKeyDecodeTest(_ModelBCodecTestCase):
         ))
 
     def test_a_quoted_key_is_the_first_field_on_a_list_item_hyphen_line(self):
-        self._assert_decodes((
+        _assert_decodes(self, "§S1", (
             ("scalar first field", 'k[1]:\n  - "a:b": 1\n    c: 2',
              {"k": [{"a:b": 1, "c": 2}]}),
             ("inline array first field", 'k[1]:\n  - "a:b"[2]: 1,2\n    c: 2',
@@ -1346,7 +1305,7 @@ class ToonQuotedKeyDecodeTest(_ModelBCodecTestCase):
         ))
 
     def test_quoted_keys_and_values_use_the_spec_escapes(self):
-        self._assert_decodes((
+        _assert_decodes(self, "§S1", (
             ("escapes in a key and a value",
              '"a\\"b\\\\c": "x\\\\y\\nz\\r\\t\\u00e9\\""',
              {'a"b\\c': 'x\\y\nz\r\t\u00e9"'}),
@@ -1357,22 +1316,14 @@ class ToonQuotedKeyDecodeTest(_ModelBCodecTestCase):
         ))
 
 
-class ToonListItemDecodeTest(_ModelBCodecTestCase):
+class ToonListItemDecodeTest(unittest.TestCase):
     """CR-MDB-122 §S2: an array written as `- ` lines decodes each item — an object whose first
     field sits on the hyphen line, a bare `-`, a primitive, or a keyless inner array — and its
     declared length counts items, not lines. The empty block, `key: []` and the legacy bare-item
     list keep decoding as they do today."""
 
-    def _assert_decodes(self, cases):
-        for label, text, expected in cases:
-            with self.subTest(shape=label):
-                self.assertEqual(
-                    decode_envelope_or_fail(self, text, f"CR-MDB-122 §S2 ({label})"), expected,
-                    f"CR-MDB-122 §S2 ({label}): decoded wrongly from:\n{text}",
-                )
-
     def test_an_object_item_has_its_first_field_on_the_hyphen_line_and_siblings_at_plus_two(self):
-        self._assert_decodes((
+        _assert_decodes(self, "§S2", (
             ("two objects", "k[2]:\n  - a: 1\n    b: x\n  - a: 2\n    b: y",
              {"k": [{"a": 1, "b": "x"}, {"a": 2, "b": "y"}]}),
             ("a sibling opens its own scope at plus four", "k[1]:\n  - a: 1\n    o:\n      x: 1",
@@ -1382,7 +1333,7 @@ class ToonListItemDecodeTest(_ModelBCodecTestCase):
         ))
 
     def test_a_scope_the_first_field_opens_sits_at_plus_four(self):
-        self._assert_decodes((
+        _assert_decodes(self, "§S2", (
             ("nested object", "k[1]:\n  - a:\n      x: 1\n    b: 2",
              {"k": [{"a": {"x": 1}, "b": 2}]}),
             ("list array", "k[1]:\n  - a[2]:\n      - 1\n      - 2\n    b: 2",
@@ -1394,12 +1345,12 @@ class ToonListItemDecodeTest(_ModelBCodecTestCase):
         ))
 
     def test_a_bare_hyphen_is_an_empty_object(self):
-        self._assert_decodes((
+        _assert_decodes(self, "§S2", (
             ("bare hyphen then an object", "k[2]:\n  -\n  - a: 1", {"k": [{}, {"a": 1}]}),
         ))
 
     def test_a_hyphen_line_is_a_primitive_unless_an_unquoted_colon_or_header_follows(self):
-        self._assert_decodes((
+        _assert_decodes(self, "§S2", (
             ("quoted primitive against a quoted-key object", 'k[2]:\n  - "a:b"\n  - "a:b": 1',
              {"k": ["a:b", {"a:b": 1}]}),
             ("typed primitives", 'k[4]:\n  - 1\n  - true\n  - hello\n  - "4"',
@@ -1407,7 +1358,7 @@ class ToonListItemDecodeTest(_ModelBCodecTestCase):
         ))
 
     def test_a_keyless_header_on_a_hyphen_line_is_an_inner_array(self):
-        self._assert_decodes((
+        _assert_decodes(self, "§S2", (
             ("inline and empty inner arrays", "k[3]:\n  - [2]: 1,2\n  - []\n  - [0]:",
              {"k": [[1, 2], [], []]}),
             ("an inner list at plus two", "k[1]:\n  - [2]:\n    - a: 1\n    - 3",
@@ -1417,13 +1368,13 @@ class ToonListItemDecodeTest(_ModelBCodecTestCase):
         ))
 
     def test_extra_spaces_after_the_hyphen_are_tolerated(self):
-        self._assert_decodes((
+        _assert_decodes(self, "§S2", (
             ("object and primitive", "k[2]:\n  -   a: 1\n    b: 2\n  -  x",
              {"k": [{"a": 1, "b": 2}, "x"]}),
         ))
 
     def test_the_declared_length_counts_items_not_lines(self):
-        self._assert_decodes((
+        _assert_decodes(self, "§S2", (
             ("two items over four lines", "k[2]:\n  - a: 1\n    b: 2\n    c: 3\n  - a: 4",
              {"k": [{"a": 1, "b": 2, "c": 3}, {"a": 4}]}),
         ))
@@ -1433,10 +1384,10 @@ class ToonListItemDecodeTest(_ModelBCodecTestCase):
         ):
             with self.subTest(mismatch=label):
                 with self.assertRaises(ValueError, msg=f"CR-MDB-122 §S2: {label}:\n{text}"):
-                    self._require_codec().decode(text)
+                    CODEC.decode(text)
 
     def test_the_empty_block_empty_array_and_legacy_bare_items_decode_as_before(self):
-        self._assert_decodes((
+        _assert_decodes(self, "§S2", (
             ("empty text", "", {}),
             ("blank lines only", "\n  \n", {}),
             ("empty nested block", "suites:\nfull: []", {"suites": {}, "full": []}),
@@ -1446,7 +1397,7 @@ class ToonListItemDecodeTest(_ModelBCodecTestCase):
         ))
 
 
-class ToonUnsupportedFormRaisesTest(_ModelBCodecTestCase):
+class ToonUnsupportedFormRaisesTest(unittest.TestCase):
     """CR-MDB-122 §S3: each form the decoder does not support raises ``ValueError`` naming the
     line, instead of decoding to something else."""
 
@@ -1456,7 +1407,7 @@ class ToonUnsupportedFormRaisesTest(_ModelBCodecTestCase):
                 with self.assertRaises(
                     ValueError, msg=f"CR-MDB-122 §S3 ({label}) must raise on:\n{text}"
                 ) as ctx:
-                    self._require_codec().decode(text)
+                    CODEC.decode(text)
                 message = str(ctx.exception)
                 self.assertTrue(
                     _names_line(message, text, line_no),
@@ -1553,31 +1504,31 @@ class ToonUnsupportedFormRaisesTest(_ModelBCodecTestCase):
         ))
 
 
-class ToonQuotedKeyEncodeTest(_ModelBCodecTestCase):
+class ToonQuotedKeyEncodeTest(unittest.TestCase):
     """CR-MDB-122 §S4: the encoder JSON-quotes every key outside `[A-Za-z_][A-Za-z0-9_.]*` — a
     field key, an array or table key and a table column — and the text it writes decodes back
     to the same dict. `key[0]:` stays its empty-array form (R4)."""
 
     def test_a_non_identifier_key_is_quoted_in_every_position(self):
         self.assertEqual(
-            self._require_codec().encode(QUOTED_KEY_PAYLOAD), QUOTED_KEY_WIRE,
+            CODEC.encode(QUOTED_KEY_PAYLOAD), QUOTED_KEY_WIRE,
             "CR-MDB-122 §S4: each non-identifier key must be JSON-quoted, identifier keys bare",
         )
 
     def test_a_non_identifier_key_round_trips_through_model_bs_decoder(self):
-        wire = self._require_codec().encode(QUOTED_KEY_PAYLOAD)
+        wire = CODEC.encode(QUOTED_KEY_PAYLOAD)
         self.assertEqual(
             decode_envelope_or_fail(self, wire, "CR-MDB-122 AC4"), QUOTED_KEY_PAYLOAD,
             f"CR-MDB-122 AC4: every non-identifier key must survive the round trip; wire:\n{wire}",
         )
 
 
-class ToonEncoderEscapeTest(_ModelBCodecTestCase):
+class ToonEncoderEscapeTest(unittest.TestCase):
     """CR-MDB-122 §S4: the encoder writes only §7.1's escapes, in keys and values alike — any
     other control character is written `\\uXXXX` — so everything it emits decodes back."""
 
     def test_control_characters_in_a_key_and_a_value_are_written_with_spec_escapes_only(self):
-        wire = self._require_codec().encode(CONTROL_CHAR_PAYLOAD)
+        wire = CODEC.encode(CONTROL_CHAR_PAYLOAD)
         self.assertEqual(
             _non_spec_escapes(wire), [],
             f"CR-MDB-122 §S4: only §7.1's escapes may be written (no \\b, no \\f); wire:\n{wire}",
@@ -1590,25 +1541,23 @@ class ToonEncoderEscapeTest(_ModelBCodecTestCase):
         self.assertEqual(len(wire.splitlines()), 3, f"one line per field; wire:\n{wire}")
 
     def test_unicode_whitespace_at_a_values_end_round_trips_through_model_bs_decoder(self):
-        codec = self._require_codec()
-        wire = codec.encode(BOUNDARY_WHITESPACE_PAYLOAD)
+        wire = CODEC.encode(BOUNDARY_WHITESPACE_PAYLOAD)
         self.assertEqual(
             decode_envelope_or_fail(self, wire, "CR-MDB-122 S2"), BOUNDARY_WHITESPACE_PAYLOAD,
             f"CR-MDB-122 S2: whitespace at a value's end must survive the round trip; wire:\n{wire}",
         )
 
     def test_a_value_with_unicode_whitespace_at_its_end_is_quoted_and_inside_it_stays_bare(self):
-        codec = self._require_codec()
         for value, line in (
             ("x\u2028", 'a: "x\u2028"'),
             ("\u00a0x", 'a: "\u00a0x"'),
             ("in\u2028side", "a: in\u2028side"),
         ):
             with self.subTest(value=value):
-                self.assertEqual(codec.encode({"a": value}), line)
+                self.assertEqual(CODEC.encode({"a": value}), line)
 
     def test_control_characters_in_a_key_and_a_value_round_trip_through_model_bs_decoder(self):
-        wire = self._require_codec().encode(CONTROL_CHAR_PAYLOAD)
+        wire = CODEC.encode(CONTROL_CHAR_PAYLOAD)
         self.assertEqual(
             decode_envelope_or_fail(self, wire, "CR-MDB-122 §S4"), CONTROL_CHAR_PAYLOAD,
             f"CR-MDB-122 §S4: every control character must survive the round trip; wire:\n{wire}",
