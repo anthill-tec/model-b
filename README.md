@@ -14,5 +14,8 @@ What is in this repository:
 - `generator/` — the sub-agent definitions and the templates they are rendered from;
 - `hooks-src/` — the lifecycle hooks;
 - `scripts/` — the workflow scripts;
+- `workflows-src/` — the release workflow's parts, rendered into a project's `.github/`;
+- `pi-package/` — Model B's Pi package (`@anthill-tec/modelb-pi`);
 - `contracts/` — the interfaces to the projects Model B works with;
-- `tests/` — the test suite (`python3 -m unittest discover -s tests -t .`).
+- `tests/` — the test suite, run through Crucible's python client (see `AGENTS.md` § Testing &
+  QA).

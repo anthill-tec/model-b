@@ -16,7 +16,12 @@ the [install guide](https://github.com/anthill-tec/model-b/blob/1.0.0/docs/insta
 
 If you ran Model B from a source copy before this release:
 
-- Reinstall `modelb-axi` from PyPI, on Python 3.14. Then re-run the installer with
+- First install the Pi packages the
+  [Prerequisites](https://github.com/anthill-tec/model-b/blob/1.0.0/docs/install-guide.md#prerequisites)
+  list, among them the required `@anthill-tec/sandesh-pi`; the installer installs Model B's own
+  `@anthill-tec/modelb-pi` for you.
+- Reinstall `modelb-axi` from PyPI:
+  `uv tool install --reinstall --python 3.14 modelb-axi`. Then re-run the installer with
   `--reinstall`, naming every stack you want. See
   [Prerequisites](https://github.com/anthill-tec/model-b/blob/1.0.0/docs/install-guide.md#prerequisites)
   and
@@ -44,10 +49,6 @@ If you ran Model B from a source copy before this release:
 
   The policy and the hooks load only in a project Pi trusts. See
   [Project trust](https://github.com/anthill-tec/model-b/blob/1.0.0/docs/install-guide.md#project-trust).
-- Install Model B's Pi package, `@anthill-tec/modelb-pi`, which provides worktree isolation, and
-  the other Pi packages the
-  [Prerequisites](https://github.com/anthill-tec/model-b/blob/1.0.0/docs/install-guide.md#prerequisites)
-  list.
 
 ### Added
 
@@ -102,7 +103,8 @@ If you ran Model B from a source copy before this release:
 - Model B's Pi package, `@anthill-tec/modelb-pi`. It routes each sub-agent dispatch to its CR's
   worktree, and keeps the orchestrator inside the worktree it enters.
 - Workflow scripts under `~/.agents/scripts/`: `worktree-flow.py`, `gate-lock.sh`,
-  `skill-release-gate.py`, `scope-probe.py`, the rust code-health tools, and a TOON codec.
+  `skill-release-gate.py`, `scope-probe.py`, the rust code-health tools, a TOON codec, and
+  `schedule_db.py` (transitional).
 
 ### Changed
 
@@ -112,8 +114,8 @@ If you ran Model B from a source copy before this release:
   bound to cycles, and the plan and milestone verbs.
 - Execution knowledge lives in lean-ctx's knowledge store, and each stack's notes live in its
   stack skill.
-- Sandesh's own Pi extension is the wake path. A shutdown stops the wake watcher first, and only
-  then unregisters.
+- Sandesh's own Pi extension is the wake path. As its last step, a shutdown stops the wake
+  watcher, confirms it stopped, and only then unregisters its Sandesh address.
 - The orchestrator has one identity, `WORKFLOW_ORCHESTRATOR`. It is registered from bootstrap to
   shutdown.
 - The files Model B renders into a project are gitignored:

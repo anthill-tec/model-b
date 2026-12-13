@@ -17,6 +17,7 @@ If you already have Pi and the `modelb-axi` command (see [Prerequisites](#prereq
 ```sh
 pi install npm:@gotgenes/pi-subagents
 pi install npm:pi-lean-ctx
+pi install npm:@anthill-tec/sandesh-pi
 pi install npm:@gotgenes/pi-permission-system
 pi install npm:@mjakl/pi-processes
 pi install npm:@ollama/pi-web-search
@@ -35,7 +36,7 @@ Install these in the order given; no step relies on one that comes after it.
 
 1. **Pi.** The `pi` command must be on your `PATH`. Install it by Pi's own instructions.
    Model B deploys into Pi's reach; it does not install Pi.
-2. **Pi's packages.** Model B's assets rely on seven Pi packages. Install them with Pi's own
+2. **Pi's packages.** Model B's assets rely on seven Pi packages (plus `code-intelligence`, step 8). Install them with Pi's own
    command (the installer can also offer to run these for you, see
    [Install offers](#install-offers)):
    - `dispatch` — required: `pi install npm:@gotgenes/pi-subagents`
@@ -141,13 +142,13 @@ Before it writes anything, the installer checks the machine and prints one line 
 typical run with `--stacks python` prints:
 
 ```text
-harness: dispatch=detected lean-ctx=detected permissions=detected worktree=detected sandesh-pi=detected processes=detected web-search=detected
+harness: dispatch=detected lean-ctx=detected permissions=detected worktree=detected sandesh-pi=detected processes=detected web-search=detected code-intelligence=detected
 deps: uv=detected sandesh=detected crucible=detected
 python3: /usr/bin/python3 (3.14.0)
 stack python: python3=detected client=detected
 ```
 
-- `harness:` — the seven Pi packages. A package counts as `detected` only when Pi would load
+- `harness:` — the seven Pi packages (plus `code-intelligence`, step 8). A package counts as `detected` only when Pi would load
   it: it is listed in `packages` in `~/.pi/agent/settings.json` (not switched off with
   `"extensions": []`) and it is present under `~/.pi/agent/npm/node_modules/`. If you keep
   Pi's settings elsewhere, set `PI_CODING_AGENT_DIR` and the installer looks there instead.
@@ -296,8 +297,8 @@ missing package stay inert until you install it, and `install.toml` records that
 was used.
 
 A required package reported `unknown` does not stop the install; it is a warning, because the
-installer cannot prove the package is missing. `permissions`, `worktree`, `processes` and
-`web-search` are recommended rather than required: when any of them is absent you get a
+installer cannot prove the package is missing. `permissions`, `worktree`, `processes`,
+`web-search` and `code-intelligence` are recommended rather than required: when any of them is absent you get a
 warning, never a failure.
 <!-- install-guide:end missing-capabilities -->
 
@@ -311,9 +312,9 @@ Every run ends with one summary on standard output, whose `outcome` is one of:
 | `installed` | The assets were deployed and `install.toml` written. The summary lists the target root, the number of managed files, and any files it left alone. | 0 |
 | `deploy_skipped` | The checks ran, but no `--target-root` (or `MODELB_TARGET_ROOT`) was given, so no assets and no `install.toml` were written (a `sandesh` install the checks made still happened). See [Installing into your home directory](#installing-into-your-home-directory). | 0 |
 | `already_installed` | `install.toml` already exists and `--reinstall` was not given. Nothing is deployed; the summary reports the state of what is deployed (below). | 0 |
-| `preflight_failed` | `uv` is missing, or a required Pi package or the `sandesh` CLI is missing (or `sandesh` is `outdated`) without `--allow-missing-capabilities`. Nothing was written. | 1 |
+| `preflight_failed` | `uv` is missing, or a required Pi package or the `sandesh` CLI is missing (or `sandesh` is `outdated`) without `--allow-missing-capabilities`, or no Python 3.14 interpreter is found (which `--allow-missing-capabilities` does not override). Nothing was written. | 1 |
 | `stacks_rejected` | `--stacks` (or your answer to the stacks question) named an unsupported stack. Nothing was written. | 1 |
-| `harness_rejected` | `--harnesses` named something other than `pi`, or `install.toml` records a harness this version no longer supports (one an older install targeted). Nothing was written. The error prints the re-run that replaces it, with your values: `modelb-axi --reinstall --target-root <dir> --stacks <stacks> --harnesses pi`. | 1 |
+| `harness_rejected` | `--harnesses` named something other than `pi`, or `install.toml` records a harness this version no longer supports (one an older install targeted). Nothing was written. The error prints the re-run that replaces it, with your values: `modelb-axi --reinstall --modelb-home <home> --target-root <dir> --stacks <stacks> --harnesses pi` (plus `--allow-missing-capabilities` if the old install used it). | 1 |
 | `aborted` | You answered no to "Proceed with installation?" or to the detected-harness question. Nothing was written. | 1 |
 | `deploy_failed` | Copying the assets failed (for example a directory could not be written). No `install.toml` is written, and an existing one is left as it was. | 1 |
 
@@ -331,7 +332,8 @@ unchanged, and any directory that leaves empty. The `installed` summary lists th
 warned about, stays recorded in `install.toml`, and is reported again by every later run until
 you restore or delete it; `--force-managed` never removes an edited file.
 
-An install into your home directory, or any run with `PI_CODING_AGENT_DIR` set, also removes
+An install into your home directory, or any install (with `--target-root`) while
+`PI_CODING_AGENT_DIR` is set, also removes
 the agent definitions an earlier Model B release put in Pi's agent directory (`agents/` under
 `PI_CODING_AGENT_DIR`, else `~/.pi/agent/agents/`): only the `<stack>-<role>-agent.md` names
 that release shipped, and no other file. Each is first copied into a new backup directory
@@ -460,8 +462,8 @@ project, and exits non-zero while anything is missing.
 ## Project trust
 
 Pi loads a project's own settings, extensions, skills, prompts and themes (`.pi/settings.json`,
-`.pi/extensions`, `.pi/skills`, `.pi/prompts`, `.pi/themes`) only once the project is
-*trusted*. `.pi/agents` is not covered by trust.
+`.pi/extensions`, `.pi/skills`, `.pi/prompts`, `.pi/themes`), and the project's own skills
+under `.agents/skills/` (its stack skills), only once the project is *trusted*. `.pi/agents` is not covered by trust.
 
 A project created with `modelb-axi init` depends on these files under `.pi/extensions`:
 
@@ -496,8 +498,8 @@ in `~/.pi/agent/trust.json`. A saved decision applies to a directory and everyth
 and the closest one wins: if you once declined trust for your home directory, every project
 under it is untrusted until you run `/trust` in that project.
 
-**What `init` and `modelb-axi agents` do.** `init` and `modelb-axi agents` record the project
-root as trusted in `~/.pi/agent/trust.json` unless Pi already trusts it.
+**What `init`, `modelb-axi agents` and `modelb-axi migrate` do.** `init`, `modelb-axi agents`
+and `modelb-axi migrate` record the project root as trusted in `~/.pi/agent/trust.json` unless Pi already trusts it.
 
 A saved `false` for that exact root is left, and reported with a warning, unless you pass
 `--force-managed`.
@@ -514,7 +516,8 @@ for one session.
 For the cases left alone, run `/trust` in Pi from the project root.
 
 **Where workflow permissions come from.** Workflow permissions come from each project's policy,
-loaded once the project is trusted, by `init`, `modelb-axi agents` or `/trust`.
+loaded once the project is trusted, by `init`, `modelb-axi agents`, `modelb-axi migrate` or
+`/trust`.
 
 The installer reads your global policy only for the `no_mistakes_output` verdict, where
 no-mistakes runs with agent `pi`, and never writes it.
@@ -523,15 +526,15 @@ no-mistakes runs with agent `pi`, and never writes it.
 re-render its agent definitions and its policy, for example after upgrading Model B. A policy
 you have edited is left alone unless you pass `--force-managed`.
 
-**Not committed.** The hooks, the policy and the rest of `.pi`, `.lean-ctx.toml` and every
-`.env` are machine-specific: the project's `.gitignore` ignores them, so they are not
+**Not committed.** The hooks, the policy and the rest of `.pi`, `.lean-ctx.toml`, `.lean-ctx/`
+(lean-ctx's cache) and every `.env` are machine-specific: the project's `.gitignore` ignores them, so they are not
 committed. A project can keep any of them committed with `init --tracked-renders`, or with the
 `# tracked:` line in Model B's block in `.gitignore`. A CR's worktree does not get them from
 its checkout. `worktree-flow.py start` links each one the main tree has into the new worktree
 (`.pi` to `../../.pi`), so the worktree reaches the main tree's hooks and policy through the
 link. A worktree started from a base whose
-`.gitignore` does not ignore them gets no links; run `modelb-axi migrate` and commit
-`.gitignore`.
+`.gitignore` does not ignore them gets no links; run `modelb-axi agents` (or `migrate`), commit
+`.gitignore`, then start the worktree again.
 
 **A fresh clone.** A clone has none of these files. Recreate each `.env` by hand, with the
 same keys as the original, until a migrate step can do it. Once the `.env` exists,
