@@ -58,6 +58,7 @@ Stdlib only.
 """
 
 import ast
+import atexit
 import email.parser
 import email.policy
 import json
@@ -65,6 +66,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import tomllib
@@ -220,17 +222,42 @@ def _uv() -> str:
     return uv
 
 
+#: The one uv cache every ``uv build`` of this test run shares (:func:`_shared_uv_cache`).
+_UV_CACHE: Path | None = None
+
+
+def _shared_uv_cache() -> Path:
+    """The run's uv cache: a temp dir created under the system temp directory by the first
+    build that needs it, then reused, so the build backend is fetched once per run rather than
+    once per build. :func:`_remove_shared_uv_cache` removes it when the run ends."""
+    global _UV_CACHE
+    if _UV_CACHE is None or not _UV_CACHE.is_dir():
+        _UV_CACHE = Path(tempfile.mkdtemp(prefix="modelb-uv-cache-"))
+    return _UV_CACHE
+
+
+def _remove_shared_uv_cache() -> None:
+    """Remove the run's uv cache, if a build made one (registered to run at exit)."""
+    global _UV_CACHE
+    if _UV_CACHE is not None:
+        shutil.rmtree(_UV_CACHE, ignore_errors=True)
+        _UV_CACHE = None
+
+
+atexit.register(_remove_shared_uv_cache)
+
+
 def _run_uv_build(args: list[str], out_dir: Path) -> Path:
     """``uv build`` into ``out_dir``. CR-MDB-052 §S1 item 4: with no ``UV_CACHE_DIR`` set,
-    uv's cache is a temp dir of its own, removed afterwards, so the build writes nothing under
-    ``HOME`` or ``XDG_CACHE_HOME``. A ``UV_CACHE_DIR`` the caller set is kept: the release
-    workflow's offline run (``UV_OFFLINE=1``) builds from the cache it warmed first."""
-    with tempfile.TemporaryDirectory(prefix="modelb-uv-cache-") as cache:
-        result = subprocess.run(
-            [_uv(), "build", *args, "--out-dir", str(out_dir)],
-            capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL,
-            env={**os.environ, "UV_CACHE_DIR": os.environ.get("UV_CACHE_DIR") or cache},
-        )
+    uv's cache is the run's shared temp cache (:func:`_shared_uv_cache`), so the build writes
+    nothing under ``HOME`` or ``XDG_CACHE_HOME``. A ``UV_CACHE_DIR`` the caller set is kept: the
+    release workflow's offline run (``UV_OFFLINE=1``) builds from the cache it warmed first."""
+    cache = os.environ.get("UV_CACHE_DIR") or str(_shared_uv_cache())
+    result = subprocess.run(
+        [_uv(), "build", *args, "--out-dir", str(out_dir)],
+        capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL,
+        env={**os.environ, "UV_CACHE_DIR": cache},
+    )
     if result.returncode != 0:
         raise AssertionError(
             f"`uv build {' '.join(args)}` must succeed; exit={result.returncode}\n"
@@ -330,29 +357,62 @@ def _pyproject() -> dict:
 
 
 class UvBuildCacheTest(unittest.TestCase):
-    """CR-MDB-052 §S1 item 4 — ``uv build`` runs with ``UV_CACHE_DIR`` in a temp dir of its own,
-    gone once the build returns. ``subprocess.run`` is faked: nothing builds."""
+    """CR-MDB-052 §S1 item 4 — ``uv build`` runs with ``UV_CACHE_DIR`` in a temp dir: one the
+    whole run shares, created under the system temp directory by the first build and removed
+    when the run ends. ``subprocess.run`` is faked: nothing builds. The run's real cache is set
+    aside while a test makes its own."""
 
-    def test_the_build_runs_with_a_temp_uv_cache_dir_removed_afterwards(self):
-        seen = {}
+    # MIGRATED (test chore, the user's ruling on the shared uv cache): was
+    # ``test_the_build_runs_with_a_temp_uv_cache_dir_removed_afterwards`` -- a cache per build,
+    # removed when that build returned; every build of a run now shares one, removed at its end.
+    def test_every_build_shares_one_temp_uv_cache_dir_removed_when_the_run_ends(self):
+        seen = []
 
         def fake_run(argv, **kwargs):
             cache = Path(kwargs["env"]["UV_CACHE_DIR"])
-            seen.update(argv=argv, cache=cache, existed=cache.is_dir(),
-                        sentinel=kwargs["env"].get("MODELB_UV_CACHE_SENTINEL"))
+            seen.append({"argv": argv, "cache": cache, "existed": cache.is_dir(),
+                         "sentinel": kwargs["env"].get("MODELB_UV_CACHE_SENTINEL")})
             return subprocess.CompletedProcess(argv, 0, "", "")
 
+        module = sys.modules[__name__]
         with tempfile.TemporaryDirectory() as out, \
+                mock.patch.object(module, "_UV_CACHE", None), \
                 mock.patch.dict(os.environ, {"MODELB_UV_CACHE_SENTINEL": "kept"}), \
                 mock.patch.object(subprocess, "run", side_effect=fake_run):
             os.environ.pop("UV_CACHE_DIR", None)
             self.assertEqual(_run_uv_build(["src", "--wheel"], Path(out)), Path(out))
-        self.assertEqual(seen["argv"][1:], ["build", "src", "--wheel", "--out-dir", out])
-        self.assertTrue(seen["existed"], "the cache dir exists while uv builds")
-        self.assertTrue(seen["cache"].name.startswith("modelb-uv-cache-"), seen["cache"])
-        self.assertEqual(seen["cache"].parent, Path(tempfile.gettempdir()))
-        self.assertFalse(seen["cache"].exists(), "the cache dir is removed after the build")
-        self.assertEqual(seen["sentinel"], "kept", "the rest of the env is kept")
+            self.assertEqual(_run_uv_build(["src", "--sdist"], Path(out)), Path(out))
+            cache = seen[0]["cache"]
+            self.assertTrue(cache.is_dir(), "the cache dir outlives a build, for the next one")
+            _remove_shared_uv_cache()
+            self.assertFalse(cache.exists(), "the cache dir is removed when the run ends")
+        self.assertEqual([s["argv"][1:] for s in seen],
+                         [["build", "src", "--wheel", "--out-dir", out],
+                          ["build", "src", "--sdist", "--out-dir", out]])
+        self.assertEqual([s["cache"] for s in seen], [cache, cache], "both builds share it")
+        self.assertEqual([s["existed"] for s in seen], [True, True],
+                         "the cache dir exists while uv builds")
+        self.assertTrue(cache.name.startswith("modelb-uv-cache-"), cache)
+        self.assertEqual(cache.parent, Path(tempfile.gettempdir()))
+        self.assertEqual([s["sentinel"] for s in seen], ["kept", "kept"],
+                         "the rest of the env is kept")
+        # The removal is registered with ``atexit``: a process that made the cache and exits
+        # leaves none behind, however its last module finished.
+        with tempfile.TemporaryDirectory() as tmp:
+            probe = Path(tmp) / "probe.py"
+            probe.write_text(
+                "import sys\n"
+                f"sys.path.insert(0, {str(REPO_ROOT)!r})\n"
+                "from tests import test_package_publishing as publishing\n"
+                "print(publishing._shared_uv_cache())\n", encoding="utf-8")
+            env = {k: v for k, v in os.environ.items() if k != "UV_CACHE_DIR"}
+            result = subprocess.run([sys.executable, str(probe)], capture_output=True,
+                                    text=True, timeout=60, env=env, stdin=subprocess.DEVNULL)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        exited = Path(result.stdout.strip())
+        self.assertTrue(exited.name.startswith("modelb-uv-cache-"), result.stdout)
+        self.assertEqual(exited.parent, Path(tempfile.gettempdir()))
+        self.assertFalse(exited.exists(), "the process's exit removed the shared cache")
 
     def test_a_uv_cache_dir_the_caller_set_is_kept(self):
         """The release workflow's offline run sets ``UV_CACHE_DIR`` to the cache it warmed;
