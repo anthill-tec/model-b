@@ -4,6 +4,10 @@
   "description": "Model B workflow extensions for the Pi coding agent.",
   "keywords": ["pi-package"],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/anthill-tec/model-b"
+  },
   "files": ["extensions", "CHANGELOG.md"],
   "pi": {
     "extensions": ["extensions/worktree.ts"]
