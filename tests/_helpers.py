@@ -2518,7 +2518,9 @@ class InitProjectCase(InitSandboxCase):
         super().setUp()
         self.write_install(complete_verdicts("detected"))
         self.target = self.root / "proj"
-        self.today = datetime.date.today().isoformat()
+        #: The dates an ``init`` of this test ran on: each run's date before and after it, so a
+        #: run that crosses midnight is still dated within the set.
+        self.init_days: set[str] = set()
 
     def install_with(self, **states) -> None:
         verdicts = complete_verdicts("detected")
@@ -2526,7 +2528,9 @@ class InitProjectCase(InitSandboxCase):
         self.write_install(verdicts)
 
     def init_ok(self, **fields) -> tuple[dict, str]:
+        self.init_days.add(datetime.date.today().isoformat())
         rc, axi, err = self.run_init(self.target, **fields)
+        self.init_days.add(datetime.date.today().isoformat())
         self.assertEqual((rc, axi.get("ok")), (0, True), f"init must succeed; stderr={err!r}")
         return axi, err
 

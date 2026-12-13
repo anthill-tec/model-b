@@ -217,11 +217,11 @@ def project_meta_task_findings(body: str, *, label: str, multi: bool, project: s
     return out
 
 
-def setup_task_findings(body: str, *, today: str, multi: bool, project: str,
+def setup_task_findings(body: str, *, days, multi: bool, project: str,
                         crucible_absent: bool = False, sandesh_absent: bool = False,
                         token: str = INIT_TOKEN) -> list[str]:
     """What the Setup section ``body`` lacks of the README's setup tasks (CR-MDB-048 §S2): the
-    dated scaffold line; one Crucible registration task naming ``CRUCIBLE_PROJECT_KEY`` in
+    scaffold line dated one of ``days`` (the ISO dates the ``init`` ran on); one Crucible registration task naming ``CRUCIBLE_PROJECT_KEY`` in
     ``.env`` (its remediation first when Crucible is absent, none when present); one
     ``REPO_OWNER`` check; in multi mode one Sandesh task naming the Mainline address, direnv and
     its hook, ``direnv allow`` per ``.envrc`` and the Track launch line (its remediation first
@@ -238,8 +238,9 @@ def setup_task_findings(body: str, *, today: str, multi: bool, project: str,
         if not units_with(body, rx)]
     if direnv_missing:
         out.append(f"no direnv task: the Setup section does not name {', '.join(direnv_missing)}")
-    if not units_with(body, r"modelb-axi init", re.escape(today)):
-        out.append(f"no dated scaffold line ({today}, modelb-axi init)")
+    dated = "(?:" + "|".join(re.escape(day) for day in sorted(days)) + ")"
+    if not days or not units_with(body, r"modelb-axi init", dated):
+        out.append(f"no dated scaffold line ({' or '.join(sorted(days))}, modelb-axi init)")
     crucible = _registration_tasks(body)
     if len(crucible) != 1:
         out.append(f"want one Crucible registration task, found {len(crucible)}")
@@ -420,34 +421,34 @@ class RootSetupSectionTest(InitProjectCase):
 
     def test_solo_carries_the_scaffold_line_registration_and_owner_check(self):
         body = self.setup_of()
-        self.assertEqual(setup_task_findings(body, today=self.today, multi=False,
+        self.assertEqual(setup_task_findings(body, days=self.init_days, multi=False,
                                              project=PROJECT), [], body)
 
     def test_multi_also_carries_the_sandesh_and_direnv_task(self):
         body = self.setup_of(mode=MULTI)
-        self.assertEqual(setup_task_findings(body, today=self.today, multi=True,
+        self.assertEqual(setup_task_findings(body, days=self.init_days, multi=True,
                                              project=PROJECT), [], body)
 
     def test_multi_sandesh_task_names_the_sandesh_project_override(self):
         body = self.setup_of(mode=MULTI, sandesh_project="Foo_Bar")
-        self.assertEqual(setup_task_findings(body, today=self.today, multi=True,
+        self.assertEqual(setup_task_findings(body, days=self.init_days, multi=True,
                                              project="Foo_Bar"), [], body)
 
     def test_an_absent_crucible_puts_its_remediation_first(self):
         self.install_with(crucible="absent")
         body = self.setup_of()
-        self.assertEqual(setup_task_findings(body, today=self.today, multi=False, project=PROJECT,
+        self.assertEqual(setup_task_findings(body, days=self.init_days, multi=False, project=PROJECT,
                                              crucible_absent=True), [], body)
 
     def test_an_absent_sandesh_puts_its_remediation_first_in_multi_mode(self):
         self.install_with(sandesh="absent")
         body = self.setup_of(mode=MULTI)
-        self.assertEqual(setup_task_findings(body, today=self.today, multi=True, project=PROJECT,
+        self.assertEqual(setup_task_findings(body, days=self.init_days, multi=True, project=PROJECT,
                                              sandesh_absent=True), [], body)
 
     def test_the_monorepo_root_has_the_section_and_no_sub_project_has_one(self):
         body = self.setup_of(mode=MULTI, repo_shape=MONOREPO)
-        self.assertEqual(setup_task_findings(body, today=self.today, multi=True,
+        self.assertEqual(setup_task_findings(body, days=self.init_days, multi=True,
                                              project=PROJECT), [], body)
         for sub in SUBS:
             with self.subTest(sub=sub):
@@ -472,14 +473,14 @@ class RootSetupProjectMetaTaskTest(InitProjectCase):
         body = self.setup_of()
         self.assertEqual(project_meta_task_findings(body, label=SOLO_LABEL, multi=False,
                                                     project=PROJECT), [], body)
-        self.assertEqual(setup_task_findings(body, today=self.today, multi=False,
+        self.assertEqual(setup_task_findings(body, days=self.init_days, multi=False,
                                              project=PROJECT), [], body)
 
     def test_multi_carries_the_task_before_the_sandesh_task_under_the_mainline_label(self):
         body = self.setup_of(mode=MULTI)
         self.assertEqual(project_meta_task_findings(body, label=MULTI_LABEL, multi=True,
                                                     project=PROJECT), [], body)
-        self.assertEqual(setup_task_findings(body, today=self.today, multi=True,
+        self.assertEqual(setup_task_findings(body, days=self.init_days, multi=True,
                                              project=PROJECT), [], body)
 
     def test_an_absent_crucible_puts_its_remediation_first_in_the_task(self):
@@ -488,7 +489,7 @@ class RootSetupProjectMetaTaskTest(InitProjectCase):
         self.assertEqual(project_meta_task_findings(body, label=SOLO_LABEL, multi=False,
                                                     project=PROJECT, crucible_absent=True),
                          [], body)
-        self.assertEqual(setup_task_findings(body, today=self.today, multi=False, project=PROJECT,
+        self.assertEqual(setup_task_findings(body, days=self.init_days, multi=False, project=PROJECT,
                                              crucible_absent=True), [], body)
 
     def test_the_monorepo_root_carries_the_task_and_no_sub_project_does(self):
@@ -957,7 +958,7 @@ class SetupDetectorsOnSyntheticTextTest(unittest.TestCase):
     )
 
     def findings(self, body: str, **kw) -> list[str]:
-        return setup_task_findings(body, today=self.TODAY, project="P", token="p", **kw)
+        return setup_task_findings(body, days={self.TODAY}, project="P", token="p", **kw)
 
     #: CR-MDB-057 §S3's project-meta task, conforming. MIGRATED at CR-MDB-118 (§S1.2): it
     #: registers and writes under "$WORKFLOW_ORCHESTRATOR" (was the label ``vidushi-p``).

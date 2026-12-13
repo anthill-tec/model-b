@@ -290,17 +290,19 @@ class FailedSnapshotTest(_HealthRepo):
                          "a failed snapshot commits nothing")
 
     def test_a_rerun_after_the_cause_is_fixed_succeeds_on_the_same_commit_and_day(self):
+        before = date.today().isoformat()
         first = _snapshot(self.repo, self.bin_dir, self.cwd, "baseline")
         self.assertNotEqual(first.returncode, 0, first.stdout + first.stderr)
         write_files(self.repo, {"crates/alpha/Cargo.toml": cargo_member_manifest("alpha")})
         rerun = _snapshot(self.repo, self.bin_dir, self.cwd, "baseline")
+        days = {before, date.today().isoformat()}
         output = rerun.stdout + rerun.stderr
         self.assertNotIn("REFUSED", output, "AC11: the rerun is not refused")
         self.assertNotIn("Traceback", output)
         self.assertEqual(rerun.returncode, 0, output)
         manifest = json.loads((self.snapshot_dir() / "snapshot.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["head"], self.head, "the rerun is on the same commit")
-        self.assertEqual(manifest["date"], date.today().isoformat())
+        self.assertIn(manifest["date"], days)
         crate_map = json.loads((self.snapshot_dir() / "crate_map_baseline.json")
                                .read_text(encoding="utf-8"))
         self.assertEqual([row["pkg"] for row in crate_map["crates"]], ["alpha"])
@@ -790,7 +792,7 @@ class SnapshotTest(_HealthRepo):
         cls.work, cls.repo, cls.bin_dir, cls.cwd = cls.build("mdb-health-snap-", files, dot=True)
         cls.out = cls.repo / ASSETS
         cls.health = cls.out / "health"
-        cls.today = date.today().isoformat()
+        before = date.today().isoformat()
         cls.clean_head = _short_head(cls.repo)
         cls.clean, cls.clean_name = _take(cls.repo, cls.bin_dir, cls.cwd, "adhoc")
         write_files(cls.repo, {"README.md": "edited\n", "notes.txt": "untracked\n"})
@@ -799,6 +801,9 @@ class SnapshotTest(_HealthRepo):
         cls.dirty_head = _short_head(cls.repo)
         cls.dirty, cls.dirty_name = _take(cls.repo, cls.bin_dir, cls.cwd, "baseline")
         cls.snap = cls.health / cls.dirty_name
+        #: The dates the two snapshots were taken on, before and after, so a run that crosses
+        #: midnight is still dated within the set.
+        cls.days = {before, date.today().isoformat()}
 
     @classmethod
     def tearDownClass(cls):
@@ -812,8 +817,8 @@ class SnapshotTest(_HealthRepo):
         self.assertDotStandInRan(self.work, self.bin_dir, 2)
 
     def test_the_snapshot_directory_is_named_by_date_short_sha_and_phase(self):
-        self.assertEqual(self.clean_name, f"{self.today}_{self.clean_head}_adhoc")
-        self.assertEqual(self.dirty_name, f"{self.today}_{self.dirty_head}_baseline")
+        self.assertIn(self.clean_name, {f"{day}_{self.clean_head}_adhoc" for day in self.days})
+        self.assertIn(self.dirty_name, {f"{day}_{self.dirty_head}_baseline" for day in self.days})
         self.assertEqual(_health_dirs(self.health), sorted([self.clean_name, self.dirty_name]))
         self.assertEqual(_manifest(self.snap)["head"], self.dirty_head)
         self.assertEqual(self.dirty.stdout.splitlines()[-1],
@@ -822,10 +827,12 @@ class SnapshotTest(_HealthRepo):
 
     def test_the_manifest_records_the_project_commit_phase_slice_totals_and_files(self):
         manifest = _manifest(self.snap)
+        day = self.dirty_name[:10]
+        self.assertIn(day, self.days, "the snapshot is named by the day it was taken")
         self.assertEqual(
             {k: manifest[k] for k in ("schema", "project", "date", "head", "branch", "dirty",
                                       "phase", "slice")},
-            {"schema": 1, "project": "fixture", "date": self.today, "head": self.dirty_head,
+            {"schema": 1, "project": "fixture", "date": day, "head": self.dirty_head,
              "branch": "main", "dirty": True, "phase": "baseline", "slice": None})
         self.assertRegex(manifest["created"], CREATED_RE)
         self.assertEqual(manifest["keys"],

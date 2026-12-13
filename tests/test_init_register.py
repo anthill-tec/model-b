@@ -163,10 +163,6 @@ def _set_items(argv: list[str]) -> list[str]:
     return [argv[i + 1] for i, item in enumerate(argv) if item == "--set"]
 
 
-def _today_dates() -> set[str]:
-    return {datetime.date.today().isoformat()}
-
-
 class _RegisterSandbox(unittest.TestCase):
     """A per-test sandbox for an in-process ``init`` against a stub ``project-create`` client."""
 
@@ -188,6 +184,9 @@ class _RegisterSandbox(unittest.TestCase):
         self.stub.write_text(STUB_SOURCE, encoding="utf-8")
         self.set_stub(stdout=REGISTERED_WRITTEN, write_key=KEY)
         self.target = self.root / "proj"
+        #: The dates an ``init`` of this test ran on: each run's date before and after it, so a
+        #: run that crosses midnight is still dated within the set.
+        self.init_days: set[str] = set()
 
     # -- fixtures ----------------------------------------------------------------------------
 
@@ -229,12 +228,14 @@ class _RegisterSandbox(unittest.TestCase):
                 "--owner", OWNER, "--target", str(target or self.target),
                 "--modelb-home", str(self.modelb_home), *extra]
         out, err = io.StringIO(), io.StringIO()
+        self.init_days.add(datetime.date.today().isoformat())
         with (mock.patch.dict(os.environ, env), mock.patch.object(sys, "stdin", io.StringIO("")),
               contextlib.redirect_stdout(out), contextlib.redirect_stderr(err)):
             try:
                 rc = cli.main(argv)
             except SystemExit as exc:
                 rc = exc.code if isinstance(exc.code, int) else 2
+        self.init_days.add(datetime.date.today().isoformat())
         return rc, decode_axi(out.getvalue()), err.getvalue()
 
     def init_ok(self, *extra: str, **kwargs) -> tuple[dict, str]:
@@ -257,7 +258,7 @@ class _RegisterSandbox(unittest.TestCase):
 
     def assert_checked_and_dated(self, line: str, what: str) -> None:
         self.assertTrue(line.startswith("- [x] "), f"§S2.1: the {what} task is done: {line!r}")
-        self.assertTrue(any(day in line for day in _today_dates()),
+        self.assertTrue(any(day in line for day in self.init_days),
                         f"§S2.1: the {what} task is dated: {line!r}")
 
     def assert_unchecked(self, line: str, what: str) -> None:

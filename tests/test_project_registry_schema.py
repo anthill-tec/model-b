@@ -1225,8 +1225,10 @@ class _Shared:
         def setUpClass(cls):
             cls._root = Path(tempfile.mkdtemp(prefix="r43-diff-"))
             cls._target = cls._root / "proj"
+            # The init's date before and after it, so a run that crosses midnight still matches.
+            before = datetime.date.today().isoformat()
             cls._result = _init(cls._root, cls._target, mode=cls.MODE, shape=cls.SHAPE)
-            cls._today = datetime.date.today().isoformat()
+            cls._init_days = sorted({before, datetime.date.today().isoformat()})
             home = cls._root / "mbhome"
             scratch = cls._root / "reference"
             scratch.mkdir()
@@ -1322,10 +1324,14 @@ class _Shared:
             setup = md_section(agents_md, "## Setup")
             self.assertTrue(setup, f"CR-MDB-048 §S2: a ## Setup section; AGENTS.md={agents_md!r}")
             actual = setup.splitlines()
-            remaining = iter(actual)
-            golden = _golden_setup_tasks(self._today)
-            self.assertEqual([ln for ln in golden if not any(ln == seen for seen in remaining)], [],
-                             f"the README's setup tasks are kept, as they stand, in order; Setup={setup!r}")
+            missing_by_day = []
+            for day in self._init_days:
+                remaining = iter(actual)
+                missing_by_day.append([ln for ln in _golden_setup_tasks(day)
+                                       if not any(ln == seen for seen in remaining)])
+            self.assertIn([], missing_by_day,
+                          f"the README's setup tasks are kept, as they stand, in order; "
+                          f"missing={missing_by_day!r} Setup={setup!r}")
             tasks = [ln for ln in actual if "CRUCIBLE_PROJECT_KEY" in ln
                      and "project-meta" not in ln]
             # MIGRATED at CR-MDB-057 C1 RED (§S3): the project-meta task names the key it does
