@@ -280,6 +280,16 @@ def decode_envelope(stdout: str) -> dict:
     return decode(stdout)
 
 
+def decode_envelope_or_fail(testcase: unittest.TestCase, text: str, why: str) -> dict:
+    """``decode_envelope`` of ``text``; the ``ValueError`` the codec raises on a shape it cannot
+    read becomes a FAILURE of ``testcase`` naming ``why``, the error and the text, so an
+    undecodable stdout fails the test rather than erroring it."""
+    try:
+        return decode_envelope(text)
+    except ValueError as exc:
+        testcase.fail(f"{why}: decode raised {type(exc).__name__}: {exc} on:\n{text!r}")
+
+
 # ------------------------------------------------------------------ markdown ----
 
 def split_frontmatter(content: str):

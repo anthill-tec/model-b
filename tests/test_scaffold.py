@@ -53,6 +53,8 @@ from tests._helpers import (
     HOOKS_README_OPENING,
     TOOL_LEARNING_RULE,
     declaration_schema_fixture,
+    decode_envelope,
+    decode_envelope_or_fail,
     git_repo,
     gitignore_block,
     hook_instance_text,
@@ -81,13 +83,6 @@ MODULE_DIR = REPO_ROOT / "modelb_axi"
 
 # CR-MDB-032 §S2: the real-home mtime guard over ~/.claude/skills and
 # ~/.agents is dropped -- every deploy/init run here pins its own sandbox.
-
-
-def _load_toon_codec():
-    """Model B's own TOON codec (`modelb_axi.toon`) for TEST-side parsing of
-    the envelope. No Crucible checkout is loaded (CR-MDB-032 §S1)."""
-    from modelb_axi import toon
-    return toon
 
 
 class InitHelpFlagsTest(unittest.TestCase):
@@ -215,14 +210,9 @@ class InitDryRunTest(unittest.TestCase):
             listing, [],
             f"S2: `--dry-run` must write NOTHING under --target; found {listing!r}",
         )
-        toon = _load_toon_codec()
-        try:
-            envelope = toon.decode(result.stdout)
-        except Exception as exc:
-            self.fail(
-                "S2: init --dry-run stdout must parse as a TOON envelope; "
-                f"decode failed with {exc!r} on stdout={result.stdout!r}"
-            )
+        envelope = decode_envelope_or_fail(
+            self, result.stdout, "S2: init --dry-run stdout must parse as a TOON envelope",
+        )
         axi = envelope.get("axi", {})
         self.assertEqual(
             axi.get("verb"), "init",
@@ -239,14 +229,9 @@ class InitDryRunTest(unittest.TestCase):
             "--yes", *self._full_flags(), "--modelb-home", self._tmp_home,
             env_overrides={"HOME": self._user_home},
         )
-        toon = _load_toon_codec()
-        try:
-            envelope = toon.decode(result.stdout)
-        except Exception as exc:
-            self.fail(
-                "S2: init --dry-run stdout must parse as a TOON envelope; "
-                f"decode failed with {exc!r} on stdout={result.stdout!r}"
-            )
+        envelope = decode_envelope_or_fail(
+            self, result.stdout, "S2: init --dry-run stdout must parse as a TOON envelope",
+        )
         axi = envelope.get("axi", {})
         # POSITIVE -- a clean dry-run reports ok:true.
         self.assertIs(
@@ -746,14 +731,10 @@ class InitEmissionSoloRunTest(unittest.TestCase):
             f"exit={self._result.returncode} stdout={self._result.stdout!r} "
             f"stderr={self._result.stderr!r}",
         )
-        toon = _load_toon_codec()
-        try:
-            envelope = toon.decode(self._result.stdout)
-        except Exception as exc:
-            self.fail(
-                "S6: a non-dry `init` success must still emit a parseable "
-                f"TOON envelope; decode failed with {exc!r} on stdout={self._result.stdout!r}"
-            )
+        envelope = decode_envelope_or_fail(
+            self, self._result.stdout,
+            "S6: a non-dry `init` success must still emit a parseable TOON envelope",
+        )
         axi = envelope.get("axi", {})
         self.assertIs(
             axi.get("ok"), True,
@@ -2318,7 +2299,7 @@ class InitTrackedRendersTest(unittest.TestCase):
     def test_an_unknown_name_exits_2_naming_the_four_and_writes_nothing(self):
         result = _init_into(self.target, self.home, "--tracked-renders", ".env,src")
         self.assertEqual(result.returncode, 2, f"stderr={result.stderr!r}")
-        axi = _load_toon_codec().decode(result.stdout).get("axi", {})
+        axi = decode_envelope(result.stdout).get("axi", {})
         self.assertIs(axi.get("ok"), False, f"stdout={result.stdout!r}")
         warning = " ".join(axi.get("warnings") or [])
         self.assertIn("src", warning, "§S3.1: the refusal names the unknown name")

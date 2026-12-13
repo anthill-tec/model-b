@@ -85,7 +85,7 @@ import unittest
 from pathlib import Path
 
 from modelb_axi import axi  # repo-local envelope emit seam
-from tests._helpers import installed_crucible_file
+from tests._helpers import decode_envelope_or_fail, installed_crucible_file
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -666,15 +666,10 @@ class ToonCodecS2Test(unittest.TestCase):
         # exits 0 while emitting something Model B cannot read back is not
         # survival, it is a silent split between the deployed copy and the
         # source it is generated from.
-        codec = self._require_codec()
-        try:
-            decoded = codec.decode(result.stdout)
-        except Exception as exc:
-            raise AssertionError(
-                "§S2/AC5: the in-repo `status` stdout must decode with Model "
-                f"B's own codec ({type(exc).__name__}: {exc}); stdout was:\n"
-                f"{result.stdout[:2000]}"
-            ) from exc
+        decoded = decode_envelope_or_fail(
+            self, result.stdout,
+            "§S2/AC5: the in-repo `status` stdout must decode with Model B's own codec",
+        )
         self.assertIn(
             "axi", decoded,
             "§S2/AC5: the in-repo `status` envelope must carry a top-level "
@@ -835,13 +830,7 @@ class ToonEnvelopeS3Test(unittest.TestCase):
         codec = self._require_codec()
         payload = {"axi": {"verb": "probe", "note": value, "warnings": [value]}}
         text = codec.encode(payload)
-        try:
-            decoded = codec.decode(text)
-        except Exception as exc:
-            raise AssertionError(
-                f"§S3/AC4 type preservation ({label}): decode raised "
-                f"{type(exc).__name__}: {exc} on:\n{text}"
-            ) from exc
+        decoded = decode_envelope_or_fail(self, text, f"§S3/AC4 type preservation ({label})")
         note = decoded.get("axi", {}).get("note")
         items = decoded.get("axi", {}).get("warnings")
         self.assertIsInstance(
@@ -927,7 +916,6 @@ class ToonEnvelopeS3Test(unittest.TestCase):
         so it is a STRING — and an unquoted `wave: 4` decodes back as the int
         4, silently corrupting a Model B envelope today.
         """
-        codec = self._require_codec()
         text = axi.envelope(
             "register", True,
             agent="CR-MDB-022-C2-RED",
@@ -936,13 +924,7 @@ class ToonEnvelopeS3Test(unittest.TestCase):
                      "role": "RED",
                      "wave": "4"},
         )
-        try:
-            decoded = codec.decode(text)
-        except Exception as exc:
-            raise AssertionError(
-                f"§S3/AC5: the real envelope must decode "
-                f"({type(exc).__name__}: {exc}); emitted:\n{text}"
-            ) from exc
+        decoded = decode_envelope_or_fail(self, text, "§S3/AC5: the real envelope must decode")
         wave = decoded.get("axi", {}).get("context", {}).get("wave")
         self.assertIsInstance(
             wave, str,
@@ -1097,9 +1079,7 @@ class ToonEnvelopeS3Test(unittest.TestCase):
             with self.subTest(oracle_fixture=envelope.stem):
                 text = envelope.read_text(encoding="utf-8")
                 theirs = _oracle_decode(text)
-                ours = _decode_or_fail(
-                    self._require_codec(), text, f"CR-MDB-122 AC1 ({envelope.name})"
-                )
+                ours = decode_envelope_or_fail(self, text, f"CR-MDB-122 AC1 ({envelope.name})")
                 self.assertEqual(
                     ours, theirs,
                     f"CR-MDB-122 AC1: Model B's decoder must read {envelope.name} exactly as "
@@ -1159,14 +1139,9 @@ class ToonEnvelopeS3Test(unittest.TestCase):
                 f"Crucible's port TODAY and must keep doing so; got {exc} on:\n"
                 f"{result.stdout}"
             ) from exc
-        codec = self._require_codec()
-        try:
-            after = codec.decode(result.stdout)
-        except Exception as exc:
-            raise AssertionError(
-                "§S3/AC3: `status` must ALSO decode with Model B's own codec "
-                f"({type(exc).__name__}: {exc}); stdout was:\n{result.stdout}"
-            ) from exc
+        after = decode_envelope_or_fail(
+            self, result.stdout, "§S3/AC3: `status` must ALSO decode with Model B's own codec",
+        )
         self.assertEqual(
             after, before,
             "§S3/AC3: Model B's decoder and the reference port must agree on "
@@ -1183,7 +1158,7 @@ class ToonEnvelopeS3Test(unittest.TestCase):
                 result = _run_worktree_flow(project_dir, argv)
                 try:
                     decoded = codec.decode(result.stdout)
-                except Exception as exc:
+                except ValueError as exc:
                     rejected.append(
                         f"  {label}: {type(exc).__name__}: {exc} "
                         f"(exit={result.returncode})\n"
@@ -1291,17 +1266,6 @@ def _scope_probe_envelopes() -> list:
     return sorted(SCOPE_PROBE_FIXTURES.glob("*.envelope"))
 
 
-def _decode_or_fail(codec, text: str, why: str):
-    """``codec.decode`` of ``text``; any exception it raises is turned into a test FAILURE
-    naming ``why``, so a shape the codec cannot read yet fails rather than errors."""
-    try:
-        return codec.decode(text)
-    except Exception as exc:
-        raise AssertionError(
-            f"{why}: decode raised {type(exc).__name__}: {exc} on:\n{text}"
-        ) from exc
-
-
 def _names_line(message: str, text: str, line_no: int) -> bool:
     """True when ``message`` names line ``line_no`` of ``text``: by its 1-based number
     (`line 3`, `Line 3:`), or by quoting the line itself."""
@@ -1327,8 +1291,8 @@ class ToonRecordedEnvelopeDecodeTest(_ModelBCodecTestCase):
             with self.subTest(fixture=envelope.stem):
                 expected_path = envelope.with_name(f"{envelope.stem}.expected.json")
                 expected = json.loads(expected_path.read_text(encoding="utf-8"))
-                decoded = _decode_or_fail(
-                    self._require_codec(), envelope.read_text(encoding="utf-8"),
+                decoded = decode_envelope_or_fail(
+                    self, envelope.read_text(encoding="utf-8"),
                     f"CR-MDB-122 AC1 ({envelope.name})",
                 )
                 self.assertEqual(
@@ -1343,11 +1307,10 @@ class ToonQuotedKeyDecodeTest(_ModelBCodecTestCase):
     quoted keys and values use TOON §7.1's escapes."""
 
     def _assert_decodes(self, cases):
-        codec = self._require_codec()
         for label, text, expected in cases:
             with self.subTest(shape=label):
                 self.assertEqual(
-                    _decode_or_fail(codec, text, f"CR-MDB-122 §S1 ({label})"), expected,
+                    decode_envelope_or_fail(self, text, f"CR-MDB-122 §S1 ({label})"), expected,
                     f"CR-MDB-122 §S1 ({label}): decoded wrongly from:\n{text}",
                 )
 
@@ -1401,11 +1364,10 @@ class ToonListItemDecodeTest(_ModelBCodecTestCase):
     list keep decoding as they do today."""
 
     def _assert_decodes(self, cases):
-        codec = self._require_codec()
         for label, text, expected in cases:
             with self.subTest(shape=label):
                 self.assertEqual(
-                    _decode_or_fail(codec, text, f"CR-MDB-122 §S2 ({label})"), expected,
+                    decode_envelope_or_fail(self, text, f"CR-MDB-122 §S2 ({label})"), expected,
                     f"CR-MDB-122 §S2 ({label}): decoded wrongly from:\n{text}",
                 )
 
@@ -1517,7 +1479,7 @@ class ToonUnsupportedFormRaisesTest(_ModelBCodecTestCase):
         ):
             with self.subTest(position=label):
                 self.assertEqual(
-                    _decode_or_fail(self._require_codec(), text, f"CR-MDB-122 §S3 ({label})"),
+                    decode_envelope_or_fail(self, text, f"CR-MDB-122 §S3 ({label})"),
                     expected,
                 )
 
@@ -1605,7 +1567,7 @@ class ToonQuotedKeyEncodeTest(_ModelBCodecTestCase):
     def test_a_non_identifier_key_round_trips_through_model_bs_decoder(self):
         wire = self._require_codec().encode(QUOTED_KEY_PAYLOAD)
         self.assertEqual(
-            _decode_or_fail(self._require_codec(), wire, "CR-MDB-122 AC4"), QUOTED_KEY_PAYLOAD,
+            decode_envelope_or_fail(self, wire, "CR-MDB-122 AC4"), QUOTED_KEY_PAYLOAD,
             f"CR-MDB-122 AC4: every non-identifier key must survive the round trip; wire:\n{wire}",
         )
 
@@ -1631,7 +1593,7 @@ class ToonEncoderEscapeTest(_ModelBCodecTestCase):
         codec = self._require_codec()
         wire = codec.encode(BOUNDARY_WHITESPACE_PAYLOAD)
         self.assertEqual(
-            _decode_or_fail(codec, wire, "CR-MDB-122 S2"), BOUNDARY_WHITESPACE_PAYLOAD,
+            decode_envelope_or_fail(self, wire, "CR-MDB-122 S2"), BOUNDARY_WHITESPACE_PAYLOAD,
             f"CR-MDB-122 S2: whitespace at a value's end must survive the round trip; wire:\n{wire}",
         )
 
@@ -1648,7 +1610,7 @@ class ToonEncoderEscapeTest(_ModelBCodecTestCase):
     def test_control_characters_in_a_key_and_a_value_round_trip_through_model_bs_decoder(self):
         wire = self._require_codec().encode(CONTROL_CHAR_PAYLOAD)
         self.assertEqual(
-            _decode_or_fail(self._require_codec(), wire, "CR-MDB-122 §S4"), CONTROL_CHAR_PAYLOAD,
+            decode_envelope_or_fail(self, wire, "CR-MDB-122 §S4"), CONTROL_CHAR_PAYLOAD,
             f"CR-MDB-122 §S4: every control character must survive the round trip; wire:\n{wire}",
         )
 

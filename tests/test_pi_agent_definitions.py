@@ -248,6 +248,7 @@ from modelb_axi import requirements as requirements_mod
 from tests._helpers import (
     GIT_ISOLATION_ENV,
     SHELL_WRAPPING_TOOLS,
+    decode_envelope_or_fail,
     deploy_hook_scripts,
     git_flow_calls,
     git_flow_stub,
@@ -1972,14 +1973,9 @@ class AgentsAxiEnvelopeS6Test(unittest.TestCase):
             f"exit={result.returncode} stdout={result.stdout!r} "
             f"stderr={result.stderr!r}",
         )
-        try:
-            envelope = _decode_envelope_c3(result.stdout)
-        except Exception as exc:
-            self.fail(
-                f"S6 AC6: `modelb-axi agents` stdout must parse as a TOON "
-                f"envelope; decode failed with {exc!r} on "
-                f"stdout={result.stdout!r}"
-            )
+        envelope = decode_envelope_or_fail(
+            self, result.stdout, "S6 AC6: `modelb-axi agents` stdout must parse as a TOON envelope",
+        )
         axi = envelope.get("axi", {})
         self.assertEqual(
             axi.get("verb"), "agents",

@@ -27,6 +27,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests._helpers import decode_envelope_or_fail
 from tests.test_tooling_adoption import (
     DO_NOT_EXTEND_PATTERN,
     PLAN_STATE_STORAGE_PATTERN,
@@ -237,8 +238,6 @@ class WorktreeFlowDblessS1Test(unittest.TestCase):
     def test_s1_status_on_a_dbless_project_still_emits_an_ok_envelope(self):
         """Regression guard (AC: git-derived verbs unchanged in DB-less
         behaviour). Passes before GREEN and must keep passing after."""
-        from modelb_axi import toon
-
         with tempfile.TemporaryDirectory(prefix="mdb028-wf-") as tmp:
             project_dir = _dbless_project(Path(tmp))
             self.assertFalse((project_dir / ".wf-schedule.db").exists())
@@ -248,13 +247,9 @@ class WorktreeFlowDblessS1Test(unittest.TestCase):
             f"`status` on a DB-less project must exit 0, got "
             f"{result.returncode}; stderr:\n{result.stderr}",
         )
-        try:
-            decoded = toon.decode(result.stdout)
-        except Exception as exc:
-            self.fail(
-                f"`status` stdout must decode with modelb_axi.toon "
-                f"({type(exc).__name__}: {exc}); stdout was:\n{result.stdout}"
-            )
+        decoded = decode_envelope_or_fail(
+            self, result.stdout, "`status` stdout must decode with modelb_axi.toon",
+        )
         self.assertIn(
             "axi", decoded,
             f"`status` stdout must carry a top-level `axi` envelope, "

@@ -61,6 +61,7 @@ from tests._helpers import FAKE_SANDESH_SCRIPT as _FAKE_SANDESH_SCRIPT
 from tests._helpers import FAKE_UV_SCRIPT as _FAKE_UV_SCRIPT
 from tests._helpers import decode_envelope as _decode_envelope
 from tests._helpers import (
+    decode_envelope_or_fail,
     deploy_hook_scripts,
     fake_uv_script,
     run_module,
@@ -1853,14 +1854,10 @@ class InstallerEightExitPathsEnvelopeTest(unittest.TestCase):
         shutil.rmtree(self._tmp_bin, ignore_errors=True)
 
     def _decode_axi(self, stdout: str, label: str) -> dict:
-        try:
-            return _decode_envelope(stdout).get("axi", {})
-        except Exception as exc:
-            self.fail(
-                f"§S6 path={label}: stdout must decode as a TOON AXI "
-                f"envelope via modelb_axi.toon; got exc={exc!r} "
-                f"stdout={stdout!r}"
-            )
+        return decode_envelope_or_fail(
+            self, stdout,
+            f"§S6 path={label}: stdout must decode as a TOON AXI envelope via modelb_axi.toon",
+        ).get("axi", {})
 
     def _assert_path(self, label, returncode, stdout, expected_exit, expected_outcome, expected_ok):
         axi = self._decode_axi(stdout, label)
@@ -2107,13 +2104,9 @@ class StdoutCarriesOnlyEnvelopeAllHumanLinesOnStderrTest(unittest.TestCase):
         )
 
         # POSITIVE -- stdout decodes as exactly one AXI envelope.
-        try:
-            axi = _decode_envelope(result.stdout).get("axi", {})
-        except Exception as exc:
-            self.fail(
-                f"§S6: stdout must be exactly one decodable TOON AXI "
-                f"envelope; exc={exc!r} stdout={result.stdout!r}"
-            )
+        axi = decode_envelope_or_fail(
+            self, result.stdout, "§S6: stdout must be exactly one decodable TOON AXI envelope",
+        ).get("axi", {})
         self.assertEqual(
             axi.get("outcome"), "installed",
             f"precondition: outcome must be installed; got axi={axi!r}",
@@ -2200,13 +2193,9 @@ class InstalledEnvelopeFieldsMatchInstallTomlAndForeignFileTest(unittest.TestCas
             f"precondition: full install must succeed; exit={result.returncode} "
             f"stdout={result.stdout!r} stderr={result.stderr!r}",
         )
-        try:
-            axi = _decode_envelope(result.stdout).get("axi", {})
-        except Exception as exc:
-            self.fail(
-                f"§S6: stdout must decode as a TOON AXI envelope; "
-                f"exc={exc!r} stdout={result.stdout!r}"
-            )
+        axi = decode_envelope_or_fail(
+            self, result.stdout, "§S6: stdout must decode as a TOON AXI envelope",
+        ).get("axi", {})
         self.assertEqual(
             axi.get("outcome"), "installed",
             f"precondition: outcome must be installed; got axi={axi!r}",

@@ -455,7 +455,7 @@ class ToolingDeployS4Test(unittest.TestCase):
         for name, func in candidates:
             try:
                 results[name] = func(REPO_ROOT)
-            except Exception as exc:  # enumerator must accept an asset root
+            except TypeError as exc:  # a candidate not taking one asset root is not the enumerator
                 results[name] = exc
         enumerated = {
             name: value for name, value in results.items()
