@@ -22,4 +22,7 @@ The sweep git-workflow § Releases names, measured on develop once the release's
 
 ## Deferred hygiene notes
 
-None yet.
+- From CR-MDB-139 (2026-12-18): `tests.test_suite_hygiene`'s
+  `AgentsMdTestingSectionS6Test.test_s6_every_module_count_in_agents_md_is_the_real_count` pins `AGENTS.md`'s stated
+  module count, so every new test module needs an `AGENTS.md` edit. It is a text guard of the kind `gap-analysis`
+  Rule 16 says to delete; weigh deleting it, or the count it pins.
