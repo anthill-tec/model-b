@@ -45,6 +45,21 @@ copy of the queue in `docs/changes/README.md`.
 7. **The board alone holds workflow state.** Model B's `docs/changes/README.md` is deleted with every rule and gate
    that refers to it; `init` creates no CR index; `migrate` deletes such a file from an older project and reports it.
 
+8. **Every surface that carries a rule changes with it, in one place each.** The rules reach the orchestrator's
+   own active skills (`skills-src/`, which Model B's sessions load), the generated agent definitions
+   (`generator/templates/`, regenerated), what `init` and `migrate` render into a project, and Model B's own
+   `AGENTS.md`. Found on develop `bf789d3`:
+   - the exact-fields rule: `skills-src/cr-authoring/SKILL.md` § "ACs are precise testing gates",
+     `skills-src/model-b/references/orchestration-common.md` § "Commit + doc conventions", and
+     `generator/templates/verify.md.tmpl` (VERIFY checks "exact field names / enum values / signatures" against the
+     spec; under item 2 it checks the spec's criteria, and the contract the RED brief fixed);
+   - Rule 21's ruling trigger: `skills-src/gap-analysis/SKILL.md`, `skills-src/model-b/SKILL.md`,
+     `skills-src/crucible/SKILL.md`, `orchestration-common.md` and `generator/templates/verify.md.tmpl`;
+   - "payload/API shape choices" and "lock the spec": `skills-src/model-b/references/orchestration-mainline.md`;
+   - the read-only README: Model B's `AGENTS.md` and the tests that pin it (`tests/test_board_holds_the_queue.py`
+     and the others the gap analysis finds).
+   The user's ruling (2026-12-18): these rules bind the orchestrator from now on, before this CR merges.
+
 ## Acceptance criteria
 
 - The close-out reference runs a scoped gate for a CR and a full gate for a wave's last CR, and `cr-close` accepts it.
@@ -52,6 +67,9 @@ copy of the queue in `docs/changes/README.md`.
   carries 6.
 - No shipped text or test refers to `docs/changes/README.md` as a queue or index, and a sandboxed `migrate` of a
   project holding one deletes it.
+- The exact-fields rule and Rule 21's ruling trigger appear nowhere in `skills-src/` or `generator/templates/`, and
+  the regenerated VERIFY definitions check against the spec's criteria and the RED brief's contract.
+- Each rule of items 2–6 is stated in one place; every other surface points to it.
 
 ## Overrides (consented by the user, 2026-12-18)
 
