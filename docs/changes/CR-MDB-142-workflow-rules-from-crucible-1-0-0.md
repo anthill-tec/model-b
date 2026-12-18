@@ -21,10 +21,15 @@ copy of the queue in `docs/changes/README.md`.
 
 1. **Scoped CR gates.** A CR's pre-merge gate is scoped to the suites its change selects; the last CR of each wave
    gates in full; the release and CI run the full gates.
-2. **Spec quality.** A spec states the functionality expected and checkable acceptance criteria, without
-   implementation detail. A gap analysis checks drift since the CR was planned and updates the spec only where the
-   functionality drifted, in a short note; contract detail (names, wording, ordering, how a test reads it) goes into
-   the RED brief.
+2. **Spec quality: no over-specifying.** A spec states, in unambiguous terms, the functionality expected and
+   acceptance criteria that can be checked; it leaves the implementation open (field names, wire shapes, wording,
+   module placement, ordering). A gap analysis captures what changed in the code base since the CR was planned and
+   updates the spec only where the functionality drifted, in a short drift-and-rulings note, never a contract
+   section. The detail that keeps a cycle from stopping (fields, refusals, UI text, ordering, how a test reads it) is
+   the orchestrator's in-scope choice and goes into the RED brief. This replaces, in one place (item 5), the rule
+   that an AC names exact fields, values and signatures, today in `cr-authoring` § "ACs are precise testing gates"
+   and repeated in `orchestration-common` § "Commit + doc conventions", and moves `gap-analysis`'s field-name
+   checklist to the RED brief. Crucible's withdrawn "contracts dimension" is not adopted.
 3. **Pre-review trigger.** The spec pre-review is no longer triggered because the gap analysis needed a user ruling;
    it stays for CRs of 8 points or more and for cross-project surfaces.
 4. **Continuity and explicit overrides.** A spec states its rationale. A new CR names the earlier CRs (and PRD or DN
@@ -53,7 +58,7 @@ copy of the queue in `docs/changes/README.md`.
 | Override | Earlier rule | Rationale |
 |---|---|---|
 | A CR's gate is scoped; a wave's last CR gates in full | CR-MDB-115 (narrowed to no scoped per-CR gate) | That narrowing came from Crucible's wrong 0.5.0 note; Crucible 1.0.0's `cr-close` accepts a scoped gate (CR-CRU-317). |
-| A spec states functionality and checkable criteria, not implementation detail; contract detail goes into the RED brief | `cr-authoring`'s AC precision guidance; gap analyses writing detail into specs | Detailed specs broke as the code moved, and analyses cost more than the code. |
+| A spec states functionality and checkable criteria, not implementation detail; contract detail goes into the RED brief | `cr-authoring` § "ACs are precise testing gates" (exact fields, values, signatures); `orchestration-common` § "Commit + doc conventions" (the same rule); `gap-analysis`'s field-name checklist | Detailed specs broke as the code moved, and analyses cost more than the code (Crucible #1864 §3, its user's ruling 2026-12-16). |
 | Rule 21's "needed a user ruling" trigger is dropped | CR-MDB-096 | It fired on nearly every CR. |
 | `docs/changes/README.md` is deleted, and `migrate` deletes older projects' copies | CR-MDB-048 (kept as read-only history) | The board holds workflow state; a second copy drifts. |
 | "Payload/API shape choices" at a wave start narrowed to those that change scope or design | `orchestration-mainline` § Deferred-items register | The wording read as if every field name needed the user. |
