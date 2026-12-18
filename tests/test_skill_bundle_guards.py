@@ -340,6 +340,9 @@ TIER_RE = re.compile(r"\btier\b", re.IGNORECASE)
 # bullet uses.
 # MIGRATED at CR-MDB-108 §S9 (§S5): 49 -> 54, the union of the installed 0.5.0 clients'
 # lists, which add `lint`, `project-create`, `release-notes`, `run` and `runs` on all five.
+# MIGRATED at CR-MDB-139: 54 -> 57, the union of the installed Crucible 1.0.0 clients'
+# lists, which drop `queue-file` and add `release-gate`, `release-remove`,
+# `release-start` and `scope`.
 # `gate-report` is listed because it EXISTS; naming it as the gate verb is a
 # separate prohibition, owned by tests/test_client_verb_sweep.py.
 CLIENT_VERBS = (
@@ -380,14 +383,17 @@ CLIENT_VERBS = (
     "project-create",
     "project-meta",
     "queue",
-    "queue-file",
     "register",
     "regression",
     "regression-ingest",
+    "release-gate",
     "release-notes",
     "release-propose",
+    "release-remove",
+    "release-start",
     "run",
     "runs",
+    "scope",
     "smoke-test",
     "status",
     "stop",
@@ -1360,9 +1366,9 @@ class BundleEndpointTierAndVerbTest(unittest.TestCase):
             ("- File it with `regression --cycle <id>`.\n", []),
             ("- File it with `regression --start-dir tests`.\n",
              [(k, "regression", "--start-dir") for k in CLIENT_KEYS if k != "python"]),
-            # --log is absent on pre-merge-gate for arduino, mvn and rust.
-            ("- Run `pre-merge-gate --log out.txt`.\n",
-             [(k, "pre-merge-gate", "--log") for k in ("arduino", "mvn", "rust")]),
+            # Since Crucible 1.0.0 every client's pre-merge-gate takes --log (CR-CRU-298),
+            # so the example holds on all five.
+            ("- Run `pre-merge-gate --log out.txt`.\n", []),
             ("- `gate-respond --action approve --release 1.0.0`\n",
              [(k, "gate-respond", "--release") for k in CLIENT_KEYS]),
             # A per-stack table row is checked against its own client only.

@@ -2073,14 +2073,18 @@ class ApplyGitignoreBlockTest(unittest.TestCase):
         self.assertEqual((stat.st_ino, stat.st_mtime_ns), (inode, 1_000_000_000),
                          "§S1.3: a second run with the same input writes nothing")
 
-    def test_a_project_line_equal_to_a_block_line_stays_and_the_block_carries_it_too(self):
+    def test_a_project_line_equal_to_a_block_line_stays_and_the_block_leaves_it_out(self):
+        # CR-MDB-139 item 3 (overriding CR-MDB-094 §S1): the block carries only the lines
+        # the file does not already hold.
         seeded = ".env\n/.pi\n"
         self.seed(seeded)
         self.assertEqual(self.apply(), _gitignore_result("added"))
         text = self.text()
-        self.assertEqual(text, seeded + "\n" + gitignore_block())
+        self.assertEqual(text, seeded + "\n" + "\n".join([
+            self.scaffold.GITIGNORE_BLOCK_START, "/.lean-ctx.toml", "/.lean-ctx/",
+            self.scaffold.GITIGNORE_BLOCK_END]) + "\n")
         self.assertEqual((text.splitlines().count(".env"), text.splitlines().count("/.pi")),
-                         (2, 2), "§S1.3: the project's line and the block's line both stay")
+                         (1, 1), "CR-MDB-139: the project's line stays, the block omits it")
 
     def test_a_tracked_path_is_named_on_the_marker_line_and_left_out_of_the_block(self):
         self.assertEqual(self.apply([".env"]), _gitignore_result("created"))

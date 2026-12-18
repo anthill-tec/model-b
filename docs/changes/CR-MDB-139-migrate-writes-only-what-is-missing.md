@@ -1,12 +1,16 @@
 # CR-MDB-139 — migrate writes only what a project lacks: no whole-suite bun entry beside declared tiers, no duplicate .gitignore lines
 
-**Status:** PENDING — gap analysis 2026-12-18 (develop `179d7f9`); Pre-review: ran — another project's surface
-(Crucible's `crucible.targets` declaration); FOLD-FIRST, P1–P9 folded 2026-12-18 (P5 and P9 by the user's ruling).
+**Status:** COMPLETED (plan 300: RED→GREEN 466, VERIFY 467 PASS with N1–N3 fixed in FIX 468 by the user's choice; the
+skill-bundle guards' Crucible 1.0.0 update folded into FIX 468 by the user's ruling; pre-merge gate 6093 tests, 17,162
+results, 0 failed, 1 pending; empty `HOME` 6083 tests, 18 skips, the home left empty; clean runner 6017 tests, 0
+failed, 34 skips; coverage 10091/10847, 93.0%; merge approved by the user 2026-12-18). Gap analysis 2026-12-18
+(develop `179d7f9`); Pre-review: ran — another project's surface (Crucible's `crucible.targets` declaration);
+FOLD-FIRST, P1–P9 folded 2026-12-18 (P5 and P9 by the user's ruling).
 **Type:** bug (migrate, init)
 **Priority:** P1 — release 1.1.0, wave 3 (board-authoritative: read `queue`).
 **Depends on:** none.
 **Labels:** migrate, declaration, gitignore
-**Points:** 3 (the user's score, 2026-12-13).
+**Points:** 5 (re-scored at the gap analysis, the user's approval 2026-12-18; 3 when filed).
 **Design reference:** DN-multi-harness-deploy-model §D29 (test tools declared per modality); CR-MDB-099, CR-MDB-082,
 CR-MDB-094; Crucible #1861.
 
