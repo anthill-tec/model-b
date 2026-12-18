@@ -346,15 +346,64 @@ def parse_script(body: str) -> list[list[str]] | None:
             commands[-1].append(token)
     parsed = []
     for command in commands:
-        while command and _ASSIGNMENT.match(command[0]):
-            command = command[1:]
-        for prefix in _RUNNER_PREFIXES:
-            if tuple(command[:len(prefix)]) == prefix:
-                command = command[len(prefix):]
-                break
+        command = command[_command_start(command):]
         if command:
             parsed.append(command)
     return parsed
+
+
+def _command_start(command: list[str]) -> int:
+    """The index of ``command``'s first word once its leading environment assignments and then
+    one runner prefix are dropped (§S3.1 "Parsing")."""
+    start = 0
+    while start < len(command) and _ASSIGNMENT.match(command[start]):
+        start += 1
+    for prefix in _RUNNER_PREFIXES:
+        if tuple(command[start:start + len(prefix)]) == prefix:
+            return start + len(prefix)
+    return start
+
+
+def _raw_words(body: str) -> list[tuple[int, int]] | None:
+    """The ``(start, end)`` spans in ``body`` of the words :func:`parse_script`'s lexer splits
+    it into, quotes and escapes kept as written: whitespace splits, a run of ``;``, ``&`` and
+    ``|`` is a word of its own, and an unquoted ``#`` ends the line; ``None`` when the body does
+    not split (CR-MDB-139 item 2)."""
+    spans: list[tuple[int, int]] = []
+    index, size = 0, len(body)
+    while index < size:
+        char = body[index]
+        if char.isspace():
+            index += 1
+            continue
+        if char == "#":
+            index = body.find("\n", index)
+            index = size if index < 0 else index + 1
+            continue
+        start = index
+        if char in ";&|":
+            while index < size and body[index] in ";&|":
+                index += 1
+            spans.append((start, index))
+            continue
+        quote = None
+        while index < size:
+            char = body[index]
+            if quote is None and (char.isspace() or char in ";&|#"):
+                break
+            if char == "\\" and quote != "'":
+                if index + 1 >= size:
+                    return None
+                index += 1
+            elif char == quote:
+                quote = None
+            elif quote is None and char in "'\"":
+                quote = char
+            index += 1
+        if quote is not None:
+            return None
+        spans.append((start, index))
+    return spans
 
 
 def detect_script(name: str, body: str, *, rel: str = "package.json") -> dict:
@@ -790,9 +839,10 @@ def _plan_package(root: Path, directory: str, schema: dict, state: dict, *, verb
         tiered = _has_bun_tier({**entries, **{name: detected["entry"]
                                               for name, detected in found.items()}})
         for name, detected in found.items():
+            # A skipped `test` script keeps the follow-ups its detection gave.
+            state["followups"].extend(detected["followups"])
             if name == "test" and tiered:
                 continue
-            state["followups"].extend(detected["followups"])
             if detected["entry"] is not None:
                 desired[name] = entries[name] = detected["entry"]
     old = crucible.get(_OLD_TEST_SCRIPT)
@@ -893,16 +943,26 @@ def _has_bun_tier(entries: dict) -> bool:
 
 
 def _unpassed_flags_followup(entries: dict, script: str | None, rel: str, state: dict) -> None:
-    """The follow-up naming the arguments the ``test`` script passes to ``bun test`` when it
+    """The follow-up naming, verbatim, the arguments the ``test`` script passes to ``bun test`` when it
     is left undeclared or unmarked beside bun-test tiers: the gate's whole-suite fallback runs
     a bare ``bun test`` (CR-MDB-139 item 2)."""
     test_entry = entries.get("test")
     if script is None or not _has_bun_tier(entries) or (
             isinstance(test_entry, dict) and test_entry.get("test") is True):
         return
-    for command in parse_script(script) or []:
-        if command[:2] == ["bun", "test"] and len(command) > 2:
-            flags = " ".join(command[2:])
+    spans = _raw_words(script) or []
+    commands: list[list[tuple[int, int]]] = [[]]
+    for start, end in spans:
+        if script[start:end] in _SEPARATORS:
+            commands.append([])
+        else:
+            commands[-1].append((start, end))
+    for command in commands:
+        words = ["".join(shlex.split(script[start:end])) for start, end in command]
+        first = _command_start(words)
+        if words[first:first + 2] == ["bun", "test"] and len(words) > first + 2:
+            # The arguments exactly as the script writes them, quotes included.
+            flags = script[command[first + 2][0]:command[-1][1]]
             state["followups"].append(
                 f"{rel}: the test script passes {flags} to `bun test`, but beside the bun-test "
                 f"tier suites it is not the whole-suite run, and the gate's whole-suite fallback "

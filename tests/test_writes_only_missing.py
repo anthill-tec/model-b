@@ -716,5 +716,74 @@ class GitignoreVerbsTest(_Sandbox):
                                  f"warnings: {axi.get('warnings')!r}")
 
 
+# ====================================================== FIX: VERIFY's findings N1–N3 ====
+
+class FlagsFollowupVerbatimTest(_PlanCase):
+    """Item 2: the follow-up names the ``test`` script's ``bun test`` arguments verbatim, as
+    ``package.json`` writes them, quotes included."""
+
+    def test_a_quoted_argument_keeps_its_quotes(self):
+        for script, flags in (
+                ('bun test --timeout "5 000" --preload ./setup.ts',
+                 '--timeout "5 000" --preload ./setup.ts'),
+                ("tsc && NODE_ENV=test bun test --timeout '5 000'", "--timeout '5 000'")):
+            with self.subTest(script=script):
+                result = self.assert_left("migrate", {
+                    "scripts": {**CRUCIBLE_SCRIPTS, "test": script},
+                    "crucible": {"targets": CRUCIBLE_TIERS}})
+                followups = result["declaration"]["followups"]
+                hits = self.naming(followups, "package.json", f"passes {flags} to `bun test`")
+                self.assertEqual(len(hits), 1, f"one follow-up names {flags}; {followups!r}")
+
+
+class SkippedTestScriptFollowupsTest(_PlanCase):
+    """Item 1: a plain ``test`` script skipped beside bun-test tiers is still not declared, and
+    the follow-ups its detection gave are kept."""
+
+    def test_a_skipped_test_script_keeps_its_detection_followups(self):
+        for verb in ("init", "migrate"):
+            for script, why in (("bun test --watch", "runs in watch or UI mode"),
+                                ("echo no tests", "runs no test command the declaration "
+                                                  "recognises")):
+                with self.subTest(verb=verb, script=script):
+                    scripts = {**CRUCIBLE_SCRIPTS, "test": script}
+                    result = self.plan(verb, {"scripts": scripts})
+                    self.assertEqual(json.loads(result["texts"]["package.json"]),
+                                     {"scripts": scripts,
+                                      "crucible": {"targets": CRUCIBLE_TIERS}})
+                    followups = result["declaration"]["followups"]
+                    self.assertEqual(len(self.naming(followups, "package.json", why)), 1,
+                                     f"detection's follow-up is kept; {followups!r}")
+
+
+class GitignoreRemovedAdviceTest(_Sandbox):
+    """Item 3: a ``migrate`` or ``agents`` that removes the block tells the user to commit
+    ``.gitignore``, as for any other write to it."""
+
+    def test_migrate_and_agents_removing_the_block_say_to_commit_it(self):
+        self.scaffold()
+        runs = {
+            "migrate": lambda: scaffold.run_migrate(
+                argparse.Namespace(target=str(self.target), force_managed=False, dry_run=False,
+                                   yes=True, mode=None),
+                self.modelb_home, confirm=lambda _prompt, _interactive: True,
+                ask=lambda _prompt, _interactive: ""),
+            "agents": lambda: scaffold.run_agents(
+                argparse.Namespace(stacks=None, force_managed=False), self.modelb_home,
+                project_root=self.target),
+        }
+        for verb, call in runs.items():
+            with self.subTest(verb=verb):
+                self.write(".gitignore", OWN_AND_ALL_HELD + "\n" + gitignore_block())
+                result = self._run(call)
+                axi = self._ok(verb, result)
+                self.assertEqual(axi.get("gitignore", {}).get("action"), "removed",
+                                 f"{axi.get('gitignore')!r}")
+                err = result[2]
+                notes = self.naming(err.splitlines(), "modelb-axi: note: ",
+                                    ".gitignore's modelb-axi block was removed; commit it")
+                self.assertEqual(len(notes), 1, f"stderr: {err!r}")
+
+
 if __name__ == "__main__":
     unittest.main()
