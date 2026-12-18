@@ -52,7 +52,10 @@ copy of the queue in `docs/changes/README.md`.
    - the exact-fields rule: `skills-src/cr-authoring/SKILL.md` § "ACs are precise testing gates",
      `skills-src/model-b/references/orchestration-common.md` § "Commit + doc conventions", and
      `generator/templates/verify.md.tmpl` (VERIFY checks "exact field names / enum values / signatures" against the
-     spec; under item 2 it checks the spec's criteria, and the contract the RED brief fixed);
+     spec; under item 2 it checks the spec's criteria, and the contract the RED brief fixed), and
+     `generator/templates/red.md.tmpl` (RED asserts "the spec's own names, signatures, values and error types" and
+     "the EXACT spec requirements"; its "The spec outranks the brief" becomes: the spec fixes the functionality and
+     criteria, and the brief fixes the contract detail);
    - Rule 21's ruling trigger: `skills-src/gap-analysis/SKILL.md`, `skills-src/model-b/SKILL.md`,
      `skills-src/crucible/SKILL.md`, `orchestration-common.md` and `generator/templates/verify.md.tmpl`;
    - "payload/API shape choices" and "lock the spec": `skills-src/model-b/references/orchestration-mainline.md`;
