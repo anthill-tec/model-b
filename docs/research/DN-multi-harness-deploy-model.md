@@ -1567,6 +1567,10 @@ declaration follows the tool it runs for each modality.
   arduino follow as Crucible's own CRs give them the same framework-named vocabulary; the step is built
   so their entries can be added.
 
+**AMENDED 2026-12-18 (user ruling, CR-MDB-139; from Crucible #1861):** on the bun stack, when a project declares
+tier suites that run under `bun-test`, the regression modality is not declared as a marked whole-suite entry; it is
+left to the client's whole-suite fallback. A marked entry beside them made the gate run every bun test twice.
+
 **AMENDED 2026-11-08 (user rulings of 2026-11-06, relayed as Crucible #1546, and the user's answers of
 2026-11-08): one shared definition, owned by Crucible.**
 

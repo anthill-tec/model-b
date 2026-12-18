@@ -1,7 +1,7 @@
 # CR-MDB-139 — migrate writes only what a project lacks: no whole-suite bun entry beside declared tiers, no duplicate .gitignore lines
 
-**Status:** PENDING — gap analysis 2026-12-18 (develop `179d7f9`); Pre-review: due — another project's surface
-(Crucible's `crucible.targets` declaration).
+**Status:** PENDING — gap analysis 2026-12-18 (develop `179d7f9`); Pre-review: ran — another project's surface
+(Crucible's `crucible.targets` declaration); FOLD-FIRST, P1–P9 folded 2026-12-18 (P5 and P9 by the user's ruling).
 **Type:** bug (migrate, init)
 **Priority:** P1 — release 1.1.0, wave 3 (board-authoritative: read `queue`).
 **Depends on:** none.
@@ -21,25 +21,43 @@ in it was already in the file.
 
 ## Functionality expected
 
-1. **No whole-suite bun entry beside tier suites.** When a project's bun tier suites (`test:<tier>` scripts) are
-   declared, whether they already were or the same `init` or `migrate` run declares them, the run neither declares
-   the plain `test` script as a whole-suite entry nor marks any entry the whole-suite run. A project with no tier
-   suites keeps today's behaviour, and an entry the project itself declared or marked is left as it is.
-2. **The `.gitignore` block holds only what the file lacks.** Model B's managed block carries only the lines the
-   rest of the file does not already hold. A file holding every line gets no block, unless it records an opt-out,
-   which the block keeps. An existing block sheds the lines the file holds elsewhere. The project's own lines are
-   never altered.
+The rules hold for every command that writes these files: `init`, `migrate` and `agents`.
+
+1. **No whole-suite bun entry beside bun-test tier suites.** When a project declares bun tier suites that run under
+   `bun-test` (`test:<tier>` scripts), whether already declared or declared by the same run, no whole-suite entry is
+   added and no entry is marked the whole-suite run: not the plain `test` script, not the script an older
+   `crucible.testScript` names, and not a `test` entry the project declared without marking. An entry the project
+   itself marked is left as it is. A project with no bun-test tiers keeps today's behaviour, including one whose
+   tiers all run under another framework (Playwright, Vitest), so its bun tests still run in the gate.
+2. **Flags the gate will not pass are named.** When the run leaves the `test` script unmarked beside bun-test tiers
+   and that script passes flags to `bun test`, the run reports a follow-up naming them: the gate's whole-suite
+   fallback runs a bare `bun test`.
+3. **The `.gitignore` block holds only what the file lacks.** Model B's managed block carries only the lines the rest
+   of the file does not already hold. A line counts as held only when the same pattern stands outside the block,
+   ignoring its line ending and trailing spaces, with no later negation (`!`) of it; a different pattern (`.env` and
+   `/.env`, `.pi` and `/.pi`) does not count. A file holding every line gets no block, unless it records an opt-out,
+   which the block keeps; an existing block sheds the lines the file holds elsewhere, and is removed when nothing is
+   left in it and it records no opt-out. An opt-out that the project's own lines undo is reported as a warning. The
+   project's own lines are never altered.
 
 ## Acceptance criteria
 
-- A sandboxed `migrate` of a project shaped like Crucible's (`test`, `test:unit` and `test:integration` scripts, the
-  two tiers declared) leaves `package.json` unchanged, and a second run writes nothing.
+- A sandboxed `migrate` and `agents` of a project shaped like Crucible's (`test`, `test:unit` and `test:integration`
+  scripts, the two tiers declared under `bun-test`) leave `package.json` unchanged, and a second run writes nothing.
 - A sandboxed `init` and `migrate` of a project whose scripts are `test`, `test:unit` and `test:integration`, none
-  declared, declares the two tiers and no whole-suite entry; a project with only a `test` script still gets it
-  declared and marked, as today.
-- `migrate` of a project whose `.gitignore` already holds every line of the block leaves the file byte for byte; one
-  holding some of them gains a block with only the others; a block that repeats lines the file holds elsewhere is
-  reduced to the rest; a recorded opt-out survives each case.
+  declared, declare the two tiers and no whole-suite entry.
+- With bun-test tiers declared, none of these is marked: an unmarked `test` entry the project declared, and the
+  script an older `crucible.testScript` names; a `test` entry the project marked stays marked.
+- A project with only a `test` script, and one whose tiers all run under Playwright, still get `test` declared and
+  marked, as today.
+- A `test` script of `bun test --preload ./setup.ts` beside bun-test tiers yields a follow-up naming `--preload
+  ./setup.ts`.
+- `init`, `migrate` and `agents` over a `.gitignore` already holding every block line, in LF and in CRLF, leave its
+  lines as they were, with no block (`init` adds only its own missing lines).
+- A `.gitignore` holding some of the lines gains a block with only the others; `/.env` in the file does not count
+  as `.env`, and a line negated later in the file is still added.
+- A block that repeats lines the file holds elsewhere is reduced to the rest, and removed when nothing is left; a
+  recorded opt-out survives each case, and an opt-out the project's lines undo is warned about.
 
 ## Gap analysis (2026-12-18)
 
@@ -57,6 +75,7 @@ in it was already in the file.
   since `init` starts with none; the opt-out marker stays in the block whatever lines are present, since `migrate`
   reads it back from there.
 - **Outside this CR:** what `migrate` deletes (CR-MDB-142 item 7).
+- **DN §D29** carries the amendment this CR's second override makes (2026-12-18).
 
 ## Overrides (consented by the user, 2026-12-18)
 
