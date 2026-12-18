@@ -1,12 +1,12 @@
 # CR-MDB-139 — migrate writes only what a project lacks: no whole-suite bun entry beside declared tiers, no duplicate .gitignore lines
 
-**Status:** PENDING — gap analysis 2026-12-18 (develop `179d7f9`); Pre-review: ran — another project's surface
+**Status:** IN_PROGRESS (plan 300: cycle 466 RED→GREEN, 467 VERIFY; approved by the user 2026-12-18) — gap analysis 2026-12-18 (develop `179d7f9`); Pre-review: ran — another project's surface
 (Crucible's `crucible.targets` declaration); FOLD-FIRST, P1–P9 folded 2026-12-18 (P5 and P9 by the user's ruling).
 **Type:** bug (migrate, init)
 **Priority:** P1 — release 1.1.0, wave 3 (board-authoritative: read `queue`).
 **Depends on:** none.
 **Labels:** migrate, declaration, gitignore
-**Points:** 3 (the user's score, 2026-12-13).
+**Points:** 5 (re-scored at the gap analysis, the user's approval 2026-12-18; 3 when filed).
 **Design reference:** DN-multi-harness-deploy-model §D29 (test tools declared per modality); CR-MDB-099, CR-MDB-082,
 CR-MDB-094; Crucible #1861.
 
