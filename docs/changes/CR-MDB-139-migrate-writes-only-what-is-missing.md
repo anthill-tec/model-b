@@ -43,3 +43,10 @@ The same run appended Model B's `.gitignore` block although every line in it was
 2. The managed `.gitignore` block carries only the lines the file does not already have; a file holding every line
    is left as it is.
 3. Tests for both, through a sandboxed `migrate` of a project shaped like Crucible's `package.json`.
+
+## Overrides (consented by the user, 2026-12-18)
+
+| Override | Earlier rule | Rationale |
+|---|---|---|
+| The managed `.gitignore` block adds only the lines the file lacks | CR-MDB-094 §S1: a file without the block gets the whole block appended | Crucible #1861: the appended block repeated every line the file already held |
+| `migrate` and `init` neither add nor mark a whole-suite bun entry when the project declares its own tier suites | CR-MDB-099 (DN §D29) and CR-MDB-082: with no entry marked, `test` is declared and marked, with coverage | Crucible #1861: the gate ran every bun test twice (16,865 to 22,238 tests, about 4 minutes longer) and the board counted each twice |

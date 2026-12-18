@@ -24,7 +24,8 @@ scripts (`~/.agents/hooks/scripts`), which every project's `.pi/extensions/*.ts`
    `migrate`, beside what is rendered there today.
 2. **The project's hook wiring and every shipped text** name the project-local paths, never `~/.agents`.
 3. **The installer deploys nothing at user scope:** it keeps its checks, its `install.toml` and its removal of what an
-   earlier release deployed (backed up, as for the old agent definitions).
+   earlier release deployed (backed up, as for the old agent definitions). Pi's trust write stays, the one exception
+   (DN-four-harnesses R1, amended 2026-12-18).
 4. **`migrate` moves an existing project over,** and the release notes carry the upgrading step.
 
 ## To measure at gap analysis

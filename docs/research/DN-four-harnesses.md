@@ -196,7 +196,7 @@ Consequences:
 
 | # | Decision | Ruling |
 |---|---|---|
-| R1 | Trust (C1) | Model B never writes a harness's trust record; `init` prints the step per harness, `preflight` and `release-check` verify it. |
+| R1 | Trust (C1) | Model B never writes a harness's trust record; `init` prints the step per harness, `preflight` and `release-check` verify it. **Amended 2026-12-18 (user):** Pi is excepted: its trust write (CR-MDB-095, `~/.pi/agent/trust.json`) stays, because SoL-Pi's per-project configuration loads only in a trusted project (DN-multi-harness-deploy-model §D28); it is the one user-scope write CR-MDB-128 keeps. |
 | R2 | Antigravity permissions (C2) | A project-scope `permission-gate` hook enforces the policy; the user-scope rules file is untouched. |
 | R3 | Shell rule (C3) | Per harness: Claude Code keeps `ctx_shell` as the only shell (`deny: ["Bash"]`); on Codex and Antigravity the harness's own sandboxed shell is the shell and lean-ctx serves reads only. |
 | R4 | Tool vocabulary | Skills, references and agent bodies stay harness-neutral; `AGENTS.md` carries a glossary rendered per harness (§D18 kept; the `crucible-report-*` bundles stay byte-faithful). |
