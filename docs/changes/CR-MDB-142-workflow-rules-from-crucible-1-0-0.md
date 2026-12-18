@@ -1,0 +1,59 @@
+# CR-MDB-142 — Workflow rules from Crucible 1.0.0: scoped CR gates, spec quality, continuity, DRY, and the board alone holds workflow state
+
+**Status:** PENDING — **SEED, not the finished spec** (filed 2026-12-18 by the user's ruling, from Crucible's 1.0.0
+send #1864; the user consented to each override below on 2026-12-18). Gap analysis and the spec happen in order when
+this CR starts.
+**Type:** workflow rules (skills, references, AGENTS.md, `migrate`)
+**Priority:** P1 — release 1.1.0, wave 3, after CR-MDB-141 (board-authoritative: read `queue`).
+**Depends on:** none on the board; Crucible 1.0.0 installed (the scoped gate needs its `cr-close`).
+**Labels:** workflow, skills, migrate
+**Points:** 8 (the user's score, 2026-12-18).
+**Design reference:** Crucible #1864 §3–§4; CR-MDB-115, CR-MDB-096, CR-MDB-048; DN-model-b-language (locked).
+
+## Rationale
+
+Crucible's user ruled these for Crucible's own runs (2026-12-15 to 2026-12-17) and sent them for Model B's workflow.
+They address the problems the runs showed: full gates on every CR, specs so detailed that gap analyses spent more than
+the code, CRs that changed earlier CRs' behaviour without saying so, rules copied into several places, and a second
+copy of the queue in `docs/changes/README.md`.
+
+## Functionality expected
+
+1. **Scoped CR gates.** A CR's pre-merge gate is scoped to the suites its change selects; the last CR of each wave
+   gates in full; the release and CI run the full gates.
+2. **Spec quality.** A spec states the functionality expected and checkable acceptance criteria, without
+   implementation detail. A gap analysis checks drift since the CR was planned and updates the spec only where the
+   functionality drifted, in a short note; contract detail (names, wording, ordering, how a test reads it) goes into
+   the RED brief.
+3. **Pre-review trigger.** The spec pre-review is no longer triggered because the gap analysis needed a user ruling;
+   it stays for CRs of 8 points or more and for cross-project surfaces.
+4. **Continuity and explicit overrides.** A spec states its rationale. A new CR names the earlier CRs (and PRD or DN
+   rulings) that define the behaviour it touches, and any change to that behaviour is presented to the user as
+   "Override / Rationale" and goes ahead only with the user's consent: at filing, at the gap analysis and at any
+   amendment. The gap analysis never changes a criterion's intent on its own.
+5. **DRY.** Each rule lives in one place; a missed rule is followed, never copied; the knowledge store holds only the
+   user's rulings and the state of the work, and a fact restating a workflow rule is removed at reconciliation; briefs
+   cite rules rather than restate them.
+6. **In-scope choices.** Choices inside the approved scope (a field name, an agent's defect in its own new test, an
+   interpretation the spec supports) are the orchestrator's, made and reported; only scope, design, priority and merge
+   sign-off go to the user.
+7. **The board alone holds workflow state.** Model B's `docs/changes/README.md` is deleted with every rule and gate
+   that refers to it; `init` creates no CR index; `migrate` deletes such a file from an older project and reports it.
+
+## Acceptance criteria
+
+- The close-out reference runs a scoped gate for a CR and a full gate for a wave's last CR, and `cr-close` accepts it.
+- `cr-authoring` and `gap-analysis` carry items 2–4; `orchestration-common` carries 5; `orchestration-mainline`
+  carries 6.
+- No shipped text or test refers to `docs/changes/README.md` as a queue or index, and a sandboxed `migrate` of a
+  project holding one deletes it.
+
+## Overrides (consented by the user, 2026-12-18)
+
+| Override | Earlier rule | Rationale |
+|---|---|---|
+| A CR's gate is scoped; a wave's last CR gates in full | CR-MDB-115 (narrowed to no scoped per-CR gate) | That narrowing came from Crucible's wrong 0.5.0 note; Crucible 1.0.0's `cr-close` accepts a scoped gate (CR-CRU-317). |
+| A spec states functionality and checkable criteria, not implementation detail; contract detail goes into the RED brief | `cr-authoring`'s AC precision guidance; gap analyses writing detail into specs | Detailed specs broke as the code moved, and analyses cost more than the code. |
+| Rule 21's "needed a user ruling" trigger is dropped | CR-MDB-096 | It fired on nearly every CR. |
+| `docs/changes/README.md` is deleted, and `migrate` deletes older projects' copies | CR-MDB-048 (kept as read-only history) | The board holds workflow state; a second copy drifts. |
+| "Payload/API shape choices" at a wave start narrowed to those that change scope or design | `orchestration-mainline` § Deferred-items register | The wording read as if every field name needed the user. |
