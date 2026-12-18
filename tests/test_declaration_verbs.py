@@ -409,14 +409,16 @@ class InitMarkerOrderTest(_DeclarationSandbox):
         crucible = self.declared({
             "scripts": {"test": "bun test", "test:unit": "bun test src"},
             "crucible": {"targets": {"test:unit": {**BUN_TEST, "test": True}}}})
-        self.assertEqual(crucible, {"targets": {"test:unit": {**BUN_TEST, "test": True},
-                                                "test": BUN_TEST}})
+        # CR-MDB-139 item 1: beside a bun-test tier the plain `test` script is not declared.
+        self.assertEqual(crucible, {"targets": {"test:unit": {**BUN_TEST, "test": True}}})
 
     def test_the_script_test_script_named_is_marked(self):
+        # CR-MDB-139 item 1: a `test:` script is a bun-test tier, beside which nothing is
+        # marked, so the older testScript names a script outside the tiers.
         crucible = self.declared({
-            "scripts": {"test": "bun test", "test:ci": "bun test --bail"},
-            "crucible": {"testScript": "test:ci"}})
-        self.assertEqual(crucible, {"targets": {"test": BUN_TEST, "test:ci": BUN_TEST_MARKED}})
+            "scripts": {"test": "bun test", "ci": "bun test --bail"},
+            "crucible": {"testScript": "ci"}})
+        self.assertEqual(crucible, {"targets": {"test": BUN_TEST, "ci": BUN_TEST_MARKED}})
 
     def test_failing_both_the_test_script_is_marked(self):
         crucible = self.declared({"scripts": {"test:unit": "vitest run", "test": "bun test"}})

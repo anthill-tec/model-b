@@ -782,15 +782,24 @@ def _plan_package(root: Path, directory: str, schema: dict, state: dict, *, verb
         if upgraded != entry:
             desired[key] = upgraded
     if verb in _DETECTING_VERBS:
-        for name in scripts:
-            if (name == "test" or name.startswith("test:")) and name not in existing \
-                    and isinstance(scripts[name], str):
-                detected = detect_script(name, scripts[name], rel=rel)
-                state["followups"].extend(detected["followups"])
-                if detected["entry"] is not None:
-                    desired[name] = entries[name] = detected["entry"]
+        found = {name: detect_script(name, scripts[name], rel=rel) for name in scripts
+                 if (name == "test" or name.startswith("test:")) and name not in existing
+                 and isinstance(scripts[name], str)}
+        # CR-MDB-139 item 1: beside bun-test tiers, declared or declared here, the plain
+        # `test` script is not declared.
+        tiered = _has_bun_tier({**entries, **{name: detected["entry"]
+                                              for name, detected in found.items()}})
+        for name, detected in found.items():
+            if name == "test" and tiered:
+                continue
+            state["followups"].extend(detected["followups"])
+            if detected["entry"] is not None:
+                desired[name] = entries[name] = detected["entry"]
     old = crucible.get(_OLD_TEST_SCRIPT)
-    if isinstance(old, str) and old not in entries:
+    # CR-MDB-139 item 1: beside bun-test tiers, only a `test:` tier an older testScript names
+    # is declared.
+    if (isinstance(old, str) and old not in entries
+            and (old.startswith("test:") or not _has_bun_tier(entries))):
         old_body = body(old)
         detected = (detect_script(old, old_body, rel=rel) if old_body is not None
                     else {"entry": None})
@@ -801,6 +810,7 @@ def _plan_package(root: Path, directory: str, schema: dict, state: dict, *, verb
                 f"{rel}: the older crucible.{_OLD_TEST_SCRIPT} named {_show(old)}, a script the "
                 f"step could not declare; declare the project's test script by hand")
     _mark(entries, desired, old, body)
+    _unpassed_flags_followup(entries, body("test"), rel, state)
 
     refused_present = any(_has_path(data, key.split(".")) for key in _refused_package_keys(schema))
     final_targets = existing
@@ -875,10 +885,37 @@ def _upgrade_bun_entry(entry: dict, key: str, script: str | None, rel: str,
     return upgraded
 
 
+def _has_bun_tier(entries: dict) -> bool:
+    """Whether ``entries`` hold a bun-test tier: a ``test:`` key under ``bun-test``
+    (CR-MDB-139 item 1)."""
+    return any(name.startswith("test:") and isinstance(entry, dict)
+               and entry.get("framework") == "bun-test" for name, entry in entries.items())
+
+
+def _unpassed_flags_followup(entries: dict, script: str | None, rel: str, state: dict) -> None:
+    """The follow-up naming the arguments the ``test`` script passes to ``bun test`` when it
+    is left undeclared or unmarked beside bun-test tiers: the gate's whole-suite fallback runs
+    a bare ``bun test`` (CR-MDB-139 item 2)."""
+    test_entry = entries.get("test")
+    if script is None or not _has_bun_tier(entries) or (
+            isinstance(test_entry, dict) and test_entry.get("test") is True):
+        return
+    for command in parse_script(script) or []:
+        if command[:2] == ["bun", "test"] and len(command) > 2:
+            flags = " ".join(command[2:])
+            state["followups"].append(
+                f"{rel}: the test script passes {flags} to `bun test`, but beside the bun-test "
+                f"tier suites it is not the whole-suite run, and the gate's whole-suite fallback "
+                f"runs a bare `bun test` without {flags}; put them in bunfig.toml or in each "
+                f"tier's script")
+            return
+
+
 def _mark(entries: dict, desired: dict, old: object, body) -> None:
     """At most one entry marked: an existing mark, else the older ``testScript``'s script, else
-    ``test``; a bun-test entry the step marks also gets ``coverage`` (§S3.2)."""
-    if any(entry.get("test") is True for entry in entries.values()):
+    ``test``; a bun-test entry the step marks also gets ``coverage`` (§S3.2). Beside a bun-test
+    tier nothing is marked (CR-MDB-139 item 1)."""
+    if any(entry.get("test") is True for entry in entries.values()) or _has_bun_tier(entries):
         return
     candidates = [old, "test"] if isinstance(old, str) else ["test"]
     chosen = next((name for name in candidates if name in entries and body(name) is not None),

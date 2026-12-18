@@ -951,16 +951,55 @@ def parse_tracked_renders(raw: str) -> list[str]:
     return [path for path in GITIGNORE_BLOCK_PATHS if path in names]
 
 
-def _render_gitignore_block(tracked) -> list[str]:
+def _render_gitignore_block(tracked, held=frozenset()) -> list[str]:
     """The managed block's lines, each ending in a newline, for the opted-out paths
-    ``tracked`` (CR-MDB-094 §S1.1/§S1.2/§S3.1)."""
-    lines = [GITIGNORE_BLOCK_START + "\n"]
+    ``tracked`` (CR-MDB-094 §S1.1/§S1.2/§S3.1), leaving out the block lines the rest of the
+    file already ``held`` (CR-MDB-139 item 3). With no line left and no opt-out recorded the
+    block is empty: ``[]``, no markers."""
     named = [path for path in GITIGNORE_BLOCK_PATHS if path in tracked]
-    if named:
-        lines.append(f"{GITIGNORE_TRACKED_PREFIX} {', '.join(named)}\n")
-    lines += [line + "\n" for line, path in GITIGNORE_BLOCK_LINES if path not in tracked]
-    lines.append(GITIGNORE_BLOCK_END + "\n")
-    return lines
+    body = [f"{GITIGNORE_TRACKED_PREFIX} {', '.join(named)}\n"] if named else []
+    body += [line + "\n" for line, path in GITIGNORE_BLOCK_LINES
+             if path not in tracked and line not in held]
+    if not body:
+        return []
+    return [GITIGNORE_BLOCK_START + "\n", *body, GITIGNORE_BLOCK_END + "\n"]
+
+
+def _negates(line: str, pattern: str) -> bool:
+    """Whether the ``.gitignore`` line ``line`` (trailing whitespace stripped) negates
+    ``pattern`` or a path beneath it (CR-MDB-139 item 3)."""
+    if not line.startswith("!"):
+        return False
+    negated, under = line[1:], pattern.rstrip("/") + "/"
+    return negated == pattern or (negated.startswith(under) and len(negated) > len(under))
+
+
+def _held_gitignore_lines(lines: list[str], found: tuple[int, int] | None) -> frozenset[str]:
+    """The block lines the file's own lines hold (CR-MDB-139 item 3): a line outside the
+    block, its ending and trailing whitespace stripped, equal to the block line, with no later
+    line outside the block negating it or a path beneath it. Lines inside the block hold
+    nothing."""
+    outside = [line.rstrip() for index, line in enumerate(lines)
+               if found is None or not found[0] <= index <= found[1]]
+    held = set()
+    for pattern, _path in GITIGNORE_BLOCK_LINES:
+        if pattern not in outside:
+            continue
+        last = len(outside) - 1 - outside[::-1].index(pattern)
+        if not any(_negates(later, pattern) for later in outside[last + 1:]):
+            held.add(pattern)
+    return frozenset(held)
+
+
+def _undone_opt_out_warnings(text: str, tracked, where: str) -> list[str]:
+    """One warning for each opted-out path in ``tracked`` whose block line the file's own
+    lines hold anyway, so the path stays ignored (CR-MDB-139 item 3)."""
+    lines = text.splitlines(keepends=True)
+    held = _held_gitignore_lines(lines, _find_gitignore_block(lines, where) if text else None)
+    return [f".gitignore records the opt-out of {path} (`{GITIGNORE_TRACKED_PREFIX} {path}`), "
+            f"but the project's own line `{pattern}` still ignores it; remove that line to "
+            f"track {path}, or drop the opt-out"
+            for pattern, path in GITIGNORE_BLOCK_LINES if path in tracked and pattern in held]
 
 
 def _find_gitignore_block(lines: list[str], where: str) -> tuple[int, int] | None:
@@ -1023,16 +1062,28 @@ def _with_gitignore_block(text: str, tracked, where: str) -> tuple[str, str]:
     after one blank line, a missing final newline added first; an empty ``text`` is
     treated as absent and yields the block alone (``created``). The project's lines are
     kept byte for byte; the lines added take :func:`_gitignore_eol`'s ending — the
-    file's own when every line ends ``\\r\\n``, otherwise ``\\n``."""
+    file's own when every line ends ``\\r\\n``, otherwise ``\\n``.
+
+    CR-MDB-139 item 3: the block carries only the lines the rest of the file does not
+    hold (:func:`_held_gitignore_lines`). With nothing left and no opt-out, no block is
+    added, and an existing one is removed with the blank line before it (``removed``)."""
     eol = _gitignore_eol(text)
-    block = [line[:-1] + eol for line in _render_gitignore_block(tracked)]
+    lines = text.splitlines(keepends=True)
+    found = _find_gitignore_block(lines, where) if text else None
+    held = _held_gitignore_lines(lines, found)
+    block = [line[:-1] + eol for line in _render_gitignore_block(tracked, held)]
     if not text:
         return "".join(block), "created"
-    lines = text.splitlines(keepends=True)
-    found = _find_gitignore_block(lines, where)
     if found is not None:
         start, end = found
+        if not block:
+            head = lines[:start]
+            if head and not head[-1].strip():
+                head = head[:-1]
+            return "".join(head + lines[end + 1:]), "removed"
         return "".join(lines[:start] + block + lines[end + 1:]), "updated"
+    if not block:
+        return text, "unchanged"
     if not text.endswith(("\n", "\r")):
         text += eol
     if lines[-1].strip():
@@ -1045,16 +1096,21 @@ def apply_gitignore_block(root: Path, tracked, *, dry_run: bool = False) -> dict
     ``tracked`` (CR-MDB-094 §S1.3): create the file, append the block, or replace the
     lines between its markers; the project's own lines are never altered. A second run with
     the same input writes nothing. A malformed block raises :class:`ScaffoldError` before any
-    write. Returns ``{"path": ".gitignore", "action": created|added|updated|unchanged}``.
-    With ``dry_run`` the action is reported and nothing is written (CR-MDB-082 §S2.2)."""
+    write. Returns ``{"path": ".gitignore", "action":
+    created|added|updated|removed|unchanged}``, with a ``warnings`` list only when an opt-out
+    is undone by the project's own lines (CR-MDB-139 item 3). With ``dry_run`` the action is
+    reported and nothing is written (CR-MDB-082 §S2.2)."""
     path = root / ".gitignore"
     text = _read_gitignore(path) if path.is_file() else ""
     new_text, action = _with_gitignore_block(text, tracked, str(path))
-    if new_text == text:
-        return {"path": ".gitignore", "action": "unchanged"}
-    if not dry_run:
+    result: dict = {"path": ".gitignore",
+                    "action": "unchanged" if new_text == text else action}
+    warnings = _undone_opt_out_warnings(text, tracked, str(path))
+    if warnings:
+        result["warnings"] = warnings
+    if new_text != text and not dry_run:
         atomic_write(path, new_text.encode("utf-8"))
-    return {"path": ".gitignore", "action": action}
+    return result
 
 
 def _gitignore_with_own_lines(text: str) -> str:
@@ -2681,11 +2737,15 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
         # CR-MDB-094 §S3.1/§S1.3: the opt-out and any .gitignore already in
         # the target are validated before the first write.
         tracked_renders = parse_tracked_renders(getattr(args, "tracked_renders", None) or "")
+        gitignore_warnings: list[str] = []
         if getattr(args, "target", None):
             existing = Path(args.target).expanduser() / ".gitignore"
             if existing.is_file():
-                _with_gitignore_block(_read_gitignore(existing),
-                                      tracked_renders, str(existing))
+                existing_text = _read_gitignore(existing)
+                _with_gitignore_block(existing_text, tracked_renders, str(existing))
+                # CR-MDB-139 item 3: an opt-out the project's own lines undo.
+                gitignore_warnings = _undone_opt_out_warnings(
+                    existing_text, tracked_renders, str(existing))
         # CR-MDB-045 §S2: the installation's recorded verdicts, read from
         # install.toml before any project value is rendered — never probed.
         install = load_install_toml(home)
@@ -2736,6 +2796,9 @@ def run_init(args: argparse.Namespace, home: Path) -> int:
     # and carries the error text as a warning, so an unemittable plan is
     # never previewed as clean.
     plan_warnings: list[str] = []
+    for warning in gitignore_warnings:
+        print(f"modelb-axi: warning: {warning}", file=sys.stderr)
+        plan_warnings.append(warning)
     if visibility_warning:
         print(f"modelb-axi: warning: {visibility_warning}", file=sys.stderr)
         plan_warnings.append(visibility_warning)
@@ -3468,6 +3531,8 @@ def run_agents(args: argparse.Namespace, home: Path, project_root: Path | None =
     trust_fields = _pi_trust_fields(root, harnesses, force_managed, warnings)
     warnings += _no_definitions_warnings(report)
     warnings += declared["warnings"]
+    # CR-MDB-139 item 3: an opt-out the project's own lines undo.
+    warnings += gitignore.get("warnings", [])
     # CR-MDB-068 §S6: a new stack set does not re-render a managed release
     # workflow — say so, and name the verb that does.
     if requested and _managed_release_workflow(root):
@@ -3562,9 +3627,13 @@ def _gitignore_advice(gitignore: dict, tracked_ignored: list[str]) -> list[str]:
     §S1.5/§S2.2): commit a changed ``.gitignore``; untrack the tracked copies, with the
     R6 warnings."""
     lines: list[str] = []
-    if gitignore["action"] in ("created", "added", "updated"):
+    # CR-MDB-139 item 3: a removed block is a write to commit like the others.
+    if gitignore["action"] in ("created", "added", "updated", "removed"):
+        what = (f"{gitignore['path']}'s modelb-axi block was removed"
+                if gitignore["action"] == "removed"
+                else f"{gitignore['path']} was {gitignore['action']}")
         lines.append(
-            f"{gitignore['path']} was {gitignore['action']}; commit it, so a worktree made "
+            f"{what}; commit it, so a worktree made "
             "from the base gets its links and `finish` finds the main tree clean"
         )
     if not tracked_ignored:
@@ -4332,6 +4401,8 @@ def run_migrate(args: argparse.Namespace, home: Path, *, confirm, ask) -> int:
         return 3
     warnings += _no_definitions_warnings(report)
     warnings += declared["warnings"]
+    # CR-MDB-139 item 3: an opt-out the project's own lines undo.
+    warnings += gitignore.get("warnings", [])
     if release_texts is None:
         warnings.append(_NO_RELEASE_TARGETS_WARNING)
     for message in warnings:
