@@ -1,5 +1,7 @@
 # DN — The multi-harness deploy model: one neutral source, per-harness targets
 
+> **Frozen as history, 2026-12-19.** Model B's purpose, goals and rules are in [`docs/architecture.md`](../architecture.md), and its words in [`docs/dictionary.md`](../dictionary.md). This document takes no further amendments; a new ruling is dated in the architecture document's History, and a new design gets a design note.
+
 **Status:** ADOPTED (user-ruled 2026-09-18; §D16 added 2026-09-21)
 **Drives:** CR-MDB-025 (Pi agent definitions), CR-MDB-020 (client-path anchoring), CR-MDB-018 (discovery
 capture), CR-MDB-014 (universal installer — the flow this extends), CR-MDB-019 (hook runtime)

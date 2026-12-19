@@ -1,5 +1,7 @@
 # PRD — Model B Rationalization (memory → dynamic skill tree, AXI-complete tooling)
 
+> **Frozen as history, 2026-12-19.** Model B's purpose, goals and rules are in [`docs/architecture.md`](../architecture.md), and its words in [`docs/dictionary.md`](../dictionary.md). It is no longer Model B's design contract (override O6 of `DN-restructuring-plan.md`). This document takes no further amendments; a new ruling is dated in the architecture document's History, and a new design gets a design note.
+
 **Author:** Antony (antonyj)
 **Co-author:** Claude Fable 5 (solo orchestrator — Model B)
 **Status:** ACTIVE (design contract)

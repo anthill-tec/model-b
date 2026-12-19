@@ -1,5 +1,7 @@
 # PROPOSAL — A `go` generated stack, and a `bun` stack that serves a browser frontend
 
+> **Frozen as history, 2026-12-19.** Model B's purpose, goals and rules are in [`docs/architecture.md`](../architecture.md), and its words in [`docs/dictionary.md`](../dictionary.md). This document takes no further amendments; a new ruling is dated in the architecture document's History, and a new design gets a design note.
+
 **Status:** PROPOSAL — for the Model B maintainers' review; nothing here is filed on the board yet.
 **Filed:** 2026-10-18, against Model B at `b4c7ea2` (2026-10-17) and Crucible clients `0.3.0`.
 **Revised:** 2026-10-18 (same day), after the motivating project's Bun migration shipped — §1 is now the

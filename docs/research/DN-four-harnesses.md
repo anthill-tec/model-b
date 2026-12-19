@@ -1,5 +1,7 @@
 # DN — Model B on four harnesses: Pi, Claude Code, Codex CLI and Antigravity CLI
 
+> **Frozen as history, 2026-12-19.** Model B's purpose, goals and rules are in [`docs/architecture.md`](../architecture.md), and its words in [`docs/dictionary.md`](../dictionary.md). This document takes no further amendments; a new ruling is dated in the architecture document's History, and a new design gets a design note.
+
 **Status:** RULED 2026-12-13 (§7.1); research recorded 2026-12-13 for DN-multi-harness-deploy-model §D31 (the user's ruling: four
 harnesses, full workflow parity, project roots only, release 1.1.0 after CR-MDB-128). The open decisions in §7 are the
 user's; the CRs in §8 are filed once they are ruled. Measured from published documentation only; §9 lists the live

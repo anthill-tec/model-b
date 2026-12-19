@@ -11,7 +11,7 @@ Project-level contract for every agent/session in this repo. `CLAUDE.md` is a sy
 - **Portable lifecycle hooks** (`hooks-src/`) — one neutral schema compiled into per-harness wiring.
 - **`modelb_axi`** — the `modelb-axi` CLI: universal installer (deploys the above into a user's harness dirs) + project scaffolder (`init`), and `modelb-axi release-check`, a read-only verb that reports a project's release readiness (its rendered workflow, version sources, prerequisites and, through `gh`, its environments and secrets), and `modelb-axi migrate`, which brings a governed project up to the installed Model B (re-rendering what `agents` and `release-workflow` render, without a commit; offline, except that it reads the origin and runs `gh` to settle `PROJECT_VISIBILITY` when the key is absent and no `--visibility` is given).
 
-Design contract: `docs/research/PRD-model-b-rationalization.md` (decisions **D1–D10**). Evidence base: `audits/2026-07-20-*.md` + `docs/research/DN-rationalization-plan-review.md`. Ontology: `docs/research/DN-model-b-language.md` (LOCKED, see Workflow Rules). Everything is authored repo-locally and reaches a user's machine only through Model B's CLI: the installer (D9/D10) writes the user-scope set under `~/.agents`, and `init` and `agents` render the per-project bundles into the project.
+Goals, rules and principles: `docs/architecture.md`; words: `docs/dictionary.md`. Both bind above this file and every skill, and change only by the user's ruling. The PRD (`docs/research/PRD-model-b-rationalization.md`, decisions D1–D10) and the earlier design notes are frozen as history; `docs/research/DN-restructuring-plan.md` orders the current work. Everything is authored repo-locally and reaches a user's machine only through Model B's CLI: the installer (D9/D10) writes the user-scope set under `~/.agents`, and `init` and `agents` render the per-project bundles into the project.
 
 ## Architecture & Data Flow
 
@@ -61,11 +61,11 @@ Key invariants:
 | `tools/` | Repo-only tools, never deployed (not in the wheel, unlike `scripts/`): `coverage-check.py`, the pre-merge gate's coverage check (CR-MDB-073 §S2), run from the repo root |
 | `workflows-src/` | The release workflow's parts (`release/*.yml`) and its two scripts (`stamp_version.py`, `changelog_section.py`), rendered into a project's `.github/` by `modelb_axi/workflows.py` — at `init` and by `modelb-axi release-workflow` |
 | `contracts/` | Interface contracts: `crucible-envelope.md`, `gate-lock.md`, `sandesh-cli.md`, `lean-ctx.md` (cross-project), `worktree-layout.md` (the `.worktrees/<cr>` string and its six consumers). Repo-only — not shipped in the wheel |
-| `docs/research/` | `PRD-model-b-rationalization.md` (D1–D10) + `DN-*.md` design notes |
+| `docs/` | `architecture.md` and `dictionary.md`, which bind; `research/`: design notes, and the PRD and earlier notes frozen as history |
 | `docs/changes/` | `CR-MDB-NNN-*.md` specs; `README.md` is read-only history frozen at CR-MDB-048's merge — the Crucible board holds the queue and the execution state |
 | `tests/` | The `unittest` suite |
 | `archive/` | Read-only history: `BASELINE.md` (the wave-0 baseline), `wave1..3/` and `contracts/` (archived files), and `mapping.md` — the living map from every relocated path to where it lives now |
-| `audits/` | Dated evidence files backing PRD decisions |
+| `audits/` | Dated evidence files behind earlier decisions and the restructuring |
 
 ## Development Commands
 

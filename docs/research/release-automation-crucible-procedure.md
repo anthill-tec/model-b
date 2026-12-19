@@ -1,5 +1,7 @@
 # Release automation — how Crucible publishes, and what Model B needs (reference, 2026-09-24)
 
+> **Frozen as history, 2026-12-19.** Model B's purpose, goals and rules are in [`docs/architecture.md`](../architecture.md), and its words in [`docs/dictionary.md`](../dictionary.md). This document takes no further amendments; a new ruling is dated in the architecture document's History, and a new design gets a design note.
+
 Source: Crucible Mainline, Sandesh #1388 (reply to #1387), taken from Crucible's `release.yml` and
 `RELEASING.md` as of 2026-09-24. No token values appear here or anywhere in the repository.
 

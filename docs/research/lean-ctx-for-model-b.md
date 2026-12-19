@@ -1,5 +1,7 @@
 # Research note — lean-ctx for Model B: context pressure, the tool catalog, AXI envelopes, the knowledge store, per-project setup
 
+> **Frozen as history, 2026-12-19.** Model B's purpose, goals and rules are in [`docs/architecture.md`](../architecture.md), and its words in [`docs/dictionary.md`](../dictionary.md). This document takes no further amendments; a new ruling is dated in the architecture document's History, and a new design gets a design note.
+
 **Status:** Research note, 2026-10-29. Its candidate changes (§S9) are filed as CR seeds; nothing here is a ruling.
 **Versions:**
 - lean-ctx 3.11.4: the `lean-ctx --version` binary, the `pi-lean-ctx` package.json, and `rust/Cargo.toml` at upstream `10a74ea` (2026-10-27).

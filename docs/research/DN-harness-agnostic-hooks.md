@@ -1,5 +1,7 @@
 # DN — Harness-agnostic hooks for the Model B ecosystem
 
+> **Frozen as history, 2026-12-19.** Model B's purpose, goals and rules are in [`docs/architecture.md`](../architecture.md), and its words in [`docs/dictionary.md`](../dictionary.md). This document takes no further amendments; a new ruling is dated in the architecture document's History, and a new design gets a design note.
+
 **Author:** Antony (antonyj)
 **Co-author:** vidushi-mdb (solo orchestrator — Model B)
 **Date:** 2026-07-20

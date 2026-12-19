@@ -10,6 +10,8 @@ PRD resolve to THIS file.
 
 # DN — The Model-B Language: actors, actions, and Crucible
 
+> **Frozen as history, 2026-12-19.** Model B's purpose, goals and rules are in [`docs/architecture.md`](../architecture.md), and its words in [`docs/dictionary.md`](../dictionary.md). This document takes no further amendments; a new ruling is dated in the architecture document's History, and a new design gets a design note.
+
 **Author:** Antony John (design review board) · scribed by claude (orchestrator — crucible)
 **Date:** 2026-07-15
 **Status:** LOCKED — distilled from design-iteration rounds 10–30 (board ledger is the provenance)

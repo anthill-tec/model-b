@@ -1,5 +1,7 @@
 # CReq → Crucible — `cr-void` should take the CR off the queue; `queue` should carry `title` + `lifecycle.state`
 
+> **Frozen as history, 2026-12-19.** Model B's purpose, goals and rules are in [`docs/architecture.md`](../architecture.md), and its words in [`docs/dictionary.md`](../dictionary.md). This document takes no further amendments; a new ruling is dated in the architecture document's History, and a new design gets a design note.
+
 **Status:** SENT 2026-09-24 as Sandesh **#1384** (to `Mainline - Crucible`, kind request). It
 carried both asks below — void/supersede takes the CR off the queue while keeping its record, and
 `title` + `lifecycle.state` on each `queue` row — plus a UI question from the user: what is the

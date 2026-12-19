@@ -1,5 +1,7 @@
 # DN — Model B packaging, installation & setup (`modelb-axi`)
 
+> **Frozen as history, 2026-12-19.** Model B's purpose, goals and rules are in [`docs/architecture.md`](../architecture.md), and its words in [`docs/dictionary.md`](../dictionary.md). This document takes no further amendments; a new ruling is dated in the architecture document's History, and a new design gets a design note.
+
 **Status:** ACTIVE (design record for CR-MDB-014 → CR-MDB-013)
 **Scope (per PRD §D10):** release → install → setup — packaging form, install channel, version/update flow, relation to the legacy chezmoi-managed user space.
 **Settled by user (lavish review 2026-07-22);** Q5 upgrade story proposed here for ratification.

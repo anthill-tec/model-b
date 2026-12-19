@@ -1,5 +1,7 @@
 # Claude Memory Rationalization — Model B unification, dynamic skill tree, AXI migration
 
+> **Frozen as history, 2026-12-19.** Model B's purpose, goals and rules are in [`docs/architecture.md`](../architecture.md), and its words in [`docs/dictionary.md`](../dictionary.md). This document takes no further amendments; a new ruling is dated in the architecture document's History, and a new design gets a design note.
+
 > **Status: HISTORICAL plan record (2026-07-20).** Kept as the evidence base the queue header
 > cites. Its operational decisions are superseded where later documents rule otherwise: chezmoi
 > as the deploy channel (CR-MDB-021, user directive 2026-08-27); `~/.claude/*` as critical files
