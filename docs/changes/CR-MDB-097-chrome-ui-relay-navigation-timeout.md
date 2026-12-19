@@ -1,8 +1,8 @@
-# CR-MDB-097 — Chrome-UI-Relay: a timed-out `newpage` leaves no tab, and heavy pages get a navigation timeout
+# CR-MDB-097 — Chrome-UI-Relay: a timed-out `newpage` leaves no tab, heavy pages get a navigation timeout, and any Model B session may read a page in the user's Chrome
 
 **Status:** PENDING — **SEED, not the finished spec** (filed 2026-10-30 from Crucible's request #1513, by the
 user's ruling). Gap analysis, the spec and its pre-review (when a trigger applies) happen in order when this
-CR starts.
+CR starts. Scope item 5 folded in on 2026-12-20 by the user's ruling, and moved to wave 3 the same day.
 **Type:** fix + feature (a shipped skill)
 **Priority:** P2 — release 1.1.0, wave 3 (user 2026-10-30; board-authoritative: read `queue`).
 **Depends on:** nothing on the board. Its second half waits for chrome-devtools-axi to pass a navigation
@@ -36,6 +36,11 @@ not open, and its absence from the new ids stops the open (step 3).
 Until both halves land, Crucible's storyboard is opened by the user by hand, which makes it a user tab that the
 relay never closes.
 
+On 2026-12-20 the orchestrator needed to see the Crucible board as the user saw it in Chrome. The skill
+names a single caller ("A frontend project's services skill calls it … No other caller uses it."), so a
+Model B session reading a page such as the board was outside it, and a call made without its settings
+launched a separate browser instead of attaching to the user's. The user ruled the widening into this CR.
+
 ## Scope (seed)
 
 1. **A timed-out `newpage` (now).** § Open step 4 states what the current server does: the tab is closed and
@@ -50,6 +55,11 @@ relay never closes.
    the navigation timeout.
 4. **The version the skill assumes.** The skill runs `npx -y chrome-devtools-axi` unpinned; the spec decides
    whether the skill names the versions whose behaviour it states, so a later change is noticed.
+5. **Any Model B session may read a page in the user's Chrome** (user ruling 2026-12-20). The skill's
+   description and its opening name a second caller besides a frontend project's services skill: an
+   orchestrator or agent session that needs to read a page the user is looking at (the Crucible board, a
+   review page), with the same settings, warning, `newpage`-only navigation, protected tabs and close. Which
+   tabs that caller may read (only its own, or also a user tab it is pointed at) is decided at gap analysis.
 
 ## To measure at gap analysis
 
@@ -58,4 +68,6 @@ relay never closes.
   version `npx` resolves then, and whether `new_page` still closes a timed-out tab.
 - The tests that pin the relay skill's text (CR-MDB-061's and CR-MDB-076's gates) and the step-4 wording.
 - CR-MDB-074 (the generated services skill, wave 3), which calls this skill: what it needs from the timeout.
-- The re-score.
+- Who reads the relay skill's caller rule (bootstrap, shutdown, the services skill CR-MDB-074 renders) and
+  what item 5 changes for each.
+- The re-score (3 points before item 5).
