@@ -1,6 +1,7 @@
 # CR-MDB-141 — Crucible 1.0.0 doc-sync: the skills follow the released client
 
-**Status:** PENDING — **SEED, not the finished spec** (filed 2026-12-18 by the user's ruling, from Crucible's 1.0.0
+**Status:** **VOID** 2026-12-19 (board `state: VOID`): prose only, its content is folded into the rewrite of the `crucible` skill (DN-restructuring-plan, user ruling
+2026-12-19). It was a seed, never a finished spec (filed 2026-12-18 by the user's ruling, from Crucible's 1.0.0
 send #1864). Gap analysis and the spec happen in order when this CR starts, against the installed Crucible 1.0.0
 client's `--help`.
 **Type:** doc-sync (skills, references, the declaration writer)

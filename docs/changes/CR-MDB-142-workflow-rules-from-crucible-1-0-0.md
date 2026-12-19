@@ -1,6 +1,7 @@
 # CR-MDB-142 — Workflow rules from Crucible 1.0.0: scoped CR gates, spec quality, continuity, DRY, and the board alone holds workflow state
 
-**Status:** PENDING — **SEED, not the finished spec** (filed 2026-12-18 by the user's ruling, from Crucible's 1.0.0
+**Status:** **VOID** 2026-12-19 (board `state: VOID`): overtaken by `docs/architecture.md` and the skill rewrites (DN-restructuring-plan, user ruling
+2026-12-19). It was a seed, never a finished spec (filed 2026-12-18 by the user's ruling, from Crucible's 1.0.0
 send #1864; the user consented to each override below on 2026-12-18). Gap analysis and the spec happen in order when
 this CR starts.
 **Type:** workflow rules (skills, references, AGENTS.md, `migrate`)

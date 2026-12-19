@@ -1,6 +1,7 @@
 # CR-MDB-054 — Workflow lessons from other projects' runs (Sandesh's 0.4.1 hotfix run, Crucible)
 
-**Status:** PENDING — **SEED, not the finished spec** (filed 2026-10-03 into release 1.1.0, wave 3).
+**Status:** **VOID** 2026-12-19 (board `state: VOID`): prose only, read once at the rewrite of the orchestration rules (DN-restructuring-plan, user ruling
+2026-12-19). It was a seed, never a finished spec (filed 2026-10-03 into release 1.1.0, wave 3).
 Gap analysis, the design record, the spec and its pre-review happen in order when this CR starts.
 **Type:** refactor (skills, agent definitions)
 **Priority:** P2 — release 1.1.0, wave 3.

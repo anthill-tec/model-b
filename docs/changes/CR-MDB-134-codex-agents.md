@@ -1,6 +1,7 @@
 # CR-MDB-134 — Codex CLI: agents, configuration, rules and MCP
 
-**Status:** PENDING — **SEED, not the finished spec** (filed 2026-12-13 by the user's ruling: DN-multi-harness-deploy-model
+**Status:** **VOID** 2026-12-19 (board `state: VOID`): overridden by the dispatcher (DN-restructuring-plan, user ruling
+2026-12-19). It was a seed, never a finished spec (filed 2026-12-13 by the user's ruling: DN-multi-harness-deploy-model
 §D31, DN-four-harnesses §7.1 R1–R13). Gap analysis and the spec happen in order when this CR starts, beginning with the
 live probes DN-four-harnesses §9 lists for this harness.
 **Type:** feature (harness support)

@@ -1,6 +1,7 @@
 # CR-MDB-140 — Test hygiene for release 1.1.0
 
-**Status:** PENDING — **SEED, not the finished spec** (filed 2026-12-13 by the user's ruling). Gap analysis and the
+**Status:** **VOID** 2026-12-19 (board `state: VOID`): overtaken by the test prune; no test-hygiene CR per release (DN-restructuring-plan, user ruling
+2026-12-19). It was a seed, never a finished spec (filed 2026-12-13 by the user's ruling). Gap analysis and the
 spec happen in order when this CR starts, after every other CR of release 1.1.0 has merged.
 **Type:** test hygiene
 **Priority:** P2 — release 1.1.0, wave 3: the release's test-hygiene CR, sequenced last, so the wave does not drain

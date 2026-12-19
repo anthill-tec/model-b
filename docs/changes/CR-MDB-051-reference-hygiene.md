@@ -1,6 +1,7 @@
 # CR-MDB-051 — Reference hygiene: client paths and bare line references
 
-**Status:** PENDING — **SEED, not the finished spec** (filed 2026-10-02 into release 1.1.0, wave 3).
+**Status:** **VOID** 2026-12-19 (board `state: VOID`): overtaken by the test prune (DN-restructuring-plan, user ruling
+2026-12-19). It was a seed, never a finished spec (filed 2026-10-02 into release 1.1.0, wave 3).
 Every item below is re-measured at gap analysis; the spec is written then.
 **Type:** docs/test hygiene
 **Priority:** P3 — release 1.1.0, wave 3.

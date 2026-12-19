@@ -1,7 +1,7 @@
 # DN — The restructuring plan
 
 **Status:** RULED by the user, 2026-12-19: every override consented, every decision as recommended, the wave 3
-outcomes approved. Not yet carried out; nothing in it is on the board yet.
+outcomes approved. The wave 3 outcomes are on the board (19 December 2026); the steps are not yet carried out.
 
 The words used here are defined in [the dictionary](../dictionary.md). The goals and rules it carries out are in
 [the architecture document](../architecture.md). The evidence is

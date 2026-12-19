@@ -1,36 +1,25 @@
-# CR-MDB-049 — A strict per-project permission policy: one shell tool, named commands allowed, the rest asks
+# CR-MDB-049 — The permission renderer allows the lean-ctx tools `ctx_call`, `ctx_execute` and `lean_ctx`
 
-**Status:** PENDING — **SEED, not the finished spec** (filed 2026-10-02 into release 1.1.0, wave 3).
-Gap analysis, the design record, the spec and its pre-review happen in order when this CR starts.
-**Type:** feature (permission policy, scaffold)
-**Priority:** P1 — release 1.1.0, wave 3, first.
+**Status:** PENDING — **SEED, not the finished spec** (filed 2026-10-02 into release 1.1.0, wave 3; re-scoped
+2026-12-19 by the user's ruling, DN-restructuring-plan). The gap analysis writes the spec when this CR starts.
+**Type:** fix (permission policy)
+**Priority:** P2 — release 1.1.0, wave 3 (board-authoritative: read `queue`).
 **Depends on:** none (board-authoritative: read `queue`, not this line)
-**Labels:** permissions, pi, scaffold, lean-ctx
-**Design reference:** DN-multi-harness-deploy-model §D17 (per-project rendering); user ruling
-"option (a), strict per project" (2026-10-01) — to be recorded in the DN before the spec derives from it
+**Labels:** permissions, pi, lean-ctx
 
-## Context
+## Re-scope (Override / Rationale)
 
-`modelb_axi.permission_policy.render_policy` renders each project's
-`.pi/extensions/pi-permission-system/config.json`: `"*": "ask"`, and `allow` by exact tool name for
-the set `workflow_tools` builds (the file tools, the UI and child-side tools, and the `dispatch` and
-`lean-ctx` rows of `modelb_axi.requirements.REQUIREMENTS`; `bash` joins only when lean-ctx is
-absent). A shell tool allowed by name allows every command it can run.
+- **Override:** this seed's earlier scope, "a strict per-project permission policy: one shell tool, named commands
+  allowed, the rest asks" (user ruling 2026-10-01).
+- **Rationale:** CR-MDB-121 delivered the shell-tool part (`ctx_shell` and `process` are path-checked as shells). The
+  rest is not taken up. The user consented on 2026-12-19.
 
-## Scope (seed — the user's ruling, to be measured)
+## The need
 
-- `ctx_shell` is treated as a shell tool (`shellTool`), not a plain allowed tool.
-- `bash` allows by command: the stack's Crucible clients, the stack toolchain, `git`, the Sandesh
-  CLI, `worktree-flow.py`, `gate-lock.sh` and `modelb-axi`.
-- Extension tools the workflow needs are declared in `REQUIREMENTS`, never restated in the policy.
-- Everything else asks.
-
-## Open questions for gap analysis
-
-- Does `ctx_shell` enforce lean-ctx's `shell_allowlist_extra` (`~/.config/lean-ctx/config.toml`)?
-  Measure it through lean-ctx's published interface before choosing where the command list lives.
-- What does `@gotgenes/pi-permission-system` 36.2.1 accept for a command-scoped shell rule (its
-  README and installed source)?
-- The Sandesh extension's tools are already declared in the `sandesh-pi` row and allowed, except
-  archive and unarchive, through an ask-set in `permission_policy.py` (CR-MDB-077): keep that
-  derivation when the policy is reworked.
+- **Who has it:** every orchestrator session in a project Model B renders the permission policy for.
+- **What happens today:** `modelb_axi.permission_policy.render_policy` leaves `ctx_call`, `ctx_execute` and
+  `lean_ctx` off the allow list, so each use of them asks the user.
+- **Evidence:** on 2026-12-19 a fresh render of Model B's own policy dropped the three allows. The user ruled that
+  they stay allowed, and they were added to the rendered file by hand. That file now reads as hand-modified, so a
+  later render skips it, and a forced render would drop them again.
+- **The goal it serves:** goal 5, light to carry.
