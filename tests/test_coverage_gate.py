@@ -2,12 +2,12 @@
 tool and the map's text.
 
 Contract: ``docs/changes/CR-MDB-073-coverage-for-the-package-and-scripts.md`` (design record:
-PRD D5's 2026-10-17 ruling). This module holds §S1, §S2, §S5 and §S8.
+PRD D5's 2026-10-17 ruling). This module holds §S2.
 
 Class map:
 
-- ``CoverageConfigTest`` — §S1: ``pyproject.toml`` parses, its ``[tool.coverage.run]`` is exactly
-  §S1's ``source`` (in order) and ``patch``, its ``[tool.coverage.report]`` exactly §S1's ``omit``.
+- ``CoverageCheckFixture`` — the shared base: a temp project root and the tool run as a
+  subprocess; it holds no test of its own.
 - ``CoverageCheckTableTest``, ``CoverageCheckMissingFilesTest``, ``CoverageCheckVerdictTest``,
   ``CoverageCheckErrorTest``, ``CoverageCheckBaselineErrorTest``, ``CoverageCheckWritesNothingTest``
   — §S2: ``tools/coverage-check.py`` driven as a subprocess, exactly as documented, from a temp
@@ -16,21 +16,12 @@ Class map:
   ``python-crucible.py run <event> --files all`` output (:func:`_saved_run`), whose last ``axi:``
   envelope's ``coverage.files`` rows the tool sums. ``--baseline`` is required. Nothing here runs
   coverage or the suite.
-- ``CoverageCheckStdlibTest`` — §S2: the tool imports only the standard library and Model B's own
-  stdlib-only ``modelb_axi`` (its TOON decoder), and its first line is ``#!/usr/bin/env python3``.
-- ``AgentsMdMapDetectorTest`` / ``AgentsMdMapTest`` — §S5: the ``tools/`` row, the check tool in
-  Development Commands, the two coverage tables in Important Files, and the force-include sentence
-  unchanged.
-- ``PythonReferenceDeltasDetectorTest`` / ``PythonReferenceDeltasTest`` — REVERSED at CR-MDB-108
-  §S8 (CR-CRU-192; user 2026-11-30): CR-MDB-073 §S4's three "Model B deltas" described the 0.4.0
-  client's coverage procedure, which the 0.5.0 client replaces (its default source is the
-  project's coverage config, it erases stale data itself, and subprocess coverage needs
-  coverage.py 7.14). ``skills-src/crucible/references/python.md`` now carries none of them
-  (:data:`DELTA_CHECKS`): no ``--cov-source`` anywhere in it, no coverage.py 7.10 floor, and no
-  hand-erase of ``.coverage`` and ``.coverage.*`` before a coverage run. Proved on synthetic text
-  first, each retired delta alone; the conforming sample also passes the skill guards (raw runner,
-  AXI envelope, client-path anchoring, registry key, manual run), so the contract is satisfiable.
-  The new statement itself is prose, reviewed, not tested (CR-MDB-108 AC7; PRD D6).
+- DELETED by prune step 2, slice C (2026-12-19, approved list): ``CoverageConfigTest`` (§S1: the
+  two ``[tool.coverage]`` tables pinned exactly), ``ToolsShippingDetectorTest``,
+  ``CoverageCheckStdlibTest`` (§S2: the tool's imports and shebang), ``AgentsMdMapDetectorTest`` /
+  ``AgentsMdMapTest`` (§S5: ``AGENTS.md``'s map) and ``PythonReferenceDeltasDetectorTest`` /
+  ``PythonReferenceDeltasTest`` (§S8: the retired "Model B deltas" absent from the crucible
+  skill's python reference) — config, source shape and prose, reviewed rather than tested.
 - RETIRED at CR-MDB-108 §S7 (user 2026-11-30): ``CrucibleReportPythonUnchangedTest`` (CR-MDB-073
   §S4: ``skills-src/crucible-report-python/`` byte-identical to its committed state on the
   merge-base with develop, and the ``crucible`` skill's frontmatter unchanged) and its drift

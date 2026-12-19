@@ -47,8 +47,10 @@ not one:
   deployed store, or the AC is narrowed to the SCOPE's six roots. Do not
   quietly narrow this gate to make it pass.
   `archive/wave2/memory/{java,rust}-orchestration.md` hold 5 MORE pairings and
-  are EXCLUDED — archived history is never rewritten to satisfy a gate, and
-  the exclusion is asserted (not merely applied) so that stays true.
+  are EXCLUDED — archived history is never rewritten to satisfy a gate. The
+  exclusion is applied, not asserted: `archive/` is simply not in
+  `S6_SCAN_ROOTS`, and the test that asserted it (with its load-bearing
+  census of the excluded roots) was deleted by prune step 2 (2026-12-19).
   None of the seven consuming surfaces names the deployed store path today:
   `grep -c '.agents/scripts'` is 0 in all seven.
   `tests/test_realhome_supersede.py` mentions NONE of the eight names
