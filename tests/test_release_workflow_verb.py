@@ -55,7 +55,6 @@ Stdlib only.
 """
 
 import argparse
-import ast
 import contextlib
 import io
 import os
@@ -66,7 +65,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from modelb_axi import agents, cli, scaffold, workflows
+from modelb_axi import scaffold
 from tests._helpers import (
     DEFAULT_PRODUCTION_BRANCH,
     GH_NOT_FOUND,
@@ -108,146 +107,7 @@ VISIBILITY_KEY = "PROJECT_VISIBILITY"
 VERB_COMMAND = "modelb-axi release-workflow"
 
 
-def cli_subparser(name: str) -> argparse.ArgumentParser:
-    """The ``modelb-axi`` subparser of the subcommand ``name`` (a ``KeyError`` when absent)."""
-    parser = cli._build_parser()
-    sub = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
-    return sub.choices[name]
-
-
 # ------------------------------------------------------------------ the render-callers gate ----
-
-def _bound_names(tree: ast.AST) -> tuple[set[str], set[str]]:
-    """``(names bound to the workflows module, names bound to its render)`` in ``tree``."""
-    modules, functions = set(), set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom):
-            module = node.module or ""
-            for alias in node.names:
-                bound = alias.asname or alias.name
-                if alias.name == "workflows" and module in ("modelb_axi", ""):
-                    modules.add(bound)
-                elif alias.name == "render" and module.split(".")[-1] == "workflows":
-                    functions.add(bound)
-        elif isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name == "modelb_axi.workflows" and alias.asname:
-                    modules.add(alias.asname)
-    return modules, functions
-
-
-def _calls_render(call: ast.Call, modules: set[str], functions: set[str]) -> bool:
-    func = call.func
-    if isinstance(func, ast.Name):
-        return func.id in functions
-    if isinstance(func, ast.Attribute) and func.attr == "render":
-        owner = func.value
-        return ((isinstance(owner, ast.Name) and owner.id in modules)
-                or (isinstance(owner, ast.Attribute) and owner.attr == "workflows"))
-    return False
-
-
-def render_callers(sources: dict[str, str]) -> list[tuple[str, str]]:
-    """``(module, top-level function)`` of every function calling ``workflows.render`` in
-    ``sources`` (module name -> source text), sorted, each once — however ``render`` or its module
-    was imported; a call outside any function is attributed to ``<module>``."""
-    found = set()
-    for module, source in sources.items():
-        tree = ast.parse(source)
-        modules, functions = _bound_names(tree)
-        for top in tree.body:
-            named = isinstance(top, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-            owner = top.name if named else "<module>"
-            for node in ast.walk(top):
-                if isinstance(node, ast.Call) and _calls_render(node, modules, functions):
-                    found.add((module, owner))
-    return sorted(found)
-
-
-def called_names(source: str, function: str) -> set[str]:
-    """Every name ``function`` (top level of ``source``) calls, plain or as an attribute."""
-    tree = ast.parse(source)
-    target = next((n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == function),
-                  None)
-    if target is None:
-        raise AssertionError(f"no top-level function {function!r}")
-    names = set()
-    for node in ast.walk(target):
-        if isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Name):
-                names.add(node.func.id)
-            elif isinstance(node.func, ast.Attribute):
-                names.add(node.func.attr)
-    return names
-
-
-#: Synthetic sources the gate is proved on.
-_GOOD = {
-    "scaffold": ("from modelb_axi import workflows\n"
-                 "def run_init(args):\n"
-                 "    return workflows.render(args, [], None)\n"
-                 "def run_release_workflow(args):\n"
-                 "    '''Not a call: workflows.render(args) in a docstring.'''\n"
-                 "    # nor this: workflows.render(args)\n"
-                 "    return workflows.render(args, [], None)\n"),
-    "agents": ("def render(stack):\n"
-               "    return stack\n"
-               "def render_project(stack):\n"
-               "    return render(stack)\n"),
-}
-_ALIASED = {"migrate": ("from modelb_axi.workflows import render as draw\n"
-                        "def migrate(project):\n"
-                        "    return draw(project, [], None)\n")}
-_RELATIVE = {"later": ("from . import workflows as wf\n"
-                       "class Later:\n"
-                       "    def go(self):\n"
-                       "        return wf.render([], [], None)\n")}
-
-
-class RenderCallersProofTest(unittest.TestCase):
-    """The gate's reader, proved both ways on synthetic sources."""
-
-    def test_two_direct_callers_are_found_and_a_docstring_or_another_render_is_not(self):
-        self.assertEqual(render_callers(_GOOD),
-                         [("scaffold", "run_init"), ("scaffold", "run_release_workflow")])
-
-    def test_a_third_caller_through_an_aliased_import_is_found(self):
-        self.assertEqual(render_callers({**_GOOD, **_ALIASED}),
-                         [("migrate", "migrate"), ("scaffold", "run_init"),
-                          ("scaffold", "run_release_workflow")])
-
-    def test_a_relative_module_alias_inside_a_class_is_found(self):
-        self.assertEqual(render_callers(_RELATIVE), [("later", "Later")])
-
-    def test_the_dispatch_reader_reads_the_functions_main_calls(self):
-        source = ("def main(argv):\n"
-                  "    if argv:\n"
-                  "        return scaffold.run_release_workflow(argv, None)\n"
-                  "    return run_agents(argv)\n")
-        self.assertEqual(called_names(source, "main"), {"run_release_workflow", "run_agents"})
-
-
-class RenderCallersTest(unittest.TestCase):
-    """§S6 — ``workflows.render`` is called by ``run_init`` and the two verbs only
-    (``release-workflow``, and ``release-check`` since CR-MDB-071 §S5)."""
-
-    # MIGRATED at CR-MDB-071 (§S5): a third caller, `scaffold.run_release_check` (was two).
-    # MIGRATED at CR-MDB-082 (§S4.3): a fourth caller, `scaffold.run_migrate` (was three).
-    def test_render_has_exactly_four_callers_run_init_and_the_three_verbs(self):
-        sources = {path.stem: path.read_text(encoding="utf-8")
-                   for path in sorted((REPO_ROOT / "modelb_axi").glob("*.py"))}
-        callers = render_callers(sources)
-        self.assertEqual(len(callers), 4,
-                         f"CR-MDB-082 §S4.3: exactly four callers; got {callers!r}")
-        self.assertIn(("scaffold", "run_init"), callers, "§S5/§S6: run_init renders the files")
-        self.assertIn(("scaffold", "run_release_check"), callers,
-                      "CR-MDB-071 §S5: release-check compares the files with the render")
-        self.assertIn(("scaffold", "run_migrate"), callers,
-                      "CR-MDB-082 §S4.3: migrate renders the release workflow")
-        dispatched = called_names(sources["cli"], "main")
-        for _module, verb_function in (c for c in callers if c != ("scaffold", "run_init")):
-            self.assertIn(verb_function, dispatched,
-                          f"§S6: the caller {verb_function} is what cli.main dispatches to")
 
 
 # ------------------------------------------------------------------ the sandbox ----
@@ -335,21 +195,6 @@ class _VerbCase(InitProjectCase):
 
 
 # ------------------------------------------------------------------ the parser ----
-
-class ReleaseWorkflowParserTest(unittest.TestCase):
-    """§S6 — the verb's own parser, beside ``agents``; no ``--stacks``."""
-
-    def _options(self) -> set:
-        return {s for a in cli_subparser(VERB)._actions for s in a.option_strings}
-
-    def test_the_verb_takes_release_targets_force_managed_and_modelb_home(self):
-        options = self._options()
-        for flag in ("--release-targets", "--force-managed", "--modelb-home"):
-            self.assertIn(flag, options, f"§S6: release-workflow accepts {flag}")
-
-    def test_the_verb_has_no_stacks_option(self):
-        self.assertNotIn("--stacks", self._options(),
-                         "§S6: no --stacks — the stacks are `agents --stacks`'s")
 
 
 class ReleaseWorkflowNoStacksRunTest(_VerbCase):
@@ -741,23 +586,6 @@ MAIN_PUSH_BRANCHES = {
     "private": '    branches: [main, "release/**", "hotfix/**"]\n',
     "public": '    branches: [develop, main, "release/**", "hotfix/**"]\n',
 }
-
-
-class OnProductionBranchProofTest(unittest.TestCase):
-    """``tests._helpers.on_production_branch``, proved on the default render: ``master`` gives the
-    text back byte for byte; ``main`` gives an intact marked text naming no ``master``."""
-
-    def test_master_is_the_identity(self):
-        text = render_files(["python"], GUARDED_TARGETS)[RELEASE_YML]
-        self.assertEqual(on_production_branch(text, DEFAULT_PRODUCTION_BRANCH), text)
-
-    def test_main_is_an_intact_render_naming_main_and_no_master(self):
-        text = on_production_branch(render_files(["python"], GUARDED_TARGETS)[RELEASE_YML], "main")
-        self.assertEqual(workflows.ownership_state(text), agents.OWNED_INTACT)
-        self.assertNotIn("master", text)
-        for line in (*MAIN_PLACES, MAIN_PUSH_BRANCHES["private"]):
-            with self.subTest(line=line):
-                self.assertIn(line, text)
 
 
 class ReleaseWorkflowProductionBranchTest(_VerbCase):

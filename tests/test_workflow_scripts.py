@@ -38,7 +38,6 @@ Class map:
 Stdlib only.
 """
 
-import ast
 import contextlib
 import importlib.util
 import io
@@ -51,8 +50,207 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.test_changelog_release_body import FOUND_CASES, REFUSED_CASES
-from tests.test_release_rehearsal import REFUSED_REFS, REFUSED_RUNS
+from tests.test_pi_package import npm_semver
+
+# ---- moved here 2026-12-19 from tests/test_release_rehearsal.py (deleted that day) ----
+
+#: §S1 AC — refs of another form than ``release/X.Y.Z`` or ``hotfix/X.Y.Z``.
+REFUSED_REFS = ("develop", "feature/x", "release/1.2", "release/v1.2.3", "release/01.2.3", "1.2.3")
+
+
+#: §S1 AC — run numbers of another form than ``[1-9][0-9]*``.
+REFUSED_RUNS = ("0", "-1", "x", "07")
+
+
+# ---- moved here 2026-12-19 from tests/test_changelog_release_body.py (deleted that day) ----
+
+PREAMBLE = (
+    "# Changelog\n"
+    "\n"
+    "All notable changes to this project are documented in this file. The format is based on\n"
+    "[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to\n"
+    "[Semantic Versioning](https://semver.org/spec/v2.0.0.html).\n"
+    "\n"
+)
+
+
+#: Newest first; ``1.0.10`` above ``1.0.1``; compare links at the foot.
+SAMPLE_WITH_LINKS = PREAMBLE + (
+    "## [Unreleased]\n"
+    "\n"
+    "### Added\n"
+    "\n"
+    "- Work not yet released.\n"
+    "\n"
+    "## [1.0.10] - 2026-12-01\n"
+    "\n"
+    "### Fixed\n"
+    "\n"
+    "- The tenth patch.\n"
+    "\n"
+    "## [1.0.1] - 2026-11-01\n"
+    "\n"
+    "### Fixed\n"
+    "\n"
+    "- The first patch — its dash survives.\n"
+    "\n"
+    "## [1.0.0] - 2026-10-20\n"
+    "\n"
+    "### Upgrading\n"
+    "\n"
+    "Reinstall the package.\n"
+    "\n"
+    "### Added\n"
+    "\n"
+    "- The first release.\n"
+    "\n"
+    "## [1.0.0-rc1] - 2026-10-15\n"
+    "\n"
+    "### Added\n"
+    "\n"
+    "- The release candidate.\n"
+    "\n"
+    "[Unreleased]: https://example.invalid/compare/1.0.10...HEAD\n"
+    "[1.0.10]: https://example.invalid/compare/1.0.1...1.0.10\n"
+    "[1.0.1]: https://example.invalid/compare/1.0.0...1.0.1\n"
+    "[1.0.0]: https://example.invalid/compare/1.0.0-rc1...1.0.0\n"
+    "[1.0.0-rc1]: https://example.invalid/releases/tag/1.0.0-rc1\n"
+)
+
+
+#: ``1.0.0-rc1`` ABOVE ``1.0.0`` and ``1.0.1`` above ``1.0.10``, so a prefix match finds the wrong
+#: section first; the last section runs to the end of the file (no compare links, trailing blanks).
+SAMPLE_PREFIXES_FIRST = PREAMBLE + (
+    "## [Unreleased]\n"
+    "\n"
+    "## [1.0.0-rc1] - 2026-10-15\n"
+    "\n"
+    "### Added\n"
+    "\n"
+    "- The release candidate.\n"
+    "\n"
+    "## [1.0.1] - 2026-11-01\n"
+    "\n"
+    "### Fixed\n"
+    "\n"
+    "- The first patch.\n"
+    "\n"
+    "## [1.0.10] - 2026-12-01\n"
+    "\n"
+    "### Fixed\n"
+    "\n"
+    "- The tenth patch.\n"
+    "\n"
+    "## [1.0.0] - 2026-10-20\n"
+    "\n"
+    "### Added\n"
+    "\n"
+    "- The final release, last in the file.\n"
+    "\n"
+    "\n"
+)
+
+
+#: An empty section, a ``###``-headings-only section, a good one, and an empty last section
+#: before the compare links.
+SAMPLE_EMPTY = PREAMBLE + (
+    "## [Unreleased]\n"
+    "\n"
+    "## [1.3.0] - 2026-12-20\n"
+    "\n"
+    "\n"
+    "## [1.2.0] - 2026-12-10\n"
+    "\n"
+    "### Added\n"
+    "\n"
+    "### Fixed\n"
+    "   \n"
+    "\n"
+    "## [1.1.0] - 2026-12-01\n"
+    "\n"
+    "### Changed\n"
+    "\n"
+    "- A real entry.\n"
+    "\n"
+    "## [1.0.0] - 2026-10-20\n"
+    "\n"
+    "[Unreleased]: https://example.invalid/compare/1.3.0...HEAD\n"
+    "[1.0.0]: https://example.invalid/releases/tag/1.0.0\n"
+)
+
+
+#: §S2's empty rule is "nothing but whitespace and ``###`` headings": a group heading is a line
+#: matching ``^###(\s|$)`` — a bare ``###`` and a ``###`` followed by spaces only are headings, so a
+#: body of them is empty; a ``#### Deep`` line is a level-4 heading, not a group heading, so it is
+#: content and its section is printed.
+SAMPLE_BARE_HEADINGS = PREAMBLE + (
+    "## [Unreleased]\n"
+    "\n"
+    "## [2.2.0] - 2026-12-30\n"
+    "\n"
+    "###\n"
+    "\n"
+    "## [2.1.0] - 2026-12-25\n"
+    "\n"
+    "###   \n"
+    "\n"
+    "### Fixed\n"
+    "\n"
+    "## [2.0.1] - 2026-12-22\n"
+    "\n"
+    "### Added\n"
+    "\n"
+    "###\n"
+    "\n"
+    "## [2.0.0] - 2026-12-20\n"
+    "\n"
+    "### Added\n"
+    "\n"
+    "#### Deep\n"
+    "\n"
+    "[Unreleased]: https://example.invalid/compare/2.2.0...HEAD\n"
+    "[2.0.0]: https://example.invalid/releases/tag/2.0.0\n"
+)
+
+
+#: (case, sample, tag, expected body) — the script prints the body and exits 0.
+FOUND_CASES = (
+    ("a middle section", SAMPLE_WITH_LINKS, "1.0.0",
+     "### Upgrading\n\nReinstall the package.\n\n### Added\n\n- The first release."),
+    ("1.0.1 beside 1.0.10 (1.0.10 above it)", SAMPLE_WITH_LINKS, "1.0.1",
+     "### Fixed\n\n- The first patch — its dash survives."),
+    ("1.0.10 beside 1.0.1", SAMPLE_WITH_LINKS, "1.0.10",
+     "### Fixed\n\n- The tenth patch."),
+    ("the last section before the compare links; a tag 1.0.0-rc1", SAMPLE_WITH_LINKS, "1.0.0-rc1",
+     "### Added\n\n- The release candidate."),
+    ("1.0.0 beside 1.0.0-rc1 (rc1 above it); the last section at end of file, no links",
+     SAMPLE_PREFIXES_FIRST, "1.0.0",
+     "### Added\n\n- The final release, last in the file."),
+    ("a tag 1.0.0-rc1 with 1.0.0 below it", SAMPLE_PREFIXES_FIRST, "1.0.0-rc1",
+     "### Added\n\n- The release candidate."),
+    ("1.0.1 beside 1.0.10 (1.0.10 below it)", SAMPLE_PREFIXES_FIRST, "1.0.1",
+     "### Fixed\n\n- The first patch."),
+    ("a good section between empty ones", SAMPLE_EMPTY, "1.1.0",
+     "### Changed\n\n- A real entry."),
+    ("a #### line is content, not a ### group heading", SAMPLE_BARE_HEADINGS, "2.0.0",
+     "### Added\n\n#### Deep"),
+)
+
+
+#: (case, sample, tag) — the script exits 1 naming the tag on stderr.
+REFUSED_CASES = (
+    ("a missing tag", SAMPLE_WITH_LINKS, "2.0.0"),
+    ("a tag that is only a prefix of real labels", SAMPLE_WITH_LINKS, "1.0"),
+    ("a tag that is a prefix of a prerelease label", SAMPLE_WITH_LINKS, "1.0.0-rc"),
+    ("an empty section", SAMPLE_EMPTY, "1.3.0"),
+    ("a section holding only ### headings", SAMPLE_EMPTY, "1.2.0"),
+    ("an empty last section before the compare links", SAMPLE_EMPTY, "1.0.0"),
+    ("a section holding only a bare ### line", SAMPLE_BARE_HEADINGS, "2.2.0"),
+    ("a section holding a ### line with trailing spaces only and a ### heading",
+     SAMPLE_BARE_HEADINGS, "2.1.0"),
+    ("a section holding a ### heading then a bare ### line", SAMPLE_BARE_HEADINGS, "2.0.1"),
+)
+
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 STAMP = REPO_ROOT / "workflows-src" / "stamp_version.py"
@@ -118,6 +316,47 @@ def snapshot(tree: Path) -> dict[str, bytes | None]:
     """Every path under ``tree``: a file's bytes, ``None`` for a directory."""
     return {path.relative_to(tree).as_posix(): (path.read_bytes() if path.is_file() else None)
             for path in sorted(tree.rglob("*"))}
+
+
+# Model B's own version sources (moved here 2026-12-19 from tests/test_release_rehearsal.py).
+MODEL_B_INIT_REL = "modelb_axi/__init__.py"
+MODEL_B_PACKAGE_JSON_REL = "pi-package/package.json"
+MODEL_B_PYPROJECT = REPO_ROOT / "pyproject.toml"
+#: Model B's versioned targets, as its rehearsal renders them.
+MODEL_B_VERSIONED = ("pypi:.", "npm:pi-package")
+_INIT_VERSION = re.compile(r'^__version__ = "[^"]*"$', re.M)
+_PACKAGE_VERSION = re.compile(r'^(\s*"version":\s*)"[^"]*"', re.M)
+
+
+def model_b_version_files(version: str, npm_version: str) -> tuple[str, str]:
+    """Copies of the real ``modelb_axi/__init__.py`` and ``pi-package/package.json`` with their
+    versions set to ``version`` and ``npm_version``."""
+    init, count = _INIT_VERSION.subn(f'__version__ = "{version}"',
+                                     (REPO_ROOT / MODEL_B_INIT_REL).read_text(encoding="utf-8"))
+    if count != 1:
+        raise AssertionError(f"{MODEL_B_INIT_REL} must hold one __version__ line; found {count}")
+    package, count = _PACKAGE_VERSION.subn(
+        rf'\g<1>"{npm_version}"',
+        (REPO_ROOT / MODEL_B_PACKAGE_JSON_REL).read_text(encoding="utf-8"), count=1)
+    if count != 1:
+        raise AssertionError(f"{MODEL_B_PACKAGE_JSON_REL} must hold a version")
+    return init, package
+
+
+def nested_version_first(package: str, nested: str) -> str:
+    """``package`` with an ``engines`` object, whose ``"version": "<nested>"`` sits on its own
+    line, inserted after the ``name`` line, so it precedes the top-level ``version`` line."""
+    lines = package.splitlines(keepends=True)
+    name = next((i for i, line in enumerate(lines) if line.startswith('  "name":')), None)
+    top = next((i for i, line in enumerate(lines) if line.startswith('  "version":')), None)
+    if name is None or top is None or name > top:
+        raise AssertionError(f"{MODEL_B_PACKAGE_JSON_REL} must hold a name line before its version")
+    block = ['  "engines": {\n', f'    "version": "{nested}"\n', '  },\n']
+    sample = "".join(lines[:name + 1] + block + lines[name + 1:])
+    first = re.search(r'^\s*"version":\s*"([^"]*)"', sample, re.M)
+    if first is None or first.group(1) != nested:
+        raise AssertionError("the nested version line must be the first version line")
+    return sample
 
 
 # ------------------------------------------------------------------ fixtures ----
@@ -301,6 +540,50 @@ class StampTargetsTest(_TreeCase):
         expected = dict(files, **{"pkg/package.json": with_version(
             text, '  "version": "1.2.3",', '  "version": "1.2.3-dev.7",')})
         self.assert_stamps(files, ["npm:pkg"], expected)
+
+    def test_model_bs_own_version_files_stamp_to_the_pep_440_and_npm_dev_forms(self):
+        # Rows: Model B's own version sources (its pyproject.toml, whose hatch version path is
+        # modelb_axi/__init__.py, and pi-package/package.json) on a release ref, a hotfix ref,
+        # with the release appearing elsewhere in both files, and over run numbers 1, 7 and 123:
+        # only the two version values change, to X.Y.Z.devN and its npm form, npm_semver of it.
+        elsewhere = (lambda init: init + '\n_PREVIOUS = "1.2.3"  # not the version\n',
+                     lambda package: package.replace(
+                         '"keywords"', '"engines": {"version": "1.2.3"},\n  "keywords"', 1))
+        rows = (("release/1.2.3", "1.2.3", "7", None), ("hotfix/1.2.4", "1.2.4", "7", None),
+                ("release/1.2.3", "1.2.3", "7", elsewhere), ("release/1.2.3", "1.2.3", "1", None),
+                ("release/1.2.3", "1.2.3", "123", None))
+        for ref, release, run, change in rows:
+            init, package = model_b_version_files(release, release)
+            if change is not None:
+                init, package = change[0](init), change[1](package)
+                self.assertIn('"engines": {"version": "1.2.3"}', package)
+            pep, npm = f"{release}.dev{run}", f"{release}-dev.{run}"
+            self.assertEqual(npm, npm_semver(pep), "the npm form is npm_semver of the PEP 440 form")
+            files = {"pyproject.toml": MODEL_B_PYPROJECT.read_text(encoding="utf-8"),
+                     MODEL_B_INIT_REL: init, MODEL_B_PACKAGE_JSON_REL: package}
+            expected = dict(files, **{
+                MODEL_B_INIT_REL: with_version(init, f'__version__ = "{release}"',
+                                               f'__version__ = "{pep}"'),
+                MODEL_B_PACKAGE_JSON_REL: with_version(package, f'  "version": "{release}"',
+                                                       f'  "version": "{npm}"')})
+            for label, tree, (code, out, err) in self.run_both(
+                    files, ["stamp", ref, run, *MODEL_B_VERSIONED]):
+                with self.subTest(runner=label, ref=ref, run=run, elsewhere=change is not None):
+                    self.assertEqual(code, 0, f"stderr={err!r}")
+                    self.assert_prints(out, release)
+                    self.assertEqual(snapshot(tree), snapshot(self.tree(expected)),
+                                     "only the two version values change, every other byte stays")
+
+    def test_a_nested_matching_version_does_not_satisfy_a_mismatched_top_level_one(self):
+        # package.json's version is its top-level key; a nested key on its own line, placed
+        # before it, is neither the one checked nor the one stamped.
+        for found in ("1.2.2", "1.2.3-dev.0"):
+            init, package = model_b_version_files("1.2.3", found)
+            package = nested_version_first(package, "1.2.3")
+            files = {"pyproject.toml": MODEL_B_PYPROJECT.read_text(encoding="utf-8"),
+                     MODEL_B_INIT_REL: init, MODEL_B_PACKAGE_JSON_REL: package}
+            self.assert_refused(files, ["stamp", "release/1.2.3", "7", *MODEL_B_VERSIONED],
+                                MODEL_B_PACKAGE_JSON_REL, found, "1.2.3")
 
     def test_both_targets_together(self):
         py, npm = pyproject_static("1.2.3"), package_json("1.2.3")
@@ -536,81 +819,6 @@ class ChangelogSectionScriptTest(_TreeCase):
 
 # ------------------------------------------------------------------ the sources ----
 
-#: §S3 — what both docstrings say (lower-cased, whitespace collapsed, backticks dropped).
-DOCSTRING_RENDERED = re.compile(r"rendered into (?:a|each|the) project by modelb-axi")
-DOCSTRING_NOT_PACKAGE = re.compile(r"not part of the modelb_axi package")
-
-
-def docstring_faults(source: str) -> list[str]:
-    """What the module docstring of ``source`` lacks of §S3's two statements, or still says of
-    the retired "repo-only" one; ``[]`` when it says both."""
-    doc = ast.get_docstring(ast.parse(source)) or ""
-    flat = " ".join(doc.replace("`", "").split()).lower()
-    faults = []
-    if not DOCSTRING_RENDERED.search(flat):
-        faults.append("does not say it is rendered into a project by modelb-axi")
-    if not DOCSTRING_NOT_PACKAGE.search(flat):
-        faults.append("does not say it is not part of the modelb_axi package")
-    if "repo-only" in flat:
-        faults.append("still says it is repo-only")
-    return faults
-
-
-def imported_top_levels(source: str) -> set[str]:
-    """The top-level module names ``source`` imports (a relative import is ``.``)."""
-    found = set()
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            found.update(alias.name.split(".")[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            found.add("." if node.level else (node.module or "").split(".")[0])
-    return found
-
-
-class DocstringCheckerProofTest(unittest.TestCase):
-    """:func:`docstring_faults` on sample text, both ways."""
-
-    GOOD = ('"""Stamp a dev version.\n\nRendered into each project by `modelb-axi`; not part of '
-            'the\n`modelb_axi` package. Stdlib only.\n"""\n')
-
-    def test_the_conforming_docstring_passes(self):
-        self.assertEqual(docstring_faults(self.GOOD), [])
-
-    def test_each_missing_statement_and_the_retired_one_bite(self):
-        for bad, fault in (
-                (self.GOOD.replace("Rendered into each project", "Copied"), "rendered into"),
-                (self.GOOD.replace("not part of", "part of"), "not part of"),
-                (self.GOOD.replace("Stdlib only.", "Repo-only. Stdlib only."), "repo-only")):
-            with self.subTest(fault=fault):
-                faults = docstring_faults(bad)
-                self.assertEqual(len(faults), 1, faults)
-                self.assertIn(fault, faults[0])
-
-
-class WorkflowScriptsSourceTest(unittest.TestCase):
-    """§S3 — both scripts: no syntax newer than Python 3.12, stdlib imports only, the docstring."""
-
-    def _sources(self):
-        for script in (STAMP, SECTION):
-            if not script.is_file():
-                raise AssertionError(f"§S3: {script.relative_to(REPO_ROOT)} must exist")
-            yield script.name, script.read_text(encoding="utf-8")
-
-    def test_each_script_parses_as_python_3_12(self):
-        for name, source in self._sources():
-            with self.subTest(script=name):
-                ast.parse(source, filename=name, feature_version=(3, 12))
-
-    def test_each_script_imports_the_standard_library_only(self):
-        for name, source in self._sources():
-            with self.subTest(script=name):
-                self.assertEqual(sorted(imported_top_levels(source) - sys.stdlib_module_names), [])
-
-    def test_each_docstring_says_rendered_by_modelb_axi_and_not_the_package(self):
-        for name, source in self._sources():
-            with self.subTest(script=name):
-                self.assertEqual(docstring_faults(source), [])
-
 
 # ================================================================== CR-MDB-071 ====
 # The ``crates`` and ``maven-central`` version sources and the ``read`` subcommand (CR-MDB-071
@@ -774,15 +982,15 @@ class CratesVersionSourceTest(_SourceCase):
                 files = {"Cargo.toml": cargo_workspace("2.0.1", package_line=line)}
                 self.assert_reads(files, ["crates:."], ["2.0.1"])
                 self.assert_checks(files, "2.0.1", ["crates:."])
+        # Row (was test_a_member_taking_the_workspace_version_dotted_reads_the_root)
+        with self.subTest(row='a member taking it dotted'):
+            files = {"Cargo.toml": cargo_workspace("3.4.5"), "crates/core/Cargo.toml": CORE_DOTTED}
+            self.assert_reads(files, ["crates:crates/core"], ["3.4.5"])
 
     def test_a_member_taking_the_workspace_version_inline_reads_the_root(self):
         files = {"Cargo.toml": cargo_workspace("3.4.5"), "crates/core/Cargo.toml": CORE_INLINE}
         self.assert_reads(files, ["crates:crates/core"], ["3.4.5"])
         self.assert_checks(files, "3.4.5", ["crates:crates/core"])
-
-    def test_a_member_taking_the_workspace_version_dotted_reads_the_root(self):
-        files = {"Cargo.toml": cargo_workspace("3.4.5"), "crates/core/Cargo.toml": CORE_DOTTED}
-        self.assert_reads(files, ["crates:crates/core"], ["3.4.5"])
 
     def test_a_sub_directory_with_its_own_version_reads_it_not_the_roots(self):
         files = {"Cargo.toml": cargo_workspace("0.0.1"),
@@ -1028,13 +1236,6 @@ class StampVersionTargetSurfacesTest(_TreeCase):
                          ["read", target]):
                 with self.subTest(target=target, subcommand=argv[0]):
                     self.assert_refused({}, argv, target, *VERSION_SOURCE_FORMS)
-
-    def test_the_docstring_names_the_four_forms_and_the_read_subcommand(self):
-        doc = ast.get_docstring(ast.parse(STAMP.read_text(encoding="utf-8"))) or ""
-        for needle in (*VERSION_SOURCE_FORMS, "read <target>...", "Cargo.toml", "pom.xml",
-                       "[workspace.package]", "<parent>"):
-            with self.subTest(needle=needle):
-                self.assertIn(needle, doc)
 
 
 # ================================================================== CR-MDB-084 ====

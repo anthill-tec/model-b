@@ -1787,7 +1787,7 @@ INSTALL_PROJECT_STEP = "Install the project"
 #: (dedented, blank lines dropped): ``pyproject.toml`` read with ``tomllib`` at run time; a ``dev``
 #: extra installs ``-e ".[dev]"``, a ``[project]`` without one ``-e .``, no file or no ``[project]``
 #: nothing; a file that does not parse fails the step before any pip call. The test samples carry
-#: it, and ``tests.test_ci_workflow``'s ``STEP_ORDER`` holds it joined with " / ".
+#: it.
 INSTALL_PROJECT_RUN = (
     "target=$(python -c '",
     "import pathlib, tomllib",
@@ -3929,18 +3929,6 @@ This paragraph is outside the section.
 
 # ---- the raw-runner detector and its command forms (from test_raw_runner_guard, deleted 2026-12-19) ----
 
-#: §S3's guarded set, relative to the repository root: a directory guards every file under it.
-GUARDED_ROOTS = (
-    "skills-src",
-    "contracts",
-    "AGENTS.md",
-    "generator/templates",
-    "generator/stacks",
-    "generator/agents",
-    # MIGRATED at CR-MDB-094 (§S6): ".pi/agents" dropped — a render of generator/agents, guarded.
-    # MIGRATED (CR-MDB-085 §S6.1): the stack skills' sources are guarded too.
-    "generator/skills",
-)
 
 #: Where a runner command word ends: whitespace, the fragment's end, or closing punctuation.
 _END = r"(?=$|[\s)\"'`,])"
@@ -4012,19 +4000,6 @@ _GROUPS = (("python", PYTHON_RUNNERS), ("bun", BUN_RUNNERS), ("cargo", CARGO_RUN
 _MAVEN = re.compile(r"(?:mvn|mvnw|\./mvnw)" + _END)
 _MAVEN_TEST_GOALS = frozenset({"test", "verify", "integration-test", "test-compile"})
 _MAVEN_TEST_PLUGINS = ("surefire:", "failsafe:")
-
-#: A whole-word, case-insensitive prohibition ("do not" and "must not" end in "not").
-PROHIBITION = re.compile(r"\b(?:never|do\s+not|must\s+not|not)\b", re.IGNORECASE)
-#: A sentence boundary in masked prose: terminal punctuation before whitespace, or a table cell.
-_SENTENCE_END = re.compile(r"(?<!\be\.g)(?<!\bi\.e)(?<!\bcf)(?<!\bvs)[.!?](?=\s|$)|\|")
-#: A clause boundary: a sentence boundary, ``;`` or ``:`` — a prohibition governs its own clause.
-_CLAUSE_END = re.compile(_SENTENCE_END.pattern + r"|[;:]")
-#: A fence opener or closer: three or more backticks or tildes.
-_RUNNER_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
-#: A line that opens a block of its own: a heading, a list item, a table row.
-_BLOCK_START = re.compile(r"^\s*(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|\|)")
-#: A blockquote marker: a quoted line is read as the line it quotes.
-_QUOTE = re.compile(r"^\s*(?:>\s?)+")
 
 
 def _shell_words(segment: str) -> list[str]:
@@ -4177,102 +4152,11 @@ def _runner(fragment: str):
     return None
 
 
-def runner_at(fragment: str):
-    """The offset in ``fragment`` where a runner command starts at a command position, or
-    ``None``. ``fragment`` is a code span's content, one fenced line, or a hook's command."""
-    found = _runner(fragment)
-    return None if found is None else found[0]
-
-
 def stack_of(command: str):
     """The stack of the runner at a command position in ``command`` — ``"python"``,
     ``"bun"``, ``"cargo"``, ``"mvn"`` or ``"make"`` (``STACKS``) — or ``None``."""
     found = _runner(command)
     return None if found is None else found[1]
-
-
-def _governed(masked_prefix: str) -> bool:
-    """True when a prohibition appears in the clause ``masked_prefix`` ends in."""
-    boundaries = list(_CLAUSE_END.finditer(masked_prefix))
-    clause = masked_prefix[boundaries[-1].end():] if boundaries else masked_prefix
-    return bool(PROHIBITION.search(clause))
-
-
-def _code_spans(text: str):
-    """Yield ``(start, end, content)`` for each code span in ``text`` (``start``/``end`` cover
-    the backticks): a backtick run closed by the next run of the same length."""
-    i = 0
-    while i < len(text):
-        if text[i] != "`":
-            i += 1
-            continue
-        length = len(text[i:]) - len(text[i:].lstrip("`"))
-        run = "`" * length
-        closer = re.compile(rf"(?<!`){run}(?!`)")
-        close = closer.search(text, i + len(run))
-        if not close:
-            i += len(run)
-            continue
-        yield i, close.end(), text[i + len(run):close.start()].replace("\n", " ").strip()
-        i = close.end()
-
-
-def _runner_blocks(lines: list[str]):
-    """Yield ``(first_line_index, block_lines)`` for the prose blocks and ``(index, None)`` for
-    each fenced line — fenced lines come back one by one, to be judged alone."""
-    fence, block, first = None, [], 0
-    for index, line in enumerate(lines):
-        opener = _RUNNER_FENCE.match(line)
-        if fence is not None:
-            if opener and opener.group(1)[0] == fence[0] and len(opener.group(1)) >= len(fence) \
-                    and not line.strip()[len(opener.group(1)):].strip():
-                fence = None
-            else:
-                yield index, None
-            continue
-        if opener:
-            if block:
-                yield first, block
-            fence, block = opener.group(1), []
-            continue
-        if not line.strip() or _BLOCK_START.match(line):
-            if block:
-                yield first, block
-            block = []
-            if not line.strip():
-                continue
-            if re.match(r"^\s*(?:#{1,6}\s|\|)", line):
-                yield index, [line]
-                continue
-        if not block:
-            first = index
-        block.append(line)
-    if block:
-        yield first, block
-
-
-def runner_findings(text: str) -> list[tuple[int, str]]:
-    """Every ungoverned runner invocation ``text`` shows, as ``(line_number, shown)`` — the
-    1-based line and the code span's content or the fenced line, stripped."""
-    lines = [_QUOTE.sub("", line) for line in text.splitlines()]
-    findings = []
-    for first, block in _runner_blocks(lines):
-        if block is None:
-            line = lines[first]
-            start = runner_at(line)
-            if start is not None and not _governed(line[:start]):
-                findings.append((first + 1, line.strip()))
-            continue
-        joined = "\n".join(block)
-        spans = list(_code_spans(joined))
-        masked = list(joined)
-        for start, end, _content in spans:
-            masked[start:end] = "x" * (end - start)
-        masked = "".join(masked)
-        for start, _end, content in spans:
-            if runner_at(content) is not None and not _governed(masked[:start]):
-                findings.append((first + joined.count("\n", 0, start) + 1, content))
-    return findings
 
 
 #: Each runner form §S3 lists, as it would be shown to be typed, with its stack.
@@ -4642,124 +4526,6 @@ OPTION_RUNS = (
 OPTION_RUN_BUDGET = 1.0
 
 
-# ---- shown commands and the chrome-ui-relay sample skill (from test_chrome_ui_relay_skill, deleted 2026-12-19) ----
-
-def _join_continued(parts: list[str]) -> str:
-    """Fenced lines continued with a trailing ``\\``, joined into the one line the shell reads."""
-    return " ".join(part[:-1].rstrip() if part.endswith("\\") else part for part in parts)
-
-
-# MIGRATED at CR-MDB-061 (§S2, §S7): fenced lines continued with ``\`` are joined first.
-def shown(text: str):
-    """Yield ``(line_number, content, governing_prefix)`` for each code span and each fenced line
-    of ``text``, read as the raw-runner guard reads a file. ``governing_prefix`` is the masked
-    prose before a span, or ``None`` for a fenced line (judged alone, on its own text). A fenced
-    line ending in ``\\`` is joined with the fenced lines it continues, and the joined line is
-    yielded once, at its first line's number."""
-    lines = [_QUOTE.sub("", line) for line in text.splitlines()]
-    pending: list[str] = []
-    pending_first = 0
-    for first, block in _runner_blocks(lines):
-        if pending and (block is not None or first != pending_first + len(pending)):
-            yield pending_first + 1, _join_continued(pending), None
-            pending = []
-        if block is None:
-            if not pending:
-                pending_first = first
-            pending.append(lines[first].strip())
-            if not pending[-1].endswith("\\"):
-                yield pending_first + 1, _join_continued(pending), None
-                pending = []
-            continue
-        joined = "\n".join(block)
-        spans = list(_code_spans(joined))
-        masked = list(joined)
-        for start, end, _content in spans:
-            masked[start:end] = "x" * (end - start)
-        masked = "".join(masked)
-        for start, _end, content in spans:
-            yield first + joined.count("\n", 0, start) + 1, content, masked[:start]
-    if pending:
-        yield pending_first + 1, _join_continued(pending), None
-
-
-# ---- the piped-AXI-call detector (from test_axi_envelope_read_whole, deleted 2026-12-19) ----
-
-#: §S1's closed list of AXI commands, each a regex for its name.
-AXI_COMMAND_NAMES = (
-    r"(?:<stack>|\w+)-crucible\.py",
-    r"<client>",
-    r"sandesh",
-    r"modelb-axi",
-    r"worktree-flow\.py",
-    r"gh-axi",
-    r"chrome-devtools-axi",
-    r"lavish-axi",
-)
-#: §S3: an AXI command as a whole word, not adjacent to a letter, digit, ``_`` or ``-``.
-AXI_COMMAND = re.compile(r"(?<![\w-])(?:" + "|".join(AXI_COMMAND_NAMES) + r")(?![\w-])")
-#: §S3: a ``<…>``, ``{…}`` or ``[…]`` placeholder — a ``|`` inside one is not a pipe.
-_PLACEHOLDER = re.compile(r"<[^<>]*>|\{[^{}]*\}|\[[^\[\]]*\]")
-#: §S3: where the AXI command's own command ends.
-_COMMAND_END = re.compile(r"&&|\|\||;")
-#: §S3: a single ``|``, never part of ``||``.
-_SINGLE_PIPE = re.compile(r"(?<!\|)\|(?!\|)")
-#: §S3: a redirect to ``/dev/null`` — ``>``, ``>>``, ``N>``, ``&>``, with or without a space.
-_DEV_NULL_REDIRECT = re.compile(r"(?:&>>?|\d*>>?)\s*/dev/null(?![\w/.-])")
-
-
-def _is_pipe(rest: str, index: int) -> bool:
-    """A ``|`` at ``rest[index]`` is a pipe unless it joins two values with no space either side."""
-    before = rest[index - 1] if index > 0 else " "
-    after = rest[index + 1] if index + 1 < len(rest) else " "
-    return before.isspace() or after.isspace()
-
-
-def shows_piped_axi_call(content: str) -> bool:
-    """True when ``content`` (one code span or one fenced line) shows an AXI command piped or
-    redirected to ``/dev/null`` (§S3).
-
-    Two accepted blind spots (CR-MDB-052 §S1 item 10): a pipe with no space on either side
-    (``status|head``) reads as joined option values and is spared; and ``< file > /dev/null``
-    is masked as a ``<…>`` placeholder, so its redirect is never seen."""
-    masked = _PLACEHOLDER.sub(lambda m: "x" * len(m.group()), content)
-    for command in AXI_COMMAND.finditer(content):
-        rest = masked[command.end():]
-        end = _COMMAND_END.search(rest)
-        if end:
-            rest = rest[:end.start()]
-        if _DEV_NULL_REDIRECT.search(rest):
-            return True
-        if any(_is_pipe(rest, pipe.start()) for pipe in _SINGLE_PIPE.finditer(rest)):
-            return True
-    return False
-
-
-def axi_findings(text: str) -> list[tuple[int, str]]:
-    """Every code span and fenced line of ``text`` (``shown``) showing an AXI command piped or
-    redirected away, as ``(line_number, shown)``. No prohibition spares a shown form."""
-    return [(number, content) for number, content, _prefix in shown(text)
-            if shows_piped_axi_call(content)]
-
-
-# ---- the manual-run phrases (from test_client_run_rule, deleted 2026-12-19) ----
-
-#: What a template admitted before this change: a manual run, the client as a mere "best path",
-#: and a run step followed by "+ auto-ingest".
-MANUAL_RUN_PHRASES = (
-    ("If running manually", re.compile(r"\bif running manually\b", re.IGNORECASE)),
-    ("best path", re.compile(r"\bbest path\b", re.IGNORECASE)),
-    ("+ auto-ingest", re.compile(r"\+\s*auto-ingest\b", re.IGNORECASE)),
-)
-
-
-def manual_run_findings(text: str) -> list[str]:
-    """``line N: <phrase>`` for every line of ``text`` admitting a manual run."""
-    return [f"line {n}: {label}"
-            for n, line in enumerate(text.splitlines(), 1)
-            for label, pattern in MANUAL_RUN_PHRASES if pattern.search(line)]
-
-
 # ---- AGENTS.md's client commands and its one-workflow rules (from test_suite_hygiene, deleted 2026-12-19) ----
 
 #: A test run through Model B's client.
@@ -4797,10 +4563,6 @@ def _full_suite_runs(section: str) -> list[str]:
     return [c for c in _client_runs(section)
             if re.search(r"python-crucible\.py\s+regression\b", c)
             or (re.search(r"python-crucible\.py\s+test\b", c) and "--tests" not in c)]
-
-
-#: CR-MDB-070 §S6 — one workflow, ``release.yml``.
-AGENTS_ONE_WORKFLOW = (r"\b(?:one|a single|the only) workflow\b", r"(?<![\w-])release\.yml\b")
 
 
 # ---- the install guide's marked regions (from test_install_guide, deleted 2026-12-19) ----

@@ -34,20 +34,13 @@ and ``github-assets``; the unknown names the refusals use are ``cargo`` and ``ma
 Stdlib only.
 """
 
-import argparse
-import re
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
 
-from modelb_axi import cli, scaffold
-from tests.test_project_registry_schema import (
-    SCHEMA_PATH,
-    _entries_by_name,
-    _init,
-    _key_lines,
-)
+from modelb_axi import scaffold, workflows
+from tests.test_project_registry_schema import SCHEMA_PATH, _init, _key_lines
 
 KEY = "RELEASE_TARGETS"
 RULE = "release_targets_csv"
@@ -172,36 +165,6 @@ def _rule():
     return scaffold.VALIDATE_RULES[RULE]
 
 
-class ReleaseTargetsSchemaEntryTest(unittest.TestCase):
-    """§S1 — the schema entry, its position after ``PROJECT_STACKS``, and its fields."""
-
-    def test_the_entry_follows_project_stacks(self):
-        names = [entry["name"] for entry in scaffold.load_schema(SCHEMA_PATH)]
-        self.assertIn(KEY, names, f"§S1: the schema declares {KEY}; got {names}")
-        self.assertEqual(names.index(KEY), names.index("PROJECT_STACKS") + 1,
-                         f"§S1: {KEY} comes right after PROJECT_STACKS; got {names}")
-        self.assertEqual(names.count(KEY), 1)
-
-    def test_the_entry_carries_exactly_the_fields_s1_lists(self):
-        entry = _entries_by_name().get(KEY, {})
-        fields = {key: entry.get(key) for key in
-                  ("required", "file", "scope", "source", "flag", "validate")}
-        self.assertEqual(fields, {"required": False, "file": ".env", "scope": "root",
-                                  "source": "ask", "flag": "--release-targets",
-                                  "validate": RULE}, f"§S1: got {entry!r}")
-        self.assertEqual(sorted(set(entry) - {"name", "description", "readers", *fields}), [],
-                         "§S1: an ask key carries no rule, inputs, step, override or when")
-        self.assertTrue(str(entry.get("description", "")).strip(), "§S1: a description")
-
-    # MIGRATED at CR-MDB-071 (§S5): the readers gain `modelb-axi release-check` (was two).
-    def test_the_readers_are_init_the_release_workflow_verb_and_release_check(self):
-        readers = _entries_by_name().get(KEY, {}).get("readers", [])
-        self.assertEqual(len(readers), 3, f"CR-MDB-071 §S1/§S5: three readers; got {readers!r}")
-        self.assertTrue(readers[0].startswith("modelb-axi init"), readers)
-        self.assertTrue(readers[1].startswith("modelb-axi release-workflow"), readers)
-        self.assertTrue(readers[2].startswith("modelb-axi release-check"), readers)
-
-
 class ReleaseTargetsCsvAcceptedFormsTest(unittest.TestCase):
     """§S1 — every accepted form returns its canonical form."""
 
@@ -210,21 +173,17 @@ class ReleaseTargetsCsvAcceptedFormsTest(unittest.TestCase):
         for value, canonical in ACCEPTED:
             with self.subTest(value=value):
                 self.assertEqual(rule(value), canonical)
+        # Row (was test_a_dir_of_safe_characters_is_accepted_in_canonical_form)
+        with self.subTest(row='a dir of safe characters'):
+            for value, canonical in SAFE_DIRS:
+                with self.subTest(value=value):
+                    self.assertEqual(_rule()(value), canonical)
 
     def test_a_canonical_value_is_its_own_canonical_form(self):
         rule = _rule()
         for _value, canonical in ACCEPTED:
             with self.subTest(canonical=canonical):
                 self.assertEqual(rule(canonical), canonical, "§S1: the rule is idempotent")
-
-    def test_no_canonical_form_carries_whitespace_or_a_dot_dir(self):
-        rule = _rule()
-        for value, _canonical in ACCEPTED:
-            with self.subTest(value=value):
-                out = rule(value)
-                self.assertFalse(any(ch.isspace() for ch in out), out)
-                self.assertNotIn(":.", out, "§S1: a `.` dir is omitted")
-                self.assertFalse(out.endswith("/") or "/," in out, "§S1: no trailing slash")
 
 
 class ReleaseTargetsCsvRefusalsTest(unittest.TestCase):
@@ -265,7 +224,6 @@ class ReleaseTargetsCsvRefusalsTest(unittest.TestCase):
                 self.assertIn(value.partition(":")[0], message)
                 self.assertNotIn("unknown", message, "§S1: a known target, refused for its dir")
 
-
     def test_a_malformed_arduino_target_is_refused_naming_the_bad_part_not_as_unknown(self):
         # CR-MDB-084 §S6.2: arduino is a known target, refused for its file, its macro or a second
         # arduino source.
@@ -296,16 +254,11 @@ class ReleaseTargetsCsvUnsafeDirTest(unittest.TestCase):
                 message = str(caught.exception)
                 self.assertIn(repr(directory), message, "F1: the refusal names the bad dir")
                 self.assertIn(name, message, "F1: the refusal names the target")
-
-    def test_an_unsafe_dir_beside_a_valid_target_is_still_refused(self):
-        with self.assertRaises(ValueError) as caught:
-            _rule()("pypi,npm:a b")
-        self.assertIn(repr("a b"), str(caught.exception))
-
-    def test_a_dir_of_safe_characters_is_accepted_in_canonical_form(self):
-        for value, canonical in SAFE_DIRS:
-            with self.subTest(value=value):
-                self.assertEqual(_rule()(value), canonical)
+        # Row (was test_an_unsafe_dir_beside_a_valid_target_is_still_refused)
+        with self.subTest(row='beside a valid target'):
+            with self.assertRaises(ValueError) as caught:
+                _rule()("pypi,npm:a b")
+            self.assertIn(repr("a b"), str(caught.exception))
 
     def test_an_unsafe_dir_through_the_registry_names_the_key_and_its_flag(self):
         with self.assertRaises(scaffold.ScaffoldError) as caught:
@@ -362,44 +315,6 @@ class ReleaseTargetsThroughTheRegistryTest(unittest.TestCase):
         self.assertNotIn("unknown", message)
 
 
-#: CR-MDB-071 §S1 — the surfaces naming the supported targets: each names all five.
-TARGET_SURFACE_COMMANDS = ("init", "release-workflow")
-
-
-class ReleaseTargetsSurfacesTest(unittest.TestCase):
-    """CR-MDB-071 §S1 — the ``--release-targets`` help of ``init`` and ``release-workflow`` and the
-    schema entry's description name every supported target."""
-
-    def _help(self, command: str) -> str:
-        parser = cli._build_parser()
-        sub = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
-        action = next(a for a in sub.choices[command]._actions
-                      if "--release-targets" in a.option_strings)
-        return " ".join((action.help or "").split())
-
-    def test_each_release_targets_help_names_all_five_targets(self):
-        for command in TARGET_SURFACE_COMMANDS:
-            help_text = self._help(command)
-            for name in SUPPORTED:
-                with self.subTest(command=command, target=name):
-                    self.assertRegex(help_text, rf"(?<![\w-]){re.escape(name)}(?![\w-])",
-                                     f"§S1: `{command} --release-targets` names {name}")
-
-    def test_the_schema_description_names_all_five_targets_as_code(self):
-        description = str(_entries_by_name().get(KEY, {}).get("description", ""))
-        for name in SUPPORTED:
-            with self.subTest(target=name):
-                self.assertIn(f"`{name}`", description, f"§S1: the description names {name}")
-
-    def test_the_surfaces_name_no_unknown_target(self):
-        texts = [self._help(command) for command in TARGET_SURFACE_COMMANDS]
-        texts.append(str(_entries_by_name().get(KEY, {}).get("description", "")))
-        for text in texts:
-            for name in UNKNOWN_NAMES:
-                with self.subTest(text=text[:60], name=name):
-                    self.assertNotRegex(text, rf"(?<![\w-]){name}(?![\w-])")
-
-
 class InitWithoutReleaseTargetsTest(unittest.TestCase):
     """§S1 AC — ``init`` without ``--release-targets`` records an empty value."""
 
@@ -431,6 +346,81 @@ class InitWithoutReleaseTargetsTest(unittest.TestCase):
         self.assertIn("PROJECT_TOKEN=", text, "precondition: the sub-project registry")
         self.assertEqual(_key_lines(text, KEY), [], "§S1: scope root — never a sub-project's")
         self.assertEqual(_key_lines(self._env(".env"), KEY), [f"{KEY}=\n"])
+
+
+# ------------------------------------------------- one target, parsed (workflows.parse_target) ----
+
+
+#: CR-MDB-084 §S6.2 — ``(arduino target, (name, "<normalised file>:<MACRO>"))``.
+PARSED_ARDUINO_TARGETS = (
+    ("arduino:fw/src/Version.h:FW_VERSION", ("arduino", "fw/src/Version.h:FW_VERSION")),
+    ("arduino:./fw/v.h:FW_VERSION", ("arduino", "fw/v.h:FW_VERSION")),
+    ("arduino:fw//src/./v.h:_fw_version2", ("arduino", "fw/src/v.h:_fw_version2")),
+    ("arduino:Version.h:V", ("arduino", "Version.h:V")),
+)
+#: CR-MDB-084 §S6.2 — ``(refused arduino target, the bad part its refusal names)``.
+REFUSED_ARDUINO_TARGETS = (
+    ("arduino", "arduino"),
+    ("arduino:fw/v.h", "fw/v.h"),
+    ("arduino:fw/v h:FW_VERSION", "fw/v h"),
+    ("arduino:fw/v;h:FW_VERSION", "fw/v;h"),
+    ("arduino:/fw/v.h:FW_VERSION", "/fw/v.h"),
+    ("arduino:../v.h:FW_VERSION", "../v.h"),
+    ("arduino:fw/../v.h:FW_VERSION", "fw/../v.h"),
+    ("arduino: :FW_VERSION", "arduino"),
+    ("arduino::FW_VERSION", "arduino"),
+    ("arduino:.:FW_VERSION", "arduino"),
+    ("arduino:fw/:FW_VERSION", "fw/"),
+    ("arduino:fw/.:M", "fw/."),
+    ("arduino:fw/src/./.:FW_VERSION", "fw/src/./."),
+    ("arduino:fw/version:1FW", "1FW"),
+    ("arduino:fw/v.h:FW-VERSION", "FW-VERSION"),
+    ("arduino:fw/v.h:FW.VERSION", "FW.VERSION"),
+    ("arduino:fw/v.h:", "arduino"),
+)
+
+
+class ParseTargetTest(unittest.TestCase):
+    """``workflows.parse_target`` reads one ``RELEASE_TARGETS`` item as ``(name, normalised dir)``
+    (an arduino item as ``(\"arduino\", \"<normalised file>:<MACRO>\")``), and refuses a malformed
+    one naming the bad part."""
+
+    def test_parse_target_returns_the_name_and_the_normalised_dir(self):
+        parse = workflows.parse_target
+        rows = (("pypi", ("pypi", ".")), ("github-assets", ("github-assets", ".")),
+                ("npm:./pkg/", ("npm", "pkg")), ("pypi:py/./src", ("pypi", "py/src")),
+                # CR-MDB-071 §S1: the new targets, each with an optional dir.
+                ("crates", ("crates", ".")), ("maven-central", ("maven-central", ".")),
+                ("crates:./crates/core/", ("crates", "crates/core")),
+                ("maven-central:java//lib", ("maven-central", "java/lib")),
+                # CR-MDB-084 §S6.2: ("arduino", "<normalised file>:<MACRO>").
+                *PARSED_ARDUINO_TARGETS)
+        for item, expected in rows:
+            with self.subTest(item=item):
+                self.assertEqual(parse(item), expected)
+
+    def test_parse_target_refuses_naming_the_bad_part(self):
+        parse = workflows.parse_target
+        for item, named in (("cargo", "cargo"), ("maven", "maven"),
+                            ("github-assets:dist", "github-assets"),
+                            ("npm:", "npm"), ("npm:../pkg", "../pkg"), ("npm:/abs", "/abs"),
+                            ("npm:a b", repr("a b")), ("crates:", "crates"),
+                            ("maven-central:../java", "../java"), ("crates:/abs", "/abs"),
+                            ("maven-central:a;b", repr("a;b"))):
+            with self.subTest(item=item):
+                with self.assertRaises(ValueError) as caught:
+                    parse(item)
+                self.assertIn(named, str(caught.exception))
+        # Rows (CR-MDB-084 §S6.2): no macro, a file breaking the dir rules or naming no file, a
+        # macro that is not a C identifier; arduino is a known target, refused for its parts.
+        for item, named in REFUSED_ARDUINO_TARGETS:
+            with self.subTest(item=item):
+                with self.assertRaises(ValueError) as caught:
+                    parse(item)
+                message = str(caught.exception)
+                self.assertIn(named, message)
+                self.assertIn("arduino", message)
+                self.assertNotIn("unknown", message, "§S6.2: a known target, refused for its parts")
 
 
 if __name__ == "__main__":

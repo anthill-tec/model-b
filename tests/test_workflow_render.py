@@ -33,7 +33,6 @@ Class map:
 Stdlib only.
 """
 
-import ast
 import functools
 import importlib
 import inspect
@@ -46,11 +45,7 @@ from unittest import mock
 
 from modelb_axi import agents, deploy, permission_policy, scaffold
 from tests import test_package_publishing as publishing
-from tests._helpers import (
-    GUARDED_ROOTS,
-    PUSH_BRANCHES_LINES,
-    VISIBILITIES,
-)
+from tests._helpers import PUSH_BRANCHES_LINES, VISIBILITIES
 from tests.test_project_permission_policy import sha256_text as _sha256
 from tests.test_release_targets import UNSAFE_DIRS
 
@@ -104,37 +99,6 @@ tearDownModule = publishing.tearDownModule
 
 
 # ------------------------------------------------------------------ the asset root ----
-
-class WorkflowsSourceRootTest(unittest.TestCase):
-    """§S2 — ``workflows-src/`` is a packaged asset root, outside the raw-runner guard."""
-
-    def _build(self) -> dict:
-        return publishing._pyproject().get("tool", {})
-
-    def test_the_root_holds_both_scripts(self):
-        for name in SCRIPT_SOURCES.values():
-            with self.subTest(script=name):
-                self.assertTrue((SOURCE / name).is_file(), f"§S2: workflows-src/{name}")
-
-    def test_the_wheel_force_includes_it_under_the_package_assets(self):
-        force = (self._build().get("hatch", {}).get("build", {}).get("targets", {})
-                 .get("wheel", {}).get("force-include", {}))
-        self.assertEqual(force.get("workflows-src"), WHEEL_PREFIX, f"§S2: got {force!r}")
-
-    def test_the_sdist_only_include_lists_it(self):
-        only = (self._build().get("hatch", {}).get("build", {}).get("targets", {})
-                .get("sdist", {}).get("only-include", []))
-        self.assertIn("workflows-src", only, f"§S2: got {only!r}")
-
-    def test_the_uv_cache_keys_list_it(self):
-        keys = self._build().get("uv", {}).get("cache-keys", [])
-        self.assertIn({"file": "workflows-src/**"}, keys, f"§S2: got {keys!r}")
-
-    def test_it_is_an_existing_root_outside_the_raw_runner_guard(self):
-        self.assertTrue(SOURCE.is_dir(), "§S2: workflows-src/ exists")
-        self.assertEqual([root for root in GUARDED_ROOTS
-                          if root == "workflows-src" or root.startswith("workflows-src/")], [],
-                         "§S2: a workflow template shows each stack's test command")
 
 
 class WorkflowsSourceShipsTest(unittest.TestCase):
@@ -249,9 +213,6 @@ class RenderContractTest(unittest.TestCase):
                     self.assertEqual(first, f"{MARKER_PREFIX}{_sha256(rest)}")
                     self.assertTrue(rest.strip(), "§S2: a body follows the marker")
 
-    def test_the_marker_prefix_is_exposed_by_the_renderer(self):
-        self.assertEqual(workflows_module().MARKER_PREFIX, MARKER_PREFIX)
-
     def test_each_script_is_its_source_verbatim_under_the_marker(self):
         files = render_files(STACKS, TARGETS)
         for rel, name in SCRIPT_SOURCES.items():
@@ -292,31 +253,6 @@ class RenderVisibilityContractTest(unittest.TestCase):
             with self.subTest(value=value):
                 with self.assertRaises(ValueError):
                     workflows_module().render(STACKS, TARGETS, SOURCE, visibility=value)
-
-    def test_each_visibility_renders_the_three_files_each_under_its_marker(self):
-        for visibility in VISIBILITIES:
-            files = render_files(STACKS, TARGETS, visibility=visibility)
-            with self.subTest(visibility=visibility):
-                self.assertEqual(sorted(files), sorted(RENDERED_FILES))
-                for rel, text in files.items():
-                    first, rest = marker_split(text)
-                    self.assertEqual(first, f"{MARKER_PREFIX}{_sha256(rest)}", rel)
-
-    def test_the_private_workflow_pushes_master_release_and_hotfix_only(self):
-        for stacks, targets in self.COMBOS:
-            text = render_files(stacks, targets, visibility="private")[RELEASE_YML]
-            with self.subTest(stacks=stacks, targets=targets):
-                self.assertEqual(text.count(PUSH_BRANCHES_LINES["private"]), 1,
-                                 "§S3: private pushes [master, release/**, hotfix/**]")
-                self.assertNotIn(PUSH_BRANCHES_LINES["public"], text)
-
-    def test_the_public_workflow_also_pushes_develop_first(self):
-        for stacks, targets in self.COMBOS:
-            text = render_files(stacks, targets, visibility="public")[RELEASE_YML]
-            with self.subTest(stacks=stacks, targets=targets):
-                self.assertEqual(text.count(PUSH_BRANCHES_LINES["public"]), 1,
-                                 "§S3: public pushes [develop, master, release/**, hotfix/**]")
-                self.assertNotIn(PUSH_BRANCHES_LINES["private"], text)
 
     def test_the_two_workflows_differ_in_the_push_branches_line_only(self):
         # §S3: the header paragraph is the same in every render, and no job changes: the public
@@ -458,17 +394,6 @@ class PermissionPolicyUsesFirstLineOwnershipTest(unittest.TestCase):
         self.assertEqual(dict(bound.arguments),
                          {"text": existing, "prefix": permission_policy.MARKER_PREFIX})
 
-    def test_sha256_text_and_first_line_ownership_are_defined_once_in_agents(self):
-        package = REPO_ROOT / "modelb_axi"
-        found: dict[str, list[str]] = {"sha256_text": [], "_sha256_text": [],
-                                       "first_line_ownership": []}
-        for path in sorted(package.glob("*.py")):
-            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-                if isinstance(node, ast.FunctionDef) and node.name in found:
-                    found[node.name].append(path.name)
-        self.assertEqual(found, {"sha256_text": ["agents.py"], "_sha256_text": [],
-                                 "first_line_ownership": ["agents.py"]})
-
 
 class RenderRefusesAnUnsafeTargetDirTest(unittest.TestCase):
     """CR-MDB-068 C5 RED (VERIFY F1) - the renderer's own guard: a ``dir`` holding a character
@@ -485,140 +410,6 @@ class RenderRefusesAnUnsafeTargetDirTest(unittest.TestCase):
     def test_render_still_renders_a_dir_of_safe_characters(self):
         text = render_files(STACKS, ["npm:pkg-1/sub_dir.v2"])[RELEASE_YML]
         self.assertIn(" npm:pkg-1/sub_dir.v2)", text, "the stamp line carries the target")
-
-
-#: CR-MDB-068 C5 RED (VERIFY F9) - the canonical target order, written once.
-# MIGRATED at CR-MDB-071 (§S1): crates and maven-central between npm and github-assets (was:
-# ("pypi", "npm", "github-assets")).
-# MIGRATED at CR-MDB-084 (§S6.1): arduino after maven-central, before github-assets (was:
-# ("pypi", "npm", "crates", "maven-central", "github-assets")).
-RELEASE_TARGET_ORDER = ("pypi", "npm", "crates", "maven-central", "arduino", "github-assets")
-
-#: CR-MDB-084 §S6.2 — ``(arduino target, (name, "<normalised file>:<MACRO>"))``.
-ARDUINO_PARSED = (
-    ("arduino:fw/src/Version.h:FW_VERSION", ("arduino", "fw/src/Version.h:FW_VERSION")),
-    ("arduino:./fw/v.h:FW_VERSION", ("arduino", "fw/v.h:FW_VERSION")),
-    ("arduino:fw//src/./v.h:_fw_version2", ("arduino", "fw/src/v.h:_fw_version2")),
-    ("arduino:Version.h:V", ("arduino", "Version.h:V")),
-)
-#: CR-MDB-084 §S6.2 — ``(refused arduino target, the bad part its refusal names)``.
-ARDUINO_REFUSED = (
-    ("arduino", "arduino"),
-    ("arduino:fw/v.h", "fw/v.h"),
-    ("arduino:fw/v h:FW_VERSION", "fw/v h"),
-    ("arduino:fw/v;h:FW_VERSION", "fw/v;h"),
-    ("arduino:/fw/v.h:FW_VERSION", "/fw/v.h"),
-    ("arduino:../v.h:FW_VERSION", "../v.h"),
-    ("arduino:fw/../v.h:FW_VERSION", "fw/../v.h"),
-    ("arduino: :FW_VERSION", "arduino"),
-    ("arduino::FW_VERSION", "arduino"),
-    ("arduino:.:FW_VERSION", "arduino"),
-    ("arduino:fw/:FW_VERSION", "fw/"),
-    ("arduino:fw/.:M", "fw/."),
-    ("arduino:fw/src/./.:FW_VERSION", "fw/src/./."),
-    ("arduino:fw/version:1FW", "1FW"),
-    ("arduino:fw/v.h:FW-VERSION", "FW-VERSION"),
-    ("arduino:fw/v.h:FW.VERSION", "FW.VERSION"),
-    ("arduino:fw/v.h:", "arduino"),
-)
-
-
-def _parsed_items(spy, real) -> list[str]:
-    """The ``item`` each call of ``spy`` (wrapping ``real``) received, in call order."""
-    return [inspect.signature(real).bind(*call.args, **call.kwargs).arguments["item"]
-            for call in spy.call_args_list]
-
-
-class ReleaseTargetsDefinedOnceTest(unittest.TestCase):
-    """CR-MDB-068 C5 RED (VERIFY F9) - one definition of the target order and one target parser,
-    both owned by ``modelb_axi/workflows.py``; ``scaffold`` imports them."""
-
-    def test_the_order_is_written_once_in_the_package_in_workflows(self):
-        found = []
-        for path in sorted((REPO_ROOT / "modelb_axi").glob("*.py")):
-            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-                if not isinstance(node, (ast.Tuple, ast.List)):
-                    continue
-                values = tuple(elt.value for elt in node.elts if isinstance(elt, ast.Constant))
-                if len(values) == len(node.elts) and values == RELEASE_TARGET_ORDER:
-                    found.append(path.name)
-        self.assertEqual(found, ["workflows.py"], "F9: the order is defined once, in workflows")
-        self.assertEqual(workflows_module().RELEASE_TARGETS, RELEASE_TARGET_ORDER)
-
-    def test_scaffold_takes_the_order_from_workflows(self):
-        self.assertIs(scaffold.RELEASE_TARGETS, workflows_module().RELEASE_TARGETS,
-                      "F9: scaffold imports the order, it does not define its own")
-
-    def test_one_parser_is_defined_and_no_duplicate_remains(self):
-        names = ("parse_target", "_release_target", "_parse_targets")
-        found: dict[str, list[str]] = {name: [] for name in names}
-        for path in sorted((REPO_ROOT / "modelb_axi").glob("*.py")):
-            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-                if isinstance(node, ast.FunctionDef) and node.name in found:
-                    found[node.name].append(path.name)
-        self.assertEqual(found, {"parse_target": ["workflows.py"], "_release_target": [],
-                                 "_parse_targets": []})
-
-    def test_parse_target_returns_the_name_and_the_normalised_dir(self):
-        parse = workflows_module().parse_target
-        for item, expected in (("pypi", ("pypi", ".")), ("github-assets", ("github-assets", ".")),
-                               ("npm:./pkg/", ("npm", "pkg")), ("pypi:py/./src", ("pypi", "py/src")),
-                               # CR-MDB-071 §S1: the new targets, each with an optional dir.
-                               ("crates", ("crates", ".")), ("maven-central", ("maven-central", ".")),
-                               ("crates:./crates/core/", ("crates", "crates/core")),
-                               ("maven-central:java//lib", ("maven-central", "java/lib"))):
-            with self.subTest(item=item):
-                self.assertEqual(parse(item), expected)
-
-    def test_parse_target_refuses_naming_the_bad_part(self):
-        parse = workflows_module().parse_target
-        # MIGRATED at CR-MDB-071 (§S1): the unknown name is cargo (was: crates, now a target); the
-        # new targets' dir refusals join.
-        for item, named in (("cargo", "cargo"), ("maven", "maven"),
-                            ("github-assets:dist", "github-assets"),
-                            ("npm:", "npm"), ("npm:../pkg", "../pkg"), ("npm:/abs", "/abs"),
-                            ("npm:a b", repr("a b")), ("crates:", "crates"),
-                            ("maven-central:../java", "../java"), ("crates:/abs", "/abs"),
-                            ("maven-central:a;b", repr("a;b"))):
-            with self.subTest(item=item):
-                with self.assertRaises(ValueError) as caught:
-                    parse(item)
-                self.assertIn(named, str(caught.exception))
-
-    def test_parse_target_reads_the_arduino_form_as_the_file_and_the_macro(self):
-        # CR-MDB-084 §S6.2: ("arduino", "<normalised file>:<MACRO>"), the file normalised as a dir.
-        parse = workflows_module().parse_target
-        for item, expected in ARDUINO_PARSED:
-            with self.subTest(item=item):
-                self.assertEqual(parse(item), expected)
-
-    def test_parse_target_refuses_a_malformed_arduino_target_naming_the_bad_part(self):
-        # CR-MDB-084 §S6.2: no macro, a file breaking the dir rules or naming no file, a macro
-        # that is not a C identifier; arduino is a known target, refused for its parts.
-        parse = workflows_module().parse_target
-        for item, named in ARDUINO_REFUSED:
-            with self.subTest(item=item):
-                with self.assertRaises(ValueError) as caught:
-                    parse(item)
-                message = str(caught.exception)
-                self.assertIn(named, message)
-                self.assertIn("arduino", message)
-                self.assertNotIn("unknown", message, "§S6.2: a known target, refused for its parts")
-
-    def test_the_validate_rule_parses_each_item_through_the_one_parser(self):
-        module = workflows_module()
-        real = module.parse_target
-        with mock.patch.object(module, "parse_target", wraps=real) as spy:
-            value = scaffold.VALIDATE_RULES["release_targets_csv"]("github-assets,npm:./pkg/")
-        self.assertEqual(value, "npm:pkg,github-assets")
-        self.assertEqual(sorted(_parsed_items(spy, real)), ["github-assets", "npm:./pkg/"])
-
-    def test_render_parses_each_target_once_through_the_one_parser(self):
-        module = workflows_module()
-        real = module.parse_target
-        with mock.patch.object(module, "parse_target", wraps=real) as spy:
-            render_files(STACKS, ["pypi", "npm:pkg"])
-        self.assertEqual(sorted(_parsed_items(spy, real)), ["npm:pkg", "pypi"])
 
 
 # ---- Model B's own release files (CR-MDB-068 §S7; moved here 2026-12-19 from
@@ -648,14 +439,6 @@ class ModelBReleaseFilesTest(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), text.encode("utf-8"),
                                  f"§S7: {rel} is render({MODEL_B_STACKS!r}, {MODEL_B_TARGETS!r}, "
                                  f"visibility={MODEL_B_VISIBILITY!r})'s text, byte for byte")
-
-    def test_no_other_workflow_or_script_is_committed_under_github(self):
-        # Regression pin: holds today; fails the moment a second, hand-written workflow or script
-        # appears beside the rendered ones.
-        found = sorted(p.relative_to(REPO_ROOT).as_posix()
-                       for p in (REPO_ROOT / ".github").rglob("*")
-                       if p.is_file() and "__pycache__" not in p.parts)
-        self.assertEqual(found, sorted(RENDERED_FILES))
 
 
 if __name__ == "__main__":

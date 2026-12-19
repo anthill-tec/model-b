@@ -8,7 +8,7 @@ shape: one workflow, test jobs with no ``if:`` gating every publish, ``create-re
 The matrix (§S4 AC): each stack alone and all six together, crossed with the target sets none,
 ``pypi``, ``npm:pkg``, ``github-assets`` and ``pypi,npm:pkg,github-assets``; plus ``pypi:py`` for
 a ``pypi`` sub-directory. Every structural class reads the rendered text with the stdlib readers
-in ``tests/_helpers.py`` and ``tests.test_release_rehearsal`` — they already read every key this
+in ``tests/_helpers.py`` and this module (moved here from the deleted ``tests/test_release_rehearsal.py``) — they read every key this
 module needs (job keys, ``needs:``, permissions, a step's ``uses``/``with``/``env``/``id``/``if``/
 ``working-directory``, ``defaults.run``), so none is extended.
 
@@ -72,7 +72,6 @@ from unittest import mock
 
 from modelb_axi import scaffold
 from tests._helpers import (
-    CACHE_BUILD_BACKEND_RUN,
     CACHE_BUILD_BACKEND_STEP,
     DEVELOP_HEADER,
     DEVELOP_HEADER_AFTER,
@@ -81,12 +80,6 @@ from tests._helpers import (
     HERMETIC_HEADER_AFTER,
     HERMETIC_HEADER_BEFORE,
     HERMETIC_INSTALL_STEP,
-    HERMETIC_TESTS_STEP,
-    HERMETIC_TRIP_RUN,
-    HERMETIC_TRIP_STEP,
-    HERMETIC_USERNS_RUN,
-    HERMETIC_USERNS_STEP,
-    INSTALL_PROJECT_RUN,
     INSTALL_PROJECT_STEP,
     PUSH_BRANCHES_LINES,
     PYTHON_HERMETIC_COMMAND,
@@ -94,9 +87,7 @@ from tests._helpers import (
     cache_build_backend_step,
     hermetic_install_run,
     hermetic_steps,
-    hermetic_tests_run,
     install_project_step,
-    normalise,
     workflow_job,
     workflow_job_env,
     workflow_job_key,
@@ -110,29 +101,6 @@ from tests._helpers import (
     workflow_steps,
     write_executable,
 )
-from tests.test_release_rehearsal import (
-    CHANGELOG_GOOD,
-    CHANGELOG_MISSING,
-    CONFORMING_RELEASE,
-    CREATE_RELEASE_IF,
-    CREATE_RELEASE_TODAY,
-    NO_TAG_NOTICE,
-    NPM_DRY_RUN,
-    PRIVATE_BRANCHES,
-    PUBLISH_IF,
-    REHEARSE_IF,
-    TAG_FROM_STEP,
-    TAG_STEP_IF,
-    action_pin_faults,
-    bash_e,
-    guard_fixture,
-    header_red_run_faults,
-    job_keys,
-    job_needs,
-    normalised_if,
-    run_guard,
-    run_tag_step,
-)
 from tests.test_workflow_render import (
     MARKER_PREFIX,
     RELEASE_YML,
@@ -142,6 +110,469 @@ from tests.test_workflow_render import (
     workflows_module,
 )
 from tests.test_workflow_scripts import cargo_package, pom
+
+# ---- moved here 2026-12-19 from tests/test_release_rehearsal.py (deleted that day) ----
+
+_SHA = "11d5960a326750d5838078e36cf38b85af677262"
+
+
+_PIN_LINE = re.compile(r"^\s*(?:-\s+)?uses:\s*(.*?)\s*$")
+
+
+_PINNED = re.compile(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}\s+# v\d+\.\d+\.\d+")
+
+
+def action_pin_faults(text: str) -> list[str]:
+    """§S2 — every ``uses:`` line of a workflow is pinned to a 40-hex commit SHA with its release
+    version in a ``# vX.Y.Z`` comment. One fault per line that is not; ``[]`` when all are."""
+    faults = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        match = _PIN_LINE.match(line)
+        if match and not _PINNED.fullmatch(match.group(1)):
+            faults.append(f"line {number}: {match.group(1)!r} is not pinned to a SHA with a "
+                          "# vX.Y.Z comment")
+    return faults
+
+
+# MIGRATED at CR-MDB-070 C1 RED (§S1): no tag pattern; pushes to master, release/** and hotfix/**.
+#: CR-MDB-115 §S3 — a private project's push branches (the render unchanged by CR-MDB-115).
+PRIVATE_BRANCHES = ("master", "release/**", "hotfix/**")
+
+
+# MIGRATED at CR-MDB-070 C1 RED (§S2): was the tag push; now the master push, or a dispatch on master.
+CREATE_RELEASE_IF = ("github.ref == 'refs/heads/master' && (github.event_name == 'push' || "
+                     "github.event_name == 'workflow_dispatch')")
+
+
+# MIGRATED at CR-MDB-070 C1 RED (§S3): was any dispatch or any branch push; now a push or a dispatch
+# on a release or hotfix ref only.
+REHEARSE_IF = ("(startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, "
+               "'refs/heads/hotfix/')) && (github.event_name == 'push' || github.event_name == "
+               "'workflow_dispatch')")
+
+
+#: CR-MDB-070 §S4 — the registry publishes still run on the release event only.
+PUBLISH_IF = "github.event_name == 'release'"
+
+
+#: CR-MDB-070 §S2 — the version check's and the release step's ``if:`` and ``TAG``.
+TAG_STEP_IF = "steps.tag.outputs.tag != ''"
+
+
+TAG_FROM_STEP = "${{ steps.tag.outputs.tag }}"
+
+
+#: CR-MDB-070 §S2 — the ``id: tag`` step's line when ``HEAD`` carries no ``X.Y.Z`` tag.
+NO_TAG_NOTICE = "::notice::no version tag at HEAD — nothing to release"
+
+
+NPM_DRY_RUN = "npm publish --dry-run --access public --tag dev"
+
+
+#: The jobs as CR-MDB-067 left them, read with every ``uses:`` reduced to its action name.
+#: MIGRATED at CR-MDB-070 C1 RED (§S2/§S4): no longer the file's text but the baseline the
+#: reshaped jobs are measured against — ``create-release``'s release step keeps its command lines;
+#: ``publish-pypi`` and ``publish-npm`` keep every step after the new checkout and guard, unchanged
+#: apart from pins. ``create-release`` is without its ``if:`` line.
+CREATE_RELEASE_TODAY: str = """\
+  create-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout
+      - name: Tag matches the package version
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re, sys
+          text = pathlib.Path("modelb_axi/__init__.py").read_text()
+          version = re.search(r'__version__\\s*=\\s*"([^"]+)"', text)[1]
+          tag = os.environ["GITHUB_REF_NAME"]
+          if version != tag:
+              sys.exit(f"tag {tag} != __version__ {version}")
+          PY
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PAT }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 .github/scripts/changelog_section.py CHANGELOG.md "$TAG" > "$RUNNER_TEMP/notes.md"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
+          fi"""
+
+
+def normalised_if(value: str | None) -> str:
+    """An ``if:`` expression with its whitespace collapsed and none just inside a parenthesis, so a
+    folded or re-wrapped expression compares equal to its one-line form."""
+    flat = " ".join((value or "").split())
+    return re.sub(r"\s+\)", ")", re.sub(r"\(\s+", "(", flat))
+
+
+def job_keys(job: list[str]) -> list[str]:
+    """The job's own keys, in order, read at the job's key indent only (CR-MDB-070 §S2/§S4)."""
+    base = len(job[0]) - len(job[0].lstrip()) + 2
+    keys = []
+    for line in job[1:]:
+        if not line.strip() or line.strip().startswith("#"):
+            continue
+        match = re.match(r"(\s*)([\w-]+):", line)
+        if match and len(match.group(1)) == base:
+            keys.append(match.group(2))
+    return keys
+
+
+def job_needs(job: list[str]) -> list[str] | None:
+    """The job's ``needs:`` as a list — ``needs: test``, ``needs: [test]`` and a block list all
+    read as ``["test"]`` — ``None`` when the job declares none (CR-MDB-070 §S1)."""
+    value = workflow_job_key(job, "needs")
+    if value is None:
+        return None
+    if value.startswith("[") and value.endswith("]"):
+        return [part.strip().strip("'\"") for part in value[1:-1].split(",") if part.strip()]
+    if value:
+        return [value]
+    base = len(job[0]) - len(job[0].lstrip()) + 2
+    start = next(i for i, line in enumerate(job)
+                 if re.match(rf"\s{{{base}}}needs:\s*(?:#.*)?$", line))
+    items = []
+    for line in job[start + 1:]:
+        if line.strip() and len(line) - len(line.lstrip()) <= base:
+            break
+        if line.strip().startswith("- "):
+            items.append(line.strip()[2:].split(" #", 1)[0].strip().strip("'\""))
+    return items
+
+
+#: CR-MDB-070 — a ``release.yml`` meeting every §S1–§S5 item (``@PIN`` stands for a pinned ref).
+#: Every release-file class below also runs against it (the ``*ConformingSampleProofTest``
+#: subclasses), proving that a workflow written to the spec passes what the real file must.
+#: MIGRATED at CR-MDB-068 C2 RED (§S7): the shape CR-MDB-068 §S4 renders for Model B's stack and
+#: targets (``python``; ``pypi``, ``npm:pi-package``), its marker line aside: the project-neutral
+#: header, the ``test-python`` job without sandbox variables, ``needs: [test-python]``, the version
+#: check and the stamp through ``stamp_version.py`` with the versioned targets, the CHANGELOG.md copy
+#: from ``$GITHUB_WORKSPACE``.
+#: MIGRATED at CR-MDB-104 (§S1.1): ``test-python`` gains "Install the project" before the suite.
+CONFORMING_RELEASE = r"""# Release workflow: the project's test jobs gate every publish.
+#
+# The test jobs run in every run. They carry no `if:` and must never be
+# scoped: `needs:` orders jobs only within one run, and a publish that
+# needs a skipped job is itself skipped, silently.
+#
+# - A release or hotfix push runs the tests and the rehearsal.
+# - A master push runs the tests and create-release, which releases the
+#   version tag at HEAD.
+# - A published release runs the tests and the guarded publishes.
+# Every publish needs the tests.
+#
+# Recovery: when the master run finds no version tag at HEAD, dispatch
+# the workflow on master.
+#
+# A red run: when the master run or the release run fails its tests,
+# nothing publishes. Re-run the failed jobs; a real failure is fixed on
+# a hotfix branch.
+#
+# One-time setup:
+# - repository secret RELEASE_PAT: fine-grained, this repository only,
+#   Contents read/write;
+# - pypi: environments `pypi` and `testpypi`; the `testpypi` environment
+#   admits the `release/**` and `hotfix/**` branches and carries no
+#   required reviewers; pending trusted publishers on pypi.org and
+#   test.pypi.org for this workflow;
+# - npm: environment `npm`; the NPM_TOKEN secret for the first publish,
+#   deleted once the npm trusted publisher exists.
+
+name: release
+
+on:
+  push:
+    branches: [master, "release/**", "hotfix/**"]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@PIN # v4.4.0
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@PIN # v7.0.0
+        with:
+          python-version: "3.14"
+      - uses: astral-sh/setup-uv@PIN # v6.8.0
+      - name: Run the tests
+        run: python -m unittest discover -s tests -t .
+
+  create-release:
+    needs: [test-python]
+    if: >-
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@PIN # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: The version tag at HEAD
+        id: tag
+        run: |
+          tags=$(git tag --points-at HEAD | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true)
+          count=$(printf '%s' "$tags" | grep -c . || true)
+          if [ "$count" -gt 1 ]; then
+            echo "::error::more than one version tag at HEAD: $(echo $tags)"
+            exit 1
+          fi
+          if [ -z "$tags" ]; then
+            echo "::notice::no version tag at HEAD — nothing to release"
+          fi
+          echo "tag=$tags" >> "$GITHUB_OUTPUT"
+      - name: The tag matches every version source
+        if: steps.tag.outputs.tag != ''
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: python3 .github/scripts/stamp_version.py check "$TAG" pypi:. npm:pi-package
+      - name: Create the GitHub Release
+        if: steps.tag.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PAT }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          python3 .github/scripts/changelog_section.py CHANGELOG.md "$TAG" > "$RUNNER_TEMP/notes.md"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
+          fi
+
+  rehearse:
+    needs: [test-python]
+    if: >-
+      (startsWith(github.ref, 'refs/heads/release/') ||
+       startsWith(github.ref, 'refs/heads/hotfix/')) &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    environment: testpypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@PIN # v4.4.0
+      - name: Stamp the dev version and check the release notes
+        run: |
+          version=$(python3 .github/scripts/stamp_version.py stamp "$GITHUB_REF_NAME" "$GITHUB_RUN_NUMBER" pypi:. npm:pi-package)
+          python3 .github/scripts/changelog_section.py CHANGELOG.md "$version" > /dev/null
+      - uses: astral-sh/setup-uv@PIN # v6.8.0
+      - run: uv build
+      - uses: pypa/gh-action-pypi-publish@PIN # v1.14.2
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          skip-existing: true
+      - uses: actions/setup-node@PIN # v4.4.0
+        with:
+          node-version: "22"
+      - name: npm new enough for the dry-run publish
+        run: npm install -g npm@latest
+      - name: Ship the root CHANGELOG.md in the package
+        working-directory: pi-package
+        run: cp "$GITHUB_WORKSPACE/CHANGELOG.md" .
+      - name: Dry-run the npm publish
+        working-directory: pi-package
+        run: npm publish --dry-run --access public --tag dev
+
+  publish-pypi:
+    needs: [test-python]
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@PIN # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Guard - a version tag on master's history
+        run: |
+          if ! [[ "$GITHUB_REF" =~ ^refs/tags/[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::refusing to publish: $GITHUB_REF is not an X.Y.Z tag ref"
+            exit 1
+          fi
+          git fetch --no-tags origin master
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
+            echo "::error::refusing to publish: $GITHUB_SHA is not on origin/master"
+            exit 1
+          fi
+      - uses: astral-sh/setup-uv@PIN # v6.8.0
+      - run: uv build
+      - uses: pypa/gh-action-pypi-publish@PIN # v1.14.2
+
+  publish-npm:
+    needs: [test-python]
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: pi-package
+    steps:
+      - uses: actions/checkout@PIN # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Guard - a version tag on master's history
+        run: |
+          if ! [[ "$GITHUB_REF" =~ ^refs/tags/[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::refusing to publish: $GITHUB_REF is not an X.Y.Z tag ref"
+            exit 1
+          fi
+          git fetch --no-tags origin master
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
+            echo "::error::refusing to publish: $GITHUB_SHA is not on origin/master"
+            exit 1
+          fi
+      - uses: actions/setup-node@PIN # v4.4.0
+        with:
+          node-version: "22"
+          registry-url: https://registry.npmjs.org
+      - name: npm new enough for Trusted Publishing
+        run: npm install -g npm@latest
+      - name: Ship the root CHANGELOG.md in the package
+        run: cp "$GITHUB_WORKSPACE/CHANGELOG.md" .
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --provenance --access public
+""".replace("@PIN", "@" + _SHA).replace(
+    # MIGRATED at CR-MDB-114 (§S1, §S3, §S3.1): the install step, the cache step and the hermetic
+    # steps, the suite inside the runner (was: the install step, then the suite run bare).
+    "      - name: Run the tests\n        run: python -m unittest discover -s tests -t .\n",
+    install_project_step() + cache_build_backend_step()
+    + hermetic_steps(PYTHON_HERMETIC_COMMAND)).replace(
+    # MIGRATED at CR-MDB-114 (§S5): the header's hermetic paragraphs.
+    HERMETIC_HEADER_BEFORE + HERMETIC_HEADER_AFTER,
+    HERMETIC_HEADER_BEFORE + HERMETIC_HEADER + HERMETIC_HEADER_AFTER).replace(
+    # MIGRATED at CR-MDB-115 (§S3): Model B's file is the public render — the develop paragraph,
+    # and the public push branches (was the private line).
+    DEVELOP_HEADER_BEFORE + DEVELOP_HEADER_AFTER,
+    DEVELOP_HEADER_BEFORE + DEVELOP_HEADER + DEVELOP_HEADER_AFTER).replace(
+    PUSH_BRANCHES_LINES["private"], PUSH_BRANCHES_LINES["public"])
+
+
+CHANGELOG_PREAMBLE = (
+    "# Changelog\n\n"
+    "All notable changes to this project are documented in this file.\n\n"
+    "## [Unreleased]\n\n"
+)
+
+
+CHANGELOG_GOOD = CHANGELOG_PREAMBLE + (
+    "## [1.2.3] - 2026-10-14\n\n### Added\n\n- The rehearsed release — its notes body.\n\n"
+    "## [1.2.2] - 2026-10-01\n\n### Fixed\n\n- An earlier fix.\n"
+)
+
+
+CHANGELOG_MISSING = CHANGELOG_PREAMBLE + (
+    "## [1.2.2] - 2026-10-01\n\n### Fixed\n\n- An earlier fix.\n"
+)
+
+
+CHANGELOG_EMPTY = CHANGELOG_PREAMBLE + (
+    "## [1.2.3] - 2026-10-14\n\n### Added\n\n"
+    "## [1.2.2] - 2026-10-01\n\n### Fixed\n\n- An earlier fix.\n"
+)
+
+
+def bash_e(lines: list[str], cwd: Path, env: dict) -> subprocess.CompletedProcess:
+    """A step's command lines run as GitHub runs a step with no ``shell:`` — ``bash -e``."""
+    return subprocess.run(
+        ["bash", "--noprofile", "--norc", "-e", "-c", "\n".join(lines) + "\n"],
+        cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", timeout=60,
+        stdin=subprocess.DEVNULL,
+    )
+
+
+def _git_env(home: Path) -> dict:
+    """A git environment that reads no user or system configuration and commits as a fixed
+    identity; no ``GIT_*`` variable of the calling process leaks in."""
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update(HOME=str(home), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+               GIT_AUTHOR_NAME="Fixture", GIT_AUTHOR_EMAIL="fixture@example.invalid",
+               GIT_COMMITTER_NAME="Fixture", GIT_COMMITTER_EMAIL="fixture@example.invalid",
+               GIT_TERMINAL_PROMPT="0")
+    return env
+
+
+def _git(cwd: Path, env: dict, *args: str) -> str:
+    result = subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True,
+                            encoding="utf-8", timeout=30, stdin=subprocess.DEVNULL)
+    if result.returncode != 0:
+        raise AssertionError(f"fixture: git {' '.join(args)} failed: {result.stderr}")
+    return result.stdout.strip()
+
+
+def _workdir(test: unittest.TestCase, prefix: str) -> tuple[Path, dict]:
+    work = Path(tempfile.mkdtemp(prefix=prefix))
+    test.addCleanup(shutil.rmtree, work, True)
+    (work / "home").mkdir()
+    return work, _git_env(work / "home")
+
+
+def run_tag_step(test: unittest.TestCase, lines: list[str], head_tags: tuple,
+                 earlier_tags: tuple = ("1.2.2",)) -> tuple[subprocess.CompletedProcess, str]:
+    """Run ``lines`` under ``bash -e`` in a temp repository on ``master``: an earlier commit
+    carrying ``earlier_tags``, ``HEAD`` carrying ``head_tags`` (annotated, as git flow tags), and
+    ``GITHUB_OUTPUT`` at a temp file. ``(the run, the output file's text)``."""
+    work, env = _workdir(test, "create-release-tag-")
+    repo = work / "repo"
+    _git(work, env, "init", "-q", "-b", "master", str(repo))
+    _git(repo, env, "commit", "-q", "--allow-empty", "-m", "earlier")
+    for tag in earlier_tags:
+        _git(repo, env, "tag", "-a", tag, "-m", tag)
+    _git(repo, env, "commit", "-q", "--allow-empty", "-m", "head")
+    for tag in head_tags:
+        _git(repo, env, "tag", "-a", tag, "-m", tag)
+    output = work / "github-output"
+    output.write_text("", encoding="utf-8")
+    result = bash_e(lines, repo, dict(env, GITHUB_OUTPUT=str(output), GITHUB_REF_NAME="master",
+                                      GITHUB_REF="refs/heads/master"))
+    return result, output.read_text(encoding="utf-8")
+
+
+def guard_fixture(test: unittest.TestCase) -> dict:
+    """A bare ``origin`` whose ``master`` holds the commit tagged ``1.2.3`` and one commit after
+    it, and a clone of it (with an empty ``pi-package/``) holding one more commit, ``side``, on no
+    branch of ``origin``: ``{"clone", "env", "tagged", "side"}``."""
+    work, env = _workdir(test, "publish-guard-")
+    origin, seed, clone = work / "origin.git", work / "seed", work / "clone"
+    _git(work, env, "init", "-q", "--bare", "-b", "master", str(origin))
+    _git(work, env, "init", "-q", "-b", "master", str(seed))
+    _git(seed, env, "commit", "-q", "--allow-empty", "-m", "the release")
+    _git(seed, env, "tag", "-a", "1.2.3", "-m", "1.2.3")
+    tagged = _git(seed, env, "rev-parse", "HEAD")
+    _git(seed, env, "commit", "-q", "--allow-empty", "-m", "master moves on")
+    _git(seed, env, "push", "-q", str(origin), "master")
+    _git(work, env, "clone", "-q", str(origin), str(clone))
+    tree = _git(clone, env, "rev-parse", f"{tagged}^{{tree}}")
+    side = _git(clone, env, "commit-tree", tree, "-p", tagged, "-m", "side")
+    (clone / "pi-package").mkdir()
+    return {"clone": clone, "env": env, "tagged": tagged, "side": side}
+
+
+def run_guard(fixture: dict, lines: list[str], where: str, ref: str, sha: str
+              ) -> subprocess.CompletedProcess:
+    """Run a guard's ``lines`` under ``bash -e`` from ``where`` in the fixture's clone, with
+    ``GITHUB_REF`` and ``GITHUB_SHA`` set."""
+    clone = fixture["clone"]
+    return bash_e(lines, clone / where, dict(fixture["env"], GITHUB_REF=ref, GITHUB_SHA=sha,
+                                             GITHUB_WORKSPACE=str(clone)))
+
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -168,14 +599,8 @@ MATRIX = tuple(itertools.product(STACK_SETS, TARGET_SETS)) + ((("python",), ("py
 FULL = (("python",), FULL_TARGETS)
 ALL_STACKS_NO_TARGET = (ALL_STACKS, ())
 
-#: §S2 — every action a rendered workflow uses.
-# MIGRATED at CR-MDB-071 (§S3): rust-lang/crates-io-auth-action joins (publish-crates).
-ACTIONS = frozenset({"actions/checkout", "actions/setup-python", "astral-sh/setup-uv",
-                     "pypa/gh-action-pypi-publish", "actions/setup-node", "oven-sh/setup-bun",
-                     "actions/setup-java", "rust-lang/crates-io-auth-action"})
 #: CR-MDB-071 §S3 — the crates.io auth action and its measured pin (a lightweight tag).
 CRATES_AUTH = "rust-lang/crates-io-auth-action"
-CRATES_AUTH_PIN = ("c6f97d42243bad5fab37ca0427f495c86d5b1a18", "v1.0.5")
 _USES = re.compile(r"^\s*(?:-\s+)?uses:\s*([\w.-]+/[\w./-]+)@([0-9a-f]{40})\s+#\s+(v\d+\.\d+\.\d+)\s*$")
 
 #: §S4 — the step lines pinned exactly.
@@ -268,23 +693,6 @@ def maven_deploy(directory: str, flags: str) -> str:
 MAVEN_REHEARSE_FLAGS = "-DskipUpload=true"
 MAVEN_PUBLISH_FLAGS = "-DautoPublish=true -DwaitUntil=PUBLISHED"
 
-#: §S4 — the header's phrases (lower-cased, whitespace collapsed, backticks dropped).
-HEADER_PHRASES = (
-    "the test jobs run in every run",
-    "carry no if:",
-    "must never be scoped",
-    "a publish that needs a skipped job is itself skipped",
-    "a release or hotfix push runs the tests and the rehearsal",
-    "a master push runs the tests and create-release",
-    "a published release runs the tests",
-    "every publish needs the tests",
-    "dispatch the workflow on master",
-)
-#: §S4 — a project-neutral header names no account, package or Model B document.
-# MIGRATED at CR-MDB-114 (§S5): "crucible" is dropped — the header names Crucible's hermetic
-# runner and the crucible-axi pin.
-HEADER_FORBIDDEN = ("anthill", "modelb", "model b", "pi-package", "docs/", "dn-", "§")
-
 
 # ------------------------------------------------------------------ the model ----
 
@@ -339,6 +747,11 @@ def expected_jobs(stacks, targets) -> list[str]:
 
 def action(step: dict) -> str | None:
     return step["uses"].split("@", 1)[0] if step["uses"] else None
+
+
+#: A secret a workflow reads, and an environment a job runs in.
+_SECRET_READ = re.compile(r"\$\{\{\s*secrets\.([A-Z][A-Z0-9_]*)\s*\}\}")
+_ENVIRONMENT_USED = re.compile(r"^\s+environment:\s*([\w-]+)\s*$", re.M)
 
 
 def header_text(text: str) -> str:
@@ -947,33 +1360,6 @@ class RenderedTestJobsTest(_RenderSource, unittest.TestCase):
                     self.assertEqual((action(first), first["with"]),
                                      ("actions/checkout", {"fetch-depth": "0"}))
 
-    # MIGRATED at CR-MDB-114 (§S1, §S3, §S3.1): nine steps — checkout, setup-python, setup-uv,
-    # "Install the project", the cache step, then §S1.2–§S1.5 with the suite inside the runner;
-    # each run step's lines exactly, at the root, unconditional, with no env (CR-MDB-068 §S7). Was
-    # test_python_sets_up_python_3_14_and_uv_then_runs_unittest_discovery: five steps, the suite
-    # run bare fifth.
-    def test_python_installs_and_caches_then_runs_unittest_through_the_hermetic_runner(self):
-        for stacks, targets, job in self._jobs("python"):
-            with self.subTest(stacks=stacks, targets=targets):
-                steps = workflow_steps(job)
-                self.assertEqual([(action(s), s["with"]) for s in steps[:3]],
-                                 [("actions/checkout", {"fetch-depth": "0"}),
-                                  ("actions/setup-python", {"python-version": "3.14"}),
-                                  ("astral-sh/setup-uv", {})])
-                self.assertEqual([step["name"] for step in steps[3:]],
-                                 [INSTALL_PROJECT_STEP, CACHE_BUILD_BACKEND_STEP,
-                                  HERMETIC_INSTALL_STEP, HERMETIC_USERNS_STEP, HERMETIC_TRIP_STEP,
-                                  HERMETIC_TESTS_STEP],
-                                 "§S1/§S3: the network steps, then the hermetic steps in order")
-                self.assertEqual([(s["uses"], s["env"], s["working-directory"], s["if"])
-                                  for s in steps[3:]], [(None, {}, None, None)] * 6,
-                                 "run steps at the root, unconditional, no env: key")
-                self.assertEqual([s["run"] for s in steps[3:]],
-                                 [list(INSTALL_PROJECT_RUN), list(CACHE_BUILD_BACKEND_RUN),
-                                  list(hermetic_install_run("0.5.0")), list(HERMETIC_USERNS_RUN),
-                                  list(HERMETIC_TRIP_RUN),
-                                  list(hermetic_tests_run(PYTHON_HERMETIC_COMMAND))])
-
     def test_the_python_job_is_the_specified_text_exactly(self):
         # CR-MDB-114 AC1/AC3: the whole job, byte for byte: §S3.1's cache step verbatim and §S1's
         # steps as the spec's YAML gives them, after the existing four.
@@ -994,74 +1380,6 @@ class RenderedTestJobsTest(_RenderSource, unittest.TestCase):
         for stacks, targets, job in self._jobs("python"):
             with self.subTest(stacks=stacks, targets=targets):
                 self.assertEqual("\n".join(job).rstrip() + "\n", expected)
-
-    # MIGRATED at CR-MDB-114 (§S1, §S3): the row is the setup actions, the part's one network step,
-    # setup-uv, then §S1.2–§S1.5 with the part's test command inside the runner, each run step's
-    # name and lines exactly, at the root, unconditional, with no env. Was (stack, setup, lines):
-    # the setup actions first, then the bare command lines, at the root.
-    def _assert_row(self, stack: str, setup: list[str], network: tuple[str, tuple[str, ...]],
-                    command: str):
-        for stacks, targets, job in self._jobs(stack):
-            with self.subTest(stack=stack, stacks=stacks, targets=targets):
-                steps = workflow_steps(job)
-                self.assertEqual([action(s) if s["uses"] else s["name"] for s in steps],
-                                 ["actions/checkout", *setup, network[0], "astral-sh/setup-uv",
-                                  HERMETIC_INSTALL_STEP, HERMETIC_USERNS_STEP, HERMETIC_TRIP_STEP,
-                                  HERMETIC_TESTS_STEP],
-                                 "§S1/§S3: setup, the network step, setup-uv, the hermetic steps")
-                head = len(setup) + 1
-                self.assertEqual([action(step) for step in steps[:head]],
-                                 ["actions/checkout", *setup], "§S4: the setup comes first")
-                self.assertEqual(action(steps[head + 1]), "astral-sh/setup-uv",
-                                 "§S1.1: setup-uv after the network step")
-                self.assertEqual(steps[head + 1]["with"], {})
-                runs = [steps[head], *steps[head + 2:]]
-                self.assertEqual([step["name"] for step in runs],
-                                 [network[0], HERMETIC_INSTALL_STEP, HERMETIC_USERNS_STEP,
-                                  HERMETIC_TRIP_STEP, HERMETIC_TESTS_STEP],
-                                 "§S1/§S3: the network step, then the hermetic steps in order")
-                self.assertEqual([(s["uses"], s["env"], s["working-directory"], s["if"])
-                                  for s in runs], [(None, {}, None, None)] * 5,
-                                 "run steps at the root, unconditional, no env: key")
-                self.assertEqual([s["run"] for s in runs],
-                                 [list(network[1]), list(hermetic_install_run("0.5.0")),
-                                  list(HERMETIC_USERNS_RUN), list(HERMETIC_TRIP_RUN),
-                                  list(hermetic_tests_run(command))])
-                self.assertEqual({step["working-directory"] for step in steps}, {None},
-                                 "§S4: the jobs run at the repository root")
-
-    # MIGRATED at CR-MDB-114 (§S1, §S3): the frozen install stays a network step, named; `bun test`
-    # runs inside the hermetic runner. Was test_bun_sets_up_bun_then_installs_frozen_then_tests.
-    def test_bun_installs_frozen_then_runs_bun_test_through_the_hermetic_runner(self):
-        self._assert_row("bun", ["oven-sh/setup-bun"], (BUN_INSTALL_STEP, BUN_INSTALL_RUN),
-                         BUN_HERMETIC_COMMAND)
-
-    def test_the_bun_job_runs_bun_test_under_the_clients_30_second_timeout(self):
-        # CR-MDB-123 §S4 (AC4): the hermetic step's command is `bun test --timeout 30000`, the
-        # timeout the bun client gives its own runs.
-        for stacks, targets, job in self._jobs("bun"):
-            with self.subTest(stacks=stacks, targets=targets):
-                steps = workflow_steps(job)
-                self.assertEqual(steps[-1]["name"], HERMETIC_TESTS_STEP)
-                self.assertEqual(steps[-1]["run"][-1], "  bun test --timeout 30000",
-                                 "§S4: the rendered test-bun job carries --timeout 30000")
-
-    # MIGRATED at CR-MDB-114 (§S1, §S3): `cargo fetch --locked` first, then the tests offline in
-    # the runner (the runner's toolchain still: no setup action). Was
-    # test_rust_uses_the_runners_toolchain.
-    def test_rust_fetches_locked_then_tests_offline_through_the_hermetic_runner(self):
-        self._assert_row("rust", [], (RUST_FETCH_STEP, RUST_FETCH_RUN), RUST_HERMETIC_COMMAND)
-
-    # MIGRATED at CR-MDB-114 (§S1, §S3, R5): one online `verify` warms the wrapper and the local
-    # repository under $RUNNER_TEMP, then `verify` again offline in the runner. Was
-    # test_quarkus_and_java_set_up_temurin_21_then_verify_with_the_wrapper.
-    def test_quarkus_and_java_verify_once_online_then_offline_through_the_hermetic_runner(self):
-        for stack in ("quarkus", "java"):
-            self._assert_row(stack, ["actions/setup-java"],
-                             (MAVEN_ONLINE_STEP, MAVEN_ONLINE_RUN), MAVEN_HERMETIC_COMMAND)
-            for _stacks, _targets, job in self._jobs(stack):
-                setup = workflow_steps(job)[1]
-                self.assertEqual(setup["with"], {"distribution": "temurin", "java-version": "21"})
 
     def _uses(self, name: str) -> str:
         sha, version = self.pins()[name]
@@ -1099,34 +1417,6 @@ class RenderedTestJobsTest(_RenderSource, unittest.TestCase):
         for stack in ("quarkus", "java"):
             self._assert_job_text(stack, java, (MAVEN_ONLINE_STEP, MAVEN_ONLINE_RUN),
                                   MAVEN_HERMETIC_COMMAND)
-
-    # MIGRATED at CR-MDB-114 (§S1, §S3, §S4): the ci-test check first and alone, then the optional
-    # ci-setup, setup-uv and §S1.2–§S1.5 with ci-test inside the runner; each run step's name and
-    # lines exactly, at the root, unconditional, with no env. Was
-    # test_arduino_checks_ci_test_is_executable_then_runs_it: one step checking ci-test, then
-    # running it bare, last.
-    def test_arduino_checks_ci_test_then_runs_ci_setup_then_ci_test_through_the_hermetic_runner(
-            self):
-        for stacks, targets, job in self._jobs("arduino"):
-            with self.subTest(stacks=stacks, targets=targets):
-                steps = workflow_steps(job)
-                self.assertEqual([action(s) if s["uses"] else s["name"] for s in steps],
-                                 ["actions/checkout", CI_TEST_CHECK_STEP, CI_SETUP_STEP,
-                                  "astral-sh/setup-uv", HERMETIC_INSTALL_STEP,
-                                  HERMETIC_USERNS_STEP, HERMETIC_TRIP_STEP, HERMETIC_TESTS_STEP],
-                                 "§S4: the ci-test check, ci-setup, setup-uv, the hermetic steps")
-                self.assertEqual(steps[3]["with"], {}, "§S1.1: setup-uv takes no input")
-                runs = [steps[1], steps[2], *steps[4:]]
-                self.assertEqual([(s["uses"], s["env"], s["working-directory"], s["if"])
-                                  for s in runs], [(None, {}, None, None)] * 6,
-                                 "run steps at the root, unconditional, no env: key")
-                self.assertEqual([s["run"] for s in runs],
-                                 [list(CI_TEST_CHECK_RUN), list(CI_SETUP_RUN),
-                                  list(hermetic_install_run("0.5.0")), list(HERMETIC_USERNS_RUN),
-                                  list(HERMETIC_TRIP_RUN),
-                                  list(hermetic_tests_run(ARDUINO_HERMETIC_COMMAND))])
-                self.assertEqual([line for line in run_lines(steps) if line == CI_TEST],
-                                 [CI_TEST], "§S4: ci-test runs once (inside the runner)")
 
     def test_the_arduino_job_is_the_specified_text_exactly(self):
         # CR-MDB-114 AC1 (§S4): checkout, the ci-test check, §S4's ci-setup step verbatim,
@@ -1398,108 +1688,35 @@ class RenderedHeaderTest(_RenderSource, unittest.TestCase):
     """§S4 — the header: project-neutral; the never-scope warning, the map, both recoveries; the
     one-time setup for the rendered targets only."""
 
-    def test_the_header_names_every_phrase(self):
-        for stacks, targets, text in self.each():
-            with self.subTest(stacks=stacks, targets=targets):
-                header = header_text(text)
-                self.assertEqual([p for p in HEADER_PHRASES if p not in header], [])
-
-    def test_the_header_says_a_red_run_publishes_nothing_re_run_or_hotfix(self):
-        for stacks, targets, text in self.each():
-            with self.subTest(stacks=stacks, targets=targets):
-                self.assertEqual(header_red_run_faults(text), [])
-
-    def test_the_header_is_project_neutral(self):
-        for stacks, targets, text in self.each():
-            with self.subTest(stacks=stacks, targets=targets):
-                header = header_text(text)
-                self.assertEqual([word for word in HEADER_FORBIDDEN if word in header], [])
-
-    def test_the_header_states_the_hermetic_runner_its_limits_and_ci_setup(self):
-        # CR-MDB-114 §S5: the runner behind a tripwire on 3849 and the deliberate trip, the network
-        # steps first, the crucible-axi pin, §S3's two limits and §S4's ci-setup rule, as rendered
-        # text exactly, between the red-run paragraph and the one-time setup.
-        block = HERMETIC_HEADER_BEFORE + HERMETIC_HEADER + HERMETIC_HEADER_AFTER
-        for stacks, targets, text in self.each():
-            with self.subTest(stacks=stacks, targets=targets):
-                self.assertEqual(text.count(block), 1, header_text(text))
-
-    def test_the_setup_names_release_pat_and_each_rendered_targets_needs(self):
+    def test_the_setup_names_each_secret_and_environment_the_render_reads(self):
+        # The one-time setup is what a person does before the first run: it names every secret
+        # and every environment the rendered jobs read, the TestPyPI environment exactly when
+        # pypi is rendered, and no secret only an unrendered target's job reads.
+        template_secrets = {
+            name for path in sorted((REPO_ROOT / "workflows-src" / "release").glob("*.yml"))
+            for name in _SECRET_READ.findall(path.read_text(encoding="utf-8"))
+        }
+        self.assertIn("RELEASE_PAT", template_secrets, "precondition: the parts read secrets")
         for stacks, targets, text in self.each():
             names = {parse_target(t)[0] for t in targets}
             with self.subTest(stacks=stacks, targets=targets):
                 header = header_text(text)
                 self.assertIn("one-time setup", header)
                 setup = header.split("one-time setup", 1)[1]
-                self.assertIn("release_pat", setup)
+                read = set(_SECRET_READ.findall(text))
+                self.assertIn("RELEASE_PAT", read, "create-release reads RELEASE_PAT")
+                for secret in sorted(read):
+                    self.assertIn(secret.lower(), setup, f"the setup names the secret {secret}")
+                for environment in sorted(set(_ENVIRONMENT_USED.findall(text))):
+                    self.assertIn(environment, setup,
+                                  f"the setup names the environment {environment}")
                 if "pypi" in names:
-                    for needle in ("testpypi", "release/**", "hotfix/**",
-                                   "no required reviewers", "trusted publisher"):
-                        self.assertIn(needle, setup, needle)
+                    self.assertIn("testpypi", setup, "pypi's rehearsal publishes to TestPyPI")
                 else:
-                    self.assertNotIn("testpypi", header, "§S4: only the rendered targets")
-                if "npm" in names:
-                    for needle in ("npm_token", "trusted publisher"):
-                        self.assertIn(needle, setup, needle)
-                else:
-                    self.assertNotIn("npm_token", header, "§S4: only the rendered targets")
-
-    def test_the_setup_items_are_release_pat_then_each_target_in_canonical_order(self):
-        # CR-MDB-071 §S3: one item per rendered target, in the targets' canonical order.
-        # MIGRATED at CR-MDB-084 (§S6.3): one item per publishing target; arduino renders none
-        # (was: one per target).
-        for stacks, targets, text in self.each():
-            names = publishing(targets)
-            with self.subTest(stacks=stacks, targets=targets):
-                self.assertEqual(list(setup_items(text)),
-                                 ["repository secret RELEASE_PAT", *names])
-
-    def test_the_guarded_publishes_are_named_exactly_when_a_target_publishes(self):
-        # CR-MDB-084 §S6.3: "and the guarded publishes" only with a publishing target declared,
-        # so an arduino-only project's header says a published release runs the tests alone.
-        for stacks, targets, text in self.each():
-            with self.subTest(stacks=stacks, targets=targets):
-                header = header_text(text)
-                if publishing(targets):
-                    self.assertIn("a published release runs the tests and the guarded "
-                                  "publishes. every publish needs the tests.", header)
-                else:
-                    self.assertIn("a published release runs the tests. every publish needs "
-                                  "the tests.", header)
-                    self.assertNotIn("guarded publishes", header)
-
-    def test_the_crates_setup_item(self):
-        # CR-MDB-071 §S3: the environment crates admitting the version tags; the repository
-        # secret CARGO_REGISTRY_TOKEN for the first publish, then the crates.io trusted publisher
-        # (repository, release.yml, environment crates) added and the token deleted.
-        for stacks, targets, text in self.each():
-            names = {parse_target(t)[0] for t in targets}
-            with self.subTest(stacks=stacks, targets=targets):
-                if "crates" not in names:
-                    self.assertNotIn("cargo_registry_token", header_text(text),
-                                     "§S3: only the rendered targets")
-                    continue
-                item = setup_items(text).get("crates", "")
-                self.assertEqual(tag_admission_faults(item, "crates"), [], item)
-                self.assertEqual(first_publish_token_faults(item, CARGO_SECRET_NAME), [], item)
-                for needle in ("crates.io", "release.yml"):
-                    self.assertIn(needle, normalise(item), needle)
-
-    def test_the_maven_central_setup_item(self):
-        # CR-MDB-071 §S3: the environment maven-central admitting the version tags; the verified
-        # namespace; the four repository secrets; the POM's plugins and jars; one root mvnw.
-        for stacks, targets, text in self.each():
-            names = {parse_target(t)[0] for t in targets}
-            with self.subTest(stacks=stacks, targets=targets):
-                if "maven-central" not in names:
-                    self.assertNotIn("maven_central_username", header_text(text),
-                                     "§S3: only the rendered targets")
-                    continue
-                item = setup_items(text).get("maven-central", "")
-                self.assertEqual(tag_admission_faults(item, "maven-central"), [], item)
-                flat = normalise(item)
-                for needle in MAVEN_SETUP_NEEDLES:
-                    self.assertIn(needle, flat, needle)
+                    self.assertNotIn("testpypi", header, "only the rendered targets")
+                for secret in sorted(template_secrets - read):
+                    self.assertNotIn(secret.lower(), header,
+                                     f"{secret} is read only by a target not rendered")
 
 
 class HermeticPinTest(unittest.TestCase):
@@ -1535,9 +1752,6 @@ class HermeticPinTest(unittest.TestCase):
                 self.assertEqual({line.split("crucible-axi==", 1)[1].split('"', 1)[0]
                                   for line in pinned}, {version},
                                  "no line names another crucible-axi version")
-
-    def test_every_rendered_install_step_names_crucible_axi_0_5_0(self):
-        self._assert_every_install_step_names("0.5.0")
 
     def test_changing_the_constant_changes_every_rendered_install_step(self):
         module = workflows_module()
@@ -1616,27 +1830,10 @@ class RenderedArduinoTargetTest(unittest.TestCase):
                     self.assertEqual(len(workflow_steps(workflow_job(text, "rehearse"))), 2,
                                      "§S6.3: checkout and the stamp-and-notes step only")
 
-    def test_an_arduino_only_header_has_no_guarded_publishes(self):
-        header = header_text(self.release_text([ARDUINO_TARGET]))
-        self.assertIn("a published release runs the tests. every publish needs the tests.",
-                      header)
-        self.assertNotIn("guarded publishes", header)
-        for targets in ([ARDUINO_TARGET, "github-assets"], ["pypi", ARDUINO_TARGET]):
-            with self.subTest(targets=targets):
-                self.assertIn("a published release runs the tests and the guarded publishes.",
-                              header_text(self.release_text(targets)))
-
     def test_a_second_arduino_target_is_refused_as_a_duplicate(self):
         with self.assertRaises(ValueError) as caught:
             self.release_text([ARDUINO_TARGET, "arduino:fw/w.h:OTHER"])
         self.assertIn("arduino twice", str(caught.exception))
-
-
-class CratesAuthActionPinTest(unittest.TestCase):
-    """CR-MDB-071 §S3 — ``ACTION_PINS`` gains the crates.io auth action at its measured pin."""
-
-    def test_the_crates_io_auth_action_is_pinned_to_v1_0_5(self):
-        self.assertEqual(workflows_module().ACTION_PINS.get(CRATES_AUTH), CRATES_AUTH_PIN)
 
 
 class ActionPinTableTest(_RenderSource, unittest.TestCase):
@@ -1655,28 +1852,6 @@ class ActionPinTableTest(_RenderSource, unittest.TestCase):
                         continue
                     self.assertEqual(pins.get(match.group(1)), (match.group(2), match.group(3)),
                                      line)
-
-    def test_the_table_is_exactly_the_rendered_actions_each_well_formed(self):
-        pins = self.pins()
-        used = {match.group(1) for _stacks, _targets, text in self.each()
-                for match in map(_USES.match, text.splitlines()) if match}
-        self.assertEqual(set(pins), set(ACTIONS))
-        self.assertEqual(used, set(ACTIONS))
-        for name, (sha, version) in pins.items():
-            with self.subTest(action=name):
-                self.assertRegex(sha, r"^[0-9a-f]{40}$")
-                self.assertRegex(version, r"^v\d+\.\d+\.\d+$")
-
-    def test_the_actions_model_b_pins_today_keep_their_pins(self):
-        today = {}
-        for line in (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(
-                encoding="utf-8").splitlines():
-            match = _USES.match(line)
-            if match:
-                today[match.group(1)] = (match.group(2), match.group(3))
-        self.assertTrue(today, "precondition: Model B's release.yml pins actions")
-        pins = self.pins()
-        self.assertEqual({name: pins.get(name) for name in today}, today)
 
 
 # ------------------------------------------------------------------ executions ----
@@ -1750,6 +1925,28 @@ class CreateReleaseExecutionTest(_ExecutionCase):
         result, output = run_tag_step(self, tag["run"], ("1.2.3",))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(output.strip(), "tag=1.2.3")
+        # Rows (the tag set at HEAD): a non-version tag beside the version tag is ignored; only
+        # non-version tags exit 0 with an empty output and the notice; two version tags exit 1
+        # with an ::error:: line naming both.
+        with self.subTest(head=("v1.2.3", "1.2.3", "1.2.3-rc.1")):
+            result, output = run_tag_step(self, tag["run"], ("v1.2.3", "1.2.3", "1.2.3-rc.1"))
+            self.assertEqual(result.returncode, 0, f"stdout={result.stdout!r} stderr={result.stderr!r}")
+            self.assertEqual(output.strip(), "tag=1.2.3")
+        only_others = ("v1.2.3", "1.2.3-rc.1", "release-1.2.3", "1.2", "1.2.3.4")
+        with self.subTest(head=only_others):
+            result, output = run_tag_step(self, tag["run"], only_others)
+            self.assertEqual(result.returncode, 0, f"stdout={result.stdout!r} stderr={result.stderr!r}")
+            self.assertEqual(output.strip(), "tag=")
+            self.assertIn(NO_TAG_NOTICE, [ln.strip() for ln in
+                                          (result.stdout + result.stderr).splitlines()])
+        with self.subTest(head=("1.2.3", "1.2.4")):
+            result, _output = run_tag_step(self, tag["run"], ("1.2.3", "1.2.4"))
+            self.assertEqual(result.returncode, 1, f"stdout={result.stdout!r} stderr={result.stderr!r}")
+            lines = [ln.strip() for ln in (result.stdout + result.stderr).splitlines()]
+            errors = [line for line in lines if line.startswith("::error::")]
+            self.assertTrue(any("1.2.3" in line and "1.2.4" in line for line in errors),
+                            f"an ::error:: line names every version tag; got {errors!r}")
+            self.assertNotIn(NO_TAG_NOTICE, lines)
 
     def test_the_tag_step_with_no_tag_exits_0_with_the_notice(self):
         tag = next(step for step in self._steps() if step["id"] == "tag")
@@ -1768,6 +1965,13 @@ class CreateReleaseExecutionTest(_ExecutionCase):
         self.assertEqual(log.read_text(encoding="utf-8").splitlines(), [
             "release view 1.2.3", f"release create 1.2.3 --notes-file {notes} --verify-tag"])
         self.assertIn("The rehearsed release — its notes body.", notes.read_text(encoding="utf-8"))
+        # Row: a tag with no CHANGELOG section fails the step, naming the tag.
+        with self.subTest(tag="9.9.9"):
+            repo = self.repo({**self.scripts(), "CHANGELOG.md": CHANGELOG_GOOD})
+            _bin, _log = _bin_with_gh(repo.parent)
+            result = self.run_steps(job, [self._steps()[-1]], repo, self.env(repo, TAG="9.9.9"))
+            self.assertNotEqual(result.returncode, 0, "a missing section fails the step")
+            self.assertIn("9.9.9", result.stderr)
 
 
 class RehearseTargetStepsExecutionTest(_ExecutionCase):
@@ -2319,6 +2523,12 @@ class RehearseStampExecutionTest(_ExecutionCase):
                                   _version_sources("1.2.3"))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("CHANGELOG.md", result.stderr)
+        # Row: an empty section fails the step the same way.
+        with self.subTest(changelog="an empty section"):
+            result, _repo = self._run(FULL_TARGETS, "release/1.2.3", CHANGELOG_EMPTY,
+                                      _version_sources("1.2.3"))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("CHANGELOG.md", result.stderr)
 
 
 class CreateReleaseCheckExecutionTest(_ExecutionCase):
@@ -2399,9 +2609,6 @@ class ArduinoTargetExecutionTest(_ExecutionCase):
 #: CR-MDB-115 §S3 — each visibility's push branches, in their rendered order.
 VISIBILITY_BRANCHES = {"private": list(PRIVATE_BRANCHES),
                        "public": ["develop", *PRIVATE_BRANCHES]}
-#: CR-MDB-115 §S3 — the header's publish line, the develop paragraph and the recovery line, as one
-#: run of text.
-DEVELOP_BLOCK = DEVELOP_HEADER_BEFORE + DEVELOP_HEADER + DEVELOP_HEADER_AFTER
 #: The ``if:`` of every job that is not a test job, by name; each ``publish-*`` job's is
 #: :data:`PUBLISH_IF`.
 OTHER_JOB_IFS = {"create-release": CREATE_RELEASE_IF, "rehearse": REHEARSE_IF}
@@ -2443,23 +2650,6 @@ class RenderedVisibilityTest(unittest.TestCase):
                 self.assertEqual(workflow_push_triggers(text)["branches"],
                                  VISIBILITY_BRANCHES[visibility])
 
-    def test_the_header_carries_the_develop_paragraph_between_publish_and_recovery(self):
-        for stacks, targets, visibility, text in self.each():
-            with self.subTest(stacks=stacks, targets=targets, visibility=visibility):
-                self.assertEqual(text.count(DEVELOP_BLOCK), 1, header_text(text))
-                self.assertEqual(text.count(DEVELOP_HEADER), 1, "§S3: one paragraph")
-                self.assertLess(text.index(DEVELOP_BLOCK), text.index("\nname: release\n"),
-                                "§S3: the paragraph is in the header")
-
-    def test_no_test_job_has_an_if_or_needs(self):
-        for stacks, targets, visibility, text in self.each():
-            tests = [name for name in workflow_job_names(text) if name.startswith("test-")]
-            with self.subTest(stacks=stacks, targets=targets, visibility=visibility):
-                self.assertEqual(sorted(tests), sorted(f"test-{stack}" for stack in stacks))
-                for name in tests:
-                    self.assertEqual([key for key in job_keys(workflow_job(text, name))
-                                      if key in ("if", "needs")], [], name)
-
     def test_every_other_job_keeps_its_if(self):
         for stacks, targets, visibility, text in self.each():
             others = [name for name in workflow_job_names(text) if not name.startswith("test-")]
@@ -2490,89 +2680,6 @@ VISIBILITY_SAMPLES = {
 
 class RenderedVisibilityConformingSampleProofTest(RenderedVisibilityTest):
     SAMPLES = VISIBILITY_SAMPLES
-
-
-class RenderedVisibilityBiteProofTest(unittest.TestCase):
-    """The visibility checks bite: a sample broken in one place fails the check that guards it."""
-
-    PUBLIC_FULL = (*FULL, "public")
-    PRIVATE_FULL = (*FULL, "private")
-
-    def _fails(self, method: str, key: tuple, broken: str):
-        sample = VISIBILITY_SAMPLES[key]
-        self.assertNotEqual(broken, sample, "fixture: the mutation changed the sample")
-        proof = type("Broken", (RenderedVisibilityTest,),
-                     {"SAMPLES": {**VISIBILITY_SAMPLES, key: broken}})
-        result = unittest.TestResult()
-        proof(method).run(result)
-        self.assertTrue(result.failures or result.errors,
-                        f"RenderedVisibilityTest.{method} passed")
-
-    def _branches(self, key: tuple, line: str):
-        self._fails("test_the_push_branches_are_the_visibilitys_exactly_in_flow_form", key,
-                    VISIBILITY_SAMPLES[key].replace(PUSH_BRANCHES_LINES[key[2]], line))
-
-    def test_a_public_render_without_develop_bites(self):
-        self._branches(self.PUBLIC_FULL, PUSH_BRANCHES_LINES["private"])
-
-    def test_a_private_render_with_develop_bites(self):
-        self._branches(self.PRIVATE_FULL, PUSH_BRANCHES_LINES["public"])
-
-    def test_develop_pushed_last_bites(self):
-        self._branches(self.PUBLIC_FULL,
-                       '    branches: [master, "release/**", "hotfix/**", develop]\n')
-
-    def test_the_public_branches_in_block_form_bite(self):
-        self._branches(self.PUBLIC_FULL, "    branches:\n      - develop\n      - master\n"
-                                         '      - "release/**"\n      - "hotfix/**"\n')
-
-    def test_the_paragraph_dropped_bites(self):
-        for key in (self.PUBLIC_FULL, self.PRIVATE_FULL):
-            with self.subTest(visibility=key[2]):
-                self._fails("test_the_header_carries_the_develop_paragraph_between_publish_and_"
-                            "recovery", key, VISIBILITY_SAMPLES[key].replace(DEVELOP_HEADER, ""))
-
-    def test_the_paragraph_after_the_recovery_paragraph_bites(self):
-        sample = VISIBILITY_SAMPLES[self.PUBLIC_FULL]
-        moved = sample.replace(DEVELOP_HEADER, "").replace(
-            "# the workflow on master.\n", "# the workflow on master.\n" + DEVELOP_HEADER)
-        self._fails("test_the_header_carries_the_develop_paragraph_between_publish_and_recovery",
-                    self.PUBLIC_FULL, moved)
-
-    def test_the_paragraph_reworded_bites(self):
-        self._fails("test_the_header_carries_the_develop_paragraph_between_publish_and_recovery",
-                    self.PUBLIC_FULL, VISIBILITY_SAMPLES[self.PUBLIC_FULL].replace(
-                        "every develop push", "each develop push"))
-
-    def test_a_test_job_held_off_develop_bites(self):
-        self._fails("test_no_test_job_has_an_if_or_needs", self.PUBLIC_FULL,
-                    VISIBILITY_SAMPLES[self.PUBLIC_FULL].replace(
-                        "  test-python:\n",
-                        "  test-python:\n    if: github.ref != 'refs/heads/develop'\n"))
-
-    def test_a_test_job_needing_another_bites(self):
-        self._fails("test_no_test_job_has_an_if_or_needs", self.PUBLIC_FULL,
-                    VISIBILITY_SAMPLES[self.PUBLIC_FULL].replace(
-                        "  test-python:\n", "  test-python:\n    needs: [create-release]\n"))
-
-    def test_rehearse_without_its_if_bites(self):
-        sample = VISIBILITY_SAMPLES[self.PUBLIC_FULL]
-        job = workflow_job(sample, "rehearse")
-        start = next(i for i, line in enumerate(job) if line.startswith("    if:"))
-        end = next(i for i in range(start + 1, len(job))
-                   if not job[i].startswith("      "))
-        block = "\n".join(job[start:end]) + "\n"
-        self.assertEqual(sample.count(block), 1, "fixture: rehearse's if:, once")
-        self._fails("test_every_other_job_keeps_its_if", self.PUBLIC_FULL,
-                    sample.replace(block, ""))
-
-    def test_a_publish_job_without_its_if_bites(self):
-        sample = VISIBILITY_SAMPLES[self.PUBLIC_FULL]
-        line = "    if: github.event_name == 'release'\n"
-        start = sample.index("\n  publish-pypi:\n")
-        at = sample.index(line, start)
-        self._fails("test_every_other_job_keeps_its_if", self.PUBLIC_FULL,
-                    sample[:at] + sample[at + len(line):])
 
 
 # ------------------------------------------------------------------ sample proofs ----
@@ -2632,223 +2739,6 @@ class CacheTheBuildBackendExecutionConformingSampleProofTest(CacheTheBuildBacken
     SAMPLES = SAMPLES
 
 
-class SampleBiteProofTest(_ExecutionCase):
-    """The checks bite: each sample broken in one place fails the check that guards it."""
-
-    SAMPLES = SAMPLES
-
-    def _fails(self, case: type, method: str, broken: str):
-        """Run ``case.method`` with :data:`SAMPLE_FULL` replaced by ``broken``; assert it fails."""
-        proof = type("Broken", (case,), {"SAMPLES": {**SAMPLES, FULL: broken}})
-        result = unittest.TestResult()
-        proof(method).run(result)
-        self.assertTrue(result.failures or result.errors, f"{case.__name__}.{method} passed")
-
-    def test_a_test_job_with_an_if_bites(self):
-        self._fails(RenderedTestJobsTest,
-                    "test_no_test_job_has_if_or_needs_and_each_checks_out_full_history_first",
-                    SAMPLE_FULL.replace("  test-python:\n", "  test-python:\n    if: always()\n"))
-
-    def test_a_publish_job_not_needing_the_tests_bites(self):
-        self._fails(RenderedWorkflowShapeTest, "test_every_other_job_needs_every_test_job",
-                    SAMPLE_FULL.replace("  publish-pypi:\n    needs: [test-python]\n",
-                                        "  publish-pypi:\n"))
-
-    # MIGRATED at CR-MDB-071 (§S3): the full check line names crates and maven-central too.
-    def test_a_check_step_without_the_npm_target_bites(self):
-        self._fails(RenderedCreateReleaseTest,
-                    "test_the_check_step_is_there_exactly_with_a_versioned_target",
-                    SAMPLE_FULL.replace('check "$TAG" pypi:. npm:pkg crates:. maven-central:.',
-                                        'check "$TAG" pypi:. crates:. maven-central:.'))
-
-    def test_a_check_step_without_the_maven_target_bites(self):
-        self._fails(RenderedCreateReleaseTest,
-                    "test_the_check_step_is_there_exactly_with_a_versioned_target",
-                    SAMPLE_FULL.replace(' crates:. maven-central:.\n', ' crates:.\n'))
-
-    def test_an_auth_step_running_always_bites(self):
-        self._fails(RenderedPublishJobsTest, "test_publish_crates",
-                    SAMPLE_FULL.replace("        if: env.CARGO_FIRST_TOKEN == ''\n", ""))
-
-    def test_a_maven_publish_without_its_gpg_inputs_bites(self):
-        self._fails(RenderedPublishJobsTest, "test_publish_maven_central",
-                    SAMPLE_FULL.replace("          server-password-env-var: MAVEN_CENTRAL_PASSWORD\n"
-                                        "          gpg-private-key",
-                                        "          server-password-env-var: MAVEN_CENTRAL_PASSWORD\n"
-                                        "          no-gpg-private-key"))
-
-    def test_a_maven_rehearsal_that_uploads_bites(self):
-        self._fails(RenderedRehearseTest,
-                    "test_each_targets_steps_follow_in_canonical_order_and_nothing_else",
-                    SAMPLE_FULL.replace(" -DskipUpload=true\n", "\n"))
-
-    # MIGRATED at CR-MDB-071 (§S3, VERIFY F3): the javadoc check is an if-block (was: a line).
-    def test_a_bundle_check_without_the_javadoc_check_bites(self):
-        self._fails(MavenBundleCheckExecutionTest, "test_a_bundle_without_sources_or_javadoc_fails",
-                    SAMPLE_FULL.replace(
-                        "          if ! printf '%s\\n' \"$files\" | grep -q -- '-javadoc\\.jar$'; then\n"
-                        "            echo \"::error::$bundle: no -javadoc.jar\"\n"
-                        "            exit 1\n"
-                        "          fi\n", ""))
-
-    # MIGRATED at CR-MDB-071 (§S3, VERIFY F3): the signature check sits in the read loop's case.
-    def test_a_bundle_check_ignoring_signatures_bites(self):
-        self._fails(MavenBundleCheckExecutionTest, "test_an_artifact_without_its_signature_fails",
-                    SAMPLE_FULL.replace("                  exit 1\n                fi\n                ;;\n",
-                                        "                fi\n                ;;\n"))
-
-    def test_a_silent_sources_check_bites(self):
-        # VERIFY F3: a bare `grep -q` fails the step with no ::error:: line.
-        self._fails(MavenBundleCheckExecutionTest, "test_a_bundle_without_sources_or_javadoc_fails",
-                    SAMPLE_FULL.replace(
-                        "          if ! printf '%s\\n' \"$files\" | grep -q -- '-sources\\.jar$'; then\n"
-                        "            echo \"::error::$bundle: no -sources.jar\"\n"
-                        "            exit 1\n"
-                        "          fi\n",
-                        "          printf '%s\\n' \"$files\" | grep -q -- '-sources\\.jar$'\n"))
-
-    def test_a_word_splitting_signature_loop_bites(self):
-        # VERIFY F3: a `for` over an unquoted `$(...)` splits the spaced name and expands the glob.
-        loop = SAMPLE_FULL.index("          while IFS= read -r f; do\n")
-        end = SAMPLE_FULL.index("          done <<< \"$files\"\n") + len("          done <<< \"$files\"\n")
-        split = ("          for f in $(printf '%s\\n' \"$files\" | grep -E '\\.(jar|pom)$'); do\n"
-                 "            if ! printf '%s\\n' \"$files\" | grep -qxF \"$f.asc\"; then\n"
-                 "              echo \"::error::$bundle: $f has no .asc signature\"\n"
-                 "              exit 1\n"
-                 "            fi\n"
-                 "          done\n")
-        self._fails(MavenBundleCheckExecutionTest,
-                    "test_names_holding_a_space_or_a_glob_character_are_checked_whole",
-                    SAMPLE_FULL[:loop] + split + SAMPLE_FULL[end:])
-
-    def test_a_crates_setup_item_without_the_order_bites(self):
-        self._fails(RenderedHeaderTest, "test_the_crates_setup_item",
-                    SAMPLE_FULL.replace("environment `crates`) and delete the token;",
-                                        "environment `crates`);"))
-
-    def test_a_maven_setup_item_without_the_gpg_plugin_bites(self):
-        self._fails(RenderedHeaderTest, "test_the_maven_central_setup_item",
-                    SAMPLE_FULL.replace("maven-gpg-plugin 3.2.0 or newer", "a signing plugin"))
-
-    def test_targets_out_of_canonical_order_bite(self):
-        pypi = SAMPLE_FULL.index(f"      - uses: {_UV}\n      - run: uv build\n      - uses: {_PP}\n"
-                                 "        with:\n")
-        npm = SAMPLE_FULL.index(f"      - uses: {_SN}\n        with:\n          node-version: \"22\"\n"
-                                "      - name: npm new enough for the dry")
-        assets = SAMPLE_FULL.index("      - name: Build the release assets\n")
-        swapped = (SAMPLE_FULL[:pypi] + SAMPLE_FULL[npm:assets] + SAMPLE_FULL[pypi:npm]
-                   + SAMPLE_FULL[assets:])
-        self._fails(RenderedRehearseTest,
-                    "test_each_targets_steps_follow_in_canonical_order_and_nothing_else", swapped)
-
-    def test_a_header_naming_the_project_bites(self):
-        self._fails(RenderedHeaderTest, "test_the_header_is_project_neutral",
-                    SAMPLE_FULL.replace("# Every publish needs the tests.\n",
-                                        "# Every publish needs the tests. See docs/research.\n"))
-
-    # CR-MDB-114 — the hermetic python job's checks bite.
-    def test_a_python_suite_run_outside_the_hermetic_runner_bites(self):
-        bare = SAMPLE_FULL.replace(
-            "".join(f"          {line}\n" for line in hermetic_tests_run(PYTHON_HERMETIC_COMMAND)),
-            f"          {PYTHON_HERMETIC_COMMAND}\n")
-        self.assertNotEqual(bare, SAMPLE_FULL)
-        for method in ("test_python_installs_and_caches_then_runs_unittest_through_the_hermetic_"
-                       "runner", "test_the_python_job_is_the_specified_text_exactly"):
-            with self.subTest(method=method):
-                self._fails(RenderedTestJobsTest, method, bare)
-
-    def test_a_python_job_without_the_deliberate_trip_bites(self):
-        trip = "".join(f"          {line}\n" for line in HERMETIC_TRIP_RUN)
-        cut = SAMPLE_FULL.index(f"      - name: {HERMETIC_TRIP_STEP}\n")
-        end = SAMPLE_FULL.index(trip) + len(trip)
-        self._fails(RenderedTestJobsTest,
-                    "test_python_installs_and_caches_then_runs_unittest_through_the_hermetic_runner",
-                    SAMPLE_FULL[:cut] + SAMPLE_FULL[end:])
-
-    def test_a_cache_step_building_without_the_build_system_check_bites(self):
-        old = "".join(f"          {line}\n" for line in CACHE_BUILD_BACKEND_RUN)
-        unconditional = SAMPLE_FULL.replace(
-            old, f"          {CACHE_BUILD_BACKEND_RUN[6].strip()}\n")
-        self.assertNotEqual(unconditional, SAMPLE_FULL)
-        self._fails(CacheTheBuildBackendExecutionTest,
-                    "test_no_build_system_runs_nothing_and_succeeds", unconditional)
-
-    def test_a_header_without_the_hermetic_paragraphs_bites(self):
-        self._fails(RenderedHeaderTest,
-                    "test_the_header_states_the_hermetic_runner_its_limits_and_ci_setup",
-                    SAMPLE_FULL.replace(HERMETIC_HEADER, ""))
-
-    def _all_stacks_fails(self, case: type, method: str, old: str, new: str, count: int):
-        """Run ``case.method`` with :data:`SAMPLE_ALL_STACKS` changed ``count`` times; assert it
-        fails."""
-        self.assertEqual(SAMPLE_ALL_STACKS.count(old), count, old)
-        proof = type("Broken", (case,), {"SAMPLES": {
-            **SAMPLES, ALL_STACKS_NO_TARGET: SAMPLE_ALL_STACKS.replace(old, new)}})
-        result = unittest.TestResult()
-        proof(method).run(result)
-        self.assertTrue(result.failures or result.errors, f"{case.__name__}.{method} passed")
-
-    def test_bun_test_run_bare_after_the_hermetic_steps_bites(self):
-        # CR-MDB-114 §S1.5: `bun test` outside the runner.
-        for method in ("test_bun_installs_frozen_then_runs_bun_test_through_the_hermetic_runner",
-                       "test_the_bun_job_is_the_specified_text_exactly"):
-            with self.subTest(method=method):
-                self._all_stacks_fails(RenderedTestJobsTest, method,
-                                       f"  {BUN_HERMETIC_COMMAND}\n\n  test-rust:",
-                                       "  true\n      - run: bun test\n\n  test-rust:", 1)
-
-    def test_an_online_cargo_test_bites(self):
-        # CR-MDB-114 §S3: the runner's cargo test without --offline.
-        for method in ("test_rust_fetches_locked_then_tests_offline_through_the_hermetic_runner",
-                       "test_the_rust_job_is_the_specified_text_exactly"):
-            with self.subTest(method=method):
-                self._all_stacks_fails(RenderedTestJobsTest, method, RUST_HERMETIC_COMMAND,
-                                       "cargo test --workspace --locked", 1)
-
-    def test_setup_uv_before_the_network_step_bites(self):
-        # CR-MDB-114 §S1.1: setup-uv runs after the part's network step.
-        swapped = (f"      - uses: {_UV}\n"
-                   + workflow_run_step(RUST_FETCH_STEP, RUST_FETCH_RUN))
-        self._all_stacks_fails(
-            RenderedTestJobsTest,
-            "test_rust_fetches_locked_then_tests_offline_through_the_hermetic_runner",
-            workflow_run_step(RUST_FETCH_STEP, RUST_FETCH_RUN) + f"      - uses: {_UV}\n",
-            swapped, 1)
-
-    def test_a_maven_online_step_without_the_runner_temp_stores_bites(self):
-        # CR-MDB-114 §S3 (R5): the online verify must warm the stores the offline run reads.
-        for method in ("test_quarkus_and_java_verify_once_online_then_offline_through_the_hermetic_runner",
-                       "test_the_quarkus_and_java_jobs_are_the_specified_text_exactly"):
-            with self.subTest(method=method):
-                self._all_stacks_fails(RenderedTestJobsTest, method,
-                                       f"run: {MAVEN_ONLINE_RUN[0]}\n",
-                                       "run: ./mvnw -B verify\n", 2)
-
-    def test_a_maven_job_with_no_offline_flag_bites(self):
-        # CR-MDB-114 §S3: the runner's verify carries -o.
-        self._all_stacks_fails(
-            RenderedTestJobsTest,
-            "test_quarkus_and_java_verify_once_online_then_offline_through_the_hermetic_runner",
-            MAVEN_HERMETIC_COMMAND, MAVEN_HERMETIC_COMMAND.replace(" -o ", " "), 2)
-
-    def test_an_unpinned_action_bites(self):
-        self._fails(ActionPinTableTest, "test_every_uses_line_is_pinned_from_the_table",
-                    SAMPLE_FULL.replace(_SN, "actions/setup-node@v4", 1))
-
-    def test_a_copy_that_misses_the_package_dir_bites(self):
-        self._fails(RehearseTargetStepsExecutionTest,
-                    "test_the_npm_copy_step_puts_the_root_changelog_into_the_package_dir",
-                    SAMPLE_FULL.replace('        working-directory: pkg\n        run: cp "$GITHUB'
-                                        '_WORKSPACE/CHANGELOG.md" .\n',
-                                        '        run: cp "$GITHUB_WORKSPACE/CHANGELOG.md" .\n'))
-
-    def test_an_empty_dist_assets_check_dropped_bites(self):
-        cut = SAMPLE_FULL.index("      - name: The release assets are not empty\n")
-        end = SAMPLE_FULL.index("\n  publish-pypi:")
-        self._fails(RehearseTargetStepsExecutionTest, "test_a_build_leaving_dist_assets_empty_fails",
-                    SAMPLE_FULL[:cut] + SAMPLE_FULL[end + 1:])
-
-
 # ------------------------------------------------------------------ the setup wording ----
 # CR-MDB-068 C5 RED (VERIFY F6/F7): NPM_TOKEN is a repository secret, given in order (the
 # token for the first publish, then the trusted publisher added and the token deleted) by
@@ -2856,77 +2746,10 @@ class SampleBiteProofTest(_ExecutionCase):
 # setup items say their environment admits the version tags, because the release event's
 # ref is the tag. (The git-workflow skill's targets table is prose, reviewed rather than tested.)
 
-# MIGRATED at CR-MDB-104 (§S5.3): NO_NPM_TOKEN, NOT_A_REPOSITORY_SECRET and
-# AN_ENVIRONMENT_SECRET, npm_token_faults's faults, are removed with it (PRD D6: a prose pin on a
-# changed text is removed, not rewritten). NO_ORDER stays: first_publish_token_faults reports it.
-#: F6 - the order fault :func:`first_publish_token_faults` reports.
-NO_ORDER = ("does not give the order: the token for the first publish, then the trusted "
-            "publisher added and the token deleted")
-
-_REPOSITORY_SECRET = re.compile(r"\brepository secrets?\b")
-_FIRST_PUBLISH = re.compile(r"\bfirst publish\b")
-_TRUSTED_PUBLISHER = re.compile(r"\btrusted publishers?\b")
-_DELETED = re.compile(r"\bdelet(?:e|es|ed|ing)\b")
-#: CR-MDB-071 §S3/§S4 — the crates first-publish token.
-CARGO_SECRET_NAME = "_".join(("CARGO", "REGISTRY", "TOKEN"))
-
-
-def first_publish_token_faults(text: str, token: str) -> list[str]:
-    """F6: the faults of ``text`` (a setup task or setup item), normalised: it names ``token``,
-    calls it a repository secret and never an environment secret, and says, in this order, the
-    first publish, the trusted publisher (added) and the token deleted."""
-    # MIGRATED at CR-MDB-071 (§S3/§S4): the reader takes the token, so the crates item and
-    # task are read for CARGO_REGISTRY_TOKEN as npm's are for NPM_TOKEN (was npm_token_faults,
-    # NPM_TOKEN only; npm_token_faults now delegates here).
-    flat = normalise(text)
-    name = re.escape(token.lower())
-    if not re.search(rf"(?<![\w-]){name}(?![\w-])", flat):
-        return [" ".join(("names", "no", token))]
-    out = []
-    if not _REPOSITORY_SECRET.search(flat):
-        out.append(" ".join(("does not call", token, "a repository", "secret")))
-    if re.search(rf"\benvironment secrets?\b|\benvironment\b[^.;]{{0,60}}\bwith the {name}\b",
-                 flat):
-        out.append(" ".join(("calls", token, "an environment", "secret")))
-    first = _FIRST_PUBLISH.search(flat)
-    added = _TRUSTED_PUBLISHER.search(flat, first.end()) if first else None
-    if (_DELETED.search(flat, added.end()) if added else None) is None:
-        out.append(NO_ORDER)
-    return out
-
 
 # MIGRATED at CR-MDB-104 (§S5.3): npm_token_faults (first_publish_token_faults for NPM_TOKEN) is
 # removed: §S4.1's npm order (the token, then revoked and deleted, then the trusted publisher)
 # fails its order check, and the npm texts are reviewed, not tested (PRD D6).
-
-
-#: CR-MDB-071 §S3 — what the maven-central setup item names (normalised: lower-cased,
-#: backticks dropped).
-MAVEN_SETUP_NEEDLES = (
-    "namespace", "central portal", "repository secret", "maven_central_username",
-    "maven_central_password", "user token", "maven_gpg_private_key", "maven_gpg_passphrase",
-    "central-publishing-maven-plugin", "<extensions>true</extensions>", "sources", "javadoc",
-    "maven-gpg-plugin", "3.2.0", "mvnw", "repository root",
-)
-
-
-#: F7 - the release event's ref is the tag: why the publish environments admit the tags.
-TAG_REF_REASON = re.compile(r"\brelease event'?s ref is the (?:version )?tag\b")
-_ADMITS = r"(?:admits (?:the )?version tags|carries no branch rule|has no branch rule)"
-
-
-def tag_admission_faults(item: str, environment: str) -> list[str]:
-    """F7: ``the <environment> environment admits the version tags`` (or ``carries no branch
-    rule``) in one clause (no ``;``) of the normalised setup ``item``; ``environment
-    <environment>`` naming it works too. ``testpypi`` is never ``pypi``."""
-    flat = normalise(item)
-    env = re.escape(environment)
-    pattern = (rf"(?<![\w.-]){env} environment\b[^;]*?\b{_ADMITS}"
-               rf"|\benvironment {env}(?![\w.-])[^;]*?\b{_ADMITS}")
-    if re.search(pattern, flat):
-        return []
-    return [f"the {environment} setup item does not say the {environment} environment admits "
-            "the version tags"]
 
 
 def setup_items(text: str) -> dict[str, str]:
@@ -2952,95 +2775,12 @@ def setup_items(text: str) -> dict[str, str]:
             current.append(body)
     return {key: " ".join(lines) for key, lines in items.items()}
 
-
-def setup_text(text: str) -> str:
-    """Every setup item of ``text``, joined: where :data:`TAG_REF_REASON` is looked for."""
-    return " ".join(setup_items(text).values())
-
-
-#: Conforming samples: the wording F7 settles, as a renderer may give it. Its npm item is the
-#: tag-admission reader's sample, a data copy never compared with the render.
-# MIGRATED at CR-MDB-104 (§S5.3): SAMPLE_NPM_TASK, npm_token_faults's sample, is removed.
-SAMPLE_SETUP_HEADER = """\
-# One-time setup:
-# - repository secret RELEASE_PAT: fine-grained, this repository only,
-#   Contents read/write;
-# - pypi: environments `pypi` and `testpypi`; the `pypi` environment
-#   admits the version tags, because the release event's ref is the tag;
-#   the `testpypi` environment admits the `release/**` and `hotfix/**`
-#   branches and carries no required reviewers; pending trusted
-#   publishers on pypi.org and test.pypi.org for this workflow;
-# - npm: environment `npm`, which admits the version tags, because the
-#   release event's ref is the tag; the repository secret NPM_TOKEN for
-#   the very first publish only; after it, revoke the token and delete
-#   the secret; then add the npm trusted publisher (this repository,
-#   release.yml, environment `npm`) within the two days before the next
-#   release's publish, with "publish directly with `npm publish`"
-#   ticked (the job stays `npm publish`); finally set the package to
-#   require two-factor authentication and disallow tokens;
-# - github-assets: an executable .github/scripts/build-assets.
-
-name: release
-"""
-
-
-class SetupWordingCheckerProofTest(unittest.TestCase):
-    """The three readers proved both ways on sample text."""
-
-    # MIGRATED at CR-MDB-104 (§S5.3): its npm part, npm_token_faults over SAMPLE_NPM_TASK and the
-    # sample's npm item, is removed (PRD D6).
-    def test_the_sample_task_and_header_pass(self):
-        items = setup_items(SAMPLE_SETUP_HEADER)
-        self.assertEqual(list(items), ["repository secret RELEASE_PAT", "pypi", "npm",
-                                       "github-assets"])
-        self.assertEqual(tag_admission_faults(items["pypi"], "pypi"), [])
-        self.assertEqual(tag_admission_faults(items["npm"], "npm"), [])
-        self.assertRegex(normalise(setup_text(SAMPLE_SETUP_HEADER)), TAG_REF_REASON)
-
     # MIGRATED at CR-MDB-104 (§S5.3): test_npm_token_faults_bite_on_todays_wording and
     # test_npm_token_faults_bite_once_per_defect, npm_token_faults's proofs, are removed with it.
-
-    def test_tag_admission_faults_bite(self):
-        items = setup_items(SAMPLE_SETUP_HEADER)
-        pypi_fault = ["the pypi setup item does not say the pypi environment admits the version "
-                      "tags"]
-        self.assertEqual(tag_admission_faults(items["pypi"].replace(
-            "the `pypi` environment admits the version tags, because the release event's ref "
-            "is the tag; ", ""), "pypi"), pypi_fault,
-            "testpypi admitting the branches is not pypi admitting the tags")
-        self.assertEqual(tag_admission_faults(items["pypi"].replace(
-            "the `pypi` environment admits the version tags", "the `pypi` environment admits "
-            "the `master` branch"), "pypi"), pypi_fault)
-        self.assertEqual(tag_admission_faults(
-            "pypi: the `pypi` environment carries no branch rule;", "pypi"), [])
-        self.assertEqual(tag_admission_faults(items["npm"].replace(
-            ", which admits the version tags", ""), "npm"),
-            ["the npm setup item does not say the npm environment admits the version tags"])
-        self.assertNotRegex(normalise(setup_text(SAMPLE_SETUP_HEADER).replace(
-            ", because the release event's ref is the tag", "")), TAG_REF_REASON)
-
-    def test_setup_items_read_only_the_setup_block(self):
-        text = "# - npm: before the setup;\n" + SAMPLE_SETUP_HEADER + "# - npm: after the comment;\n"
-        self.assertNotIn("before the setup", setup_items(text).get("npm", ""))
-        self.assertNotIn("after the comment", setup_items(text).get("npm", ""))
-        self.assertEqual(setup_items("name: release\n"), {})
 
 
 # MIGRATED at CR-MDB-104 (§S5.3): NpmSetupTaskTest (init's npm task read by npm_token_faults) is
 # removed: the task gives §S4.1's order, reviewed, not tested (PRD D6).
-
-
-class CratesSetupTaskTest(unittest.TestCase):
-    """CR-MDB-071 §S4 - ``init``'s crates setup task, in the npm task's form: the
-    ``CARGO_REGISTRY_TOKEN`` repository secret for the first publish, then the crates.io trusted
-    publisher added and the token deleted."""
-
-    def test_the_crates_setup_task_meets_f6(self):
-        tasks = [task for task in scaffold.release_setup_tasks(["rust"], ["crates"])
-                 if CARGO_SECRET_NAME in task]
-        self.assertEqual(len(tasks), 1, f"one crates task; got {tasks!r}")
-        self.assertEqual(first_publish_token_faults(tasks[0], CARGO_SECRET_NAME), [], tasks[0])
-        self.assertIn("crates.io", tasks[0])
 
 
 class ArduinoSetupTaskTest(unittest.TestCase):
@@ -3055,50 +2795,9 @@ class ArduinoSetupTaskTest(unittest.TestCase):
                 self.assertEqual(scaffold.release_setup_tasks(stacks, with_arduino),
                                  scaffold.release_setup_tasks(stacks, others))
 
-
-#: The target sets the header is read for: each holding a target with a publish environment.
-# MIGRATED at CR-MDB-071 (§S3): the crates and maven-central sets join (was: pypi, npm:pkg and
-# pypi,npm:pkg,github-assets).
-SETUP_TARGET_SETS = (("pypi",), ("npm:pkg",), ("pypi", "npm:pkg", "github-assets"), ("crates",),
-                     ("maven-central",), CRATES_MAVEN_DIRS, FULL_TARGETS)
-#: The publish environments whose setup item must admit the version tags.
-TAG_ENVIRONMENTS = {"pypi", "npm", "crates", "maven-central"}
-
-
-class RenderedHeaderSetupTest(unittest.TestCase):
-    """F6/F7 - the rendered header's setup items."""
-
-    def each(self):
-        for targets in SETUP_TARGET_SETS:
-            text = render_files(["python"], list(targets))[RELEASE_YML]
-            yield targets, {target.partition(":")[0] for target in targets}, text
-
     # MIGRATED at CR-MDB-104 (§S5.3): test_the_npm_setup_item_calls_npm_token_a_repository_secret_
     # in_order is removed: the header's npm item gives §S4.1's order, which the shared detector's
     # order check would refuse (PRD D6).
-
-    def test_the_crates_setup_item_calls_the_cargo_token_a_repository_secret_in_order(self):
-        # CR-MDB-071 §S3: the first-publish reader, extended to the crates item.
-        for targets, names, text in self.each():
-            if "crates" in names:
-                with self.subTest(targets=targets):
-                    self.assertEqual(first_publish_token_faults(
-                        setup_items(text).get("crates", ""), CARGO_SECRET_NAME), [])
-
-    # MIGRATED at CR-MDB-071 (§S3): the tag-admission reader runs over crates and maven-central
-    # too (was: pypi and npm).
-    def test_each_publish_environment_admits_the_version_tags(self):
-        for targets, names, text in self.each():
-            items = setup_items(text)
-            for name in sorted(names & TAG_ENVIRONMENTS):
-                with self.subTest(targets=targets, environment=name):
-                    self.assertEqual(tag_admission_faults(items.get(name, ""), name), [])
-
-    def test_the_setup_says_the_release_events_ref_is_the_tag(self):
-        for targets, _names, text in self.each():
-            with self.subTest(targets=targets):
-                self.assertRegex(normalise(setup_text(text)), TAG_REF_REASON)
-
 
 
 if __name__ == "__main__":

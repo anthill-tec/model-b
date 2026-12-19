@@ -1574,59 +1574,5 @@ class AgentsVerbReadsScaffoldedStacksTest(unittest.TestCase):
 # and examples are Crucible's contract (skills-src/CRUCIBLE-HANDOVER.md).
 
 
-#: A registry key's shape.
-_KEY_SHAPE = r"[A-Z][A-Z0-9_]+"
-#: (a) ``KEY=`` — never ``KEY==`` (a comparison) and never inside a longer
-#: identifier or a ``$KEY`` reference.
-_ASSIGNED_NAME_RE = re.compile(r"(?<![A-Za-z0-9_$])(" + _KEY_SHAPE + r")=(?!=)")
-#: (b) an env-style name (it carries an underscore) on a line that also
-#: mentions a ``.env`` file or "registry". The underscore keeps ordinary
-#: upper-case prose words (NEVER, ONCE, CR, NNN) out.
-_ENV_STYLE_NAME_RE = re.compile(
-    r"(?<![A-Za-z0-9_])([A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9])(?![A-Za-z0-9_])")
-#: A line about project settings: a ``.env`` / ``.env.local`` file (never
-#: ``os.environ``), the registry, or "project settings" (C4 FIX F3).
-_REGISTRY_LINE_RE = re.compile(r"\.env\b|registry|project settings", re.IGNORECASE)
-#: (c) a ``$KEY`` / ``${KEY}`` reference — anywhere (C4 FIX F3).
-_DOLLAR_NAME_RE = re.compile(r"\$\{?(" + _KEY_SHAPE + r")(?![A-Za-z0-9_])")
-#: (d) a read through ``environ[...]`` / ``environ.get(...)`` / ``getenv(...)``.
-_ENVIRON_NAME_RE = re.compile(
-    r"(?:\benviron\s*\[|\benviron\.get\(|\bgetenv\()\s*[\"'](" + _KEY_SHAPE + r")[\"']")
-#: (e) an inline-code span that IS a key-shaped name (``OWNER`` included, no
-#: underscore needed), on a line about project settings.
-_CODE_NAME_RE = re.compile(r"^(" + _KEY_SHAPE + r")$")
-_INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
-_FENCE_RE = re.compile(r"^\s*(```|~~~)")
-#: Files whose prose is Markdown: only their fenced blocks and inline code
-#: spans are "code". Any other file (the extension-less hook scripts) is code.
-_MARKDOWN_SUFFIXES = (".md", ".tmpl")
-
-
-def _registry_names_named(path: str, text: str) -> list[tuple[int, str]]:
-    """``(line, name)`` for every registry key ``text`` NAMES: a name of the
-    key shape that appears (a) as ``KEY=`` in code — a fenced block or inline
-    code span in Markdown, anywhere in any other file; (b) env-style on a
-    line about project settings; (c) as ``$KEY`` / ``${KEY}``; (d) read
-    through ``environ[...]`` / ``environ.get(...)`` / ``getenv(...)``; or (e)
-    as a whole inline-code span on a line about project settings (§S3,
-    C4 FIX F3)."""
-    markdown = path.endswith(_MARKDOWN_SUFFIXES)
-    found, in_fence = [], False
-    for number, line in enumerate(text.splitlines(), 1):
-        if markdown and _FENCE_RE.match(line):
-            in_fence = not in_fence
-            continue
-        spans = _INLINE_CODE_RE.findall(line)
-        codes = [line] if (in_fence or not markdown) else spans
-        names = {m.group(1) for code in codes for m in _ASSIGNED_NAME_RE.finditer(code)}
-        names |= {m.group(1) for m in _DOLLAR_NAME_RE.finditer(line)}
-        names |= {m.group(1) for m in _ENVIRON_NAME_RE.finditer(line)}
-        if _REGISTRY_LINE_RE.search(line):
-            names |= {m.group(1) for m in _ENV_STYLE_NAME_RE.finditer(line)}
-            names |= {s.strip() for s in spans if _CODE_NAME_RE.match(s.strip())}
-        found.extend((number, name) for name in sorted(names))
-    return found
-
-
 if __name__ == "__main__":
     unittest.main()

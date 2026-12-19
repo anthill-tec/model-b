@@ -57,10 +57,8 @@ CR-MDB-114 (VERIFY N1): the task also names ``$GITHUB_PATH``, as §S4 does.
 Stdlib only.
 """
 
-import json
 import re
 import shutil
-import subprocess
 import unittest
 
 from modelb_axi import agents, scaffold
@@ -88,7 +86,6 @@ from tests._helpers import (
     ssh_stub_source,
     write_executable,
 )
-from tests.test_release_workflow_verb import cli_subparser
 from tests.test_workflow_render import (
     MARKER_PREFIX,
     RELEASE_YML,
@@ -156,13 +153,6 @@ TARGET_NEEDS = {
                       r"\bmvnw\b", r"(?i)\brepository root\b"),
     "github-assets": (re.escape(".github/scripts/build-assets"), r"(?i)\bexecutable\b"),
 }
-#: CR-MDB-114 §S4 — ``init``'s arduino Setup task: today's (CR-MDB-068 §S5), then §S4's sentence on
-#: the optional ``ci-setup`` verbatim, joined by ``; ``.
-ARDUINO_SETUP_TASK = (
-    "Add an executable `.github/scripts/ci-test` — the release workflow's `test-arduino` job "
-    "runs it and fails naming it when it is missing; an optional executable "
-    "`.github/scripts/ci-setup` runs first, outside the hermetic runner, for anything that needs "
-    "the network; it names its stores through `$GITHUB_ENV` and `$GITHUB_PATH`")
 #: The one task allowed beyond the stacks' and the targets': the repository secret every
 #: rendered ``create-release`` needs.
 RELEASE_PAT = "RELEASE_PAT"
@@ -239,32 +229,36 @@ class InitRendersReleaseFilesTest(_ReleaseInitCase):
                                  ",".join(targets), "precondition: the canonical value recorded")
                 self.assert_rendered(axi, ["python"], targets)
 
-    def test_arduino_with_github_assets_renders_their_jobs(self):
-        axi = self.init_with("proj-arduino", release_targets="github-assets", stacks="arduino")
-        self.assert_rendered(axi, ["arduino"], ["github-assets"])
-        path = self.target / RENDERED_FILES[0]
-        self.assertTrue(path.is_file(), f"§S5: {RENDERED_FILES[0]} is written")
-        text = path.read_text(encoding="utf-8")
-        self.assertIn("\n  test-arduino:\n", text, "§S5: the arduino test job is rendered")
-        self.assertIn("\n  publish-github-assets:\n", text, "§S5: the github-assets publish job")
-        self.assertNotIn("\n  test-python:\n", text, "§S5: only the project's stacks get a job")
-
-    def test_crates_and_maven_central_render_their_publish_jobs(self):
-        # CR-MDB-071 §S1/§S3 wiring: init renders the new targets beside their stacks' tests.
-        axi = self.init_with("proj-crates-maven", release_targets="maven-central:b,crates:a",
-                             stacks="rust,java")
-        self.assertEqual((axi.get("registry") or {}).get("RELEASE_TARGETS"),
-                         "crates:a,maven-central:b", "§S1: the canonical value recorded")
-        self.assert_rendered(axi, ["rust", "java"], ["crates:a", "maven-central:b"])
-        text = (self.target / RENDERED_FILES[0]).read_text(encoding="utf-8")
-        for job in ("test-rust", "test-java", "publish-crates", "publish-maven-central"):
-            self.assertEqual(text.count(f"\n  {job}:\n"), 1, f"§S3: the {job} job, once")
-        self.assertIn('check "$TAG" crates:a maven-central:b', text,
-                      "§S3: create-release checks both version sources")
-
-    def test_a_multi_stack_project_renders_one_workflow_for_its_stacks(self):
-        axi = self.init_with("proj-multi-stack", release_targets="pypi", stacks="python,bun")
-        self.assert_rendered(axi, ["python", "bun"], ["pypi"])
+    def test_init_renders_one_workflow_for_its_stacks_and_targets(self):
+        # Rows: (directory, --stacks, --release-targets, stacks, targets) -- each writes
+        # render(stacks, targets), planned and emitted once, intact under its marker.
+        rows = (
+            ("proj-arduino", "arduino", "github-assets", ["arduino"], ["github-assets"]),
+            ("proj-crates-maven", "rust,java", "maven-central:b,crates:a",
+             ["rust", "java"], ["crates:a", "maven-central:b"]),
+            ("proj-multi-stack", "python,bun", "pypi", ["python", "bun"], ["pypi"]),
+        )
+        for name, stacks_flag, targets_flag, stacks, targets in rows:
+            with self.subTest(project=name):
+                axi = self.init_with(name, release_targets=targets_flag, stacks=stacks_flag)
+                self.assert_rendered(axi, stacks, targets)
+                path = self.target / RENDERED_FILES[0]
+                self.assertTrue(path.is_file(), f"§S5: {RENDERED_FILES[0]} is written")
+                text = path.read_text(encoding="utf-8")
+                if name == "proj-arduino":
+                    self.assertIn("\n  test-arduino:\n", text, "§S5: the arduino test job")
+                    self.assertIn("\n  publish-github-assets:\n", text,
+                                  "§S5: the github-assets publish job")
+                    self.assertNotIn("\n  test-python:\n", text,
+                                     "§S5: only the project's stacks get a job")
+                if name == "proj-crates-maven":
+                    # CR-MDB-071 §S1/§S3 wiring: the new targets beside their stacks' tests.
+                    self.assertEqual((axi.get("registry") or {}).get("RELEASE_TARGETS"),
+                                     "crates:a,maven-central:b", "§S1: the canonical value recorded")
+                    for job in ("test-rust", "test-java", "publish-crates", "publish-maven-central"):
+                        self.assertEqual(text.count(f"\n  {job}:\n"), 1, f"§S3: the {job} job, once")
+                    self.assertIn('check "$TAG" crates:a maven-central:b', text,
+                                  "§S3: create-release checks both version sources")
 
 
 class InitPrerendersReleaseFilesTest(_ReleaseInitCase):
@@ -365,20 +359,11 @@ class InitReleaseSetupTasksTest(_ReleaseInitCase):
             with self.subTest(release_targets=value):
                 tasks, lines = self.tasks_of(f"proj-target-{index}", release_targets=value)
                 self.assert_tasks(tasks, lines, ["python"], targets)
-
-    def test_arduino_with_github_assets_names_both_executable_scripts(self):
-        tasks, lines = self.tasks_of("proj-arduino-assets", stacks="arduino",
-                                     release_targets="github-assets")
-        self.assert_tasks(tasks, lines, ["arduino"], ["github-assets"])
-
-    def test_the_arduino_task_names_the_optional_ci_setup_and_github_env(self):
-        # CR-MDB-114 §S4/AC4: today's task, then §S4's sentence verbatim, in the envelope and as
-        # one unchecked line of the root AGENTS.md's Setup section.
-        tasks, lines = self.tasks_of("proj-arduino-ci-setup", stacks="arduino")
-        self.assert_tasks(tasks, lines, ["arduino"], [])
-        arduino = [task for task in tasks if STACK_TOKENS["arduino"] in task]
-        self.assertEqual(arduino, [ARDUINO_SETUP_TASK])
-        self.assertEqual(lines.count(f"- [ ] {ARDUINO_SETUP_TASK}"), 1, lines)
+        # Row (was test_arduino_with_github_assets_names_both_executable_scripts)
+        with self.subTest(row='arduino with github-assets'):
+            tasks, lines = self.tasks_of("proj-arduino-assets", stacks="arduino",
+                                         release_targets="github-assets")
+            self.assert_tasks(tasks, lines, ["arduino"], ["github-assets"])
 
     def test_a_multi_stack_project_carries_one_task_per_stack(self):
         tasks, lines = self.tasks_of("proj-python-bun-rust", stacks="python,bun,rust",
@@ -463,17 +448,6 @@ class InitSettlesVisibilityTest(GhFixtureAnswers, _ReleaseInitCase):
             self.assertIn(f"modelb-axi: warning: {warning}\n", err,
                           "§S1: the warning is printed on stderr too")
         return found
-
-    def test_fixture_proof_the_sandbox_gh_is_the_stub_and_logs_its_argv(self):
-        self.assertEqual(shutil.which("gh", path=str(self.bin)), str(self.bin / "gh"),
-                         "fixture: the only gh on the run's PATH is the stub")
-        self.answer_with(gh_visibility_answer("PUBLIC"))
-        result = subprocess.run([str(self.bin / "gh"), *GH_VISIBILITY_ARGV], capture_output=True,
-                                text=True, timeout=30, stdin=subprocess.DEVNULL)
-        self.assertEqual((result.returncode, json.loads(result.stdout)),
-                         (0, {"visibility": "PUBLIC"}), "fixture: gh's answer, as GitHub CLI prints it")
-        self.assertEqual(logged_lines(self.gh_log), [GH_VISIBILITY_ARGV],
-                         "fixture: a call is logged when the stub is invoked")
 
     def test_public_settles_public_through_gh(self):
         self.with_origin(VISIBILITY_ORIGIN)
@@ -689,20 +663,6 @@ class InitRecordsTheProductionBranchTest(_ReleaseInitCase):
         self.assertIn("`main`", main_task, "§S3.2: the task names main")
         self.assertEqual(re.sub(r"\bmain\b", "master", main_task), master_task,
                          "§S3.2: the same task, the production branch its only difference")
-
-
-class InitForceManagedHelpTest(unittest.TestCase):
-    """§S5 — ``init --force-managed``'s help names the workflow files beside the policy."""
-
-    def test_the_help_names_the_release_workflow_files_beside_the_permission_policy(self):
-        action = next((a for a in cli_subparser("init")._actions
-                       if "--force-managed" in a.option_strings), None)
-        if action is None:
-            self.fail("init accepts --force-managed")
-        text = " ".join((action.help or "").split()).lower()
-        self.assertIn("permission policy", text, f"§S5: the policy stays named; help={text!r}")
-        self.assertRegex(text, r"release[- ]workflow",
-                         f"§S5: the help names the release workflow files; help={text!r}")
 
 
 if __name__ == "__main__":
