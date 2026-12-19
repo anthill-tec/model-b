@@ -203,6 +203,87 @@ class SchemaDefinitionTest(unittest.TestCase):
         )
 
 
+#: A valid security-class instance; each refusal row below breaks exactly one of its fields.
+_VALID_GUARD = {"event": "pre-tool-use", "matcher": "bash", "command": "block-direct-cargo-test",
+                "tier": "core", "timeout": 5, "fail_direction": "closed"}
+_ABSENT = object()
+
+
+class SchemaFieldDecisionTest(unittest.TestCase):
+    """``validate_schema`` accepts or refuses each field value, one error per broken field, named
+    by its ``<field>:`` prefix; ``compile_wiring`` refuses an instance ``validate_schema`` refuses
+    with ``ValueError`` before it writes anything."""
+
+    @staticmethod
+    def _with(**changes):
+        instance = dict(_VALID_GUARD)
+        for field, value in changes.items():
+            if value is _ABSENT:
+                instance.pop(field)
+            else:
+                instance[field] = value
+        return instance
+
+    def test_each_fail_direction_and_class_combination_is_accepted_or_refused(self):
+        rows = [
+            ("a guard, closed", self._with(), []),
+            ("a guard, open", self._with(fail_direction="open"), []),
+            ("a guard, absent", self._with(fail_direction=_ABSENT), ["fail_direction"]),
+            ("a guard, None", self._with(fail_direction=None), ["fail_direction"]),
+            ("a pathy guard, absent",
+             self._with(command="/x/scripts/block-raw-git-flow", fail_direction=_ABSENT),
+             ["fail_direction"]),
+            ("a guard, an invalid value", self._with(fail_direction="sideways"),
+             ["fail_direction"]),
+            ("a guard, a wrong-case value", self._with(fail_direction="CLOSED"),
+             ["fail_direction"]),
+            ("an informational hook, absent",
+             self._with(command="ambient-board-status", fail_direction=_ABSENT), []),
+            ("an informational hook, open",
+             self._with(command="ambient-board-status", fail_direction="open"), []),
+            ("an informational hook, an invalid value",
+             self._with(command="ambient-board-status", fail_direction="sometimes"),
+             ["fail_direction"]),
+        ]
+        for label, instance, fields in rows:
+            with self.subTest(row=label):
+                errors = hooks_module.validate_schema(instance)
+                self.assertEqual([e.split(":", 1)[0] for e in errors], fields, errors)
+
+    def test_each_other_field_refusal_names_only_its_field(self):
+        rows = [
+            ("event", _ABSENT), ("event", "on-file-save"),
+            ("matcher", ""), ("matcher", 5),
+            ("command", _ABSENT), ("command", ""), ("command", 7),
+            ("tier", "gold"), ("tier", 1),
+            ("timeout", 0), ("timeout", -3), ("timeout", True), ("timeout", "5"),
+            ("timeout", 2.5),
+        ]
+        for field, value in rows:
+            with self.subTest(field=field, value=value):
+                errors = hooks_module.validate_schema(self._with(**{field: value}))
+                self.assertEqual(len(errors), 1, errors)
+                self.assertTrue(errors[0].startswith(f"{field}: "), errors)
+        for field in ("matcher", "tier", "timeout"):
+            with self.subTest(optional=field):
+                self.assertEqual(hooks_module.validate_schema(self._with(**{field: _ABSENT})),
+                                 [])
+
+    def test_compile_wiring_refuses_a_guard_without_or_with_an_invalid_fail_direction(self):
+        for value in (_ABSENT, "sideways"):
+            with self.subTest(fail_direction=value):
+                target = Path(tempfile.mkdtemp(prefix="modelb-hooks-refuse-"))
+                self.addCleanup(shutil.rmtree, target, ignore_errors=True)
+                emitted: list[str] = []
+                with self.assertRaises(ValueError) as ctx:
+                    hooks_module.compile_wiring([self._with(fail_direction=value)], ["pi"],
+                                                target, SCRIPTS_DIR, emitted=emitted)
+                self.assertIn("fail_direction: ", str(ctx.exception))
+                self.assertIn("block-direct-cargo-test", str(ctx.exception))
+                self.assertEqual((emitted, list(target.iterdir())), ([], []),
+                                 "nothing is written before the refusal")
+
+
 class ProtocolScriptLibraryStructureTest(unittest.TestCase):
     """AC2 structural pin: all six SURVIVING scripts exist, are executable,
     and are clean of the forbidden WORKFLOW_CYCLE_ID / .claude/scripts

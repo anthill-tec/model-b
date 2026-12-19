@@ -561,6 +561,34 @@ class PiHookFailDirectionTest(PiLoaderTestCase):
                         )
 
 
+class PiHookAbsentFailDirectionTest(PiLoaderTestCase):
+    """An informational hook may omit ``fail_direction`` (only a ``block-*`` guard must declare
+    one); the compiled extension then fails OPEN: on each failure mode
+    :class:`PiHookFailDirectionTest` drives for ``open`` and ``closed``, the session sees the
+    tool call allowed (``{}``). Both spellings of absent -- the key omitted and ``None`` --
+    are rows."""
+
+    def test_an_absent_fail_direction_allows_on_every_failure_mode(self):
+        event = {"type": "tool_call", "toolCallId": "fd-absent", "toolName": "bash",
+                 "input": {"command": "true"}}
+        for mode_name, mode in PiHookFailDirectionTest._FAILURE_MODES.items():
+            for spelling in ("omitted", "None"):
+                with self.subTest(mode=mode_name, absent=spelling):
+                    instance = {"event": "pre-tool-use", "matcher": "*",
+                                "command": mode["command"], "tier": "core", "timeout": 1}
+                    if spelling == "None":
+                        instance["fail_direction"] = None
+                    _, ts_files = self._compile(instance)
+                    self.assertEqual(len(ts_files), 1)
+                    budget = 8.0 if mode_name == "kill on timeout" else _DEFAULT_DRIVE_BUDGET_S
+                    loaded = self._drive(ts_files[0], event=event, budget_s=budget)
+                    self.assertIsNone(loaded["importError"], loaded["importError"])
+                    self.assertIsNone(loaded["handlerThrew"], loaded["handlerThrew"])
+                    self.assertEqual(loaded["handlerResult"], {},
+                                     f"[{mode_name}/{spelling}] an absent fail_direction must "
+                                     f"allow, got {loaded['handlerResult']!r}")
+
+
 # --------------------------------------------------------------------------
 # \u00a7S3 (C2) -- the neutral payload contract: the shim maps a Pi ToolCallEvent
 # into the neutral shape (tool_name, tool_input, cwd, harness_tool, and --
