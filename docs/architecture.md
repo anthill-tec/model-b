@@ -1,7 +1,8 @@
 # Model B — Architecture
 
-**Status:** DRAFT 2026-12-19, for the user's affirmation. The purpose, the primary goal and the rules of specification
-are the user's own statements. The five goals beneath the primary one, and their measures, are proposed.
+**Status:** DRAFT 2026-12-19, for the user's affirmation. The purpose, the primary goal, the rules of specification
+and the rules of building are the user's own statements and rulings. The five goals beneath the primary one, and
+their measures, are proposed.
 
 The words used here are defined in [the dictionary](dictionary.md).
 
@@ -66,6 +67,36 @@ These are the user's rules for how any project that uses Model B is specified.
 - **Model B follows what it ships.**
 - **It lives in the project root and depends on no single harness.**
 
+## Rules of building
+
+Ruled by the user on 19 December 2026.
+
+1. **The gap analysis is a fast task of the SCRUM, written as a skill.** It is done in the interval before a change
+   request is taken up. It re-examines the feature against the user's intent and the goals, and may propose a change
+   of scope. The user approves anything beyond the goals.
+2. **Neither the spec nor the brief holds implementation detail.** With the spec written by the rules above, RED
+   chooses the detail from the criteria and the code, and reports its choices. Its tests are the contract.
+3. **Prose is never tested.** Skills, agent definitions, documents and specs are natural language, and testing them
+   as if they were code is foolish. Their wording is agreed and frozen at the gap analysis, and reviewed. Only the
+   code that generates or deploys them is tested.
+4. **What a program consumes is asserted exactly; what a person reads is not.** Files written, exit codes, keys and
+   envelope fields are asserted exactly. Text for a person is tested for the fact it must carry, never for its
+   wording.
+5. **A test has to earn its place.**
+
+   | Tier | Written when |
+   |---|---|
+   | Unit | A piece of logic has a decision in it that a test at the boundary cannot reach cheaply: a parser, a predicate, a calculation. One table-driven test per rule. |
+   | Integration | Two parts meet: a command's entry point, an installer writing into a sandbox, a hook run by its harness. This is the default: one test per criterion, through the public entry point, asserting the outcome. |
+   | End to end | A user's journey would cost data or a release if it failed. One per journey. |
+
+   RED may decline a test and say why. VERIFY may report a surplus test. FIX may delete one.
+6. **A FIX cycle opens only when VERIFY finds a criterion unmet, a failing test of the feature, or a broken standing
+   rule.** Anything else VERIFY notices goes on a list the orchestrator files or drops. The user is not asked item by
+   item.
+7. **Model B does not explain its tools.** A skill names the tool and the task, and the tool's own help is the
+   reference. A skill adds context only where that help does not give enough.
+
 ## Parts
 
 What Model B gives a project:
@@ -75,6 +106,7 @@ What Model B gives a project:
 | Skills | Instructions for the orchestrator and the agents: how to specify, analyse, build, review and release. |
 | Agent definitions | How a harness starts an agent in the role RED, GREEN, VERIFY or FIX, for the project's stacks. |
 | Hooks | Rules the harness enforces, such as running tests only through Crucible. |
+| Permission policy | The harness settings that keep an agent's actions inside the project and the workflow. |
 | `modelb-axi` | Sets a project up, brings it up to date, and reports whether it is ready to release. |
 | Stack material | What each stack needs to build, test and package. |
 
@@ -99,3 +131,4 @@ What Model B relies on and does not own:
 
 - 2026-12-19: first written, from the user's statements of 13 to 19 December 2026 and the critical review of
   19 December.
+- 2026-12-19: the rules of building added, from the user's rulings on that review.

@@ -60,8 +60,8 @@ its rationale, and needs the user's consent.
 **SCRUM.** The design conversation between the user and the orchestrator, held between change requests. What was
 built is looked at against the goals, new change requests are filed, and the next one gets its gap analysis.
 
-**Gap analysis.** The check made before a change request is built. It compares three things and aligns the spec with
-all of them:
+**Gap analysis.** The check made before a change request is built: a fast task of the SCRUM, done in the interval
+before the change request is taken up. It compares three things and aligns the spec with all of them:
 
 ```text
                  the feature
@@ -73,7 +73,11 @@ all of them:
 
 **Points.** The size of a change request on the scale 1, 2, 3, 5, 8, 13. Larger work is split.
 
-**Brief.** The orchestrator's instructions to an agent for one cycle.
+**Brief.** The orchestrator's instructions to an agent for one cycle: the scope and its boundaries, never how to do
+the work.
+
+**Contract.** The detail a change settles beneath its acceptance criteria, such as names, formats and ordering. RED
+chooses it, and RED's tests state it.
 
 ## Building
 
@@ -89,8 +93,8 @@ the orchestrator confirms it, never merely because a run passed.
 **VERIFY.** The independent review of the finished change against its acceptance criteria. The reviewing agent wrote
 none of the work and changes nothing.
 
-**FIX.** A cycle that corrects something VERIFY found. It is the exception: a change request is meant to merge without
-one.
+**FIX.** A cycle that corrects what VERIFY found wrong: a criterion unmet, a failing test of the feature, or a broken
+standing rule. It is the exception: a change request is meant to merge without one.
 
 **Test.** Code that runs the system and checks a behaviour someone relies on.
 
@@ -105,6 +109,9 @@ one.
 
 **Guard.** A check on text, layout or counts instead of behaviour: that a sentence is present, or that a folder holds
 nine files. A guard is not a test, and is not written.
+
+**Prose.** Text written for a person or a model to read: skills, agent definitions, documents and specs. Prose is
+reviewed and never tested. Its wording is agreed and frozen at the gap analysis.
 
 **System under test.** What the project ships. Tests are written for it and for nothing else.
 
