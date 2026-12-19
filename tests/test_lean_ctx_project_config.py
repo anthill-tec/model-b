@@ -110,12 +110,12 @@ from tests._helpers import (
     decode_axi,
     missing_report,
     norm_units,
+    normalise,
     rule_units,
     satisfying_units,
     section_starting,
     without_project_bundles,
 )
-from tests.test_bootstrap_shutdown_registry import normalise
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 

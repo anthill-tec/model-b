@@ -75,6 +75,7 @@ from tests._helpers import (
     REPO_ROOT,
     _stack_names,
     markdown_headings,
+    normalise,
     rendered_project_agents,
     rule_units,
     split_frontmatter,
@@ -85,7 +86,6 @@ from tests._helpers import (
 from tests._helpers import (
     GENERATOR_TEMPLATES_DIR as TEMPLATES_DIR,
 )
-from tests.test_bootstrap_shutdown_registry import normalise
 
 FORMS = (("lean-ctx", True), ("built-in", False))
 

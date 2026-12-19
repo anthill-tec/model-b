@@ -68,13 +68,13 @@ from tests._helpers import (
     git_flow_calls,
     md_section,
     norm_units,
+    normalise,
     registration_route_findings,
     requirement_row,
     retired_registration_words,
     units,
     units_with,
 )
-from tests.test_bootstrap_shutdown_registry import normalise
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_PATH = REPO_ROOT / "modelb_axi" / "project_schema.toml"

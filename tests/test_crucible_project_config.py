@@ -27,9 +27,7 @@ Class map:
   ``crucible`` skill states that a client reaches the board the first ``crucible.toml`` declaring a
   non-empty ``[client] url`` names — the project's, then the install's — and refuses when neither
   does; it names no host or port anywhere (the shipped default board, and its exemption, are
-  gone). The installed-clients rule stays the single sentence
-  ``test_s1_crucible_skill_states_the_installed_clients_rule_in_one_sentence``
-  (``tests/test_client_path_anchoring.py``) finds; that gate is cited, not repeated.
+  gone).
 
 Isolation: every ``init`` runs in process in the sandbox of ``tests.test_init_tool_verdicts`` (via
 ``tests.test_project_setup_section``'s case). No test reads ``~/.crucible`` or runs a client.

@@ -20,9 +20,9 @@ module that implements that very sweep, and other test modules that
 legitimately keep citing the retired client request as a DECLINED historical
 record (PRD \u00a7D7, the DN's Scripts/AXI-wave entry \u2014 both untouched by this
 CR's Non-goals), would otherwise trip their own gate by definition. This repo
-already has a precedent for exactly this shape of self-reference \u2014
-``tests/test_client_verb_sweep.py``'s own ``BAN_DEFINING_FILES``/``GUARD_TEST``
-carve-out excludes the files that DEFINE a ban from the ban's own scan. The
+had a precedent for exactly this shape of self-reference \u2014 the client-verb
+sweep's own ``BAN_DEFINING_FILES``/``GUARD_TEST`` carve-out excluded the files that
+DEFINE a ban from the ban's own scan (that module was deleted 2026-12-19). The
 gate below follows the same convention: a short, explicit, justified
 carve-out list (this module itself, plus the modules that keep a
 legitimate historical citation), rather than obfuscating the search token.
@@ -66,12 +66,8 @@ VSCODE_REFERENCE_CARVE_OUTS = {
     # and its docstrings/messages need the literal token to explain and
     # assert about the retirement. Scanning itself would be circular.
     "tests/test_ide_overlay_retirement.py",
-    # Keeps test_s4c_prd_d7_vscode_client_request_reads_as_declined, which
-    # legitimately verifies PRD \u00a7D7 still records the vscode-crucible.py
-    # client request as DECLINED (Sandesh #1370) \u2014 untouched by this CR's
-    # Non-goals; deleting or obfuscating it would drop real coverage of a
-    # DIFFERENT CR's acceptance criterion.
-    "tests/test_client_verb_sweep.py",
+    # 2026-12-19: the carve-out for tests/test_client_verb_sweep.py went with that
+    # module, deleted that day.
     # 2026-12-19: the carve-outs for tests/test_generator_role_contract.py and
     # tests/test_prd_criteria.py went with those two modules, deleted that day.
 }

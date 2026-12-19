@@ -148,11 +148,11 @@ from tests._helpers import (
     NEGATION,
     NO_MISTAKES_OUTPUT_TOOL,
     norm_units,
+    normalise,
     units,
     write_interpreter_fixture,
 )
 from tests._helpers import requirements_rows as _requirements
-from tests.test_bootstrap_shutdown_registry import normalise
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 GUIDE = REPO_ROOT / "docs" / "install-guide.md"

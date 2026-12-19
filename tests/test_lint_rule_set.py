@@ -54,8 +54,12 @@ from tests._helpers import (
     md_section,
     norm_units,
 )
-from tests.test_client_path_anchoring import _read
 from tests.test_coverage_gate import _commands
+
+
+# From tests/test_client_path_anchoring.py (deleted 2026-12-19).
+def _read(rel):
+    return (REPO_ROOT / rel).read_text(encoding="utf-8")
 
 AGENTS_MD = REPO_ROOT / "AGENTS.md"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
@@ -115,6 +119,7 @@ NOQA = re.compile(r"#\s*(?i:noqa)(?::\s*(?P<codes>[A-Z]+[0-9]+(?:(?:\s*,\s*|\s+)
 
 
 # ------------------------------------------------------------- AC2: noqa ----
+
 
 def _excluded(rel: str) -> bool:
     return any(rel == path or rel.startswith(path + "/") for path in EXTEND_EXCLUDE)
@@ -213,6 +218,7 @@ def noqa_findings(sources: dict[str, str], boundaries: dict[tuple[str, str], int
 
 # ------------------------------------------------- AC2: named exceptions ----
 
+
 def _caught(handler: ast.ExceptHandler) -> list[str]:
     if handler.type is None:
         return ["<bare>"]
@@ -252,6 +258,7 @@ def json_check_catches(text: str) -> list[list[str]] | None:
 
 
 # ----------------------------------------------------------- AC3: Pyright ----
+
 
 def _allows_none(ann: ast.AST) -> bool:
     if isinstance(ann, ast.Constant):
@@ -335,6 +342,7 @@ def report_annotations(text: str) -> list[str]:
 
 
 # --------------------------------------------------------- AC4: dead code ----
+
 
 def defines(text: str, name: str) -> bool:
     """Whether ``text`` defines a function named ``name``, at any depth."""
@@ -448,6 +456,7 @@ def _synthetic_sources(**replace) -> dict[str, str]:
 
 # ----------------------------------------------------------------- AC1 ----
 
+
 class RuffConfigTest(unittest.TestCase):
     """AC1 — ``pyproject.toml`` pins the rule set; ruff is never a runtime dependency."""
 
@@ -472,6 +481,7 @@ class RuffConfigTest(unittest.TestCase):
 
 
 # ----------------------------------------------------------------- AC2 ----
+
 
 class CoveredFilesDetectorTest(unittest.TestCase):
     """AC2 — :func:`covered_files` on a temp tree: the ``.py`` files and the extensionless hooks,
@@ -622,6 +632,7 @@ class NamedExceptionsTest(unittest.TestCase):
 
 # ----------------------------------------------------------------- AC3 ----
 
+
 class PyrightShapesDetectorTest(unittest.TestCase):
     """AC3 — the three shape checkers, both ways on synthetic text."""
 
@@ -670,6 +681,7 @@ class PyrightShapesTest(unittest.TestCase):
 
 # ----------------------------------------------------------------- AC4 ----
 
+
 class DeadCodeDetectorTest(unittest.TestCase):
     """AC4 — :func:`defines` and :func:`comment_guards`, both ways on synthetic text."""
 
@@ -704,6 +716,7 @@ class DeadCodeTest(unittest.TestCase):
 
 
 # ----------------------------------------------------------------- AC5 ----
+
 
 class LintDocsDetectorTest(unittest.TestCase):
     """AC5 — :func:`lint_docs_findings`, both ways on synthetic text, each element alone."""

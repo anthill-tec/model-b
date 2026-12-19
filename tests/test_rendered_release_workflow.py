@@ -96,6 +96,7 @@ from tests._helpers import (
     hermetic_steps,
     hermetic_tests_run,
     install_project_step,
+    normalise,
     workflow_job,
     workflow_job_env,
     workflow_job_key,
@@ -109,7 +110,6 @@ from tests._helpers import (
     workflow_steps,
     write_executable,
 )
-from tests.test_bootstrap_shutdown_registry import normalise
 from tests.test_release_rehearsal import (
     CHANGELOG_GOOD,
     CHANGELOG_MISSING,

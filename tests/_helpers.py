@@ -65,11 +65,6 @@ ORCHESTRATION_REFERENCES = {
     "java": "generator/skills/java-stack/references/orchestration.md",
     "rust": "generator/skills/rust-stack/references/orchestration.md",
 }
-#: CR-MDB-060 §S1.1 — the file-move map: each retired memory template -> its reference.
-ORCHESTRATION_TEMPLATE_MOVES = {
-    f"skills-src/memory-templates/{stack}-orchestration.md": reference
-    for stack, reference in ORCHESTRATION_REFERENCES.items()
-}
 
 #: CR-MDB-119 §S2 — where ``init`` and ``agents`` render the ``scope-probing`` stack skill.
 SCOPE_PROBING_SKILL_REL = ".agents/skills/scope-probing/SKILL.md"
@@ -360,7 +355,7 @@ def md_section(content: str, heading_prefix: str, stop_prefix: str = "## ") -> s
 
 
 # MIGRATED at CR-MDB-093 (§S4): from tests/test_agent_definition_rules.py, unchanged; shared with
-# tests/test_stack_reference_material.py (and with tests/test_suite_hygiene.py, since deleted).
+# tests/test_stack_reference_material.py and tests/test_suite_hygiene.py, both since deleted.
 def retired_phrases(text: str, phrases: tuple[str, ...]) -> list[str]:
     """Each of ``phrases`` that ``text`` says anywhere, headings included: case-insensitive, as
     whole words, with ``**`` and backticks dropped and whitespace (line breaks too) collapsed."""
@@ -369,8 +364,8 @@ def retired_phrases(text: str, phrases: tuple[str, ...]) -> list[str]:
             if re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", plain, re.IGNORECASE)]
 
 
-# MIGRATED at CR-MDB-079 (§S8.2): from tests/test_orchestrator_references.py, unchanged; shared with
-# tests/test_stack_reference_material.py.
+# MIGRATED at CR-MDB-079 (§S8.2): from tests/test_orchestrator_references.py (deleted 2026-12-19),
+# unchanged.
 def provenance_header(text: str) -> str:
     """The leading ``#`` comment lines of a TOML file, joined."""
     lines = []
@@ -1350,24 +1345,6 @@ NO_MISTAKES_OUTPUT_REMEDIATION = (
 )
 
 
-# ------------------------------------------------------------------ register flag ----
-
-#: The register flag Crucible retired fleet-wide in their 0.1.0 clean break (no alias).
-RETIRED_REGISTER_FLAG = "--phase"
-
-#: CR-MDB-023: ``--phase`` is ALSO the live flag of ``rust-code-health.py snapshot`` (a Model B
-#: tool, not a Crucible client). Only that exact occurrence is stripped before the retired-flag
-#: check; every other ``--phase`` still bites.
-RUST_SNAPSHOT_PHASE_RE = re.compile(r"rust-code-health\.py\s+snapshot\s+--phase\b")
-
-
-def carries_retired_register_flag(line):
-    """True when `line` carries the retired register flag once the
-    `rust-code-health.py snapshot --phase` occurrences are removed
-    (CR-MDB-023) -- the guard's intent is otherwise unchanged."""
-    return RETIRED_REGISTER_FLAG in RUST_SNAPSHOT_PHASE_RE.sub("", line)
-
-
 # ------------------------------------------------------------------ registration routes ----
 
 #: CR-MDB-106 §S3.1/§S3.2: the routes the words of a not-registered project name — ``init
@@ -2018,7 +1995,7 @@ def _find_pi_package_root(pi_binary_resolved: Path) -> Path | None:
     package root (needs `dist/core/extensions/loader.js` -- the compiled
     single-file `dist/bundle/cli.js` alone does not expose jiti loading).
 
-    One copy, shared by `test_pi_hook_runtime` and `test_skill_frontmatter`
+    One copy, shared by `test_pi_hook_runtime` and `test_skill_shape`
     (CR-MDB-065 §S3.2); each imports it under this name, so a skip test patches
     it on the importing module, where that module's resolver looks it up."""
     for parent in pi_binary_resolved.parents:
@@ -3615,7 +3592,8 @@ def run_installer_on_terminal(args, env: dict, answers: str = "") -> tuple[int, 
 
 # ---- prose helpers shared by test modules (gathered here 2026-12-19) ----
 # Each section below names the test module its helpers were in until that module was deleted.
-# ``normalise`` came from tests/test_bootstrap_shutdown_registry.py, which imports it from here.
+# ``normalise`` and ``sentences`` came from tests/test_bootstrap_shutdown_registry.py (deleted
+# 2026-12-19).
 # A name carrying a prefix (``_RUNNER_FENCE``, ``_runner_blocks``, ``runner_guarded_files``,
 # ``cite_guarded_files``, ``_TRIAGE_HEADING``) was renamed on the way in, to keep two helpers apart.
 
@@ -3627,13 +3605,22 @@ def normalise(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().lower()
 
 
+_SENTENCE_SPLIT = re.compile(r"(?<=[.;!?])\s+|\n\s*\n|\n\s*(?:[-*]|\d+\.)\s+")
+
+
+def sentences(text: str) -> list[str]:
+    """``text`` split into sentences / list items / paragraphs, each normalised, a leading list
+    marker dropped."""
+    out = []
+    for chunk in _SENTENCE_SPLIT.split(text):
+        chunk = re.sub(r"^\s*(?:[-*]|\d+\.)\s+", "", chunk)
+        if chunk.strip():
+            out.append(normalise(chunk))
+    return out
+
+
 # ---- prose units and sections (from test_board_holds_the_queue, deleted 2026-12-19) ----
 
-#: The shipped surfaces the reach AC covers: every skill bundle, reference and memory template
-#: under ``skills-src/``, and the generator's templates and stack files — and (CR-MDB-085 §S6.1,
-#: MIGRATED) the stack skills' sources under ``generator/skills/``.
-REACH_ROOTS = ("skills-src", "generator/templates", "generator/stacks", "generator/skills")
-REACH_SUFFIXES = {".md", ".tmpl", ".toml"}
 
 #: A sentence carrying one of these does not name the README as a step — it negates or retires it.
 NEGATION = re.compile(
@@ -3721,15 +3708,6 @@ def units_with(text: str, *patterns: str) -> list[str]:
     return [u for u in norm_units(text) if all(re.search(p, u) for p in patterns)]
 
 
-def shipped_surfaces() -> list[str]:
-    files = []
-    for root in REACH_ROOTS:
-        for path in sorted((REPO_ROOT / root).rglob("*")):
-            if path.is_file() and path.suffix in REACH_SUFFIXES:
-                files.append(path.relative_to(REPO_ROOT).as_posix())
-    return files
-
-
 # ---- rule blocks (from test_orchestration_acceptance_model, deleted 2026-12-19) ----
 
 _HEADING_LINE = re.compile(r"^#{1,6}\s")
@@ -3769,10 +3747,6 @@ def missing_rules(body: str | None, rules: dict[str, tuple[str, ...]]) -> list[s
 
 _TRIAGE_HEADING = re.compile(r"^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
 
-_PROJECT_NAME = re.compile(r"(?<![A-Za-z0-9])(NAI(?![A-Za-z0-9])|Roundhouse(?![A-Za-z0-9])|ORCHESTRATOR-)")
-_CR_CITATION = re.compile(r"\bCR-[A-Z]+-\d+")
-_DATE_CITATION = re.compile(r"\b20\d\d-\d\d-\d\d\b")
-
 
 def markdown_headings(text: str) -> list[tuple[int, int, str]]:
     """``(line_index, level, text)`` for every ATX heading outside a fenced code block (a ``# x``
@@ -3801,39 +3775,6 @@ def section_body(text: str, heading: str) -> str | None:
             end = next((j for j, lvl, _ in headings[n + 1:] if lvl <= level), len(lines))
             return "\n".join(lines[idx + 1:end])
     return None
-
-
-def is_provenance_citation(line: str) -> bool:
-    return _CR_CITATION.search(line) is not None and _DATE_CITATION.search(line) is not None
-
-
-def project_name_findings(rel: str, text: str) -> list[str]:
-    """``NAI`` / ``Roundhouse`` / ``ORCHESTRATOR-`` on a line that is not a dated citation."""
-    problems = []
-    for n, line in enumerate(text.splitlines(), 1):
-        names = _PROJECT_NAME.findall(line)
-        if names and not is_provenance_citation(line):
-            problems.append(f"{rel}:{n}: names {sorted(set(names))!r} outside a dated "
-                            f"provenance citation")
-    return problems
-
-
-#: The bundles the widened name gate (CR-MDB-042 AC3, amended) leaves out: Crucible's imported
-#: bundles (byte-faithful). ``bootstrap/`` and ``shutdown/`` left it at CR-MDB-041 \u00a7S4.
-EXEMPT_BUNDLES = ("crucible-register",)
-EXEMPT_BUNDLE_PREFIXES = ("crucible-report-",)
-
-
-def model_b_owned_skill_files(root: Path) -> list[Path]:
-    """Every ``skills-src/**/*.md`` Model B owns: all of them but the exempt bundles'."""
-    out = []
-    for path in sorted((root / "skills-src").rglob("*.md")):
-        parts = path.relative_to(root / "skills-src").parts
-        if len(parts) > 1 and (parts[0] in EXEMPT_BUNDLES
-                               or parts[0].startswith(EXEMPT_BUNDLE_PREFIXES)):
-            continue
-        out.append(path)
-    return out
 
 
 # ---- rule units and the lean-ctx contract's rules (from test_execution_knowledge_rules, deleted 2026-12-19) ----
@@ -3946,10 +3887,6 @@ def section_starting(text: str, prefix: str) -> str | None:
     return None if heading is None else section_body(text, heading)
 
 
-def _read(rel: str) -> str:
-    return read_text(REPO_ROOT / rel)
-
-
 # MIGRATED at CR-MDB-088 (§S7): GOOD_CONTRACT is §S7's section "Knowledge store" — retitled without the CR
 # reference, five verbs with their `ctx_knowledge` forms, the setup path whatever the verdict, the
 # five kept pitfalls, the new pitfalls in §S7's words, and the project-scoped levers.
@@ -4043,28 +3980,6 @@ This paragraph is outside the section.
 """
 
 
-# ---- the ordering surfaces (from test_gap_analysis_reach_and_pre_review, deleted 2026-12-19) ----
-
-# MIGRATED at CR-MDB-113 (§S4.3): PROCEDURE_REL removed with the sub-agent-procedure pins below.
-AGENTS_REL = "AGENTS.md"
-
-#: The shipped surfaces the old-ordering gate reads.
-# MIGRATED (CR-MDB-085 §S6.1): the stack skills' sources are an ordering surface too.
-ORDERING_SURFACES = ("skills-src", "generator/templates", "generator/stacks", "generator/skills")
-
-
-def _ordering_surfaces() -> list[tuple[str, str]]:
-    """``(repo-relative path, text)`` of every Markdown, template and TOML file under
-    :data:`ORDERING_SURFACES`, plus Model B's ``AGENTS.md``."""
-    out = [(AGENTS_REL, _read(AGENTS_REL))]
-    for surface in ORDERING_SURFACES:
-        for path in sorted((REPO_ROOT / surface).rglob("*")):
-            if path.is_file() and path.suffix in (".md", ".tmpl", ".toml"):
-                out.append((path.relative_to(REPO_ROOT).as_posix(),
-                            path.read_text(encoding="utf-8")))
-    return out
-
-
 # ---- the generator's stack and role ids (from test_generator_role_contract, deleted 2026-12-19) ----
 
 def _stack_names():
@@ -4091,9 +4006,6 @@ GUARDED_ROOTS = (
     # MIGRATED (CR-MDB-085 §S6.1): the stack skills' sources are guarded too.
     "generator/skills",
 )
-#: Carve-outs from §S3's guarded set: none. MIGRATED (CR-MDB-060 §S3.1/§S5.1; was
-#: ``skills-src/memory-templates``): the directory is gone, its notes guarded in ``generator/skills``.
-GUARD_EXCLUDED = ()
 
 #: Where a runner command word ends: whitespace, the fragment's end, or closing punctuation.
 _END = r"(?=$|[\s)\"'`,])"
@@ -4426,20 +4338,6 @@ def runner_findings(text: str) -> list[tuple[int, str]]:
             if runner_at(content) is not None and not _governed(masked[:start]):
                 findings.append((first + joined.count("\n", 0, start) + 1, content))
     return findings
-
-
-def runner_guarded_files(root: Path = REPO_ROOT) -> list[Path]:
-    """Every file §S3 guards under ``root``, sorted."""
-    files = []
-    for entry in GUARDED_ROOTS:
-        path = root / entry
-        if path.is_file():
-            files.append(path)
-            continue
-        for directory, _dirs, names in os.walk(path):
-            files.extend(Path(directory) / name for name in names)
-    excluded = [root / e for e in GUARD_EXCLUDED]
-    return sorted(f for f in files if not any(f.is_relative_to(e) for e in excluded))
 
 
 #: Each runner form §S3 lists, as it would be shown to be typed, with its stack.
@@ -5081,108 +4979,3 @@ def _full_suite_runs(section: str) -> list[str]:
 
 #: CR-MDB-070 §S6 — one workflow, ``release.yml``.
 AGENTS_ONE_WORKFLOW = (r"\b(?:one|a single|the only) workflow\b", r"(?<![\w-])release\.yml\b")
-
-
-# ---- the cite-by-symbol surfaces (from test_cite_by_symbol, deleted 2026-12-19) ----
-
-#: §S4 Guard — the guarded directories, relative to the repo root, plus the root ``AGENTS.md``.
-GUARDED_DIRS = (
-    "skills-src",
-    "generator/templates",
-    "generator/stacks",
-    # MIGRATED (CR-MDB-085 §S6.1): the stack skills' sources.
-    "generator/skills",
-    "modelb_axi",
-    "pi-package",
-    "scripts",
-    "tests",
-)
-GUARDED_FILES = ("AGENTS.md",)
-
-#: §S4 Guard — directory names never walked (``pi-package`` guards its sources, not its deps).
-PRUNED_DIRS = frozenset({"node_modules", "__pycache__"})
-
-
-def cite_guarded_files(root: Path) -> list[Path]:
-    """Every regular file on the guarded surfaces under ``root``, sorted; ``PRUNED_DIRS`` are never
-    entered and an absent surface contributes nothing."""
-    found = [root / rel for rel in GUARDED_FILES if (root / rel).is_file()]
-    for rel in GUARDED_DIRS:
-        top = root / rel
-        if not top.is_dir():
-            continue
-        for current, dirs, files in os.walk(top):
-            dirs[:] = sorted(d for d in dirs if d not in PRUNED_DIRS)
-            found += [Path(current) / name for name in files]
-    return sorted(found)
-
-
-# ---- the deployed-script surfaces (from test_deployed_script_invocation, deleted 2026-12-19) ----
-
-#: The roots §S4's grep gate covers.
-#: MIGRATED (CR-MDB-085 §S6.1): ``generator/skills`` — the stack skills' sources — joins them.
-GATED_ROOTS = ("skills-src", "contracts", "generator/templates", "scripts", "hooks-src",
-               "generator/skills")
-
-
-def _gated_files() -> list[Path]:
-    """Every text file under the gated roots (``__pycache__`` excluded: compiled bytes)."""
-    files = []
-    for root in GATED_ROOTS:
-        for path in files_under(REPO_ROOT / root):
-            if "__pycache__" in path.parts:
-                continue
-            try:
-                path.read_text(encoding="utf-8")
-            except UnicodeDecodeError:
-                continue
-            files.append(path)
-    return sorted(files)
-
-
-# ---- the worktree-flow surfaces (from test_worktree_flow_surfaces, deleted 2026-12-19) ----
-
-#: Trees the AC pins. `AGENTS.md` is a file, the rest are directories.
-#: MIGRATED (CR-MDB-085 §S6.1): ``generator/skills`` — the stack skills' sources — is published too.
-GREP_ROOTS = ("skills-src", "scripts", "hooks-src", "AGENTS.md", "generator/skills")
-
-#: `archive/` is immutable history (§S7 table); `audits/` is dated evidence;
-#: `docs/` holds the CR specs that must be able to NAME the retired verbs to
-#: discuss them; the test tree must be able to spell its own gate.
-EXCLUDED_DIR_NAMES = {
-    ".git",
-    "__pycache__",
-    "archive",
-    "audits",
-    "docs",
-    "tests",
-    "test-reports",
-}
-
-WF_CS = re.compile(r"worktree-flow(\.py)?\s+cs\b")
-
-#: Vocabulary that marks a `worktree-flow.py cs` mention as HISTORY rather than
-#: an instruction. Deliberately narrow: "supersedes" is excluded because the
-#: original CR-023 text used it while still describing the call in the present
-#: tense ("the ChangeSet-filing step ... runs through `worktree-flow.py cs`").
-HISTORY_MARK = re.compile(
-    r"(removed?|removes|retired?|two-step|CR-MDB-028|void|gone|no longer)",
-    re.IGNORECASE,
-)
-
-
-def _iter_surface_files():
-    """Yield every text file the §S7 grep gate covers, excluded trees pruned."""
-    for root_name in GREP_ROOTS:
-        root = REPO_ROOT / root_name
-        if root.is_file():
-            yield root
-            continue
-        if not root.is_dir():
-            continue
-        for dirpath, dirnames, filenames in os.walk(root):
-            dirnames[:] = sorted(
-                d for d in dirnames if d not in EXCLUDED_DIR_NAMES and not d.startswith(".")
-            )
-            for name in sorted(filenames):
-                yield Path(dirpath) / name

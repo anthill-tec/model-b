@@ -107,6 +107,7 @@ module level is constant definitions only, no I/O) solely to read its
 declared target paths instead of duplicating them as strings here.
 """
 
+import re
 import shutil
 import subprocess
 import sys
@@ -115,9 +116,19 @@ import tomllib
 import unittest
 from pathlib import Path
 
-from tests._helpers import load_build_module
+from modelb_axi import agents, scaffold, stack_skills
+from modelb_axi.agents import PI_TOOL_NAMES, ROLE_DENIED_TOOLS
+from tests._helpers import (
+    RepoAssetsSandbox,
+    load_build_module,
+    read_text,
+    rendered_definition,
+    skill_files,
+    stack_skill_rel,
+)
 from tests._helpers import read_text_lenient as _read
 from tests._helpers import split_frontmatter as _split_frontmatter
+from tests.test_stack_skills import _listed
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -720,6 +731,196 @@ class BespokeUntouchedS4Test(unittest.TestCase):
             f"a build must never write a bespoke agent file, found: "
             f"{bespoke_overlap}",
         )
+
+
+# ------------------------------------------------- what the generator renders from --------
+
+
+def _pi_tool_violations(stack_tomls):
+    """Every [roles.*].tools entry (and every role deny) that is not a PI_TOOL_NAMES key."""
+    out = []
+    for name, text in sorted(stack_tomls.items()):
+        params = tomllib.loads(text)
+        for role, table in sorted(params.get("roles", {}).items()):
+            for tool in list(table.get("tools", [])) + list(ROLE_DENIED_TOOLS.get(role, ())):
+                if tool not in PI_TOOL_NAMES:
+                    out.append(f"{name} [roles.{role}]: '{tool}' is not a PI_TOOL_NAMES key")
+    return out
+
+
+class StackTemplateToolsTest(unittest.TestCase):
+    """The tools lists of ``generator/stacks/*.toml`` (rendered into the definitions Pi reads) and
+    every role's denied tools name only Pi tools."""
+
+    def test_every_stack_template_pi_tool_is_a_pi_tool_name(self):
+        tomls = {p.name: p.read_text(encoding="utf-8") for p in sorted(STACKS_DIR.glob("*.toml"))}
+        self.assertTrue(tomls, "precondition: generator/stacks/ holds the stack templates")
+        self.assertTrue(any(tomllib.loads(t).get("roles") for t in tomls.values()),
+                        "precondition: the templates carry [roles.*] tables")
+        self.assertEqual(_pi_tool_violations(tomls), [])
+
+
+# The stack skills (generator/stack-skills.toml) and the definitions that load them.
+STACK_SKILLS_DIR = GENERATOR_DIR / "skills"
+RUST_STACK_SKILL = "rust-stack"
+JAVA_STACK_SKILL = "java-stack"
+ARDUINO_STACK_SKILL = "arduino-stack"
+SCOPE_PROBING_SKILL = "scope-probing"
+#: The declaration: each stack skill and the stacks it is rendered for.
+EXPECTED_DECLARATION = {
+    RUST_STACK_SKILL: ["rust"],
+    JAVA_STACK_SKILL: ["quarkus", "java"],
+    ARDUINO_STACK_SKILL: ["arduino"],
+    SCOPE_PROBING_SKILL: ["python", "bun", "rust", "quarkus", "java"],
+}
+SKILL_REL = "SKILL.md"
+ORCHESTRATION_REL = "references/orchestration.md"
+JAVA_REFERENCE_RELS = (
+    "references/coding-standards.md",
+    "references/testing-practices.md",
+    "references/modern-syntax.md",
+    "references/maven.md",
+    "references/quarkus-patterns.md",
+)
+#: Each stack skill's source files, relative to its directory.
+STACK_SKILL_SOURCES = {
+    RUST_STACK_SKILL: (SKILL_REL, "references/e2e-docker-nextest.md", ORCHESTRATION_REL),
+    JAVA_STACK_SKILL: (SKILL_REL,) + JAVA_REFERENCE_RELS + (ORCHESTRATION_REL,),
+    ARDUINO_STACK_SKILL: (SKILL_REL, ORCHESTRATION_REL),
+    SCOPE_PROBING_SKILL: (SKILL_REL,),
+}
+#: Where ``init`` renders each skill.
+RENDERED_STACK_SKILLS = {
+    name: {f".agents/skills/{name}/{rel}" for rel in rels}
+    for name, rels in STACK_SKILL_SOURCES.items()
+}
+#: The generated stacks whose definitions are rendered.
+DEFINITION_STACKS = ("arduino", "bun", "python", "quarkus", "rust")
+#: The stack skill every role of a stack lists.
+DEFINITION_SKILL = {"rust": RUST_STACK_SKILL, "quarkus": JAVA_STACK_SKILL}
+#: The stack skill a stack renders that its definitions do not load.
+NOT_LOADED_SKILL = {"arduino": ARDUINO_STACK_SKILL}
+
+
+def _skills_line(text: str) -> str | None:
+    return next((ln for ln in text.splitlines() if agents.SKILLS_LINE_PREFIX in ln), None)
+
+
+def _definition_texts(stack: str) -> dict:
+    """``{where: text}`` for each role of ``stack``: its render and its generator/agents file."""
+    texts = {}
+    for role in ROLES:
+        texts[f"render {stack}-{role}"] = rendered_definition(stack, role)
+        texts[f"generator/agents/{stack}-{role}-agent.md"] = read_text(
+            GENERATOR_AGENTS_DIR / f"{stack}-{role}-agent.md")
+    return texts
+
+
+class RenderedDefinitionStackSkillsTest(unittest.TestCase):
+    """Each rendered definition's skills line — the skills Pi loads for it — names its stack's
+    skill, and no definition names a stack skill not declared for its stack."""
+
+    def test_each_rendered_definition_skills_line_names_its_stacks_skill_only(self):
+        failures = []
+        for stack in DEFINITION_STACKS:
+            for where, text in _definition_texts(stack).items():
+                line = _skills_line(text)
+                skill = DEFINITION_SKILL.get(stack)
+                if skill is not None and (line is None or skill not in line):
+                    failures.append(f"{where}: does not name {skill}: {line!r}")
+                absent = NOT_LOADED_SKILL.get(stack)
+                if absent is not None and line is not None and re.search(
+                        rf"(?<![\w-]){re.escape(absent)}(?![\w-])", line):
+                    failures.append(f"{where}: names {absent}: {line!r}")
+        self.assertEqual(
+            failures,
+            [],
+            "each skills line names its stack's skill, e.g. "
+            "'Load these skills first: crucible, rust-stack.', and no arduino role lists "
+            "arduino-stack",
+        )
+
+    def test_no_definition_names_a_stack_skill_not_declared_for_its_stack(self):
+        declared = stack_skills.load_declaration(GENERATOR_DIR)
+        self.assertEqual(
+            set(declared), set(EXPECTED_DECLARATION), "precondition: the declared skills"
+        )
+        found = sorted(
+            f"{where}: {name}"
+            for stack in DEFINITION_STACKS
+            for where, text in _definition_texts(stack).items()
+            for name, stacks in declared.items()
+            if stack not in stacks and name in text
+        )
+        self.assertEqual(
+            found, [], "no definition names a stack skill not declared for its stack"
+        )
+
+
+class StackSkillsRenderTest(unittest.TestCase):
+    """``stack_skills.render_skills`` renders the skills declared for a project's stacks, each
+    once, and only those."""
+
+    def test_a_render_writes_each_stacks_declared_skills_and_for_any_other_stack_nothing(self):
+        projects = [[stack] for stack in DEFINITION_STACKS + ("java",)] + [
+            ["python", "bun"],
+            ["rust", "quarkus", "java"],
+            ["arduino", "python"],
+        ]
+        for project in projects:
+            expected = set().union(
+                *(
+                    RENDERED_STACK_SKILLS[n]
+                    for n, stacks in EXPECTED_DECLARATION.items()
+                    if set(project) & set(stacks)
+                )
+            )
+            with self.subTest(stacks=project):
+                rendered = list(stack_skills.render_skills(GENERATOR_DIR, project))
+                self.assertEqual(
+                    sorted(rendered),
+                    sorted(expected),
+                    "a project renders the skills declared for its stacks, each once, "
+                    "and only those",
+                )
+
+
+class InitRendersStackSkillsTest(RepoAssetsSandbox):
+    """``init --stacks <stack>`` (sandboxed, Pi harness, the repository's own assets) renders the
+    stack skills declared for the stack — arduino-stack with its orchestration reference,
+    java-stack with its five references and its orchestration reference — and, for every stack,
+    writes no ``docs/memory/`` and names none in its envelope."""
+
+    #: The stack skill whose files each row checks, and exactly those files.
+    STACK_SKILL_ROWS = {
+        "arduino": (ARDUINO_STACK_SKILL, RENDERED_STACK_SKILLS[ARDUINO_STACK_SKILL]),
+        "quarkus": (JAVA_STACK_SKILL, RENDERED_STACK_SKILLS[JAVA_STACK_SKILL]),
+        "java": (JAVA_STACK_SKILL, RENDERED_STACK_SKILLS[JAVA_STACK_SKILL]),
+    }
+    DOCS_MEMORY = "docs/memory"
+
+    def test_init_for_each_stack_renders_its_stack_skill_and_writes_no_docs_memory(self):
+        self.assertEqual(set(self.STACK_SKILL_ROWS) - set(scaffold.KNOWN_STACKS), set(),
+                         "precondition: every row is a known stack")
+        for stack in scaffold.KNOWN_STACKS:
+            with self.subTest(stack=stack):
+                target = self.root / f"proj-{stack}"
+                axi = self.init_ok(target, stack)
+                if stack in self.STACK_SKILL_ROWS:
+                    skill, expected = self.STACK_SKILL_ROWS[stack]
+                    prefix = stack_skill_rel(skill, "")
+                    self.assertEqual(
+                        [p for p in skill_files(target) if p.startswith(prefix)],
+                        sorted(expected),
+                        f"init --stacks {stack} renders .agents/skills/{skill}/ and its files",
+                    )
+                self.assertFalse((target / self.DOCS_MEMORY).exists(),
+                                 f"init --stacks {stack} writes no docs/memory/")
+                for key in ("planned", "emitted"):
+                    listed = _listed(axi, key)
+                    self.assertTrue(listed, f"precondition: the envelope's {key} list; axi={axi!r}")
+                    self.assertEqual([rel for rel in listed if rel.startswith(self.DOCS_MEMORY)],
+                                     [], f"{key} names no docs/memory/ file")
 
 
 if __name__ == "__main__":

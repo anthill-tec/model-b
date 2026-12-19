@@ -37,7 +37,7 @@ Class map:
   reader's ``TreeDriftDetectorTest``. The bundle is no longer a byte-faithful import: it is Model
   B's, synced to each Crucible release by that release's doc-sync, and CR-MDB-108 rewrites it for
   the 0.5.0 client, so "unchanged against develop" no longer holds by design. (The skills loading in
-  Pi with no diagnostics stays the Pi skill-loader gate in ``tests/test_skill_frontmatter.py``.)
+  Pi with no diagnostics stays the Pi skill-loader gate in ``tests/test_skill_shape.py``.)
 
 DELETED by the 2026-12-19 chore (user ruling 2026-12-19: ``AGENTS.md`` records no test count and
 no coverage figure — coverage is read from the board — and its prose is reviewed, not tested):
@@ -76,12 +76,121 @@ from tests._helpers import (
     manual_run_findings,
     md_section,
     norm_units,
+    normalise,
     runner_findings,
     units,
 )
-from tests.test_bootstrap_shutdown_registry import normalise
-from tests.test_client_path_anchoring import _anchoring_hits, _fixture_tree
 from tests.test_project_registry_schema import _registry_names_named
+
+# The client-path anchoring detector, from tests/test_client_path_anchoring.py (deleted 2026-12-19).
+#: §S2 — the gated trees, exactly as the spec lists them.
+#: MIGRATED at CR-MDB-068 C3 RED (§S8): ``workflows-src/`` ships (the rendered release
+#: workflow's parts and scripts) and is gated with the other asset roots (was without it).
+GATED_TREES = (
+    "skills-src",
+    "generator",
+    "hooks-src",
+    "contracts",
+    "modelb_axi",
+    "scripts",
+    "workflows-src",
+    "docs/research",
+    "docs/install-guide.md",
+    "README.md",
+    "AGENTS.md",
+    "tests",
+)
+
+#: §S2 — exempt path prefixes (dated records). CR-MDB-032 §S1 dropped ``tests/``: the gate scans
+#: the suite too, so its detector fixtures build every forbidden spelling from split literals.
+EXEMPT_PREFIXES = ("archive/", "audits/", "docs/changes/")
+
+#: §S2 — the one exempt LINE: the handover's provenance line (file, line prefix).
+PROVENANCE_EXEMPTION = ("skills-src/CRUCIBLE-HANDOVER.md", "- **Origin repo:** ")
+
+#: §S2 — the one exempt FILE: the verbatim secured record of Crucible's guard suite (a historical
+#: artifact, not instructions) — orchestrator ruling on CR-MDB-020 C1 RED; the spec is amended.
+EXEMPT_FILES = ("docs/research/crucible-clients-skills-guard.test.ts",)
+
+#: Split literals (CR-MDB-032 §S1): with ``tests/`` gated, this module must not itself carry the
+#: checkout, unrooted or mirror spellings its fixtures exercise, so it assembles them from parts.
+_CHECKOUT = "data" + "_projects/crucible"
+
+CLIENT_FILE_RE = r"(?:[a-z]+|<stack>|\{stack\}|\*)-crucible\.py"
+
+RE_CHECKOUT = re.compile(re.escape(_CHECKOUT))
+
+#: §S2 — every client file named under a directory; group 1 is the directory token (no whitespace,
+#: quote, backtick, bracket or paren), so ``<crucible-clients>/…`` and ``crucible:clients/…`` are
+#: read whole.
+RE_CLIENT_IN_DIR = re.compile(r"([^\s`'\"()\[\]]*)/" + CLIENT_FILE_RE)
+
+#: §S2 — the only directories a client may be named under: the anchor, and its ``$HOME`` spelling.
+ANCHORED_CLIENT_DIRS = ("~/.crucible/clients", "$HOME/.crucible/clients", "${HOME}/.crucible/clients")
+
+RE_MIRROR = re.compile(r"\.claude/scripts/[\w<>{}*./-]*-crucible\.py")
+
+_SKIP_DIRS = {"__pycache__"}
+
+
+def _iter_text_files(root, rel_root):
+    """Yield (rel, text) for every UTF-8 file under ``root/rel_root`` (dir or file)."""
+    target = root / rel_root
+    if target.is_file():
+        paths = [target]
+    elif target.is_dir():
+        paths = sorted(p for p in target.rglob("*") if p.is_file())
+    else:
+        return
+    for path in paths:
+        rel = path.relative_to(root).as_posix()
+        parts = Path(rel).parts
+        if any(p in _SKIP_DIRS or (p.startswith(".") and p != ".") for p in parts):
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        yield rel, text
+
+
+def _anchoring_hits(root, trees=GATED_TREES):
+    """Return [(rel, lineno, kind, line)] — every unanchored client path in ``trees``.
+
+    kinds: ``checkout`` (a personal Crucible checkout), ``unrooted`` (a client file named under a
+    directory that is not one of ``ANCHORED_CLIENT_DIRS``), ``mirror`` (the retired
+    ``~/.claude/scripts/…-crucible.py``, including sub-directories). A bare ``<stack>-crucible.py``
+    with no directory names no location and is not a hit.
+    """
+    hits = []
+    for tree in trees:
+        for rel, text in _iter_text_files(root, tree):
+            if rel.startswith(EXEMPT_PREFIXES) or rel in EXEMPT_FILES:
+                continue
+            for lineno, line in enumerate(text.splitlines(), 1):
+                if rel == PROVENANCE_EXEMPTION[0] and line.startswith(PROVENANCE_EXEMPTION[1]):
+                    continue
+                if RE_CHECKOUT.search(line):
+                    hits.append((rel, lineno, "checkout", line))
+                for m in RE_CLIENT_IN_DIR.finditer(line):
+                    directory = m.group(1).rsplit("=", 1)[-1].lstrip("*")
+                    if directory in ANCHORED_CLIENT_DIRS or ".claude/scripts" in directory:
+                        continue  # anchored, or the mirror (reported under its own kind)
+                    hits.append((rel, lineno, "unrooted", line))
+                    break
+                if RE_MIRROR.search(line):
+                    hits.append((rel, lineno, "mirror", line))
+    return hits
+
+
+def _fixture_tree(files):
+    tmp = tempfile.TemporaryDirectory()
+    root = Path(tmp.name)
+    for rel, text in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return tmp, root
 
 AGENTS_MD = REPO_ROOT / "AGENTS.md"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
@@ -100,6 +209,7 @@ FORCE_INCLUDE_SENTENCE = (
 
 
 # ------------------------------------------------------------------ helpers ----
+
 
 def _commands(text: str) -> list[str]:
     """Every command ``text`` shows: its fenced commands (comments cut, continuations joined) and
@@ -169,6 +279,7 @@ GOOD_AGENTS = "# Repository Guidelines\n\n" + GOOD_KEY_DIRS + GOOD_DEV + GOOD_IM
 
 
 # ------------------------------------------------------------------- §S1 ----
+
 
 def _names_tools(entry: str) -> bool:
     return entry.rstrip("/") == "tools" or entry.startswith("tools/")
@@ -251,6 +362,7 @@ class CoverageConfigTest(unittest.TestCase):
 
 
 # ------------------------------------------------------------------- §S2 ----
+
 
 def _toml_list(items) -> str:
     return "[" + ", ".join(f'"{item}"' for item in items) + "]"
@@ -783,6 +895,7 @@ class CoverageCheckStdlibTest(unittest.TestCase):
 
 # ------------------------------------------------------------------- §S5 ----
 
+
 class AgentsMdMapDetectorTest(unittest.TestCase):
     """§S5 — :func:`map_findings`, both ways on synthetic text, each element alone."""
 
@@ -918,6 +1031,7 @@ ALL_DELTAS = [DELTA_COV_SOURCE, DELTA_SUBPROCESS, DELTA_STALE_DATA]
 
 
 # ------------------------------------------------------------------- §S8 ----
+
 
 class PythonReferenceDeltasDetectorTest(unittest.TestCase):
     """§S8 (REVERSED from CR-MDB-073 §S4) — :func:`deltas_findings`, both ways on synthetic

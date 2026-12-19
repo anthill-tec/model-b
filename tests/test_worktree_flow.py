@@ -95,11 +95,11 @@ from tests._helpers import (
     read_text,
     repo_git,
     run_tool,
+    sentences,
     tool_bin_dir,
     use_private_tmpdir,
     write_files,
 )
-from tests.test_bootstrap_shutdown_registry import sentences
 
 WORKTREE_FLOW = "worktree-flow.py"
 

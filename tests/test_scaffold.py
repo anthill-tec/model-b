@@ -383,7 +383,7 @@ class MemoryTemplateFamilyCoverageTest(unittest.TestCase):
     MIGRATED (CR-MDB-060 §S1.1/§S3.1; were test_every_stack_prefixed_memory_template_has_a_family
     and test_detector_bites_on_an_unmapped_or_self_excluding_prefix): the memory templates and
     ``MEMORY_TEMPLATE_FAMILIES`` are gone; a stack's notes are its stack skill's reference, rendered
-    only for the stacks the skill is declared for (``tests.test_stack_reference_material``)."""
+    only for the stacks the skill is declared for (``tests.test_agent_generator.StackSkillsRenderTest``)."""
 
     def test_no_memory_template_directory_and_no_families_table_remain(self):
         from modelb_axi import scaffold

@@ -2160,7 +2160,8 @@ class SchemaReadersAndSkillKeyListTest(unittest.TestCase):
     def test_sandesh_project_readers_are_init_and_the_bootstrap_shutdown_skills(self):
         # MIGRATED PIN (CR-MDB-041 \u00a7S4): was test_sandesh_project_readers_are_real_or_marked_pending;
         # the two skills now read the key, so a reader is init or those skills, pending or not
-        # (SchemaReadersTest in tests.test_bootstrap_shutdown_registry forbids "pending").
+        # (SchemaReadersTest in tests.test_bootstrap_shutdown_registry, deleted 2026-12-19, forbade
+        # "pending").
         readers = _entries_by_name()["SANDESH_PROJECT"]["readers"]
         self.assertTrue(any(r.startswith("modelb-axi init") for r in readers), readers)
         for reader in readers:
@@ -2520,7 +2521,7 @@ def _imported_crucible_bundles() -> frozenset:
 GREP_GATE_EXEMPT = ("CRUCIBLE-HANDOVER.md",)
 
 #: The no-project-value gate's provenance exemption: the SAME file
-#: test_client_path_anchoring.PROVENANCE_EXEMPTION names — a record at the
+#: test_client_path_anchoring.PROVENANCE_EXEMPTION named (that module was deleted 2026-12-19) — a record at the
 #: skills-src root, not a bundle, never deployed, naming real Sandesh
 #: addresses as history.
 PROVENANCE_RECORDS = frozenset(

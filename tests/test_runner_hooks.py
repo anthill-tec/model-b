@@ -74,8 +74,8 @@ What the module pins, for all four runner hooks — ``block-direct-python-test``
   one per hooked stack: the guard names the form's stack and all four hooks allow it. Its own check is proved both ways, and the parity
   checks skip exactly its forms.
 
-The block REASON (§S4) is pinned in ``tests/test_client_path_anchoring.py``, beside the reason
-checks it extends. Each class is a per-hook binding of a mixin, so one more runner hook is one
+The block REASON (§S4) is pinned in ``tests/test_kept_behaviour.py``
+(``RunnerHookBlockReasonTest``). Each class is a per-hook binding of a mixin, so one more runner hook is one
 more binding.
 
 Stdlib only.

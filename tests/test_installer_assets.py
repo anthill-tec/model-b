@@ -108,30 +108,7 @@ CRUCIBLE_HANDOVER_BUNDLE_NAMES = (
     "crucible-report-rust",
 )
 
-# §S7's Model B-owned skill imports (crucible is the pre-existing 011
-# authorship -- guarded, not re-imported). CR-MDB-031 §S4 retired chezmoi.
-IMPORTED_BUNDLE_NAMES = (
-    "model-b",
-    "cr-authoring",
-    "git-workflow",
-    "bootstrap",
-    "shutdown",
-)
 CRUCIBLE_BUNDLE_NAME = "crucible"
-# CR-MDB-023 \u00a7S4 -- the adopted code-health bundle is Model B-owned too.
-# The set's name carries no size: it grows as Model B adopts bundles, and a
-# count baked into the identifier goes stale the moment it does.
-CODE_HEALTH_BUNDLE_NAME = "code-health"
-# CR-MDB-042 §S4 -- the adopted gap-analysis bundle is Model B-owned, with
-# no stack scope (it deploys for every --stacks selection).
-GAP_ANALYSIS_BUNDLE_NAME = "gap-analysis"
-# MIGRATED at CR-MDB-061 (§S8): the chrome-ui-relay bundle is Model B-owned,
-# with no stack scope (deployed with every Model B skill).
-CHROME_UI_RELAY_BUNDLE_NAME = "chrome-ui-relay"
-MODELB_OWNED_BUNDLE_NAMES = frozenset(IMPORTED_BUNDLE_NAMES) | {
-    CRUCIBLE_BUNDLE_NAME, CODE_HEALTH_BUNDLE_NAME, GAP_ANALYSIS_BUNDLE_NAME,
-    CHROME_UI_RELAY_BUNDLE_NAME,
-}
 # CR-MDB-120 §S1 (the user's ruling 1): the bundles the installer deploys at
 # user scope, each checked for presence; the per-project bundles below are
 # checked for absence. Neither is an exact list of what deploys.
@@ -1066,10 +1043,25 @@ class DeployEngineAllBundlesEndToEndTest(unittest.TestCase):
         remove_trees(self._tmp_home, self._tmp_bin, self._tmp_target_root, restore_modes=True)
 
     def test_end_to_end_install_deploys_every_user_scope_bundle_and_no_per_project_bundle(self):
+        # Rows: no stack filter, and `--stacks rust` (the selection that once deployed the
+        # per-project code-health bundle). Each row installs into its own sandbox.
+        rows = (
+            ("no stack filter", (), self._tmp_home, self._tmp_target_root),
+            ("--stacks rust", ("--stacks", "rust"),
+             tempfile.mkdtemp(prefix="modelb-axi-s7-home-"),
+             tempfile.mkdtemp(prefix="modelb-axi-s7-target-")),
+        )
+        self.addCleanup(remove_trees, rows[1][2], rows[1][3], restore_modes=True)
+        for label, extra, home, target_root in rows:
+            with self.subTest(selection=label):
+                self._assert_install_deploys_user_scope_bundles_only(home, target_root, extra)
+
+    def _assert_install_deploys_user_scope_bundles_only(self, home, target_root, extra):
         result = _run_module(
             "--yes", "--harnesses", "pi",
-            "--modelb-home", self._tmp_home,
-            "--target-root", self._tmp_target_root,
+            "--modelb-home", home,
+            "--target-root", target_root,
+            *extra,
             env_overrides={"PATH": self._tmp_bin},
         )
         self.assertEqual(
@@ -1078,7 +1070,7 @@ class DeployEngineAllBundlesEndToEndTest(unittest.TestCase):
             f"exit={result.returncode} stdout={result.stdout!r} "
             f"stderr={result.stderr!r}",
         )
-        with open(Path(self._tmp_home) / "install.toml", "rb") as fh:
+        with open(Path(home) / "install.toml", "rb") as fh:
             data = tomllib.load(fh)
         files_section = data.get("files")
         if not isinstance(files_section, list):
@@ -1102,7 +1094,17 @@ class DeployEngineAllBundlesEndToEndTest(unittest.TestCase):
         self.assertEqual(recorded_per_project, [],
                          f"CR-MDB-120 §S1: install.toml records no per-project bundle; "
                          f"found {recorded_per_project}")
-        store_root = Path(self._tmp_target_root) / ".agents" / "skills"
+        manifest_paths = [str(entry.get("path", "")) for entry in files_section
+                          if isinstance(entry, dict)]
+        per_project_paths = sorted(
+            p for p in manifest_paths
+            if Path(p).parts[:2] == (".agents", "skills") and len(Path(p).parts) > 2
+            and _is_per_project_bundle(Path(p).parts[2])
+        )
+        self.assertEqual(per_project_paths, [],
+                         f"CR-MDB-120 §S1: install.toml records no file of a per-project "
+                         f"bundle; found {per_project_paths}")
+        store_root = Path(target_root) / ".agents" / "skills"
         deployed_per_project = sorted(
             p.name for p in store_root.iterdir() if p.is_dir() and _is_per_project_bundle(p.name)
         ) if store_root.is_dir() else []
@@ -1122,6 +1124,15 @@ class DeployEngineAllBundlesEndToEndTest(unittest.TestCase):
         )
         # CR-MDB-031 §S1: the per-harness skills-dir symlink half is
         # retired (Pi reads the store natively; no link writer).
+        # skills-src/README.md is no bundle: neither recorded nor deployed, under any name.
+        readme_src = SKILLS_SRC_DIR / "README.md"
+        self.assertTrue(readme_src.is_file(), "precondition: skills-src/README.md exists")
+        readme = readme_src.read_bytes()
+        self.assertNotIn(".agents/skills/README.md", manifest_paths)
+        self.assertFalse((store_root / "README.md").exists(), "the README deployed into the store")
+        copies = sorted(p.relative_to(target_root).as_posix() for p in store_root.rglob("*")
+                        if p.is_file() and p.read_bytes() == readme)
+        self.assertEqual(copies, [], "the README's content was deployed")
 
 
 class InstalledPackageAssetRootEndToEndTest(unittest.TestCase):
