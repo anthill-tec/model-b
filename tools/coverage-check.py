@@ -6,30 +6,35 @@
 Reads an lcov file and the project's ``pyproject.toml``, prints a table of lines hit/found per
 area (the entries of ``[tool.coverage.run] source``) and in total, names every expected source
 file the lcov has no record for and names ``scripts/gate-lock.sh`` as unmeasured, then compares
-the measured total with the one ``Coverage baseline: <hit>/<found>`` line of the baseline file
-(``./AGENTS.md`` by default), exactly, by cross-multiplying.
+the measured total with the previous gate's total, read from the board: a saved
+``python-crucible.py run <event> --files all`` envelope, whose ``coverage`` block lists every
+file's covered and total lines (user ruling 2026-12-19: no coverage figure is kept in
+``AGENTS.md``). The comparison is exact, by cross-multiplying.
 
 Exit codes, any reason on stderr: 0 when the measured ratio is at least the baseline's; 1 when it
 is lower, naming both figures; 2 when the lcov is missing or has no records, a record lies outside
-every area, or the baseline file has zero or several ``Coverage baseline:`` lines. It writes
-nothing.
+every area, or the baseline envelope is missing, failed, has no coverage block or does not list
+every file. It writes nothing.
 
-Usage: python3 tools/coverage-check.py <lcov> [--baseline <path>]
+Usage: python3 tools/coverage-check.py <lcov> --baseline <saved run envelope>
 """
 
 import argparse
 import fnmatch
-import re
 import sys
 import tomllib
 from pathlib import Path
+
+# Run as a script, Python puts tools/ on sys.path, not the repository root: add the root so the
+# tool can use Model B's own TOON codec whatever the working directory.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from modelb_axi import toon  # noqa: E402
 
 #: The expected-file rule's extensionless directory: every regular file in it is a source.
 HOOK_SCRIPTS_DIR = "hooks-src/scripts"
 #: The non-Python script coverage.py cannot measure.
 UNMEASURED = "scripts/gate-lock.sh"
-BASELINE_PREFIX = "Coverage baseline:"
-FIGURE = re.compile(r"(?<![\d/])(\d+)/(\d+)(?![\d/])")
 
 
 class CheckError(Exception):
@@ -131,24 +136,48 @@ def _expected_files(root: Path, areas: list[str], omit: list[str]) -> list[str]:
                   if "__pycache__" not in rel.split("/") and not _omitted(rel, omit))
 
 
+def _envelope(text: str) -> dict:
+    """The AXI object of a saved client output: from its last ``axi:`` line to the end of that
+    block (the client's one-line human summary after it is not TOON)."""
+    lines = text.splitlines()
+    starts = [i for i, line in enumerate(lines) if line.rstrip() == "axi:"]
+    if not starts:
+        raise CheckError("the baseline file holds no `axi:` envelope")
+    block = [lines[starts[-1]]]
+    for line in lines[starts[-1] + 1:]:
+        if line and not line[0].isspace():
+            break
+        block.append(line)
+    try:
+        return toon.decode("\n".join(block) + "\n").get("axi") or {}
+    except ValueError as exc:
+        raise CheckError(f"the baseline envelope does not parse: {exc}") from exc
+
 def _read_baseline(path: Path) -> tuple[int, int]:
-    """The ``(hit, found)`` of the one ``Coverage baseline:`` line of ``path``."""
+    """The ``(hit, found)`` lines of the previous gate, summed over every file of the saved
+    ``run <event> --files all`` envelope at ``path``."""
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError as exc:
         raise CheckError(f"baseline file not found: {path}") from exc
-    lines = [line for line in text.splitlines() if line.startswith(BASELINE_PREFIX)]
-    if len(lines) != 1:
-        raise CheckError(f"{path} has {len(lines)} lines starting with `{BASELINE_PREFIX}`; "
-                         "exactly one is needed")
-    match = FIGURE.search(lines[0][len(BASELINE_PREFIX):])
-    if match is None:
-        raise CheckError(f"the {BASELINE_PREFIX} line of {path} carries no <hit>/<found>: "
-                         f"{lines[0]}")
-    hit, found = int(match.group(1)), int(match.group(2))
+    axi = _envelope(text)
+    if axi.get("ok") is not True:
+        raise CheckError(f"the baseline envelope in {path} is not ok: {axi.get('error')}")
+    coverage = axi.get("coverage")
+    if not isinstance(coverage, dict) or not isinstance(coverage.get("files"), list):
+        raise CheckError(f"the baseline run in {path} carries no coverage files; save it with "
+                         "`run <event> --files all` from a coverage run")
+    files = coverage["files"]
+    if coverage.get("moreFiles") or coverage.get("fileCount") not in (None, len(files)):
+        raise CheckError(f"the baseline run in {path} does not list every file; save it with "
+                         "`--files all`")
+    try:
+        hit = sum(int(row["linesCovered"]) for row in files)
+        found = sum(int(row["linesTotal"]) for row in files)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise CheckError(f"a file row of {path} lacks linesCovered/linesTotal: {exc}") from exc
     if found == 0 or hit > found:
-        raise CheckError(f"the {BASELINE_PREFIX} line of {path} carries an impossible figure "
-                         f"{hit}/{found}")
+        raise CheckError(f"the baseline run in {path} carries an impossible figure {hit}/{found}")
     return hit, found
 
 
@@ -200,10 +229,12 @@ def _check(lcov: Path, baseline: Path, root: Path) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="coverage-check.py",
-        description="Check an lcov file's total line coverage against the Coverage baseline.")
+        description="Check an lcov file's total line coverage against the previous gate's, "
+                    "read from the board.")
     parser.add_argument("lcov", help="the lcov file, e.g. test-reports/vidushi-mdb/coverage.lcov")
-    parser.add_argument("--baseline", default="AGENTS.md",
-                        help="the file carrying the `Coverage baseline:` line (default ./AGENTS.md)")
+    parser.add_argument("--baseline", required=True,
+                        help="the saved output of `python-crucible.py run <event> --files all` "
+                             "for the previous gate's coverage run")
     args = parser.parse_args(argv)
     root = Path.cwd()
     try:
