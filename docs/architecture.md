@@ -106,6 +106,9 @@ Ruled by the user on 19 December 2026.
    item.
 7. **Model B does not explain its tools.** A skill names the tool and the task, and the tool's own help is the
    reference. A skill adds context only where that help does not give enough.
+8. **An adversarial role runs on another LLM.** VERIFY, and any second reader of a spec or a gap analysis, uses a
+   different LLM from the work it checks: another provider's model where the project has two providers, otherwise a
+   different model from the same provider. RED and GREEN may share one.
 
 ## Parts
 
@@ -143,6 +146,7 @@ What Model B relies on and does not own:
   19 December.
 - 2026-12-19: the rules of building added, from the user's rulings on that review.
 - 2026-12-19: affirmed by the user.
+- 2026-12-19: rule of building 8 added by the user's ruling: an adversarial role runs on another LLM.
 - 2026-12-19: goal 6 added by the user's ruling; it was a principle before. Its measure is staged, by the user's
   ruling of the same day: role agents first, the orchestrator after. Its five reasons added in the user's words (the
   retired Roundhouse project's name removed from the fourth, by the user's ruling).

@@ -141,6 +141,9 @@ agents write the code and the tests. An orchestrator is one of three:
 
 **Agent.** A worker the orchestrator dispatches for one part of one cycle, in the role RED, GREEN, VERIFY or FIX.
 
+**Adversarial role.** A role whose job is to find what is wrong in another's work: VERIFY, and any second reader of a
+spec or a gap analysis. It runs on a different LLM from the work it checks.
+
 ## Tracking
 
 **Board.** Crucible's record of the workflow: the queue, plans, cycles, runs and releases. It is the one place where
