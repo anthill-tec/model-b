@@ -19,8 +19,7 @@ are its own arguments up to the end of its command: a line break or a
 separator ends them, so a `test` on the next line is no goal. A launcher's
 words are read as the shell passes them: quotes removed, a redirection no part
 of them; a here-string `<<<` opens no heredoc. A runner word inside a quoted
-argument or a heredoc body is never a position. It reads shell as the
-raw-runner guard does (`tests/test_raw_runner_guard.py`).
+argument or a heredoc body is never a position.
 
 Command positions also follow the shell grammar (CR-MDB-066 §S1): the reserved
 words `!`, `{`, `if`, `then`, `else`, `elif`, `while`, `until` and `do`, each a

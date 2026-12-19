@@ -26,8 +26,7 @@ quotes. Leading wrappers are stepped over: `VAR=value`, `env` with its options
 and assignments, `timeout` with its options and a duration, `nice [-n N]` and
 `time`. A runner is read in the words the shell passes it: quotes removed, a
 redirection no part of them. A runner word inside a quoted argument or a heredoc
-body is never a position. It reads shell as the raw-runner guard does
-(`tests/test_raw_runner_guard.py`).
+body is never a position.
 
 Command positions also follow the shell grammar (CR-MDB-066 §S1): the reserved
 words `!`, `{`, `if`, `then`, `else`, `elif`, `while`, `until` and `do`, each a

@@ -10,7 +10,3 @@ Write the capability ("record it in your task list", "ask the user", "read the f
 explicit path"); where the exact invocation is load-bearing, name the
 CLI with its flags (`sandesh send --project … --from … --to …`,
 `~/.crucible/clients/<stack>-crucible.py <verb> --agent …`, `worktree-flow.py start`).
-
-The rule is gated by CR-MDB-020 §S4's harness-tool ratchet in
-`tests/test_client_path_anchoring.py` (`TOOL_BASELINE` is empty, so any harness tool name in
-this tree fails it) and by CR-MDB-031's `tests/test_harness_neutral_skills.py`.
