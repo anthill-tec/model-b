@@ -25,7 +25,7 @@ It holds when these six are true of every project that uses Model B, Model B its
 | 3 | **The thinking is done before the building.** A change request merges with its spec as it stood when its branch was cut, and without a FIX cycle. | The share of change requests with a FIX cycle, and with a spec edit after the branch was cut. |
 | 4 | **Tests in proportion.** Every test protects behaviour someone relies on. None checks text, layout or counts. | Test functions per acceptance criterion, and the share of tests that run the system. |
 | 5 | **Light to carry.** An orchestrator can start a change request having read little, because each rule is written once and no tool is explained twice. | The lines an orchestrator must read before a change request's first cycle. |
-| 6 | **The harness that suits the project.** A project can be started on a harness other than the one Model B was built on, chosen for what its models can do and for the subscription plans the user holds. | A change request is built from start to merge on each supported harness. |
+| 6 | **The harness that suits the project.** A project can be started on a harness other than the one Model B was built on, chosen for what its models can do and for the subscription plans the user holds. | In two stages. First, a change request's role agents run on each supported vendor's own program. Then, an orchestrator takes a change request from start to merge on each supported harness. |
 
 Where Model B itself starts, from the review of 19 December 2026. The targets are the user's to set.
 
@@ -134,4 +134,5 @@ What Model B relies on and does not own:
   19 December.
 - 2026-12-19: the rules of building added, from the user's rulings on that review.
 - 2026-12-19: affirmed by the user.
-- 2026-12-19: goal 6 added by the user's ruling; it was a principle before.
+- 2026-12-19: goal 6 added by the user's ruling; it was a principle before. Its measure is staged, by the user's
+  ruling of the same day: role agents first, the orchestrator after.
