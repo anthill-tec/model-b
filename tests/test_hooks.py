@@ -92,7 +92,7 @@ import unittest
 from pathlib import Path
 
 from modelb_axi import hooks as hooks_module
-from tests._helpers import GIT_ISOLATION_ENV, git_repo, repo_git
+from tests._helpers import GIT_ISOLATION_ENV, git_repo, repo_git, run_hook, write_files
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 HOOKS_SRC_DIR = REPO_ROOT / "hooks-src"
@@ -1129,6 +1129,163 @@ class HookScriptRosterDocsTest(unittest.TestCase):
         counts = AGENTS_HOOK_SCRIPT_COUNT.findall(AGENTS_MD.read_text(encoding="utf-8"))
         self.assertEqual(counts, ["9"],
                          "AGENTS.md must state the hook-script count exactly once, as 9")
+
+
+# ------------------------------------------------ the allow side of both security hooks ----
+
+
+def _no_git_bin(test) -> str:
+    """An empty directory for ``PATH``, so a hook's ``git`` call raises ``FileNotFoundError``."""
+    bin_dir = tempfile.mkdtemp(prefix="modelb-hooks-nogit-")
+    test.addCleanup(shutil.rmtree, bin_dir, ignore_errors=True)
+    return bin_dir
+
+
+class CrCompletionHookAllowTest(unittest.TestCase):
+    """``block-cr-completed-without-spec-update``'s allow decisions, run as a subprocess on the
+    test's interpreter. The fixture is a real project (``docs/changes/`` and a git repository)
+    whose staged diff holds ``src/a.py`` and the specs of ``CR-ABC-002`` and ``CR-ABC-003``
+    but not ``CR-ABC-001``'s, so a ``COMPLETED`` commit of ``CR-ABC-001`` blocks there: the
+    control row proves every allow row is a near miss of a block, not a fixture that never
+    blocks."""
+
+    HOOK = "block-cr-completed-without-spec-update"
+    BLOCKED = 'git commit -m "feat: CR-ABC-001 COMPLETED"'
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="modelb-hooks-cr-allow-")).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.project = git_repo(self.tmp / "project", {"docs/changes/.gitkeep": ""})
+        write_files(self.project, {
+            "src/a.py": "x = 1\n",
+            "docs/changes/CR-ABC-002-closed.md": "**Status:** COMPLETED\n",
+            "docs/changes/CR-ABC-003.md": "**Status:** COMPLETED\n",
+        })
+        repo_git(self.project, "add", "-A")
+        self.plain = self.tmp / "plain"
+        self.plain.mkdir()
+        for ancestor in (self.plain, *self.plain.parents):
+            self.assertFalse((ancestor / "docs" / "changes").is_dir(),
+                             f"fixture precondition: no docs/changes/ at {ancestor}")
+
+    def _run(self, command, *, tool_name="bash", cwd=None, path=None):
+        env = {**os.environ, **GIT_ISOLATION_ENV}
+        if path is not None:
+            env["PATH"] = path
+        payload = {"tool_name": tool_name, "tool_input": {"command": command},
+                   "cwd": str(self.project) if cwd is None else cwd}
+        return run_hook(self.HOOK, payload, cwd=self.tmp, env=env)
+
+    def test_the_control_commit_blocks_in_the_fixture(self):
+        res = self._run(self.BLOCKED)
+        self.assertEqual(res.returncode, 2, res.stderr)
+        decision = json.loads(res.stdout)
+        self.assertEqual(decision.get("decision"), "block")
+        self.assertIn("[CR-ABC-001]", decision.get("reason", ""))
+
+    def test_each_allow_decision_exits_0_with_no_output(self):
+        rows = [
+            ("a non-shell tool", dict(command=self.BLOCKED, tool_name="write")),
+            ("not a git commit", dict(command='git status # CR-ABC-001 COMPLETED')),
+            ("an empty cwd", dict(command=self.BLOCKED, cwd="")),
+            ("a cwd with no docs/changes ancestor",
+             dict(command=self.BLOCKED, cwd=str(self.plain))),
+            ("no COMPLETED claim", dict(command='git commit -m "feat: CR-ABC-001 progress"')),
+            ("no CR id", dict(command='git commit -m "chore: COMPLETED the tidy-up"')),
+            ("git cannot run", dict(command=self.BLOCKED, path=_no_git_bin(self))),
+            ("the spec is staged (slug form)",
+             dict(command='git commit -m "docs: CR-ABC-002 COMPLETED"')),
+            ("the spec is staged (bare .md form)",
+             dict(command='git commit -m "docs: CR-ABC-003 completed"')),
+            ("every claimed spec is staged",
+             dict(command='git commit -m "docs: CR-ABC-002 and CR-ABC-003 COMPLETED"')),
+        ]
+        for label, kwargs in rows:
+            with self.subTest(row=label):
+                res = self._run(**kwargs)
+                self.assertNotIn("Traceback", res.stderr, res.stderr)
+                self.assertEqual((res.returncode, res.stdout), (0, ""), res.stderr)
+
+    def test_one_unstaged_spec_among_staged_ones_still_blocks_naming_only_it(self):
+        res = self._run('git commit -m "docs: CR-ABC-001 CR-ABC-002 COMPLETED"')
+        self.assertEqual(res.returncode, 2, res.stderr)
+        reason = json.loads(res.stdout).get("reason", "")
+        self.assertIn("[CR-ABC-001]", reason)
+        self.assertNotIn("CR-ABC-002", reason)
+
+
+class WorktreeHookAllowTest(unittest.TestCase):
+    """``block-write-outside-worktree``'s allow and no-op decisions, run as a subprocess on the
+    test's interpreter with the dispatch signal and the escape hatch removed unless a row sets
+    them. The fixture holds a real repository with a registered worktree
+    ``<repo>/.worktrees/CR-X-1`` (the control: a write outside it from inside it blocks) and a
+    plain directory ``<repo>/.worktrees/CR-X-2`` that git does not list as a worktree."""
+
+    HOOK = SCRIPTS_DIR / "block-write-outside-worktree"
+    OUTSIDE = "/etc/modelb-hooks-outside-fixture.txt"
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="modelb-hooks-wt-allow-")).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.repo = git_repo(self.tmp / "repo", {"README.md": "fixture\n"})
+        repo_git(self.repo, "worktree", "add", "-q", "-b", "feature/CR-X-1",
+                 ".worktrees/CR-X-1", "main")
+        self.worktree = self.repo / ".worktrees" / "CR-X-1"
+        self.unregistered = self.repo / ".worktrees" / "CR-X-2"
+        self.unregistered.mkdir()
+        self.no_repo = self.tmp / "loose" / ".worktrees" / "CR-X-3"
+        self.no_repo.mkdir(parents=True)
+        self.plain = self.tmp / "plain"
+        self.plain.mkdir()
+        self.scratch = f"/tmp/modelb-hooks-scratch-{self.tmp.name}.txt"  # noqa: S108
+
+    def _run(self, payload, *, cwd=None, env_extra=None):
+        if isinstance(payload, dict):
+            payload = {"tool_name": "write", "tool_input": {"path": self.OUTSIDE},
+                       "cwd": str(cwd if cwd is not None else self.worktree), **payload}
+        return _run_hook_bytes(self.HOOK, json.dumps(payload).encode(),
+                               env_extra=env_extra, proc_cwd=self.tmp)
+
+    def test_the_control_write_outside_a_registered_worktree_blocks(self):
+        res = self._run({})
+        self.assertEqual(res.returncode, 2, res.stderr)
+        self.assertEqual(json.loads(res.stdout).get("decision"), "block")
+
+    def test_each_allow_and_no_op_decision_exits_0_with_no_output(self):
+        declared = {"WF_WORKTREE_ROOT": str(self.worktree)}
+        rows = [
+            ("a payload that is not an object", [{"tool_name": "write"}], {}),
+            ("a non-write tool", {"tool_name": "bash"}, {}),
+            ("the escape hatch set to 1", {}, {"ALLOW_WRITE_OUTSIDE_WORKTREE": "1"}),
+            ("the escape hatch set to true", {}, {"ALLOW_WRITE_OUTSIDE_WORKTREE": "true"}),
+            ("no target path", {"tool_input": {}}, {}),
+            ("a declared root, the target inside it",
+             {"tool_input": {"path": str(self.worktree / "src" / "a.py")},
+              "cwd": str(self.plain)}, declared),
+            ("a declared root, the target scratch under /tmp",
+             {"tool_input": {"path": self.scratch}, "cwd": str(self.plain)}, declared),
+            ("a declared root that is not a directory, a plain cwd",
+             {"cwd": str(self.plain)}, {"WF_WORKTREE_ROOT": str(self.tmp / "missing")}),
+            ("no declared root, a cwd outside any .worktrees/", {"cwd": str(self.plain)}, {}),
+            ("a cwd ending at .worktrees/ with no CR segment",
+             {"cwd": f"{self.repo}/.worktrees/"}, {}),
+            ("git cannot run", {}, {"PATH": _no_git_bin(self)}),
+            ("a .worktrees/<cr> cwd outside any git repository", {"cwd": str(self.no_repo)}, {}),
+            ("a .worktrees/<cr> directory git does not list as a worktree",
+             {"cwd": str(self.unregistered)}, {}),
+        ]
+        for label, payload, env_extra in rows:
+            with self.subTest(row=label):
+                res = self._run(payload, env_extra=env_extra)
+                self.assertNotIn(b"Traceback", res.stderr, res.stderr)
+                self.assertEqual((res.returncode, res.stdout), (0, b""), res.stderr)
+
+    def test_a_declared_root_blocks_a_write_outside_it_even_from_a_plain_cwd(self):
+        res = self._run({"cwd": str(self.plain)},
+                        env_extra={"WF_WORKTREE_ROOT": str(self.worktree)})
+        self.assertEqual(res.returncode, 2, res.stderr)
+        reason = json.loads(res.stdout).get("reason", "")
+        self.assertIn(f"worktree root: {self.worktree}\n", reason)
 
 
 if __name__ == "__main__":
