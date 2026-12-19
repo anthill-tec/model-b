@@ -16,7 +16,7 @@ The primary goal, as the user stated it:
 
 > Effective TDD, and goal-oriented specs that meet the goals of the system as a whole.
 
-It holds when these five are true of every project that uses Model B, Model B itself included.
+It holds when these six are true of every project that uses Model B, Model B itself included.
 
 | # | Goal | How we know |
 |---|---|---|
@@ -25,6 +25,7 @@ It holds when these five are true of every project that uses Model B, Model B it
 | 3 | **The thinking is done before the building.** A change request merges with its spec as it stood when its branch was cut, and without a FIX cycle. | The share of change requests with a FIX cycle, and with a spec edit after the branch was cut. |
 | 4 | **Tests in proportion.** Every test protects behaviour someone relies on. None checks text, layout or counts. | Test functions per acceptance criterion, and the share of tests that run the system. |
 | 5 | **Light to carry.** An orchestrator can start a change request having read little, because each rule is written once and no tool is explained twice. | The lines an orchestrator must read before a change request's first cycle. |
+| 6 | **The harness that suits the project.** A project can be started on a harness other than the one Model B was built on, chosen for what its models can do and for the subscription plans the user holds. | A change request is built from start to merge on each supported harness. |
 
 Where Model B itself starts, from the review of 19 December 2026. The targets are the user's to set.
 
@@ -33,6 +34,7 @@ Where Model B itself starts, from the review of 19 December 2026. The targets ar
 | 3 | 28 of 83 completed change requests name a FIX cycle, and 14 of the latest 17. The spec was edited after the branch was cut in 58%. |
 | 4 | The latest change request added 61 test functions for 8 criteria. About 40% of the suite's test methods never run the system. |
 | 5 | About 2,785 lines. |
+| 6 | One harness. Reaching one vendor's models through a third-party plugin got the user's account banned. |
 
 ## Rules of specification
 
@@ -64,7 +66,7 @@ These are the user's rules for how any project that uses Model B is specified.
   documents, keep a second copy of what a tool holds, or override what a tool decides.
 - **Each rule is written once.**
 - **Model B follows what it ships.**
-- **It lives in the project root and depends on no single harness.**
+- **It lives in the project root.**
 
 ## Rules of building
 
@@ -132,3 +134,4 @@ What Model B relies on and does not own:
   19 December.
 - 2026-12-19: the rules of building added, from the user's rulings on that review.
 - 2026-12-19: affirmed by the user.
+- 2026-12-19: goal 6 added by the user's ruling; it was a principle before.
