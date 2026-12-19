@@ -1,127 +1,97 @@
-# AGENTS
+# The sub-agent procedure
 
-**For dispatched sub-agents only (RED / GREEN / VERIFY / FIX), any stack. Orchestrators read orchestration-*.** Stack-specific mechanics (exact test command, coverage tool, gotchas) live in the stack file + your agent definition.
+What every dispatched agent does, in every role (RED, GREEN, VERIFY, FIX, AUDIT) and every stack. A role definition
+cites this file and adds only its role; a stack's commands and hazards are in its stack skill. The words are the
+dictionary's.
 
-## Worktree boundary (NON-NEGOTIABLE)
+## Your root
 
-- **Worktrees apply to a multi-track project** (`ORCHESTRATION_MODE` is `multi:<N>`); the worktree bullets below bind there. **In a solo project** (`solo`) a dispatch naming a CR runs in the main tree, on the CR's feature branch: the main tree is your writable root, your first check asserts `git rev-parse --show-toplevel` is the main tree and `git branch --show-current` is the CR's feature branch — if either fails, STOP and report — and you never switch branches there.
-- **If spawned in a worktree, that worktree is your ONLY writable root.** A dispatch naming a CR runs rooted in that CR's worktree. Establish it FIRST: `git rev-parse --show-toplevel` from cwd — it MUST equal `…/.worktrees/<cr>/`, not the main tree. (Not spawned in a worktree — e.g. a non-Model-B project? This section does not apply; write normally.)
-- **The main repo tree is READ-ONLY to you. You have NO permission to write anywhere outside your worktree** — not the repo root, not a parent, not a sibling worktree (a cross-worktree write corrupts another track's tree; a main-tree write leaks your CR onto develop).
-- **The spec pre-review is the exception.** A spec pre-review (`CR-<ACRONYM>-NNN-SPEC-REVIEW`) runs read-only in the main tree, not in the CR's worktree — a rerun after re-scoping included, even when the CR's worktree already exists. Its first check asserts `git rev-parse --show-toplevel` is the main tree, not a `.worktrees/<cr>/`; if it is not, STOP and report. It writes nothing in either tree.
-- **A chore is the other exception.** A chore agent works in the main tree on `develop`, with no branch and no worktree. Its first check asserts both — `git rev-parse --show-toplevel` is the main tree and the branch is `develop` — and if either fails, it STOPs and reports.
-- **Absolute paths are the usual leak — cwd discipline does NOT protect an absolute path.** Before EVERY write, confirm the target's absolute path resolves UNDER your worktree root; re-derive it from `git rev-parse --show-toplevel`, never from a remembered/guessed main-tree path. A typo (`.claire/`, wrong `<cr>`) or a stale absolute path is a cross-boundary write. `pwd` before any write; if a computed target falls outside your root, STOP.
-- **NEVER "recover" a leak by copying files between trees** (`cp` / disk-copy / cross-root `git checkout` gymnastics) — that is itself a forbidden cross-boundary operation. If you wrote, or were about to write, outside your root: STOP and report to the orchestrator. Do not self-repair across trees.
-- **This is HARD-ENFORCED while the orchestrator has entered the worktree** (`modelb_worktree_enter`): the `block-write-outside-worktree` hook blocks file-tool writes outside your worktree, for the orchestrator and for every agent it dispatches. It governs file-tool writes, not writes a shell command makes — the boundary still binds a shell command's writes, and only your discipline holds them. Also holding: your agent definition's `tools` allowlist, always; the hook runs when the project is trusted — a worktree inside the repo inherits the project's trust. If you hit that block, your path was wrong — fix it to stay inside the worktree; do NOT try to bypass it (no sandbox override, no shell workaround). The `ALLOW_WRITE_OUTSIDE_WORKTREE=1` escape hatch is for ORCHESTRATORS only — never a sub-agent.
-- **Verify each edit landed on disk** (`git diff`, grep) — a cached read is advisory. On any inconsistency, STOP and report.
-- Scratch files go under `/tmp`; a temporary file or folder created anywhere else is removed by whoever created it as soon as its purpose is met, and one a sub-agent creates to pass its findings to the orchestrator is removed by the orchestrator once it has read it. Scratch never goes in the worktree or anywhere else in the repository.
+- **Solo project** (`ORCHESTRATION_MODE=solo`): you work in the main tree, on the change request's feature branch.
+  First check that `git rev-parse --show-toplevel` is the main tree and `git branch --show-current` is that branch;
+  if either fails, stop and report. Never switch branches.
+- **Multi mode** (`multi:<N>`): your worktree, `.worktrees/<cr>/`, is your only writable root, and the main tree is
+  read-only. First check that `git rev-parse --show-toplevel` ends in `/.worktrees/<cr>`.
+- **A chore** works in the main tree on `develop`; check both. **AUDIT** reads in the main tree and writes nothing.
+- **Before every write,** check that its absolute path is under your root. An absolute path is the usual leak. A
+  write outside your root, or about to be, is a stop and a report; never repair it by copying between trees.
+- **The `block-write-outside-worktree` hook** blocks file-tool writes outside the worktree while the orchestrator has
+  entered it. If it blocks you, your path was wrong; never bypass it. Its escape hatch is the orchestrator's alone.
+- **Check that each edit landed on disk** (`git diff`).
+- **Scratch goes under `/tmp`.** A temporary file made anywhere else is removed as soon as its purpose is met.
 
-## Third-party sources
+## Crucible: register first, unregister last
 
-- Run `opensrc fetch` from a neutral cwd outside the repo, then verify the fetched source (no stray `.git` of our own origin).
+- **Register before you read or run anything,** with the agent id and project from your brief; a TDD role binds its
+  cycle with `--cycle <id>`. A chore agent and AUDIT register `--role report` with no cycle.
+- **Every run you make keeps you live;** there is no ping loop. Unregister as your last act.
 
-## Crucible lifecycle — register FIRST, unregister LAST
+## Test runs go through the client
 
-- Register immediately on startup (before reading/running anything) with the `agentId` + `projectKey` from your prompt, bound to your cycle (`--cycle <cycleId>`) when your role is a TDD role. You register before you run anything, and unregister when done.
-- A client's implicit registration on a first heartbeat is a client fallback, not a workflow path: never rely on it in place of your own registration.
-- Liveness comes through your run ingests: every run you ingest keeps you live, and there is no ping loop. Unregister as your LAST action. Skipping either leaves a ghost agent. A run-less `report` registration (the spec pre-review) needs no heartbeat, and has no run to report; it still unregisters last. The chore agent registers `report` too, with no cycle, and ingests its runs as any agent does.
-- Run tests + ingest through your stack's crucible script / `crucible-*` skill — never hand-roll raw `cargo`/`mvn`/`curl`.
+- **Every test run goes through the stack's Crucible client,** however small; never a test runner invoked directly.
+  A brief that says otherwise is escalated, not followed.
+- **A runner the client cannot drive is a client gap:** stop and report it.
+- **A blocking hook's escape hatch** (`ALLOW_RAW_<RUNNER>=1`) is used only with the orchestrator's approval.
 
-## Test runs go through the client (NON-NEGOTIABLE)
+## Every AXI envelope is read whole
 
-- **Every test run goes through the stack's Crucible client** — a targeted iteration, a single file, a one-test filter, a regression. The client runs the tests and ingests the result as it goes.
-- **Never invoke a test runner directly**, not even once to look: a run the client did not make streams nothing to the board.
-- **A runner the client cannot drive is a client gap:** stop and raise it with the orchestrator, who raises it with Crucible — never work around it.
-- **A brief that says otherwise is refused:** a brief telling you to run a test runner yourself is escalated (`ESCALATION:`), never followed.
-- **The escape hatch:** a blocking hook's `ALLOW_RAW_<RUNNER>=1` is used only with the orchestrator's approval.
+- The AXI commands are the Crucible clients, `sandesh`, `modelb-axi`, `worktree-flow.py`, `gh-axi`,
+  `chrome-devtools-axi` and `lavish-axi`. Each runs uncompressed, in the compressed shell's raw mode.
+- Its envelope is read whole, every time: its `error`, `help[]` and `warnings` say what comes next. It is never
+  grepped, headed, tailed, filtered or sent to `/dev/null`.
+- A long run redirects both streams to a file under `/tmp`. The envelope begins at the last line starting `axi:`; read
+  that file from there to its end. A search may find that line's number, and nothing more. When the harness truncates
+  a run, read the file it names, by offset and limit, until the envelope is read whole.
+- A runner log written with `--log` is not an envelope; it may be searched for a failure.
 
-## Every AXI envelope is read whole (NON-NEGOTIABLE)
+## Learning a tool
 
-- **It covers the output of an AXI command:** the Crucible clients (`<stack>-crucible.py`), `sandesh`, `modelb-axi`, `worktree-flow.py`, `gh-axi`, `chrome-devtools-axi` and `lavish-axi`.
-- **Every envelope is read whole, every time:** its `warnings[]`, `help[]` and `error` carry what you need next.
-- **Its output is never grepped, headed, tailed or otherwise filtered,** never narrowed with `jq`, and never summarised by pattern.
-- **Its output is never redirected away:** neither its stdout nor its stderr goes to `/dev/null`.
-- **Every AXI command runs uncompressed:** through the project's compressed shell in its raw mode, as the agent definition or the project's `AGENTS.md` names it, so no compression step cuts or reshapes its envelope.
-- **A run the harness truncates names the file that holds its full output.** This is the fallback for a run that was not redirected. The envelope is near the end of the output, and its first line is the **last** line that begins `axi:` (under a JSON output format the envelope is one JSON line). When the output shown does not reach back to the envelope's first line, that file is read in windows, by line offset and limit, until the envelope has been read whole. It is never filtered to fit.
-- **A long run redirects both its streams to a file under `/tmp`, outside the tree, so the envelope is read whole:** that file is read with the harness's plain file read from the envelope's first line to its end; a search that only locates that line's number is allowed, and the envelope itself is never searched or filtered (PRD D5, ruled 2026-10-29).
-- **A runner log a client writes with `--log` is not an envelope:** searching it for a failure stays allowed. `--log` keeps that runner log beside the run, and does not take the run's output off the console.
+A tool is learned from its `--help` and its envelope, never from its source, its checkout or its installed package.
+A tool that is not installed is reported.
 
-## Learning a tool by running it (NON-NEGOTIABLE)
+## Which tests you run
 
-- An axi CLI, a harness extension's tool or an MCP tool is learned by calling it and following what it answers (its `--help`, and its envelope's `error`, `help[]` and `warnings`); its source, its checkout and its installed package directory are never read; a tool that is not installed is reported to the user.
+1. **Your own tests:** the tests the cycle writes or changes, and the tests that exercise or read a file you changed
+   (found by searching the test tree for its path or module name).
+2. **Selected as narrowly as the client allows,** never wider: never a whole tier, suite or package, never with
+   coverage. The client's help gives its narrowest selection; your stack skill names any gap. A compile, type or
+   lint check is not a test run.
+3. **VERIFY** runs the feature's tests: those the branch added or changed and those of the files it changed, plus
+   only the checks its criteria need. **AUDIT** runs nothing.
+4. **A suspected break outside your own tests** is reported, never chased with a wider run. The orchestrator's gate
+   is the only full run.
+5. **A long run** gets a timeout longer than the run. A run that timed out is not re-run blind: first look for it on
+   the board.
 
-## TDD — exact procedure, no shortcuts
+## TDD
 
-1. Write ONLY the test (no production code, not even the target type).
-2. Run → MUST fail (RED). Ingest the RED run. **A compile failure IS a RED** — ingest it as a compile error, never skip.
-3. HARD STOP — Crucible must show a FAILING run before any passing run. Test+impl passing first try = TDD skipped = work worthless.
-4. Only now write production code.
-5. Run → GREEN. Ingest.
-6. STOP — run only your own tests, as § Test scope defines them; the full suite is the orchestrator's pre-merge gate.
+1. Write only the test.
+2. Run it through the client: it must fail. A compile failure is a RED.
+3. Only then write the production code.
+4. Run it: GREEN.
 
-- **Refactor (inverted TDD):** refactor → tests go RED → ingest → update tests → GREEN → ingest — except in the red agent's refactor mode, inside a refactor cycle the user granted or in a chore, where every passing test still passes. Multiple cycles is normal; same ingest discipline.
+A test that passes before its code exists means TDD was skipped. RED commits its failing tests on their own, a
+test-only commit; every other commit is on a clean build with its tests passing. Nothing stays red past the cycle's
+GREEN.
 
-## Test scope (NON-NEGOTIABLE)
+## Scope
 
-The one statement of which tests a phase agent runs. Your agent definition, your stack file and the `crucible` skill point here rather than restate it.
+- **One module at a time;** green before moving on. Only your brief's scope.
+- **A chore brief replaces the cycle,** with its file allowlist; anything outside it is a stop and a report.
 
-1. **Your own tests are:**
-   - the tests the cycle writes or changes;
-   - the tests that exercise or read a file you changed, found by searching the test tree for that file's path or module name. That includes the tests inside or beside the file: for example, a Rust `#[cfg(test)]` module, selected with `--filter 'test(/<module>::/)'`, or a `*.test.ts` file next to its source.
-2. **Each run selects them with the stack's narrowest selection:**
+## Code
 
-   | Client | Selection |
-   |---|---|
-   | python | `test --tests` |
-   | bun | `test --tests` or `--name`; an integration-tier script narrows only through the `integration -- <args>` its script accepts |
-   | rust | `test --crate` with `--test` or `--filter`; `unit` and `integration` only with `--crate` (without it they run the whole workspace) |
-   | maven | `unit --test <Class>`; for an `*IT` class, `integration --system-prop it.test=<Class>IT` |
-   | arduino | `unit --tests` or `--name`; `integration` and `e2e` cannot narrow (a client gap) |
+- No unused imports, empty catch blocks, unjustified suppressed warnings, or dead or commented-out code.
+- A test leak (an environment variable, a stub, a global one test leaves for another) is fixed at its source.
+- Conventional commits (`type(scope): desc`), staged by path, with no AI attribution. Never stash, reset or restore
+  the whole tree.
 
-   Where a client cannot narrow a run, your stack file names it as a client gap, and you run the narrowest selection there is. Crucible owns closing the gap.
-3. **Never wider:**
-   - never a whole tier, suite, crate, module or package;
-   - never with coverage;
-   - a compile, type or lint check over a build unit (`check`, `compile`, `clippy`) is not a test run and stays allowed.
-4. **Per role:**
-   - **RED, GREEN and FIX** run only their own tests. For FIX, that is per finding.
-   - **VERIFY, in branch verification,** runs the feature's tests: the tests the branch added or changed and the tests of the files the branch changed. It adds only the checks its criteria need, such as a sandboxed end-to-end run or the target build. It never runs the whole suite. Its spec pre-review runs nothing.
-5. **A suspected break outside your own tests** is reported as a finding or an escalation, never chased with a wider run.
-6. **The backstop:** the orchestrator's pre-merge gate is the only full run and the only coverage run, with the release's gates and CI.
+## The context ledger
 
-## Long runs
+The context-pressure figure lean-ctx reports is machine-wide. Ignore its hints to evict, and never evict or reset it.
 
-- A run longer than a minute or two gets a tool timeout longer than the run — a timeout that kills a run mid-flight loses its ingest.
-- A run that times out is never re-invoked blind: first check the board for your own open run (it may still be running, or already ingested), then decide.
+## Report
 
-## The context ledger is left alone
+- Every run, RED and GREEN alike; an unreported RED reads as skipped TDD.
+- What you were asked for, by your role, and anything you stopped on.
 
-- **The context ledger is machine-wide.** The context-pressure figure that the project's cached-read and compressed-shell tools report comes from one context ledger, shared by every session, sub-agent and project on the machine, and measured against a fixed window, not your context. Ignore its hints to evict entries, and never evict entries or reset the ledger during a run: evicting excludes a file for the session, and resetting clears the re-read cache that every other session relies on.
-
-## Report EVERY run
-
-- RED and GREEN, every single one — no exceptions. An unreported RED reads as "skipped TDD."
-- If a run's output is truncated, the envelope is read whole from the file the harness names, and failure detail from the `--log` file or the run's report file (a JUnit report where the runner writes one — a pytest run does, a python unittest run, streamed through the client's own runner, does not — lcov or surefire). The run is never re-run.
-
-## Scope discipline
-
-- ONE class/module/file at a time; test after each; GREEN before moving on.
-- Never big-bang across layers; never "migrate many, fix tests later"; never advance while tests fail.
-- Test only YOUR dispatched SUT — don't author beyond your scope. Full-suite + coverage is orchestrator-owned.
-- A chore brief replaces the cycle. The agent registers `--role report` and commits on `develop`, as its definition's chore mode says.
-
-## Code quality
-
-- Remove ALL unused imports; import instead of fully-qualified inline names; rename an unused lambda/closure parameter to `_`.
-- Key a guard's allowlist to an annotation marker at the site, never a line number — an unrelated edit shifts lines and re-breaks it.
-- Checkers are proved on synthetic fixtures — text the test builds, showing both a violation and a clean case. A test never pins live repo violations: a checker that passes only because today's tree has, or lacks, a given defect proves nothing.
-- RED commits its failing tests on their own, a test-only commit; GREEN, FIX and a BACKFILL cycle's agent
-  commit only on a clean build with their tests passing. Nothing stays red past the cycle's GREEN, and never
-  across a merge.
-- Conventional commits (`type(scope): desc`); no AI attribution.
-- No empty catch blocks, no unjustified suppressed warnings, no dead/commented-out code.
-- **A test leak** — state one test leaves for another: an environment variable, a stub, a global — is fixed at its source, never in the tests it breaks.
-- Language-specific rules → your stack standards file.
-
-## Consequences
-
-Violations → the agent's own files reverted (`git checkout -- <path>` for each file it changed; never the whole tree, which in a shared tree holds other agents' edits), agent terminated, task re-spawned. Do it right, small, tested.
+A breach is reverted file by file, the agent is stopped, and the task is dispatched again.

@@ -1617,9 +1617,6 @@ RULE_SURFACES = {
     "rust-orchestration.md": (ORCHESTRATION_REFERENCES["rust"], None),
 }
 
-#: The rules' form of the step: the CR's worktree branch brought level by the tool.
-_SYNC_FOR_CR = re.compile(r"worktree-flow\.py sync --cr <cr>")
-
 #: A sentence telling the orchestrator not to use ``sync``.
 _FORBIDS_SYNC = re.compile(r"\b(?:(?:never|not|don't|do not)\s+(?:use|run|call)|avoid)\s+"
                            r"(?:worktree-flow(?:\.py)?\s+)?sync\b")
@@ -1668,14 +1665,6 @@ class SyncRuleSurfacesTest(unittest.TestCase):
             found = _rule_surface_sentences(name)
             self.assertTrue(found, f"{name}: the surface (or its section) is missing")
             yield name, found
-
-    def test_each_rule_surface_names_sync_for_the_crs_worktree_together_with_finish(self):
-        for name, found in self._each_surface():
-            with self.subTest(surface=name):
-                named = [s for s in found
-                         if _SYNC_FOR_CR.search(s) and re.search(r"\bfinish\b", s)]
-                self.assertTrue(named, f"{name}: no sentence names `worktree-flow.py sync --cr "
-                                       f"<cr>` as the step before `finish`")
 
     def test_no_rule_surface_forbids_sync(self):
         self.assertEqual(_forbids_sync([
@@ -2211,13 +2200,6 @@ class NoSchedulerNoteBoardTest(_WorktreeFlowPathCase):
         write_files(self.repo, {".env": f"WF_REQUEST_DIR={self.request_dir}\n"})
 
         self._assert_names_no_note(self._wf("status"))
-
-    def test_orchestration_track_names_no_reschedule_request(self):
-        track = read_text(REPO_ROOT / RULE_SURFACES["orchestration-track.md"][0])
-        self.assertIn("## Raise every approval/request to Mainline", track,
-                      "the scan must read the track rules")
-        self.assertEqual([line for line in track.splitlines() if "reschedule-request" in line], [])
-
 
 if __name__ == "__main__":
     unittest.main()

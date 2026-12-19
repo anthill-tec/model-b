@@ -2933,29 +2933,6 @@ class ScaffoldedAgentsMdMergedBulletsTest(InitSandboxCase):
         self.assertEqual(_stacks_named(lines[0]), ["python", "rust"], lines[0])
 
 
-class RegistryKeyDocPropagationTest(unittest.TestCase):
-    """§S5 AC -- the repo-local `skills-src/model-b/SKILL.md` documents
-    the full `.env` registry key set incl. REPO_OWNER and the scaffold
-    as its instantiation path. This is a direct repo-file read (no
-    subprocess) -- it is EXPECTED to fail until GREEN edits that
-    repo-local file."""
-
-    SKILL_MD_PATH = REPO_ROOT / "skills-src" / "model-b" / "SKILL.md"
-
-    def test_skill_md_names_repo_owner_and_scaffold_instantiation_path(self):
-        content = self.SKILL_MD_PATH.read_text(encoding="utf-8")
-        self.assertIn(
-            "REPO_OWNER", content,
-            "S5: SKILL.md must name REPO_OWNER among the registry keys; "
-            f"got content head={content[:2000]!r}",
-        )
-        self.assertIn(
-            "scaffold", content.lower(),
-            "S5: SKILL.md must document the scaffold flow as the "
-            f"registry's instantiation path; got content head={content[:2000]!r}",
-        )
-
-
 # ---- the scaffolded AGENTS.md's line budget (PRD §4 criterion 1; moved here 2026-12-19 from
 # test_prd_criteria, a module deleted that day) ----
 

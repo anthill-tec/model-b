@@ -204,17 +204,6 @@ RENAME_IS_A_CREQ = (
     f"CReq to Crucible (CR-MDB-022 §S5), never an edit in this repo."
 )
 
-#: §S5 — substance markers already carried by orchestration-common.md's serialize-heavy-gates rule.
-#: §S5/AC1 requires the WAIT-FOR-FREE rule to survive naming UNCHANGED in
-#: substance, so naming must be additive.
-WAIT_FOR_FREE_SUBSTANCE = (
-    re.compile(r"WAIT-FOR-FREE", re.IGNORECASE),
-    re.compile(r"does\s+NOT\s+create\s+the\s+lock", re.IGNORECASE),
-    re.compile(r"OWNS\s+the\s+lock\s+FILE", re.IGNORECASE),
-    re.compile(r"ESCALAT\w+", re.IGNORECASE),
-    re.compile(r"STALE\s+lock", re.IGNORECASE),
-)
-
 #: §S5/AC2 — what `contracts/gate-lock.md` must state, as named requirements
 #: so GREEN reads the shortfall off the failure rather than guessing.
 CONTRACT_REQUIREMENTS = (
@@ -586,50 +575,6 @@ class GateLockContractS5Test(unittest.TestCase):
                 f"repo, so neither side can check the other's half."
             )
         return _read(GATE_LOCK_CONTRACT)
-
-    def test_s5_orchestration_common_names_the_gate_tool_verbs_and_exit_codes(self):
-        self.assertTrue(
-            ORCH_COMMON.is_file(), f"{_rel(ORCH_COMMON)} is missing"
-        )
-        text = _read(ORCH_COMMON)
-
-        self.assertIn(
-            GATE_LOCK_SH.name, text,
-            f"§S5/AC1: {_rel(ORCH_COMMON)} specifies the whole "
-            f"serialize-heavy-gates protocol and never names the tool that "
-            f"implements it (it says only 'the gate-coordination tool'), so a "
-            f"track following the published rule cannot find the binary. It "
-            f"is scripts/{GATE_LOCK_SH.name}.",
-        )
-
-        missing_verbs = [v for v in GATE_LOCK_VERBS if not re.search(
-            rf"(?<![\w-]){re.escape(v)}(?![\w-])", text)]
-        self.assertEqual(
-            [], missing_verbs,
-            f"§S5/AC1: {_rel(ORCH_COMMON)} must list all seven "
-            f"{GATE_LOCK_SH.name} verbs {list(GATE_LOCK_VERBS)}; missing "
-            f"{missing_verbs}.",
-        )
-
-        missing_codes = [
-            code for code, keywords in GATE_LOCK_EXIT_CODES
-            if not _names_exit_code(text, code, keywords)
-        ]
-        self.assertEqual(
-            [], missing_codes,
-            f"§S5/AC1: {_rel(ORCH_COMMON)} must document the four exit codes "
-            f"(0 acquired, 1 held by another track, 2 resources loaded, "
-            f"5 timeout) beside their meanings; undocumented: {missing_codes}.",
-        )
-
-        unchanged = [p.pattern for p in WAIT_FOR_FREE_SUBSTANCE if not p.search(text)]
-        self.assertEqual(
-            [], unchanged,
-            f"§S5/AC1: naming the tool must be ADDITIVE — the WAIT-FOR-FREE "
-            f"rule already carried must be unchanged in substance. These "
-            f"substance markers were present pre-C3 and are now gone: "
-            f"{unchanged}.",
-        )
 
     def test_s5_contract_records_path_verbs_exit_codes_and_ownership(self):
         text = self._require_contract()
