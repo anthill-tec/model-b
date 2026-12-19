@@ -1,41 +1,23 @@
 """The pre-merge gate measures coverage of the package and every script — the config, the check
-tool and the gate's text.
+tool and the map's text.
 
 Contract: ``docs/changes/CR-MDB-073-coverage-for-the-package-and-scripts.md`` (design record:
-PRD D5's 2026-10-17 ruling). This module holds §S1, §S2, §S3, §S4 and §S5.
+PRD D5's 2026-10-17 ruling). This module holds §S1, §S2, §S5 and §S8.
 
 Class map:
 
 - ``CoverageConfigTest`` — §S1: ``pyproject.toml`` parses, its ``[tool.coverage.run]`` is exactly
   §S1's ``source`` (in order) and ``patch``, its ``[tool.coverage.report]`` exactly §S1's ``omit``.
-- ``CovSourceDetectorTest`` / ``AgentsMdCovSourceTest`` — §S1, REVERSED at CR-MDB-108 §S8
-  (CR-CRU-192; user 2026-11-30): ``AGENTS.md`` still shows a coverage command
-  (``python-crucible.py regression --coverage`` or ``pre-merge-gate``), and no command it shows
-  (fenced, or a code span that is more than the bare flag) passes ``--cov-source`` — the 0.5.0
-  client's default source is the project's ``[tool.coverage.run]``, which stays exactly §S1's
-  ``source``. Was: every coverage command carries ``--cov-source`` naming ``source`` in order.
-  Proved on synthetic text first (:func:`cov_source_findings`).
 - ``CoverageCheckTableTest``, ``CoverageCheckMissingFilesTest``, ``CoverageCheckVerdictTest``,
-  ``CoverageCheckErrorTest``, ``CoverageCheckWritesNothingTest`` — §S2: ``tools/coverage-check.py``
-  driven as a subprocess from a temp project root holding a synthetic ``pyproject.toml``, lcov and
-  baseline file. Nothing here runs coverage or the suite.
-- ``CoverageCheckStdlibTest`` — §S2: the tool imports only the standard library and its first line
-  is ``#!/usr/bin/env python3``.
-- ``GateStepsDetectorTest`` / ``AgentsMdGateStepsTest`` — §S3: ``AGENTS.md``'s Testing & QA states
-  the gate's steps (:data:`GATE_CHECKS`); proved on synthetic text first, each element alone.
-  REVERSED at CR-MDB-108 §S8: :data:`STEP_1` (was: a step removes ``.coverage`` and
-  ``.coverage.*`` before the gate run) now requires that no unit hand-erases the coverage data,
-  the client erasing it itself; :data:`STEP_2` (was: the gate run carries ``--cov-source``) and
-  :data:`REGRESSION_EXAMPLE` (was: the example carries ``--cov-source``) now require its
-  absence. The other elements, the 0.5.0 statement aside (prose, reviewed, not tested), stand.
-- ``AgentsMdCoverageBaselineTest`` — §S3, the first figure (its format half): exactly one
-  ``Coverage baseline:`` line, in Testing & QA, carrying ``<hit>/<found>``, and the tool parses it.
-- ``CloseOutBulletDetectorTest`` / ``AgentsMdCloseOutBulletTest`` — §S3, Workflow Rules: the
-  close-out bullet names the status flip and the ``Coverage baseline:`` line together, as the
-  branch's last commit. # MIGRATED at CR-MDB-118 (§S2.4, §S4, PRD D6 2026-12-06): the close-out
-  order gate (``CLOSE_OUT_ORDER`` through ``order_findings``, its unregister-then-register step
-  included) is removed from both classes, not rewritten; the order is reviewed under AC2.
-  :data:`GOOD_RULES` stays a synthetic sample fed to :func:`close_out_findings` only.
+  ``CoverageCheckErrorTest``, ``CoverageCheckBaselineErrorTest``, ``CoverageCheckWritesNothingTest``
+  — §S2: ``tools/coverage-check.py`` driven as a subprocess, exactly as documented, from a temp
+  project root holding a synthetic ``pyproject.toml``, lcov and baseline. The baseline is the
+  previous gate's coverage, read from the board (user ruling 2026-12-19): a saved
+  ``python-crucible.py run <event> --files all`` output (:func:`_saved_run`), whose last ``axi:``
+  envelope's ``coverage.files`` rows the tool sums. ``--baseline`` is required. Nothing here runs
+  coverage or the suite.
+- ``CoverageCheckStdlibTest`` — §S2: the tool imports only the standard library and Model B's own
+  stdlib-only ``modelb_axi`` (its TOON decoder), and its first line is ``#!/usr/bin/env python3``.
 - ``AgentsMdMapDetectorTest`` / ``AgentsMdMapTest`` — §S5: the ``tools/`` row, the check tool in
   Development Commands, the two coverage tables in Important Files, and the force-include sentence
   unchanged.
@@ -57,10 +39,19 @@ Class map:
   the 0.5.0 client, so "unchanged against develop" no longer holds by design. (The skills loading in
   Pi with no diagnostics stays the Pi skill-loader gate in ``tests/test_skill_frontmatter.py``.)
 
+DELETED by the 2026-12-19 chore (user ruling 2026-12-19: ``AGENTS.md`` records no test count and
+no coverage figure — coverage is read from the board — and its prose is reviewed, not tested):
+``CovSourceDetectorTest`` / ``AgentsMdCovSourceTest`` (§S1: the coverage commands ``AGENTS.md``
+shows), ``GateStepsDetectorTest`` / ``AgentsMdGateStepsTest`` (§S3: the gate's steps),
+``AgentsMdCoverageBaselineTest`` (§S3: the ``Coverage baseline:`` line) and
+``CloseOutBulletDetectorTest`` / ``AgentsMdCloseOutBulletTest`` (§S3: the close-out bullet), with
+the helpers and synthetic text only they used.
+
 The §S2 tests assert the observable contract only: a table line per area and one for the total
 (the area or ``total``, ``<hit>/<found>`` and the one-decimal percent as whole tokens), the
 expected files the lcov has no record for named on stdout and no other expected file, a line
-naming ``scripts/gate-lock.sh`` as unmeasured, the exit code, and the reason on stderr. Every tool
+naming ``scripts/gate-lock.sh`` as unmeasured, the exit code, and the facts on stderr (a
+figure, a path, the envelope's own error), never their wording. Every tool
 test first asserts the tool exists, because a missing script also makes ``python3`` exit 2.
 
 Stdlib only.
@@ -81,13 +72,11 @@ from pathlib import Path
 from tests._helpers import (
     REPO_ROOT,
     _fenced_commands,
-    _full_suite_runs,
     axi_findings,
     manual_run_findings,
     md_section,
     norm_units,
     runner_findings,
-    section_matching,
     units,
 )
 from tests.test_bootstrap_shutdown_registry import normalise
@@ -102,7 +91,6 @@ TOOL = REPO_ROOT / "tools" / "coverage-check.py"
 SOURCE = ["modelb_axi", "scripts", "hooks-src/scripts", "workflows-src", "tools"]
 PATCH = ["subprocess"]
 OMIT = ["scripts/toon.py"]
-COV_SOURCE = ",".join(SOURCE)
 
 #: The Important Files sentence §S5 keeps as it is.
 FORCE_INCLUDE_SENTENCE = (
@@ -127,185 +115,11 @@ def _flat(text: str) -> str:
     return " ".join(text.replace("`", " ").split()).lower()
 
 
-#: A coverage command: the client's ``regression --coverage`` or its ``pre-merge-gate``.
-COVERAGE_COMMAND = re.compile(
-    r"python-crucible\.py\s+(?:regression\b(?=.*\s--coverage(?![\w-]))|pre-merge-gate(?![\w-]))")
-#: ``--cov-source <value>`` or ``--cov-source=<value>``, the value bare or quoted.
-COV_SOURCE_FLAG = re.compile(r"\s--cov-source(?:\s+|=)(\"[^\"]*\"|'[^']*'|\S+)")
-#: ``--cov-source`` in any form, never a longer flag sharing its prefix (CR-MDB-108 §S8).
-COV_SOURCE_NAMED = re.compile(r"(?<![\w-])--cov-source(?![\w-])")
-
-
-def cov_source_findings(text: str) -> list[str]:
-    """§S1, REVERSED at CR-MDB-108 §S8: what the commands of ``text`` (an ``AGENTS.md``) get
-    wrong — no coverage command shown, or a command passing ``--cov-source`` (a code span that
-    is the bare flag alone names it, and passes nothing)."""
-    commands = _commands(text)
-    out = [] if any(COVERAGE_COMMAND.search(c) for c in commands) else ["no coverage command"]
-    out += [f"--cov-source passed: {c}" for c in commands
-            if COV_SOURCE_NAMED.search(c) and c.strip() != "--cov-source"]
-    return out
-
-
-# ----------------------------------------------------------------- §S3 checks ----
-
-# REVERSED at CR-MDB-108 §S8: was "step 1 removes test-reports/vidushi-mdb/.coverage and
-# .coverage.* before the gate run".
-STEP_1 = ("no step hand-erases test-reports/vidushi-mdb/.coverage or .coverage.* (the client "
-          "erases stale data itself)")
-# REVERSED at CR-MDB-108 §S8: was "step 2 runs pre-merge-gate with --cov-source, …".
-# MIGRATED at CR-MDB-118 (§S1.5, §S4, PRD D6): the literal ``--agent vidushi-mdb`` removed from
-# this element — the AGENTS.md commands name ``"$WORKFLOW_ORCHESTRATOR"``; the rest stands.
-STEP_2 = ("the gate run is pre-merge-gate with no --cov-source, with --cycle, "
-          "--log and MODELB_HOME, XDG_DATA_HOME and PI_CODING_AGENT_DIR")
-STEP_3 = "the empty-HOME and clean-runner runs stay test runs"
-STEP_4 = ("step 4 runs python3 tools/coverage-check.py test-reports/vidushi-mdb/coverage.lcov "
-          "against the branch's AGENTS.md")
-STEP_5 = "a drop needs the user's explicit approval"
-STEP_6 = "the orchestrator records the total on the Coverage baseline: line in the status-flip commit"
-POST_MERGE = "the post-merge develop gate is a coverage run"
-BASELINE_LINE = "a Coverage baseline: line carrying <hit>/<found> in Testing & QA"
-# REVERSED at CR-MDB-108 §S8: was "the regression --coverage example carries --cov-source after
-# --coverage".
-REGRESSION_EXAMPLE = "the regression --coverage example is shown and passes no --cov-source"
-FULL_SUITE_TEST = "a full-suite test command is still shown"
-
-GATE_COMMAND = re.compile(r"python-crucible\.py\s+pre-merge-gate(?![\w-])")
+#: A removal of the coverage data: its file, its ``.coverage.*`` glob, and a removal verb — the §S8
+#: deltas read the verb.
 REMOVAL = (re.compile(r"test-reports/vidushi-mdb/\.coverage(?![\w.*])"),
            re.compile(r"\.coverage\.\*"),
            re.compile(r"(?<![\w-])(?:rm|remove[sd]?|delete[sd]?)(?![\w-])"))
-#: CR-MDB-108 §S8 — a hand-erase of the coverage data: one unit naming a ``.coverage`` data file
-#: (the file or its ``.coverage.*`` glob, never ``[tool.coverage.run]`` or ``coverage.lcov``) and a
-#: removal verb, unless the client is the one that removes it (:data:`CLIENTS_OWN_ERASE`).
-ERASE_VERB = r"(?:rm|remove[sd]?|delete[sd]?|erase[sd]?|clear(?:s|ed)?)"
-HAND_ERASE = (re.compile(r"(?<![\w.])\.coverage(?![\w])"),
-              re.compile(r"(?<![\w-])" + ERASE_VERB + r"(?![\w-])"))
-CLIENTS_OWN_ERASE = re.compile(r"\bitself\b|\bby the client\b|\bthe client\b[^.;]{0,20}\b" + ERASE_VERB
-                               + r"\b")
-# MIGRATED at CR-MDB-118 (§S1.5, §S4, PRD D6): the literal ``test-reports/vidushi-mdb/`` removed —
-# the reports directory is any one path segment (``"$WORKFLOW_ORCHESTRATOR"`` after GREEN).
-CHECK_COMMAND = re.compile(
-    r"^python3 tools/coverage-check\.py test-reports/[^/\s]+/coverage\.lcov"
-    r"(?: --baseline (?:\./)?AGENTS\.md)?$")
-#: A ``Coverage baseline:`` line's first ``<hit>/<found>``.
-FIGURE = re.compile(r"(?<![\d/])(\d+)/(\d+)(?![\d/])")
-
-
-def testing_section(text: str) -> str:
-    return md_section(text, "## Testing & QA")
-
-
-def _no_hand_erase(section: str) -> bool:
-    """CR-MDB-108 §S8 (REVERSED from "a removal before the gate run"): no unit of ``section``,
-    before or after the gate run, hand-erases the coverage data."""
-    return not any(all(rx.search(u) for rx in HAND_ERASE) and not CLIENTS_OWN_ERASE.search(u)
-                   for u in map(_flat, units(section)))
-
-
-def _gate_command_complete(section: str) -> bool:
-    def complete(cmd: str) -> bool:
-        return (GATE_COMMAND.search(cmd) is not None
-                and COV_SOURCE_NAMED.search(cmd) is None
-                and re.search(r"\s--cycle(?:\s+|=)\S", cmd) is not None
-                and re.search(r"\s--log(?:\s+|=)\S", cmd) is not None
-                and all(re.search(rf"(?<![\w$]){var}=\S", cmd)
-                        for var in ("MODELB_HOME", "XDG_DATA_HOME", "PI_CODING_AGENT_DIR")))
-    return any(complete(c) for c in _commands(section))
-
-
-def _other_runs_stay_test_runs(section: str) -> bool:
-    stated = [u for u in norm_units(section)
-              if re.search(r"\bempty[- ]home\b", u) and re.search(r"\bclean[- ]runner\b", u)
-              and re.search(r"(?<![\w-])test runs?\b", u)]
-    empty_home = [c for c in _fenced_commands(section)
-                  if re.search(r"python-crucible\.py\s+test\b", c)
-                  and re.search(r"(?<![\w$])HOME=", c)]
-    return bool(stated) and bool(empty_home)
-
-
-def _check_against_the_branch(section: str) -> bool:
-    invoked = [c for c in _commands(section) if CHECK_COMMAND.match(c)]
-    stated = [u for u in norm_units(section)
-              if "tools/coverage-check.py" in u and re.search(r"\bbranch'?s agents\.md\b", u)]
-    return bool(invoked) and bool(stated)
-
-
-def _unit_matches(section: str, *patterns: str) -> bool:
-    return any(all(re.search(p, u) for p in patterns) for u in norm_units(section))
-
-
-def baseline_lines(text: str) -> list[str]:
-    """The lines of ``text`` that start with ``Coverage baseline:``."""
-    return [line for line in text.splitlines() if line.startswith("Coverage baseline:")]
-
-
-def baseline_figure(line: str) -> tuple[int, int] | None:
-    """The ``(hit, found)`` a ``Coverage baseline:`` line carries; ``None`` when it carries none,
-    or one with ``found`` zero or ``hit`` above ``found``."""
-    match = FIGURE.search(line[len("Coverage baseline:"):])
-    if match is None:
-        return None
-    hit, found = int(match.group(1)), int(match.group(2))
-    return (hit, found) if found > 0 and hit <= found else None
-
-
-def _baseline_line_in_testing(section: str) -> bool:
-    lines = baseline_lines(section)
-    return len(lines) == 1 and baseline_figure(lines[0]) is not None
-
-
-def _regression_example(section: str) -> bool:
-    examples = [c for c in _fenced_commands(section)
-                if re.search(r"python-crucible\.py\s+regression\s.*--coverage(?![\w-])", c)]
-    return bool(examples) and not any(COV_SOURCE_NAMED.search(c) for c in examples)
-
-
-def _full_suite_test_shown(section: str) -> bool:
-    return any(re.search(r"python-crucible\.py\s+test\b", c) for c in _full_suite_runs(section))
-
-
-#: §S3 — each element of the gate ``AGENTS.md``'s Testing & QA states, as ``(name, check)``; a
-#: check takes the Testing & QA section.
-GATE_CHECKS = (
-    (STEP_1, _no_hand_erase),
-    (STEP_2, _gate_command_complete),
-    (STEP_3, _other_runs_stay_test_runs),
-    (STEP_4, _check_against_the_branch),
-    (STEP_5, lambda s: _unit_matches(
-        s, r"\bdrop\b[^.;]{0,40}\bneeds the user'?s explicit approval\b")),
-    (STEP_6, lambda s: _unit_matches(
-        s, r"\borchestrator records\b[^.;]{0,30}\btotal\b", r"coverage baseline:",
-        r"\bstatus[- ]flip commit\b")),
-    (POST_MERGE, lambda s: _unit_matches(
-        s, r"\bpost-merge develop gate\b[^.;]{0,30}\bcoverage run\b")),
-    (BASELINE_LINE, _baseline_line_in_testing),
-    (REGRESSION_EXAMPLE, _regression_example),
-    (FULL_SUITE_TEST, _full_suite_test_shown),
-)
-
-
-def gate_findings(text: str) -> list[str]:
-    """§S3: the name of every :data:`GATE_CHECKS` element the Testing & QA of ``text`` (an
-    ``AGENTS.md``) lacks, in order."""
-    section = testing_section(text)
-    return [name for name, check in GATE_CHECKS if not check(section)]
-
-
-CLOSE_OUT_LAST_COMMIT = ("the close-out bullet names the status flip and the Coverage baseline: "
-                         "line together, as the branch's last commit")
-
-
-def close_out_findings(text: str) -> list[str]:
-    """§S3, Workflow Rules: one ``;`` clause of the Workflow Rules close-out bullet of ``text``
-    names the ``**Status:**`` flip, the ``Coverage baseline:`` line and the branch's last commit."""
-    rules = section_matching(text, r"^workflow rules\b")
-    bullets = [u for u in norm_units(rules) if u.startswith("- close-out order")]
-    clauses = [c for b in bullets for c in b.split(";")]
-    if any(re.search(r"\bstatus:\s*flip\b", c) and "coverage baseline:" in c
-           and re.search(r"\bbranch'?s last commit\b", c) for c in clauses):
-        return []
-    return [CLOSE_OUT_LAST_COMMIT]
-
 
 # ----------------------------------------------------------------- §S5 checks ----
 
@@ -351,64 +165,7 @@ GOOD_IMPORTANT = (
     "- `pyproject.toml` — hatchling; " + FORCE_INCLUDE_SENTENCE + "\n"
     "- `pyproject.toml`'s `[tool.coverage.run]` (`source`, `patch`) and `[tool.coverage.report]` "
     "(`omit`) — the config every coverage run measures under.\n\n")
-#: The 0.4.0 Testing & QA, as CR-MDB-073 §S3 required it — kept for the detectors' proofs only.
-OLD_TESTING = (
-    "## Testing & QA\n\nPure **`unittest`**.\n\n```bash\n"
-    "python3 ~/.crucible/clients/python-crucible.py test --tests tests.test_hooks --agent X  # one module\n"
-    "python3 ~/.crucible/clients/python-crucible.py test --agent vidushi-mdb --log /tmp/full.log  # full suite\n"
-    "env HOME=\"$(mktemp -d)\" python3 ~/.crucible/clients/python-crucible.py test --agent vidushi-mdb  # empty HOME\n"
-    "python3 ~/.crucible/clients/python-crucible.py regression --coverage --cov-source " + COV_SOURCE + " \\\n"
-    "  --agent vidushi-mdb --project-dir \"$PWD\"\n"
-    "```\n\n"
-    "Coverage baseline: 4188/6121 lines (68.4%), measured under the `[tool.coverage]` config.\n\n"
-    "Model B's pre-merge gate, in order:\n\n"
-    "1. **Clear the stale data.** Remove `test-reports/vidushi-mdb/.coverage` and every "
-    "`.coverage.*` beside it.\n"
-    "2. **The real-`HOME` run:** `env MODELB_HOME=\"$(mktemp -d)\" XDG_DATA_HOME=\"$(mktemp -d)\" "
-    "PI_CODING_AGENT_DIR=\"$(mktemp -d)\" python3 ~/.crucible/clients/python-crucible.py "
-    "pre-merge-gate --cov-source " + COV_SOURCE + " --agent vidushi-mdb --cycle <last cycle> "
-    "--log /tmp/gate.log`.\n"
-    "3. **The other two runs:** the empty-`HOME` run and the clean-runner run stay `test` runs.\n"
-    "4. **The check:** `python3 tools/coverage-check.py test-reports/vidushi-mdb/coverage.lcov` runs "
-    "against the branch's `AGENTS.md`; its table goes into the merge sign-off.\n"
-    "5. **A drop** (exit 1) needs the user's explicit approval at sign-off.\n"
-    "6. **The orchestrator records the new total** on the `Coverage baseline:` line, in the "
-    "close-out's docs-only status-flip commit.\n\n"
-    "- **When develop moves before the merge,** the post-merge develop gate is a coverage run, run "
-    "as steps 1–2.\n\n")
-#: CR-MDB-108 §S8 — a synthetic sample of the 0.5.0 procedure, for the detectors' proofs only (no
-#: pin of prose): no hand-erase step, and no ``--cov-source`` on the example or the gate run.
-GOOD_TESTING = (
-    "## Testing & QA\n\nPure **`unittest`**.\n\n```bash\n"
-    "python3 ~/.crucible/clients/python-crucible.py test --tests tests.test_hooks --agent X  # one module\n"
-    "python3 ~/.crucible/clients/python-crucible.py test --agent vidushi-mdb --log /tmp/full.log  # full suite\n"
-    "env HOME=\"$(mktemp -d)\" python3 ~/.crucible/clients/python-crucible.py test --agent vidushi-mdb  # empty HOME\n"
-    "python3 ~/.crucible/clients/python-crucible.py regression --coverage \\\n"
-    "  --agent vidushi-mdb --project-dir \"$PWD\"\n"
-    "```\n\n"
-    "Coverage baseline: 4188/6121 lines (68.4%), measured under the `[tool.coverage]` config.\n\n"
-    "Model B's pre-merge gate, in order:\n\n"
-    "1. **The real-`HOME` run:** `env MODELB_HOME=\"$(mktemp -d)\" XDG_DATA_HOME=\"$(mktemp -d)\" "
-    "PI_CODING_AGENT_DIR=\"$(mktemp -d)\" python3 ~/.crucible/clients/python-crucible.py "
-    "pre-merge-gate --agent vidushi-mdb --cycle <last cycle> --log /tmp/gate.log`.\n"
-    "2. **The other two runs:** the empty-`HOME` run and the clean-runner run stay `test` runs.\n"
-    "3. **The check:** `python3 tools/coverage-check.py test-reports/vidushi-mdb/coverage.lcov` runs "
-    "against the branch's `AGENTS.md`; its table goes into the merge sign-off.\n"
-    "4. **A drop** (exit 1) needs the user's explicit approval at sign-off.\n"
-    "5. **The orchestrator records the new total** on the `Coverage baseline:` line, in the "
-    "close-out's docs-only status-flip commit.\n\n"
-    "- **When develop moves before the merge,** the post-merge develop gate is a coverage run, run "
-    "as step 1.\n\n")
-GOOD_RULES = (
-    "## Workflow Rules (Model B, solo)\n\n"
-    "- Close-out order (`orchestration-common.md` § Close-out): merge `develop` into the feature "
-    "branch until behind=0; run the pre-merge gate while the plan's last cycle is still active, "
-    "bound to it with `--cycle`; `cycle-done`; `unregister`, then `register`, which clears the "
-    "binding; the merge sign-off; the spec's `**Status:**` flip and the `Coverage baseline:` line "
-    "together, the branch's last commit; the merge; `cr-close`.\n")
-GOOD_AGENTS = ("# Repository Guidelines\n\n" + GOOD_KEY_DIRS + GOOD_DEV + GOOD_IMPORTANT
-               + GOOD_TESTING + GOOD_RULES)
-OLD_AGENTS = GOOD_AGENTS.replace(GOOD_TESTING, OLD_TESTING)
+GOOD_AGENTS = "# Repository Guidelines\n\n" + GOOD_KEY_DIRS + GOOD_DEV + GOOD_IMPORTANT
 
 
 # ------------------------------------------------------------------- §S1 ----
@@ -491,67 +248,6 @@ class CoverageConfigTest(unittest.TestCase):
     def test_tools_is_outside_both_the_wheel_and_the_sdist_only_include(self):
         self.assertEqual(tools_shipping_faults(self.config), [],
                          "CR-MDB-052 §S1 item 11: tools/ is repo-only, in neither artifact")
-
-
-class CovSourceDetectorTest(unittest.TestCase):
-    """§S1, REVERSED at CR-MDB-108 §S8 — :func:`cov_source_findings`, both ways on synthetic
-    text."""
-
-    def test_the_conforming_text_passes(self):
-        self.assertEqual(cov_source_findings(GOOD_AGENTS), [])
-
-    def test_the_0_4_0_text_passes_cov_source_in_the_example_and_the_gate_run(self):
-        found = cov_source_findings(OLD_AGENTS)
-        self.assertEqual(len(found), 2, found)
-        self.assertEqual([f.split(": ", 1)[0] for f in found], ["--cov-source passed"] * 2)
-        self.assertIn("regression --coverage --cov-source " + COV_SOURCE, found[0])
-        self.assertIn("pre-merge-gate --cov-source " + COV_SOURCE, found[1])
-
-    def test_each_command_passing_cov_source_bites_alone(self):
-        cases = (
-            ("the fenced example", "regression --coverage \\",
-             "regression --coverage --cov-source " + COV_SOURCE + " \\"),
-            ("the code-span gate run", "pre-merge-gate --agent",
-             "pre-merge-gate --cov-source " + COV_SOURCE + " --agent"),
-            ("the = form, quoted", "regression --coverage \\",
-             f"regression --coverage --cov-source=\"{COV_SOURCE}\" \\"),
-            ("a shorter list", "pre-merge-gate --agent", "pre-merge-gate --cov-source tools --agent"),
-            ("a command outside Testing & QA", "python3 generator/build.py --check\n",
-             "python3 generator/build.py --check\n"
-             "python3 ~/.crucible/clients/python-crucible.py regression --cov-source tools\n"),
-        )
-        for where, old, new in cases:
-            with self.subTest(where=where):
-                self.assertEqual(GOOD_AGENTS.count(old), 1, old)
-                found = cov_source_findings(GOOD_AGENTS.replace(old, new))
-                self.assertEqual(len(found), 1, found)
-                self.assertTrue(found[0].startswith("--cov-source passed: "), found)
-
-    def test_the_bare_flag_named_in_prose_passes_nothing(self):
-        text = GOOD_AGENTS + "\nThe gate run takes no `--cov-source` from this project.\n"
-        self.assertEqual(cov_source_findings(text), [])
-
-    def test_a_flag_sharing_the_prefix_is_not_cov_source(self):
-        text = GOOD_AGENTS.replace("pre-merge-gate --agent", "pre-merge-gate --cov-sources-from x --agent")
-        self.assertNotEqual(text, GOOD_AGENTS)
-        self.assertEqual(cov_source_findings(text), [])
-
-    def test_text_with_no_coverage_command_is_a_finding(self):
-        self.assertEqual(cov_source_findings("# Nothing\n\n```bash\nls\n```\n"),
-                         ["no coverage command"])
-
-
-class AgentsMdCovSourceTest(unittest.TestCase):
-    """§S1, REVERSED at CR-MDB-108 §S8 — the real ``AGENTS.md`` shows a coverage command, and no
-    command it shows passes ``--cov-source``: the client's default is ``[tool.coverage.run]``."""
-
-    # REVERSED at CR-MDB-108 §S8: was
-    # test_every_coverage_command_in_agents_md_passes_the_source_list_as_cov_source.
-    def test_no_command_in_agents_md_passes_cov_source_the_source_list_staying_in_pyproject(self):
-        with PYPROJECT.open("rb") as fh:
-            source = tomllib.load(fh).get("tool", {}).get("coverage", {}).get("run", {}).get("source")
-        self.assertEqual(source, SOURCE, "precondition: §S1's source list, the client's default")
-        self.assertEqual(cov_source_findings(AGENTS_MD.read_text(encoding="utf-8")), [])
 
 
 # ------------------------------------------------------------------- §S2 ----
@@ -643,9 +339,64 @@ def _snapshot(root: Path) -> dict:
             for p in sorted(root.rglob("*"))}
 
 
+#: The ``files`` table's columns, as ``python-crucible.py run <event> --files all`` prints them.
+FILE_COLUMNS = ("file", "linesPercent", "linesCovered", "linesTotal", "functionsPercent",
+                "functionsCovered", "functionsTotal")
+#: The saved run's event id, as the board mints them.
+EVENT = "evt-1797000000000-7"
+
+
+def _cell(column: str, path: str, covered, total) -> str:
+    """One cell of a ``files`` row; a ``None`` figure prints as the client prints it, ``null``."""
+    percent = "null" if covered is None or not total else f"{100 * covered / total:g}"
+    return {"file": path, "linesPercent": percent,
+            "linesCovered": "null" if covered is None else str(covered),
+            "linesTotal": "null" if total is None else str(total),
+            "functionsPercent": "100", "functionsCovered": "1", "functionsTotal": "1"}[column]
+
+
+def _coverage(rows, columns=FILE_COLUMNS, file_count=None, more_files=0) -> str:
+    """The envelope's ``coverage`` block: ``rows`` of ``(path, covered, total)`` as its ``files``
+    table, ``fileCount`` the number of rows unless given."""
+    count = len(rows) if file_count is None else file_count
+    head = (f"  coverage:\n    lines: 0\n    functions: 100\n    event: {EVENT}\n"
+            f"    fileCount: {count}\n    moreFiles: {more_files}\n"
+            f"    files[{len(rows)}]{{{','.join(columns)}}}:\n")
+    return head + "".join("      " + ",".join(_cell(c, *row) for c in columns) + "\n"
+                          for row in rows)
+
+
+def _envelope(coverage: str, ok: str | None = "true", extra: str = "") -> str:
+    """One ``run`` envelope as the client prints it; ``ok=None`` leaves the ``ok`` key out."""
+    return ("axi:\n  verb: run\n" + ("" if ok is None else f"  ok: {ok}\n") + extra
+            + "  tier: none\n  events: []\n"
+            f"  run:\n    event: {EVENT}\n    kind: test\n    tier: regression\n"
+            "    passed: 3\n    failed: 0\n    total: 3\n"
+            "  failingTests: []\n" + coverage
+            + "  help[1]: runs --cycle <id>\n  context:\n    projectKey: fixture-key\n"
+            "  warnings: []\n")
+
+
+def _saved_run(*envelopes: str) -> str:
+    """A saved ``python-crucible.py run <event> --files all`` output: the client's notes, each
+    envelope, and the client's one-line human summary after the last (which is not TOON)."""
+    return (f"[crucible] fetching run {EVENT}\n" + "".join(envelopes)
+            + f"run: ok=True {EVENT} test passed=3 failed=0\n")
+
+
+def _split(hit: int, found: int) -> tuple:
+    """``hit``/``found`` as two file rows, so only their SUM carries the figure."""
+    return (("modelb_axi/cli.py", hit - hit // 2, found - found // 2),
+            ("scripts/worktree-flow.py", hit // 2, found // 2))
+
+
 class CoverageCheckFixture(unittest.TestCase):
     """A temp project root: :data:`TREE`, a ``pyproject.toml`` with §S1's tables, the known
-    lcov at ``coverage.lcov`` and an ``AGENTS.md`` whose baseline is the known total."""
+    lcov at ``coverage.lcov`` and, at :attr:`BASELINE`, a saved run whose coverage sums to the
+    known total. The tool runs exactly as documented — ``python3 tools/coverage-check.py <lcov>
+    --baseline <saved run>`` — from the temp root."""
+
+    BASELINE = "previous-gate.out"
 
     def setUp(self):
         self.assertTrue(TOOL.is_file(), "§S2: tools/coverage-check.py exists")
@@ -665,13 +416,14 @@ class CoverageCheckFixture(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         return path
 
-    def baseline(self, hit: int, found: int, rel: str = "AGENTS.md") -> Path:
-        return self.write(rel, "# Fixture\n\nSome text about 3/4 of nothing.\n\n"
-                          f"Coverage baseline: {hit}/{found} lines, measured under the fixture.\n"
-                          "\nMore text.\n")
+    def baseline(self, hit: int, found: int, rel: str = BASELINE) -> Path:
+        """A saved run at ``rel`` whose two file rows sum to ``hit``/``found``."""
+        return self.write(rel, _saved_run(_envelope(_coverage(_split(hit, found)))))
 
-    def run_tool(self, *args: str) -> subprocess.CompletedProcess:
-        proc = subprocess.run([sys.executable, str(TOOL), *args], cwd=self.root,
+    def run_tool(self, *args: str, baseline: str | None = BASELINE) -> subprocess.CompletedProcess:
+        """The tool on ``args``, with ``--baseline <baseline>`` unless ``baseline`` is None."""
+        extra = [] if baseline is None else ["--baseline", baseline]
+        proc = subprocess.run([sys.executable, str(TOOL), *args, *extra], cwd=self.root,
                               capture_output=True, text=True, timeout=60)
         self.assertNotIn("Traceback", proc.stderr, "the tool never fails with a traceback")
         return proc
@@ -751,7 +503,8 @@ class CoverageCheckMissingFilesTest(CoverageCheckFixture):
 
 
 class CoverageCheckVerdictTest(CoverageCheckFixture):
-    """§S2 — the exact comparison against the baseline, and ``--baseline``."""
+    """§S2 — the exact comparison against the previous gate's total: the sum of every file row of
+    the saved run's last envelope."""
 
     def test_an_equal_total_exits_0(self):
         proc = self.run_tool("coverage.lcov")
@@ -766,11 +519,23 @@ class CoverageCheckVerdictTest(CoverageCheckFixture):
         self.assertEqual(self.run_tool("coverage.lcov").returncode, 0)
 
     def test_a_lower_total_exits_1_naming_both_figures_on_stderr(self):
+        # 21/36 is split over two rows (11/18 and 10/18): only their sum names it.
         self.baseline(21, 36)
         proc = self.run_tool("coverage.lcov")
         self.assertEqual(proc.returncode, 1, proc.stderr)
         self.assertRegex(proc.stderr, _figure(20, 36), "§S2: the measured total")
-        self.assertRegex(proc.stderr, _figure(21, 36), "§S2: the baseline")
+        self.assertRegex(proc.stderr, _figure(21, 36), "§S2: the baseline, summed over every row")
+        self.assertIn(self.BASELINE, proc.stderr, "the baseline file the figure came from")
+
+    def test_the_baseline_sums_every_file_row_not_one(self):
+        # First row alone 0/10 (would pass), last alone 21/26 (a drop naming 21/26): the sum is
+        # 21/36, a drop naming 21/36.
+        rows = (("modelb_axi/cli.py", 0, 10), ("scripts/worktree-flow.py", 21, 26))
+        self.write(self.BASELINE, _saved_run(_envelope(_coverage(rows))))
+        proc = self.run_tool("coverage.lcov")
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertRegex(proc.stderr, _figure(21, 36))
+        self.assertNotRegex(proc.stderr, _figure(21, 26))
 
     def test_equal_rounded_percents_with_a_lower_exact_ratio_exit_1(self):
         # 24/36 and 667/1000 both print 66.7; 24/36 is the lower ratio.
@@ -789,22 +554,31 @@ class CoverageCheckVerdictTest(CoverageCheckFixture):
         self.baseline(2, 3)
         self.assertEqual(self.run_tool("coverage.lcov").returncode, 0, "the same ratio passes")
 
-    def test_baseline_names_a_file_other_than_agents_md(self):
-        self.baseline(30, 36)
-        self.baseline(10, 36, rel="docs/other-baseline.md")
-        default = self.run_tool("coverage.lcov")
-        self.assertEqual(default.returncode, 1, "§S2: the default is ./AGENTS.md, 30/36")
-        other = self.run_tool("coverage.lcov", "--baseline", "docs/other-baseline.md")
-        self.assertEqual(other.returncode, 0, other.stderr)
-        self.baseline(30, 36, rel="docs/other-baseline.md")
-        self.baseline(10, 36)
-        self.assertEqual(self.run_tool("coverage.lcov", "--baseline",
-                                       "docs/other-baseline.md").returncode, 1,
-                         "§S2: --baseline is read, not ./AGENTS.md")
+    def test_the_last_envelope_of_the_saved_output_is_the_baseline(self):
+        earlier = _envelope(_coverage(_split(0, 36)))
+        last = _envelope(_coverage(_split(21, 36)))
+        self.write(self.BASELINE, _saved_run(earlier, last))
+        proc = self.run_tool("coverage.lcov")
+        self.assertEqual(proc.returncode, 1, "21/36, the last envelope, is above the measured 20/36")
+        self.assertRegex(proc.stderr, _figure(21, 36))
+        self.write(self.BASELINE, _saved_run(last, earlier))
+        self.assertEqual(self.run_tool("coverage.lcov").returncode, 0, "now 0/36 is the last")
+
+    def test_baseline_is_required_and_the_file_it_names_is_read_never_agents_md(self):
+        self.write("AGENTS.md", "# Fixture\n\nCoverage baseline: 30/36 lines.\n")
+        missing = self.run_tool("coverage.lcov", baseline=None)
+        self.assertEqual(missing.returncode, 2, "§S2: --baseline is required")
+        self.assertIn("--baseline", missing.stderr)
+        self.assertEqual(missing.stdout, "", "no table without a baseline")
+        self.baseline(10, 36, rel="runs/other.out")
+        self.assertEqual(self.run_tool("coverage.lcov", baseline="runs/other.out").returncode, 0,
+                         "10/36 is read, not AGENTS.md's 30/36")
+        self.baseline(30, 36, rel="runs/other.out")
+        self.assertEqual(self.run_tool("coverage.lcov", baseline="runs/other.out").returncode, 1)
 
 
 class CoverageCheckErrorTest(CoverageCheckFixture):
-    """§S2 — exit 2, its reason on stderr."""
+    """§S2 — the lcov side's exit 2, its reason on stderr."""
 
     def test_a_missing_lcov_exits_2_naming_it(self):
         proc = self.run_tool("missing.lcov")
@@ -831,23 +605,123 @@ class CoverageCheckErrorTest(CoverageCheckFixture):
         self.assertEqual(proc.returncode, 2, "§S2: modelb_axi is no area of this config")
         self.assertIn("modelb_axi/", proc.stderr)
 
-    def test_a_baseline_file_with_no_coverage_baseline_line_exits_2(self):
-        self.write("AGENTS.md", "# Fixture\n\nNo figure here, though 20/36 appears.\n")
-        proc = self.run_tool("coverage.lcov")
-        self.assertEqual(proc.returncode, 2)
-        self.assertIn("Coverage baseline", proc.stderr)
 
-    def test_a_baseline_line_not_at_the_start_of_its_line_does_not_count(self):
-        self.write("AGENTS.md", "# Fixture\n\n- Coverage baseline: 20/36 lines.\n")
-        proc = self.run_tool("coverage.lcov")
-        self.assertEqual(proc.returncode, 2, "§S2: the line starts with `Coverage baseline:`")
-        self.assertIn("Coverage baseline", proc.stderr)
+#: A conforming saved run: its rows sum to the known total, so the tool passes on it.
+GOOD_ROWS = _split(*KNOWN_TOTAL)
 
-    def test_a_baseline_file_with_two_coverage_baseline_lines_exits_2(self):
-        self.write("AGENTS.md", "# Fixture\n\nCoverage baseline: 20/36\n\nCoverage baseline: 20/36\n")
+
+class CoverageCheckBaselineErrorTest(CoverageCheckFixture):
+    """§S2 — exit 2 when the saved run cannot give the previous gate's total: one test per rule,
+    each row one change from a conforming saved run. Every exit 2 stops before the table."""
+
+    def assert_exit_2(self, text: str, *facts: str) -> subprocess.CompletedProcess:
+        self.write(self.BASELINE, text)
         proc = self.run_tool("coverage.lcov")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertEqual(proc.stdout, "", "no table, no verdict")
+        for fact in facts:
+            self.assertIn(fact, proc.stderr)
+        return proc
+
+    def test_the_conforming_saved_run_passes(self):
+        self.write(self.BASELINE, _saved_run(_envelope(_coverage(GOOD_ROWS))))
+        proc = self.run_tool("coverage.lcov")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_a_missing_baseline_file_exits_2_naming_it(self):
+        proc = self.run_tool("coverage.lcov", baseline="runs/absent.out")
         self.assertEqual(proc.returncode, 2)
-        self.assertIn("Coverage baseline", proc.stderr)
+        self.assertEqual(proc.stdout, "")
+        self.assertIn("runs/absent.out", proc.stderr)
+
+    def test_a_baseline_holding_no_axi_envelope_exits_2(self):
+        cases = (
+            ("an empty file", ""),
+            ("the human summary alone", f"run: ok=True {EVENT} test passed=3 failed=0\n"),
+            ("an indented axi: line", _saved_run(
+                "".join("  " + line + "\n"
+                        for line in _envelope(_coverage(GOOD_ROWS)).splitlines()))),
+            ("axi: with a value", _saved_run(_envelope(_coverage(GOOD_ROWS)).replace(
+                "axi:\n", "axi: run\n", 1))),
+        )
+        for name, text in cases:
+            with self.subTest(case=name):
+                self.assert_exit_2(text, "axi:")
+
+    def test_a_baseline_envelope_that_does_not_decode_exits_2(self):
+        good = _envelope(_coverage(GOOD_ROWS))
+        cases = (
+            ("a table declaring more rows than it carries",
+             good.replace("files[2]{", "files[3]{")),
+            ("a row with a cell missing",
+             good.replace(f"modelb_axi/cli.py,{_cell('linesPercent', *GOOD_ROWS[0])},",
+                          "modelb_axi/cli.py,")),
+            ("a duplicate key", good.replace("  verb: run\n", "  verb: run\n  verb: run\n")),
+            ("an unterminated quoted string", good.replace("  tier: none\n", '  tier: "none\n')),
+        )
+        for name, envelope in cases:
+            with self.subTest(case=name):
+                self.assertNotEqual(envelope, good, "precondition: the change applies")
+                self.assert_exit_2(_saved_run(envelope), "TOON line")
+
+    def test_a_baseline_envelope_that_is_not_ok_exits_2_carrying_its_error(self):
+        coverage = _coverage(GOOD_ROWS)
+        cases = (
+            ("ok false", _envelope(coverage, ok="false", extra="  error: no-such-event\n"),
+             ("no-such-event",)),
+            ("ok absent", _envelope(coverage, ok=None), ()),
+            ("ok a string", _envelope(coverage, ok='"true"'), ()),
+        )
+        for name, envelope, facts in cases:
+            with self.subTest(case=name):
+                self.assert_exit_2(_saved_run(envelope), self.BASELINE, *facts)
+
+    def test_a_baseline_with_no_coverage_files_list_exits_2(self):
+        cases = (
+            ("no coverage block", _envelope("")),
+            ("a coverage block with no files", _envelope("  coverage:\n    lines: 93\n")),
+            ("a null coverage", _envelope("  coverage: null\n")),
+            ("files not a list", _envelope("  coverage:\n    lines: 93\n    files: none\n")),
+        )
+        for name, envelope in cases:
+            with self.subTest(case=name):
+                self.assert_exit_2(_saved_run(envelope), self.BASELINE)
+
+    def test_a_baseline_that_does_not_list_every_file_exits_2(self):
+        cases = (
+            ("moreFiles non-zero", _coverage(GOOD_ROWS, more_files=3)),
+            ("fileCount above the rows", _coverage(GOOD_ROWS, file_count=5)),
+            ("fileCount below the rows", _coverage(GOOD_ROWS, file_count=1)),
+        )
+        for name, coverage in cases:
+            with self.subTest(case=name):
+                self.assert_exit_2(_saved_run(_envelope(coverage)), self.BASELINE)
+
+    def test_a_file_row_lacking_lines_covered_or_lines_total_exits_2(self):
+        cases = (
+            ("no linesCovered column",
+             _coverage(GOOD_ROWS, columns=tuple(c for c in FILE_COLUMNS if c != "linesCovered"))),
+            ("no linesTotal column",
+             _coverage(GOOD_ROWS, columns=tuple(c for c in FILE_COLUMNS if c != "linesTotal"))),
+            ("a null linesTotal", _coverage((GOOD_ROWS[0], ("scripts/worktree-flow.py", 0, None)))),
+            ("a null linesCovered", _coverage((GOOD_ROWS[0], ("scripts/worktree-flow.py", None, 4)))),
+        )
+        for name, coverage in cases:
+            with self.subTest(case=name):
+                self.assert_exit_2(_saved_run(_envelope(coverage)), self.BASELINE)
+
+    def test_an_impossible_baseline_sum_exits_2_naming_it(self):
+        cases = (
+            ("a total of 0", (("modelb_axi/cli.py", 0, 0), ("scripts/worktree-flow.py", 0, 0)),
+             "0/0"),
+            ("no file rows", (), "0/0"),
+            ("covered above total", (("modelb_axi/cli.py", 5, 2), ("scripts/worktree-flow.py", 1, 1)),
+             "6/3"),
+        )
+        for name, rows, figure in cases:
+            with self.subTest(case=name):
+                proc = self.assert_exit_2(_saved_run(_envelope(_coverage(rows))), self.BASELINE)
+                self.assertRegex(proc.stderr, _figure(*map(int, figure.split("/"))))
 
 
 class CoverageCheckWritesNothingTest(CoverageCheckFixture):
@@ -862,7 +736,7 @@ class CoverageCheckWritesNothingTest(CoverageCheckFixture):
         before = _snapshot(self.root)
         self.assertEqual(self.run_tool("coverage.lcov").returncode, 1)
         self.assertEqual(_snapshot(self.root), before, "after exit 1")
-        lower.write_text("# no line\n", encoding="utf-8")
+        lower.write_text("# no envelope\n", encoding="utf-8")
         before = _snapshot(self.root)
         self.assertEqual(self.run_tool("coverage.lcov").returncode, 2)
         self.assertEqual(_snapshot(self.root), before, "after exit 2")
@@ -880,7 +754,8 @@ def _imported_top_level_modules(source: str) -> set[str]:
 
 
 class CoverageCheckStdlibTest(unittest.TestCase):
-    """§S2, stdlib — the tool imports only the standard library; its first line is the
+    """§S2, stdlib — the tool imports only the standard library and Model B's own ``modelb_axi``
+    (its TOON decoder), which imports only the standard library in turn; its first line is the
     ``env`` shebang."""
 
     def test_the_import_scan_bites_on_a_third_party_import(self):
@@ -888,216 +763,22 @@ class CoverageCheckStdlibTest(unittest.TestCase):
         self.assertEqual(_imported_top_level_modules(source) - set(sys.stdlib_module_names),
                          {"coverage"})
 
-    def test_the_tool_imports_only_the_standard_library(self):
+    def test_the_tool_imports_only_the_standard_library_and_the_stdlib_toon_decoder(self):
+        # MIGRATED by the 2026-12-19 chore: the tool now reads the baseline envelope with
+        # ``modelb_axi.toon``; was test_the_tool_imports_only_the_standard_library.
         self.assertTrue(TOOL.is_file(), "§S2: tools/coverage-check.py exists")
         imported = _imported_top_level_modules(TOOL.read_text(encoding="utf-8"))
         self.assertIn("tomllib", imported, "§S2: the areas are read with tomllib")
-        self.assertEqual(sorted(imported - set(sys.stdlib_module_names)), [])
+        self.assertEqual(sorted(imported - set(sys.stdlib_module_names)), ["modelb_axi"])
+        toon = REPO_ROOT / "modelb_axi" / "toon.py"
+        self.assertEqual(sorted(_imported_top_level_modules(toon.read_text(encoding="utf-8"))
+                                - set(sys.stdlib_module_names)), [],
+                         "the decoder the tool imports is stdlib-only too")
 
     def test_the_tools_first_line_is_the_env_python3_shebang(self):
         self.assertTrue(TOOL.is_file(), "§S2: tools/coverage-check.py exists")
         first = TOOL.read_text(encoding="utf-8").splitlines()[0]
         self.assertEqual(first, "#!/usr/bin/env python3")
-
-
-# ------------------------------------------------------------------- §S3 ----
-
-class GateStepsDetectorTest(unittest.TestCase):
-    """§S3 — :func:`gate_findings`, both ways on synthetic text, each element alone."""
-
-    def test_the_conforming_text_passes(self):
-        self.assertEqual(gate_findings(GOOD_AGENTS), [])
-
-    def test_the_0_4_0_testing_section_is_reported_for_its_hand_erase_and_cov_source(self):
-        """CR-MDB-108 §S8: the procedure CR-MDB-073 §S3 required is now three findings."""
-        self.assertEqual(gate_findings(OLD_AGENTS), [STEP_1, STEP_2, REGRESSION_EXAMPLE])
-
-    def test_a_testing_section_with_no_gate_lacks_every_required_element(self):
-        todays = GOOD_AGENTS.split("Coverage baseline:")[0] + GOOD_RULES
-        self.assertEqual(gate_findings(todays),
-                         [name for name, _check in GATE_CHECKS
-                          if name not in (STEP_1, REGRESSION_EXAMPLE, FULL_SUITE_TEST)])
-
-    def test_each_element_bites_alone(self):
-        cases = (
-            # REVERSED at CR-MDB-108 §S8: a hand-erase anywhere in Testing & QA bites.
-            (STEP_1, "1. **The real-`HOME` run:**",
-             "1. **Clear the stale data.** Remove `test-reports/vidushi-mdb/.coverage` and every "
-             "`.coverage.*` beside it.\n2. **The real-`HOME` run:**"),
-            (STEP_1, "  --agent vidushi-mdb --project-dir \"$PWD\"\n",
-             "  --agent vidushi-mdb --project-dir \"$PWD\"\nrm -f test-reports/vidushi-mdb/.coverage*\n"),
-            (STEP_1, "- **When develop moves", "- Delete every `.coverage.*` first.\n- **When develop moves"),
-            (STEP_1, "- **When develop moves",
-             "- Erase the reports directory's `.coverage` after the run.\n- **When develop moves"),
-            (STEP_2, " --cycle <last cycle>", ""),
-            (STEP_2, " --log /tmp/gate.log", ""),
-            (STEP_2, "PI_CODING_AGENT_DIR=\"$(mktemp -d)\" ", ""),
-            # REVERSED at CR-MDB-108 §S8: --cov-source on the gate run bites.
-            (STEP_2, "pre-merge-gate --agent", "pre-merge-gate --cov-source " + COV_SOURCE + " --agent"),
-            (STEP_2, "pre-merge-gate --agent", "pre-merge-gate --cov-source=tools --agent"),
-            (STEP_3, "the clean-runner run stay `test` runs",
-             "the clean-runner run become `pre-merge-gate` runs"),
-            (STEP_4, "`python3 tools/coverage-check.py test-reports/vidushi-mdb/coverage.lcov` runs",
-             "`python3 tools/coverage-check.py --lcov test-reports/vidushi-mdb/coverage.lcov` runs"),
-            (STEP_4, "against the branch's `AGENTS.md`", "against develop"),
-            (STEP_5, "needs the user's explicit approval", "is recorded"),
-            (STEP_6, "in the close-out's docs-only status-flip commit", "later"),
-            (STEP_6, "on the `Coverage baseline:` line", "somewhere"),
-            (POST_MERGE, "the post-merge develop gate is a coverage run",
-             "the post-merge develop gate is a test run"),
-            (BASELINE_LINE, "Coverage baseline: 4188/6121 lines", "Coverage baseline: unknown"),
-            (BASELINE_LINE, "Coverage baseline: 4188/6121 lines", "- Coverage baseline: 4188/6121"),
-            (BASELINE_LINE, "Coverage baseline: 4188/6121 lines", "Coverage baseline: 6121/4188"),
-            # REVERSED at CR-MDB-108 §S8: --cov-source on the example bites, and so does no example.
-            (REGRESSION_EXAMPLE, "regression --coverage \\",
-             "regression --coverage --cov-source " + COV_SOURCE + " \\"),
-            (REGRESSION_EXAMPLE, "regression --coverage \\", "regression \\"),
-        )
-        for name, old, new in cases:
-            with self.subTest(element=name, new=new[:70]):
-                self.assertEqual(GOOD_AGENTS.count(old), 1, old)
-                self.assertEqual(gate_findings(GOOD_AGENTS.replace(old, new)), [name])
-
-    def test_regression_and_gate_runs_do_not_replace_the_full_suite_test_command(self):
-        text = GOOD_AGENTS.replace("test --agent vidushi-mdb --log /tmp/full.log  # full suite",
-                                   "test --tests tests.test_x --agent vidushi-mdb  # a module")
-        text = text.replace("python-crucible.py test --agent vidushi-mdb  # empty HOME",
-                            "python-crucible.py test --tests tests.test_y --agent vidushi-mdb")
-        self.assertEqual(GOOD_AGENTS.count("python-crucible.py test --agent"), 2, "precondition")
-        self.assertNotIn("python-crucible.py test --agent", text)
-        self.assertIn(FULL_SUITE_TEST, gate_findings(text),
-                      "§S3: a pre-merge-gate or regression run does not replace the test command")
-
-    # REVERSED at CR-MDB-108 §S8: was test_the_removal_counts_only_before_the_gate_run.
-    def test_the_clients_own_erase_and_the_other_coverage_files_are_not_a_hand_erase(self):
-        for said in ("- The client erases `.coverage` and every `.coverage.*` itself.\n",
-                     "- Stale `.coverage.*` data is removed by the client before each run.\n",
-                     "- Never delete `coverage.lcov`: the check reads it.\n",
-                     "- Do not remove `[tool.coverage.run]` from `pyproject.toml`.\n",
-                     "- The gate needs no hand-erase of `.coverage*`.\n"):
-            with self.subTest(said=said):
-                text = GOOD_AGENTS.replace("- **When develop moves", said + "- **When develop moves")
-                self.assertNotEqual(text, GOOD_AGENTS)
-                self.assertEqual(gate_findings(text), [])
-
-    def test_a_baseline_line_outside_testing_and_qa_does_not_count(self):
-        line = "Coverage baseline: 4188/6121 lines (68.4%), measured under the `[tool.coverage]` config.\n\n"
-        moved = GOOD_AGENTS.replace(line, "").replace("## Key Directories", line + "## Key Directories")
-        self.assertEqual(gate_findings(moved), [BASELINE_LINE])
-
-
-class AgentsMdGateStepsTest(unittest.TestCase):
-    """§S3, the steps — the real ``AGENTS.md``'s Testing & QA states each element."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.findings = gate_findings(AGENTS_MD.read_text(encoding="utf-8"))
-
-    # REVERSED at CR-MDB-108 §S8: was test_step_1_removes_the_stale_coverage_data_before_the_run.
-    def test_no_step_hand_erases_the_coverage_data(self):
-        self.assertNotIn(STEP_1, self.findings)
-
-    # REVERSED at CR-MDB-108 §S8: was
-    # test_step_2_runs_pre_merge_gate_with_cov_source_cycle_log_and_the_sandbox.
-    def test_the_gate_run_passes_no_cov_source_and_carries_cycle_log_and_the_sandbox(self):
-        self.assertNotIn(STEP_2, self.findings)
-
-    def test_the_empty_home_and_clean_runner_runs_stay_test_runs(self):
-        self.assertNotIn(STEP_3, self.findings)
-
-    def test_step_4_runs_the_existing_check_tool_against_the_branchs_agents_md(self):
-        self.assertTrue(TOOL.is_file(), "§S3: step 4 names the existing tools/coverage-check.py")
-        self.assertNotIn(STEP_4, self.findings)
-
-    def test_a_drop_needs_the_users_explicit_approval(self):
-        self.assertNotIn(STEP_5, self.findings)
-
-    def test_the_orchestrator_records_the_total_in_the_status_flip_commit(self):
-        self.assertNotIn(STEP_6, self.findings)
-
-    def test_the_post_merge_develop_gate_is_a_coverage_run(self):
-        self.assertNotIn(POST_MERGE, self.findings)
-
-    # REVERSED at CR-MDB-108 §S8: was test_the_regression_coverage_example_carries_cov_source.
-    def test_the_regression_coverage_example_passes_no_cov_source(self):
-        self.assertNotIn(REGRESSION_EXAMPLE, self.findings)
-
-    def test_a_full_suite_test_command_is_still_shown(self):
-        self.assertNotIn(FULL_SUITE_TEST, self.findings)
-
-
-class AgentsMdCoverageBaselineTest(unittest.TestCase):
-    """§S3, the first figure (its format half) — one ``Coverage baseline:`` line, in Testing &
-    QA, carrying ``<hit>/<found>``; and the tool parses it (the re-measure is the orchestrator's
-    gate, not a test)."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.text = AGENTS_MD.read_text(encoding="utf-8")
-
-    def test_agents_md_has_exactly_one_coverage_baseline_line_in_testing_and_qa(self):
-        self.assertEqual(len(baseline_lines(self.text)), 1,
-                         "§S3: exactly one line starts with `Coverage baseline:`")
-        self.assertNotIn(BASELINE_LINE, gate_findings(self.text))
-
-    def test_the_tool_parses_the_real_baseline_line(self):
-        self.assertTrue(TOOL.is_file(), "§S2: tools/coverage-check.py exists")
-        lines = baseline_lines(self.text)
-        self.assertEqual(len(lines), 1, "§S3: one `Coverage baseline:` line")
-        figure = baseline_figure(lines[0])
-        self.assertIsNotNone(figure, lines[0])
-        assert figure is not None
-        self.assertGreater(figure[0], 0, "a measured baseline hits lines")
-        with tempfile.TemporaryDirectory(prefix="mdb-covcheck-real-") as tmp:
-            root = Path(tmp)
-            (root / "pyproject.toml").write_text(_pyproject(), encoding="utf-8")
-            files = [f"{area}/f.py" for area in SOURCE]
-            for rel in files:
-                (root / rel).parent.mkdir(parents=True, exist_ok=True)
-                (root / rel).write_text("", encoding="utf-8")
-            for name, (hit, want) in (("full.lcov", (1, 0)), ("empty.lcov", (0, 1))):
-                (root / name).write_text(_lcov([(rel, hit, 1) for rel in files]),
-                                         encoding="utf-8")
-                proc = subprocess.run([sys.executable, str(TOOL), name, "--baseline", str(AGENTS_MD)],
-                                      cwd=root, capture_output=True, text=True, timeout=60)
-                with self.subTest(lcov=name):
-                    self.assertEqual(proc.returncode, want, proc.stderr)
-
-
-class CloseOutBulletDetectorTest(unittest.TestCase):
-    """§S3, Workflow Rules — :func:`close_out_findings`, both ways on synthetic text; the close-out
-    order gate passes on the conforming sample."""
-
-    # MIGRATED at CR-MDB-118 (§S4, PRD D6): was
-    # test_the_conforming_text_passes_and_keeps_the_close_out_order; its order half is removed.
-    def test_the_conforming_text_passes(self):
-        self.assertEqual(close_out_findings(GOOD_AGENTS), [])
-
-    def test_todays_bullet_without_the_baseline_line_is_a_finding(self):
-        todays = GOOD_AGENTS.replace(" and the `Coverage baseline:` line together", "")
-        self.assertEqual(close_out_findings(todays), [CLOSE_OUT_LAST_COMMIT])
-
-    def test_the_baseline_line_in_another_clause_is_a_finding(self):
-        split = GOOD_AGENTS.replace(
-            "the spec's `**Status:**` flip and the `Coverage baseline:` line together, the branch's "
-            "last commit;",
-            "the `Coverage baseline:` line; the spec's `**Status:**` flip, the branch's last commit;")
-        self.assertNotEqual(split, GOOD_AGENTS)
-        self.assertEqual(close_out_findings(split), [CLOSE_OUT_LAST_COMMIT])
-
-    def test_no_last_commit_is_a_finding(self):
-        text = GOOD_AGENTS.replace("together, the branch's last commit;", "together;")
-        self.assertNotEqual(text, GOOD_AGENTS)
-        self.assertEqual(close_out_findings(text), [CLOSE_OUT_LAST_COMMIT])
-
-
-class AgentsMdCloseOutBulletTest(unittest.TestCase):
-    """§S3, Workflow Rules — the real close-out bullet."""
-
-    def test_the_close_out_bullet_names_the_status_flip_and_the_baseline_line_as_the_last_commit(self):
-        text = AGENTS_MD.read_text(encoding="utf-8")
-        self.assertEqual(close_out_findings(text), [])
-        # MIGRATED at CR-MDB-118 (§S2.6, §S4, PRD D6): "the close-out order stays" removed.
 
 
 # ------------------------------------------------------------------- §S5 ----
