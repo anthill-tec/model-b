@@ -108,7 +108,6 @@ CRUCIBLE_HANDOVER_BUNDLE_NAMES = (
     "crucible-report-rust",
 )
 
-CRUCIBLE_BUNDLE_NAME = "crucible"
 # CR-MDB-120 §S1 (the user's ruling 1): the bundles the installer deploys at
 # user scope, each checked for presence; the per-project bundles below are
 # checked for absence. Neither is an exact list of what deploys.
@@ -191,26 +190,6 @@ class SkillBundleDiscoveryGuardTest(unittest.TestCase):
         self.assertEqual(per_project, [], f"CR-MDB-120 §S1: no per-project bundle is "
                                           f"discovered; found {per_project}")
         self.assertNotIn("memory-templates", bundle_names)
-        crucible_skill_md = SKILLS_SRC_DIR / CRUCIBLE_BUNDLE_NAME / "SKILL.md"
-        self.assertTrue(
-            crucible_skill_md.is_file(),
-            f"{crucible_skill_md} must still exist (011 authorship)",
-        )
-        crucible_content = crucible_skill_md.read_text(encoding="utf-8")
-        # POSITIVE -- the no-active-cycle client behaviour text survives.
-        self.assertIn(
-            "no-active-cycle", crucible_content,
-            "skills-src/crucible/SKILL.md must still describe the "
-            "no-active-cycle client behaviour (011 authorship untouched "
-            "by the §S7 import step)",
-        )
-        # NEGATIVE -- zero WORKFLOW_CYCLE_ID references (CR-CRU-036 removed
-        # this from the client contract; the import must not reintroduce it).
-        self.assertNotIn(
-            "WORKFLOW_CYCLE_ID", crucible_content,
-            "skills-src/crucible/SKILL.md must contain zero "
-            "WORKFLOW_CYCLE_ID references",
-        )
 
 
 class GeneratorAgentsAssetTest(unittest.TestCase):

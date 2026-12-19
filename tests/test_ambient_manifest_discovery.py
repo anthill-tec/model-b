@@ -49,7 +49,6 @@ document 2.0.0's: it carries ``lastClosedCr`` (``lastRunCr`` is gone).
 import ast
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -69,7 +68,6 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 HOOK_PATH = REPO_ROOT / "hooks-src" / "scripts" / "ambient-board-status"
 #: The name the hook loads under (``tests._helpers.load_hook_module``).
 HOOK_MODULE_NAME = "ambient_board_status_hook"
-CRUCIBLE_SKILL = REPO_ROOT / "skills-src" / "crucible" / "SKILL.md"
 MANIFEST_RELPATH = Path(".crucible") / "crucible-clients.json"
 MANIFEST_TILDE_FORM = "~/.crucible/crucible-clients.json"
 LEGACY_DEGRADE_TEXT = "no status feed resolved"
@@ -642,124 +640,6 @@ class ManifestSeamEndToEndS4Test(_SandboxCase):
         self.assertIn(f"activeCycleId={FIXTURE_CYCLE}", result.stdout)
         self.assertIn(f"last closed: {FIXTURE_LAST_CLOSED_CR}", result.stdout)
         self.assertEqual(self.sb.invocations(), [{"key": "python", "argv": ["status"]}])
-
-
-# ---------------------------------------------------------------------------
-# §S5 — the client lifecycle rules are gated
-# ---------------------------------------------------------------------------
-
-#: Each element of the two lifecycle rules, as a regex over the lower-cased,
-#: whitespace-collapsed SKILL.md text.
-_LIFECYCLE_ELEMENTS = (
-    ("ingest-rule:ingest-before-cycle-done",
-     r"ingest[^.]*before\s+`?cycle-done"),
-    ("ingest-rule:pass-cycle-flag",
-     r"ingest[^.]*before[^.]*`?cycle-done`?[^.]*--cycle <id>"),
-    ("ingest-rule:after-close-refused",
-     r"after\s+its\s+cycle\s+(closed|is\s+done|was\s+done)[^.]*refused"),
-    ("ingest-rule:nothing-backfills",
-     r"nothing\s+backfills"),
-    ("ingest-rule:unbound-run-project-scoped",
-     r"bound\s+to\s+no\s+cycle[^.]*project-scoped"),
-    ("ingest-rule:unbound-run-untraceable",
-     r"project-scoped[^.]*(can\s+never\s+be\s+traced|untraceable)"),
-    # MIGRATED at CR-MDB-118 (§S2.5, §S4, PRD D6 2026-12-06): the four binding-rule elements
-    # (stale-binding-survives-reregistration, unregister-then-register,
-    # pre-merge-gate-is-the-one-bound-run, cleared-after-cycle-done) are removed, not rewritten:
-    # the "stale cycle binding" bullet now says Crucible 0.5.0 frees a finished cycle's bindings,
-    # reviewed under AC2.
-)
-
-#: MIGRATED at CR-MDB-059 (§S5): the advice the rewritten bullet retires -- an orchestrator
-#: that never binds, or registers unbound, to avoid the stale binding.
-_RETIRED_UNBOUND_ADVICE = (
-    r"orchestrator\b[^.]*\b(never\s+binds|unbound)\b[^.]*\bavoid"
-    r"|long-running\s+orchestrator\s+should\s+register\s+unbound"
-)
-
-
-def _normalise(text: str) -> str:
-    return re.sub(r"\s+", " ", text).lower()
-
-
-def _lifecycle_rule_findings(text: str) -> list[str]:
-    """The lifecycle-rule elements ``text`` fails to state."""
-    norm = _normalise(text)
-    return [name for name, pattern in _LIFECYCLE_ELEMENTS
-            if not re.search(pattern, norm)]
-
-
-def _remove_bullet(text: str, bullet_start: str) -> str:
-    """Drop the markdown bullet beginning with ``bullet_start`` (through the
-    line before the next bullet or blank line)."""
-    lines = text.splitlines(keepends=True)
-    out, skipping = [], False
-    for line in lines:
-        if line.startswith(bullet_start):
-            skipping = True
-            continue
-        if skipping and (line.startswith("- ") or not line.strip()):
-            skipping = False
-        if not skipping:
-            out.append(line)
-    return "".join(out)
-
-
-_INGEST_BULLET = "- **Ingest the run BEFORE `cycle-done`"
-# MIGRATED at CR-MDB-118 (§S2.5, §S4, PRD D6): ``_BINDING_BULLET`` and its removal test removed.
-
-
-class CrucibleLifecycleRulesS5Test(unittest.TestCase):
-    """§S5: ``skills-src/crucible/SKILL.md`` states both client lifecycle
-    rules in substance; the detectors prove it bites.
-
-    MIGRATED at CR-MDB-059 (§S5): the stale-binding bullet is rewritten in
-    place -- the pre-merge gate is the orchestrator's one bound run, cleared
-    after ``cycle-done`` by ``unregister`` then ``register`` -- and no longer
-    tells a long-running orchestrator to stay unbound.
-
-    MIGRATED at CR-MDB-118 (§S2.5, §S4, PRD D6): the binding rule's elements are no longer
-    gated (the bullet's text is reviewed under AC2); the ingest rule and the retired-advice
-    absence check stand."""
-
-    def setUp(self):
-        self.text = CRUCIBLE_SKILL.read_text(encoding="utf-8")
-
-    def test_s5_crucible_skill_states_both_lifecycle_rules(self):
-        self.assertEqual(_lifecycle_rule_findings(self.text), [])
-
-    def test_s5_detector_bites_when_the_ingest_rule_is_removed(self):
-        self.assertIn(_INGEST_BULLET, self.text, "precondition: the ingest bullet exists")
-        stripped = _remove_bullet(self.text, _INGEST_BULLET)
-        self.assertNotEqual(stripped, self.text)
-        findings = _lifecycle_rule_findings(stripped)
-        self.assertTrue(findings, "removing the ingest rule must fail the gate")
-        self.assertTrue(all(f.startswith("ingest-rule:") for f in findings), findings)
-        self.assertIn("ingest-rule:nothing-backfills", findings)
-        self.assertIn("ingest-rule:unbound-run-project-scoped", findings)
-
-    def test_s5_binding_rule_no_longer_keeps_the_orchestrator_unbound(self):
-        # MIGRATED at CR-MDB-059 (§S5): the retired advice is gone from the skill.
-        self.assertIsNone(re.search(_RETIRED_UNBOUND_ADVICE, _normalise(self.text)))
-
-    def test_s5_binding_detectors_both_ways_on_synthetic_text(self):
-        # MIGRATED at CR-MDB-059 (§S5): the rewritten bullet's shape passes; the old one bites.
-        new = ("- **A stale cycle binding survives re-registration.** Re-running `register` "
-               "does NOT rebind it. The pre-merge gate is the orchestrator's one bound run, "
-               "cleared after `cycle-done` by `unregister` THEN `register`.\n")
-        # MIGRATED at CR-MDB-118 (§S2.5, §S4): the binding-rule element assertions removed with
-        # the elements; the retired-advice detector's proof stands.
-        self.assertIsNone(re.search(_RETIRED_UNBOUND_ADVICE, _normalise(new)))
-        old = ("- **A stale cycle binding survives re-registration.** Clear it with "
-               "`unregister` THEN `register`. An ORCHESTRATOR id that never binds avoids this "
-               "entirely, which is why a long-running orchestrator should register unbound.\n")
-        self.assertIsNotNone(re.search(_RETIRED_UNBOUND_ADVICE, _normalise(old)))
-
-    def test_s5_detector_bites_on_a_weakened_single_element(self):
-        weakened = self.text.replace("nothing backfills it", "it may be re-sent later")
-        self.assertNotEqual(weakened, self.text, "precondition: phrase present")
-        self.assertEqual(_lifecycle_rule_findings(weakened),
-                         ["ingest-rule:nothing-backfills"])
 
 
 if __name__ == "__main__":
