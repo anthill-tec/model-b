@@ -95,6 +95,7 @@ from tests._helpers import (
     cache_build_backend_step,
     hermetic_steps,
     install_project_step,
+    norm_units,
     workflow_job,
     workflow_job_key,
     workflow_job_permissions,
@@ -102,7 +103,6 @@ from tests._helpers import (
     workflow_push_triggers,
     workflow_steps,
 )
-from tests.test_board_holds_the_queue import norm_units
 from tests.test_pi_package import npm_semver
 from tests.test_workflow_render import MARKER_PREFIX
 
@@ -923,7 +923,7 @@ def _header(text: str) -> str:
 
 def header_units(text: str) -> list[str]:
     """The leading comment block with its ``#`` markers dropped, split into normalised units as
-    ``tests.test_board_holds_the_queue.norm_units`` splits Markdown: one per paragraph and one per
+    ``tests._helpers.norm_units`` splits Markdown: one per paragraph and one per
     bullet (with its continuation lines) — CR-MDB-070 C4 RED (VERIFY F6)."""
     body = []
     for line in text.splitlines():

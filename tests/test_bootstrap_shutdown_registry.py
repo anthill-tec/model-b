@@ -73,25 +73,25 @@ from pathlib import Path
 from modelb_axi import scaffold
 from modelb_axi.requirements import PYTHON_VENV_ROUTE, STACK_CLIENT_KEYS
 from tests._helpers import (
+    EXEMPT_BUNDLES,
     ORCHESTRATION_REFERENCES,
     REPO_ROOT,
     build_tree,
+    model_b_owned_skill_files,
+    normalise,
+    project_name_findings,
     read_text,
     run_hook,
+    runner_findings,
     split_frontmatter,
+    stack_of,
 )
-from tests.test_orchestrator_rule_triage import (
-    EXEMPT_BUNDLES,
-    model_b_owned_skill_files,
-    project_name_findings,
-    retired_tool_findings,
-)
+from tests.test_client_path_anchoring import _count_tools
 from tests.test_project_registry_schema import (
     NOT_REGISTRY_KEYS,
     _init,
     _registry_names_named,
 )
-from tests.test_raw_runner_guard import runner_findings, stack_of
 
 SKILLS = {
     "bootstrap": "skills-src/bootstrap/SKILL.md",
@@ -135,11 +135,14 @@ def _skill_text(name: str) -> str:
     return read_text(REPO_ROOT / SKILLS[name])
 
 
-def normalise(text: str) -> str:
-    """Backticks, ``*`` and ``_``-free emphasis dropped, curly quotes straightened, whitespace
-    collapsed, lower-cased — so a phrase matches however the line is wrapped or marked up."""
-    text = text.replace("`", "").replace("*", "").replace("\u2019", "'").replace("\u2018", "'")
-    return re.sub(r"\s+", " ", text).strip().lower()
+def retired_tool_findings(rel: str, text: str) -> list[str]:
+    """Each line naming a harness tool retired by CR-MDB-031 (``_count_tools`` vocabulary)."""
+    problems = []
+    for n, line in enumerate(text.splitlines(), 1):
+        tools = _count_tools(line)
+        if tools:
+            problems.append(f"{rel}:{n}: names retired harness tool(s) {sorted(tools)!r}")
+    return problems
 
 
 def sentences(text: str) -> list[str]:

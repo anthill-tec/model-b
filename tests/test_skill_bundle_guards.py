@@ -45,24 +45,24 @@ API-path-exemption case, is retired along with the bundle it exempted.)
 
 What this module deliberately does NOT assert (§S5, re-scoped 2026-09-21)
 ------------------------------------------------------------------------
-Three families originally listed for §S5 are already gated by
-`tests/test_skills_handover.py` and are CITED here instead of repeated, because
+Three families originally listed for §S5 were already gated by
+`tests/test_skills_handover.py` (deleted 2026-12-19) and are CITED here instead of repeated, because
 two sources for one property is exactly the drift the 2026-09-21 audit records
 (each is cited by its owning test's name, which holds while the test exists):
 
-* `ZeroWorkflowCycleIdUnderSkillsSrcTest` (tests/test_skills_handover.py) —
+* `ZeroWorkflowCycleIdUnderSkillsSrcTest` (tests/test_skills_handover.py, since deleted) —
   zero occurrences of the removed workflow-cycle-id environment variable across the imported bundles;
 * `CrucibleSkillRoutingAndProtocolSyncTest.test_v2_touch_contract_documented_and_phantom_claim_replaced`
-  (tests/test_skills_handover.py) — the v2 touch contract;
+  (tests/test_skills_handover.py, since deleted) — the v2 touch contract;
 * `RepoWideHeartbeatGrepGateTest.test_every_agents_heartbeat_hit_under_skills_src_is_the_v2_form`
-  (tests/test_skills_handover.py) — the v2 liveness/ping form.
+  (tests/test_skills_handover.py, since deleted) — the v2 liveness/ping form.
 
 The two agent-protocol families of the inherited suite are not ported either:
 the standalone protocol skill and its shell helper are ratified out of existence
 (CR-MDB-016 Option B; PRD §4.2 helper-script ban) and their ABSENCE is asserted
 by `ImportedBundleExistenceAndMetadataTest` and
 `RepoWideHeartbeatGrepGateTest.test_heartbeat_helper_script_zero_hits_under_skills_src`
-(tests/test_skills_handover.py).  Nothing here may
+(tests/test_skills_handover.py, since deleted).  Nothing here may
 assert they exist.
 
 CR-MDB-024 \u00a7S3 AMENDMENT (this cycle, C2 RED, 2026-09-22 VS Code ruling): the
@@ -132,7 +132,9 @@ from tests._helpers import read_text_lenient as _read
 from tests._helpers import (
     rel_to_repo as _rel,
 )
-from tests.test_board_holds_the_queue import units as _units
+from tests._helpers import (
+    units as _units,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SKILLS_SRC = REPO_ROOT / "skills-src"
@@ -257,7 +259,7 @@ FINDING_BODY_MISSING_CYCLE = "body-missing-cycle"
 # arduino's entry is its true two.  Measured from each SKILL.md 2026-09-21.
 # `crucible-register` additionally documents the agents touch route; it is
 # omitted here only because `CrucibleSkillRoutingAndProtocolSyncTest`
-# (tests/test_skills_handover.py) owns that family
+# (tests/test_skills_handover.py, since deleted) owned that family
 # and this module may not re-assert it.
 # CR-MDB-057 §S6/§S7: the routes whose only examples §S6 removes are dropped --
 # `crucible-register`'s register and unregister routes (its examples are client
@@ -1590,7 +1592,7 @@ def _sentences(unit):
 def _md_units(text):
     """(unit, fenced, heading, comments) for every unit of `text`.
 
-    The units are those `units` (tests/test_board_holds_the_queue.py) yields --
+    The units are those `units` (tests/_helpers.py) yields --
     a bullet or numbered item with its continuation, a table row, a heading, a
     fenced-code line or a paragraph -- each told whether it is a fenced line,
     the nearest heading above it, and, for a fenced line, the comment lines

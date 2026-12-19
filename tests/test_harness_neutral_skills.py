@@ -23,8 +23,8 @@ Class map (one per C2 acceptance criterion):
 - ``SkillsReadmeD18Test`` / ``SkillsReadmeNotDeployedTest`` — ``skills-src/README.md`` states the
   §D18 rule once, names the ratchet test, and is never deployed.
 - ``RegenerationCleanTest`` — ``generator/build.py --check`` is clean. (MIGRATED at CR-MDB-094
-  (§S6): its ``.pi/agents/`` render test is replaced by
-  ``tests.test_client_run_rule.RenderedDefinitionsCarryTheRunRuleTest``'s render test.)
+  (§S6): its ``.pi/agents/`` render test is replaced by the byte-identity test of
+  ``tests.test_pi_agent_definitions.ShippedSkillsOnlyS9Test``.)
 - ``TargetedTextFixesTest`` — the named one-line fixes: ``arduino.toml``'s ``crucible_reference``,
   Panache's ``find()``, the ontology line of the ``model-b`` skill, no NAI project-memory example.
 
@@ -58,7 +58,7 @@ from tests.test_client_path_anchoring import (
 )
 
 # MIGRATED at CR-MDB-094 (§S6): the MODEL_B_STACKS and C3 sandbox-render imports dropped with
-# RegenerationCleanTest's .pi/agents test (tests.test_client_run_rule renders instead).
+# RegenerationCleanTest's .pi/agents test (tests.test_pi_agent_definitions renders instead).
 SKILLS_SRC = REPO_ROOT / "skills-src"
 SKILLS_README = SKILLS_SRC / "README.md"
 STACKS_DIR = REPO_ROOT / "generator" / "stacks"
@@ -514,8 +514,8 @@ class RegenerationCleanTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, f"§S2: build.py --check drift:\n{result.stdout}\n{result.stderr}")
 
     # MIGRATED at CR-MDB-094 (§S6): test_pi_agents_equal_a_fresh_sandboxed_agents_render removed —
-    # it read Model B's own .pi/agents. Replaced by tests.test_client_run_rule.
-    # RenderedDefinitionsCarryTheRunRuleTest.test_the_agents_render_for_python_is_byte_identical_to_
+    # it read Model B's own .pi/agents. Replaced by tests.test_pi_agent_definitions.
+    # ShippedSkillsOnlyS9Test.test_the_agents_render_for_python_is_byte_identical_to_
     # generator_agents, which renders the python agents with the call `modelb-axi agents` makes into
     # a temporary directory and compares them, general-purpose.md included, with generator/agents/.
 

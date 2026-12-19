@@ -45,8 +45,10 @@ from pathlib import Path
 
 from modelb_axi import scaffold
 from tests import test_project_setup_section as _setup
-from tests._helpers import InitProjectCase
-from tests.test_board_holds_the_queue import norm_units
+from tests._helpers import (
+    InitProjectCase,
+    norm_units,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CRUCIBLE_TOML = "crucible.toml"

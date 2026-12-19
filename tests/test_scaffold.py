@@ -32,6 +32,7 @@ import os
 import re
 import shlex
 import shutil
+import site
 import subprocess
 import sys
 import tempfile
@@ -2953,6 +2954,84 @@ class RegistryKeyDocPropagationTest(unittest.TestCase):
             "S5: SKILL.md must document the scaffold flow as the "
             f"registry's instantiation path; got content head={content[:2000]!r}",
         )
+
+
+# ---- the scaffolded AGENTS.md's line budget (PRD §4 criterion 1; moved here 2026-12-19 from
+# test_prd_criteria, a module deleted that day) ----
+
+# MIGRATED at CR-MDB-125 (§S2): every stack token ``init`` accepts — the five generated stacks
+# and ``java`` (``_helpers.ALL_STACK_TOKENS``) — so the measured input is the largest; was the
+# five generated stacks only.
+#: The largest ``--mode`` and ``--repo-shape`` the budget test renders (CR-MDB-125 §S2).
+LARGEST_MODE = "multi:3"
+LARGEST_REPO_SHAPE = "monorepo:fw,web"
+AGENTS_MD_LINE_LIMIT = 100
+
+
+class ScaffoldedAgentsMdLineBudgetTest(unittest.TestCase):
+    """PRD §4 criterion 1 — the project ``AGENTS.md`` that ``init`` scaffolds for the largest
+    input it accepts is at most 100 lines. Real ``init`` entry, fully sandboxed.
+
+    MIGRATED at CR-MDB-125 (§S2): the input is the largest ``init`` accepts — all six stack
+    tokens (``arduino,bun,python,quarkus,rust,java``), ``--mode multi:3`` and
+    ``--repo-shape monorepo:fw,web`` — where it was the five generated stacks in a standalone
+    ``multi:3`` project. Each stack token adds a Setup line, a skill-freeze line and
+    capability-contract lines; ``multi`` adds a line over ``solo``; a monorepo adds nothing to
+    the root file. Measured 2026-12-13 (CR-MDB-125's gap analysis, develop ``eb4e96d``): 102
+    lines for this input, over the budget, before CR-MDB-125 §S1 shortened the render; 95
+    lines after it (measured 2026-12-13, CR-MDB-125 GREEN ``e9cbc09``)."""
+
+    @classmethod
+    def setUpClass(cls):
+        user_base = os.environ.get("PYTHONUSERBASE") or site.getuserbase()
+        cls._sandbox = Path(tempfile.mkdtemp(prefix="mdb-prd-agents-md-"))
+        for sub in ("home", "modelb-home", "xdg", "target"):
+            (cls._sandbox / sub).mkdir()
+        modelb_home = cls._sandbox / "modelb-home"
+        _write_install_toml(str(modelb_home), harnesses=("pi",))
+        cls.target = cls._sandbox / "target"
+        cls.result = _run_module(
+            "--yes", "init",
+            "--name", "Budget", "--token", "budget", "--acronym", "BDG",
+            "--mode", LARGEST_MODE, "--repo-shape", LARGEST_REPO_SHAPE,
+            "--stacks", ",".join(ALL_STACK_TOKENS), "--owner", "tester",
+            "--target", str(cls.target), "--modelb-home", str(modelb_home), "--no-commit",
+            env_overrides={
+                "HOME": str(cls._sandbox / "home"),
+                "MODELB_HOME": str(modelb_home),
+                "XDG_DATA_HOME": str(cls._sandbox / "xdg"),
+                "PYTHONUSERBASE": user_base,
+            },
+            timeout=120,
+        )
+        agents = cls.target / "AGENTS.md"
+        cls.text = agents.read_text(encoding="utf-8") if agents.is_file() else ""
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls._sandbox, ignore_errors=True)
+
+    # MIGRATED at CR-MDB-125 (§S2): was
+    # test_init_for_all_five_stacks_in_multi_mode_succeeds_and_writes_agents_md; the input is now
+    # all six stack tokens, multi:3, as a monorepo.
+    def test_init_for_the_largest_input_succeeds_and_writes_agents_md(self):
+        self.assertEqual(self.result.returncode, 0,
+                         f"precondition: init must succeed; stderr={self.result.stderr[-2000:]!r}")
+        self.assertTrue(self.text.strip(), "init must write a non-empty AGENTS.md")
+        missing = [s for s in ALL_STACK_TOKENS if s not in self.text]
+        self.assertEqual(missing, [],
+                             "the measured AGENTS.md must be the all-stacks one (each stack named)")
+        for sub in ("fw", "web"):
+            self.assertTrue((self.target / sub / "AGENTS.md").is_file(),
+                            f"the measured project must be the monorepo: {sub}/AGENTS.md")
+
+    def test_scaffolded_agents_md_is_at_most_100_lines(self):
+        lines = len(self.text.splitlines())
+        self.assertGreater(lines, 0, "no AGENTS.md was scaffolded — nothing was measured")
+        self.assertLessEqual(lines, AGENTS_MD_LINE_LIMIT,
+                             f"criterion 1: the scaffolded AGENTS.md is {lines} lines "
+                             f"(all six stack tokens, {LARGEST_MODE}, {LARGEST_REPO_SHAPE}); "
+                             f"the budget is {AGENTS_MD_LINE_LIMIT}")
 
 
 if __name__ == "__main__":

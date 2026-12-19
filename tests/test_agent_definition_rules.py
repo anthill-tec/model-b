@@ -46,7 +46,8 @@ sentence is free):
   test-only exception, and the file never says "never commit RED state"
   (``commit_timing_findings``). A retired phrase is found anywhere in its file, headings included
   (``retired_phrases`` — MIGRATED at CR-MDB-093 (§S4) to ``tests._helpers``, shared with
-  ``tests.test_suite_hygiene`` and ``tests.test_stack_reference_material`` for §S3 and §S4).
+  ``tests.test_stack_reference_material`` for §S4, and for §S3 with ``tests.test_suite_hygiene``,
+  since deleted).
 
 A rule is carried when ONE block — a list item with its wrapped lines, or a paragraph — matches
 every pattern of the rule (``rule_blocks`` / ``missing_rules``, case-insensitive, ``**`` and
@@ -63,14 +64,17 @@ from tests._helpers import (  # MIGRATED at CR-MDB-093 (§S4): retired_phrases m
     CLEANUP_RULE,
     REPO_ROOT,
     TOOL_LEARNING_RULE,
+    _role_names,
+    _stack_names,
+    markdown_headings,
+    missing_rules,
     one_spaced,
     read_text,
     rendered_project_agents,
     retired_phrases,
+    rule_blocks,
+    section_body,
 )
-from tests.test_generator_role_contract import _role_names, _stack_names
-from tests.test_orchestration_acceptance_model import missing_rules, rule_blocks
-from tests.test_orchestrator_rule_triage import markdown_headings, section_body
 
 GENERATOR_DIR = REPO_ROOT / "generator"
 TEMPLATES_DIR = GENERATOR_DIR / "templates"

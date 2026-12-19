@@ -148,8 +148,8 @@ ROLES = ("red", "green", "verify", "fix")
 # §S6 (CR-MDB-015) -- the shared protocol script library that must ship as
 # packaged data and get deployed user-scope, once, by the installer.
 # MIGRATED (CR-MDB-030 §S7, this cycle): the cycle-todo-naming guard
-# retired -- six scripts now, not seven; its own nonexistence is
-# tests/test_hook_retirement.py's job, not this deploy-shape pin's.
+# retired -- six scripts now, not seven; its own nonexistence was
+# tests/test_hook_retirement.py's job (since deleted), not this deploy-shape pin's.
 # MIGRATED (CR-MDB-062 §S2/§S8): the python and bun runner hooks join --
 # eight scripts.
 # MIGRATED (CR-MDB-100 §S2.3): the git flow hook joins -- nine scripts.

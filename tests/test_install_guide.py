@@ -143,9 +143,15 @@ from modelb_axi.requirements import (
 from modelb_axi.requirements import requirement as _requirement
 from modelb_axi.scaffold import KNOWN_STACKS
 from modelb_axi.scaffold import RELEASE_TARGETS as SUPPORTED_RELEASE_TARGETS
-from tests._helpers import NO_MISTAKES_OUTPUT_TOOL, write_interpreter_fixture
+from tests._helpers import (
+    _CLAUSE_SPLIT,
+    NEGATION,
+    NO_MISTAKES_OUTPUT_TOOL,
+    norm_units,
+    units,
+    write_interpreter_fixture,
+)
 from tests._helpers import requirements_rows as _requirements
-from tests.test_board_holds_the_queue import _CLAUSE_SPLIT, NEGATION, norm_units, units
 from tests.test_bootstrap_shutdown_registry import normalise
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -202,7 +208,7 @@ INSTALLER_COMMAND_PREFIXES = ("modelb-axi", "uv tool install", "pip install", "p
 # (F)
 #: The ``## Releases`` steps, each ``(group, label, regexes)``: ONE normalised unit of the
 #: section (a paragraph, a list item with its continuation lines, a table row or a fenced-code
-#: line, as :func:`tests.test_board_holds_the_queue.norm_units` splits them) matches every regex
+#: line, as :func:`tests._helpers.norm_units` splits them) matches every regex
 #: of a step. Backticks and ``*`` are dropped and the text lower-cased before matching.
 #: MIGRATED at CR-MDB-058 C3 RED (§S6): the copy step is retired — release notes link
 #: to the install guide, and the marked regions feed generated surfaces such as a package README;
@@ -609,9 +615,9 @@ REHEARSAL_AND_CI_PHRASES = (
       r"\bwithin (?:one|a single|the same) run\b")),
 )
 #: CR-MDB-070 §S6 — the refs the CI rule excludes. In ``### Rehearsal and CI`` every clause
-#: (``tests.test_board_holds_the_queue._CLAUSE_SPLIT``: sentence ends, ``,:;()``, the em dash,
+#: (``tests._helpers._CLAUSE_SPLIT``: sentence ends, ``,:;()``, the em dash,
 #: `` and ``/`` but ``/`` then ``) naming one carries a negation
-#: (``tests.test_board_holds_the_queue.NEGATION``), and one unit naming CI, the suite or the test
+#: (``tests._helpers.NEGATION``), and one unit naming CI, the suite or the test
 #: job negates both: "no CI on `develop` or pull requests".
 CI_EXCLUDED_REFS = (
     ("develop", re.compile(r"(?<![\w-])develop(?![\w-])")),

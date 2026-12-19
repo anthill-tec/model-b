@@ -39,8 +39,10 @@ import re
 import unittest
 from pathlib import Path
 
-from tests._helpers import md_section
-from tests.test_board_holds_the_queue import norm_units
+from tests._helpers import (
+    md_section,
+    norm_units,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CRUCIBLE_SKILL = REPO_ROOT / "skills-src" / "crucible" / "SKILL.md"

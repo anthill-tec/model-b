@@ -27,8 +27,8 @@ Class map:
 
 The built wheel's own copy is proved by the installed-package end-to-end test in
 ``tests.test_installer_assets`` (``MODELB_OWNED_BUNDLE_NAMES`` includes ``gap-analysis``).
-The absorbed triage rows and the AC3 neutrality of the bundle's text are gated in
-``tests.test_orchestrator_rule_triage``.
+The absorbed triage rows and the AC3 neutrality of the bundle's text were gated in
+``tests.test_orchestrator_rule_triage``, since deleted.
 
 Hermetic: nothing here reads the real ``$HOME``. Stdlib only.
 """

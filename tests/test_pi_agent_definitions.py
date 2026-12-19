@@ -47,7 +47,7 @@ matches requiring migration for this slice:
     `permission`; unaffected by §S4/§S5's changes to that same opaque
     output.
   - tests/test_realhome_supersede.py, tests/test_tooling_adoption.py,
-    tests/test_git_chezmoi_skills.py -- zero `generator`/`.pi/agents`/
+    tests/test_git_chezmoi_skills.py (since deleted) -- zero `generator`/`.pi/agents`/
     `render(` references (confirmed by the same grep C1 already ran for
     the §S1-§S3 slice; nothing new for §S4/§S5 either).
 No test anywhere in the suite asserts `Bash` as an EXPECTED (positive)
@@ -100,7 +100,7 @@ five gap-analysis-named files. Two needed migration for this slice:
     a value change; it is now ALSO pinned against §S3 AC2's banned-literal
     set, taken from the spec, against render()'s own output.
   The other three named files (test_realhome_supersede, test_tooling_adoption,
-  test_git_chezmoi_skills) were grepped for `generator`, `.pi/agents`,
+  test_git_chezmoi_skills, since deleted) were grepped for `generator`, `.pi/agents`,
   `stacks/`, `frontmatter`, `render(`, `effort`, `maxTurns`, `color:`,
   `skills:`, `model:` and matched NONE of them -- their content is entirely
   about deployed ~/.claude state, the tooling-scripts store, and the
@@ -195,7 +195,7 @@ tests/test_installer_correctness.py for §S6 coupling (`PROJECT_STACKS`,
     no test-file change needed; and neither references `.pi/agents`,
     `PROJECT_STACKS` or the `agents` verb (re-grepped, zero hits).
   - tests/test_realhome_supersede.py, tests/test_tooling_adoption.py,
-    tests/test_git_chezmoi_skills.py -- zero `PROJECT_STACKS`/`.pi/agents`/
+    tests/test_git_chezmoi_skills.py (since deleted) -- zero `PROJECT_STACKS`/`.pi/agents`/
     `agents_dir`/`modelb-axi agents` references (re-grepped this cycle);
     entirely about deployed ~/.claude state, the tooling-scripts store, and
     the git-workflow/chezmoi skills. No migration.
@@ -248,6 +248,7 @@ from modelb_axi import requirements as requirements_mod
 from tests._helpers import (
     GIT_ISOLATION_ENV,
     SHELL_WRAPPING_TOOLS,
+    _role_names,
     decode_envelope_or_fail,
     deploy_hook_scripts,
     git_flow_calls,
@@ -255,6 +256,8 @@ from tests._helpers import (
     load_build_module,
     md_section,
     remove_trees,
+    rendered_project_agents,
+    rule_units,
     tracked_tempdir,
     write_executable,
     write_install_toml,
@@ -268,7 +271,6 @@ from tests.pi_capability_sandbox import (
     shared_home_without_crucible,
     with_agent_dir,
 )
-from tests.test_execution_knowledge_rules import rule_units
 from tests.test_project_tools_setup import _tools as _rendered_tools
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -780,7 +782,7 @@ SKILLS_SRC_DIR = REPO_ROOT / "skills-src"
 
 # MIGRATED at CR-MDB-094 (§S6): PI_AGENTS_DIR and REPO_PROJECT_STACKS dropped -- no test reads
 # this repository's own .pi/agents. Its python definitions are a render of generator/agents/, which
-# tests.test_client_run_rule.RenderedDefinitionsCarryTheRunRuleTest proves byte for byte.
+# ShippedSkillsOnlyS9Test's byte-identity test below proves byte for byte.
 
 #: CR-MDB-036 \u00a7S9 -- the nine retired non-Model-B skill names.
 RETIRED_SKILL_NAMES = (
@@ -807,7 +809,7 @@ def _rendered_definitions() -> list[Path]:
     # MIGRATED at CR-MDB-103 (§S4.3): scoped to the phase agents (*-agent.md);
     # general-purpose.md is the GeneralPurpose* classes'.
     # MIGRATED at CR-MDB-094 (§S6): .pi/agents dropped -- its python definitions are a render of
-    # generator/agents/ (tests.test_client_run_rule.RenderedDefinitionsCarryTheRunRuleTest).
+    # generator/agents/ (ShippedSkillsOnlyS9Test's byte-identity test).
     return sorted(AGENTS_DIR.glob("*-agent.md"))
 
 #: A skill named in prose: "the `<name>` skill".
@@ -851,6 +853,25 @@ def _unshipped_skill_mentions(text: str, shipped: set[str]) -> list[str]:
     return sorted({s for s in named if s not in shipped})
 
 
+# The next two names serve ShippedSkillsOnlyS9Test's byte-identity test (moved here with it,
+# 2026-12-19, from test_client_run_rule, a module deleted that day).
+#: Model B's own project stack: ``modelb-axi agents`` renders its four python definitions.
+PI_PROJECT_STACK = "python"
+
+
+def byte_mismatches(left: Path, right: Path, names: list[str]) -> list[str]:
+    """``<name>: <why>`` for each of ``names`` that is not byte-identical under ``left`` and
+    ``right``."""
+    problems = []
+    for name in names:
+        a, b = left / name, right / name
+        if not a.is_file() or not b.is_file():
+            problems.append(f"{name}: missing ({a.is_file()=}, {b.is_file()=})")
+        elif a.read_bytes() != b.read_bytes():
+            problems.append(f"{name}: bytes differ")
+    return problems
+
+
 class ShippedSkillsOnlyS9Test(unittest.TestCase):
     """CR-MDB-036 \u00a7S9 -- a stack's role ``skills`` list names only bundles
     under skills-src/ (each carrying a SKILL.md), and no rendered definition
@@ -873,8 +894,7 @@ class ShippedSkillsOnlyS9Test(unittest.TestCase):
         shipped = _shipped_skills()
         rendered = _rendered_definitions()
         # MIGRATED at CR-MDB-094 (§S6): reads generator/agents/ only (was + 4 .pi/agents
-        # definitions, a render of generator/agents/ -- tests.test_client_run_rule.
-        # RenderedDefinitionsCarryTheRunRuleTest).
+        # definitions, a render of generator/agents/ -- ShippedSkillsOnlyS9Test's byte-identity test).
         self.assertEqual(
             len(rendered), len(STACKS) * len(ROLES),
             "precondition: 20 generator/agents definitions",
@@ -886,10 +906,21 @@ class ShippedSkillsOnlyS9Test(unittest.TestCase):
         self.assertEqual(failures, {}, f"\u00a7S9: definitions naming unshipped skills: {failures}")
 
     # MIGRATED at CR-MDB-094 (§S6): test_s9_pi_agents_equal_the_agents_render_for_python removed --
-    # it read this repository's own .pi/agents. Replaced by tests.test_client_run_rule.
-    # RenderedDefinitionsCarryTheRunRuleTest.test_the_agents_render_for_python_is_byte_identical_to_
-    # generator_agents, which renders the python agents with the call `modelb-axi agents` makes
-    # into a temporary directory and compares them, file set and bytes, with generator/agents/.
+    # it read this repository's own .pi/agents. Replaced by the test below, which renders the
+    # python agents with the call `modelb-axi agents` makes into a temporary directory and compares
+    # them, file set and bytes, with generator/agents/. It was RenderedDefinitionsCarryTheRunRuleTest's
+    # in tests.test_client_run_rule until that module was deleted (2026-12-19); its messages'
+    # "§S4" is CR-MDB-056's.
+    def test_the_agents_render_for_python_is_byte_identical_to_generator_agents(self):
+        names = [f"{PI_PROJECT_STACK}-{role}-agent.md" for role in _role_names()]
+        names.append("general-purpose.md")
+        with rendered_project_agents([PI_PROJECT_STACK]) as rendered:
+            self.assertEqual(sorted(p.name for p in rendered.iterdir()), sorted(names),
+                             "§S4: `agents` renders exactly the four python phase definitions "
+                             "and general-purpose.md")
+            self.assertEqual(byte_mismatches(rendered, AGENTS_DIR, names), [],
+                             "§S4: each rendered python definition is byte-identical to "
+                             "generator/agents/")
 
     def test_s9_no_rendered_definition_names_a_retired_skill(self):
         rendered = _rendered_definitions()
@@ -2718,8 +2749,7 @@ class RoleLeanCtxToolsTest(unittest.TestCase):
     def test_the_tracked_definitions_carry_the_role_tools_and_verifys_paragraph(self):
         tracked = _rendered_definitions()
         # MIGRATED at CR-MDB-094 (§S6): reads generator/agents/ only (was + 4 .pi/agents
-        # definitions, a render of generator/agents/ -- tests.test_client_run_rule.
-        # RenderedDefinitionsCarryTheRunRuleTest).
+        # definitions, a render of generator/agents/ -- ShippedSkillsOnlyS9Test's byte-identity test).
         self.assertEqual(len(tracked), len(STACKS) * len(ROLES),
                          "precondition: 20 generator/agents definitions")
         for path in tracked:

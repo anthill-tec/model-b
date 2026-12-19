@@ -22,6 +22,9 @@ Class map (one per C1 acceptance criterion):
 - ``PiOnlyInstallCreatesNoSymlinkTest`` — a REAL sandboxed Pi install creates no symlink anywhere
   under ``<target-root>`` and nothing under ``<target-root>/.claude/`` (regression pin: passes
   today for a Pi-only selection; its scan is proven by ``RetiredScanDetectorTest``).
+- ``PiOnlyInstallWritesNothingClaudeShapedS4Test`` — CR-MDB-032 §S4, here since 2026-12-19: the
+  same REAL Pi-only install leaves no path under ``<target-root>`` passing through ``.claude`` and
+  no manifest entry under ``.claude/``.
 - ``ScaffoldPiProjectTest`` — a sandboxed ``init``: no ``CLAUDE.md``, no ``.opencode/`` line, a
   ``.worktrees/`` line in ``.gitignore``; the root ``AGENTS.md``'s ontology line (the queue
   README's header slot until CR-MDB-048 §S2) cites the deployed
@@ -469,6 +472,42 @@ class PiOnlyInstallCreatesNoSymlinkTest(InstalledMachineCase):
         dot_claude = self.target_root / ".claude"
         self.assertFalse(dot_claude.exists() or dot_claude.is_symlink(),
                          f"§S1: a Pi install must create nothing under {dot_claude}")
+
+
+class PiOnlyInstallWritesNothingClaudeShapedS4Test(InstalledMachineCase):
+    """CR-MDB-032 §S4 — the existing Pi-only sandboxed install e2e (``--harnesses pi --stacks bun``
+    into a sandbox ``--target-root``, ``HOME``/``PATH``/``MODELB_HOME``/``XDG_DATA_HOME``/
+    ``PI_CODING_AGENT_DIR`` all pinned by the fixture) writes nothing under
+    ``<target-root>/.claude/``."""
+
+    ROOT_PREFIX = "mdb-032-pi-only-"
+
+    def test_s4_pi_only_install_creates_no_claude_directory_under_the_target_root(self):
+        # Preconditions: the install ran, for Pi only, and deployed into this target root.
+        self.assertEqual(self.load_install()["install"]["harnesses"], ["pi"],
+                         "fixture: the install must be recorded for pi only")
+        self.assertTrue((self.target_root / freshness.SKILL_REL).is_file(),
+                        f"fixture: the Pi-only install must deploy {freshness.SKILL_REL}")
+        claude_dir = self.target_root / ".claude"
+        self.assertFalse(
+            claude_dir.exists() or claude_dir.is_symlink(),
+            f"§S4: a Pi-only install must write nothing under <target-root>/.claude/; found "
+            f"{sorted(p.relative_to(self.target_root).as_posix() for p in claude_dir.rglob('*'))!r}"
+            if claude_dir.is_dir() else f"§S4: {claude_dir} exists after a Pi-only install",
+        )
+        claude_shaped = sorted(
+            p.relative_to(self.target_root).as_posix() for p in self.target_root.rglob("*")
+            if ".claude" in p.relative_to(self.target_root).parts
+        )
+        self.assertEqual(claude_shaped, [],
+                         "§S4: no path anywhere under the target root may pass through .claude")
+
+    def test_s4_pi_only_install_records_no_manifest_entry_under_claude(self):
+        paths = self.manifest_paths()
+        self.assertIn(freshness.SKILL_REL, paths,
+                      "fixture: the manifest must list the deployed Pi-side skill")
+        self.assertEqual([p for p in paths if p.split("/", 1)[0] == ".claude"], [],
+                         "§S4: a Pi-only install's manifest must list nothing under .claude/")
 
 
 # ------------------------------------------------------------------ scaffold ----

@@ -56,12 +56,16 @@ import tomllib
 import unittest
 from pathlib import Path
 
-from tests._helpers import REPO_ROOT, md_section
-from tests.test_board_holds_the_queue import norm_units, units
+from tests._helpers import (
+    AGENTS_ONE_WORKFLOW,
+    REPO_ROOT,
+    md_section,
+    norm_units,
+    units,
+)
 from tests.test_bootstrap_shutdown_registry import normalise
 from tests.test_client_path_anchoring import _read
 from tests.test_coverage_gate import GATE_COMMAND, _commands, testing_section
-from tests.test_suite_hygiene import AGENTS_ONE_WORKFLOW
 
 AGENTS_MD = REPO_ROOT / "AGENTS.md"
 PYPROJECT = REPO_ROOT / "pyproject.toml"

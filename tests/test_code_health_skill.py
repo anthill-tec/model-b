@@ -40,14 +40,18 @@ import unittest
 from pathlib import Path
 
 from modelb_axi import deploy
-from tests._helpers import ORCHESTRATION_REFERENCES, StackSandboxCase
+from tests._helpers import (
+    HISTORY_MARK,
+    ORCHESTRATION_REFERENCES,
+    WF_CS,
+    StackSandboxCase,
+)
 from tests.test_package_publishing import (
     build_sdist,
     build_wheel,
     wheel_names,
     wheel_read,
 )
-from tests.test_worktree_flow_surfaces import HISTORY_MARK, WF_CS
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SKILLS_SRC = REPO_ROOT / "skills-src"

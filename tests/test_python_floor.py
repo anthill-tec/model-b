@@ -17,8 +17,8 @@ gated in ``tests/test_package_publishing.py``; §S5's install-guide half in
   fails to load instead of degrading.
 - ``FloorCommentTest`` — §S6: the comments that described 3.11/3.12 behaviour
   (``hooks-src/scripts/ambient-board-status``, ``tests/test_ambient_manifest_discovery.py``)
-  state the behaviour on the floor; ``tests/test_suite_hygiene.py``'s note that ``tomllib`` is
-  stdlib names the 3.14 floor.
+  state the behaviour on the floor. (Its check of ``tests/test_suite_hygiene.py``'s ``tomllib`` note
+  went with that module, deleted 2026-12-19; ``tomllib_note_faults`` and its proof stay.)
 
 Every checker is proved on synthetic text first (``*CheckerProofTest``).
 
@@ -40,7 +40,6 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 AGENTS_MD = REPO_ROOT / "AGENTS.md"
 CR_064 = REPO_ROOT / "docs" / "changes" / "CR-MDB-064-python-floor-3-14.md"
 SCRIPTS = REPO_ROOT / "scripts"
-SUITE_HYGIENE = REPO_ROOT / "tests" / "test_suite_hygiene.py"
 
 PYTHON_FLOOR_MINOR = 14
 RUNTIME_HEADING = "## Runtime/Tooling Preferences"
@@ -395,8 +394,7 @@ class FloorCommentCheckerProofTest(unittest.TestCase):
 
 
 class FloorCommentTest(unittest.TestCase):
-    """§S6 — the 3.11/3.12 comments state the floor's behaviour; the suite-hygiene note names
-    the 3.14 floor."""
+    """§S6 — the 3.11/3.12 comments state the floor's behaviour."""
 
     maxDiff = None
 
@@ -405,9 +403,6 @@ class FloorCommentTest(unittest.TestCase):
             with self.subTest(file=rel):
                 source = (REPO_ROOT / rel).read_text(encoding="utf-8")
                 self.assertEqual(floor_comment_faults(source, rel), [])
-
-    def test_suite_hygiene_tomllib_note_names_the_3_14_floor(self):
-        self.assertEqual(tomllib_note_faults(SUITE_HYGIENE.read_text(encoding="utf-8")), [])
 
 
 if __name__ == "__main__":

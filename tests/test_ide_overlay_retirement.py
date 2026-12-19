@@ -72,15 +72,8 @@ VSCODE_REFERENCE_CARVE_OUTS = {
     # Non-goals; deleting or obfuscating it would drop real coverage of a
     # DIFFERENT CR's acceptance criterion.
     "tests/test_client_verb_sweep.py",
-    # Keeps test_dn_plan_review_records_the_vscode_client_ask_as_declined,
-    # the same kind of legitimate historical-record citation, against the
-    # DN's Scripts/AXI-wave section \u2014 also untouched by this CR.
-    "tests/test_generator_role_contract.py",
-    # Keeps test_criterion_five_splits_the_halves_and_declines_the_vscode_client,
-    # which verifies PRD \u00a74 criterion 5 states the vscode-crucible.py request as
-    # DECLINED (D7, Sandesh #1370) per CR-MDB-035 \u00a7S1 \u2014 the same kind of
-    # legitimate historical-record citation.
-    "tests/test_prd_criteria.py",
+    # 2026-12-19: the carve-outs for tests/test_generator_role_contract.py and
+    # tests/test_prd_criteria.py went with those two modules, deleted that day.
 }
 
 
@@ -397,8 +390,8 @@ class DnPlanReviewBespokeCensusS4Test(unittest.TestCase):
     no longer states rust agents are never generated (or that the retired
     IDE stack exists), and cites the two rulings. Section-scoped and
     tolerant of exact wording (does not dictate the fix), matching this
-    suite's existing DN-citation-gate convention
-    (tests/test_generator_role_contract.py's GeneratorRoleContractDNTest)."""
+    suite's DN-citation-gate convention (that of GeneratorRoleContractDNTest in
+    tests/test_generator_role_contract.py, since deleted)."""
 
     def test_generated_bespoke_line_no_longer_lists_the_retired_stack(self):
         self.assertTrue(DN_PLAN_REVIEW.is_file(), f"{DN_PLAN_REVIEW} must exist")

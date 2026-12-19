@@ -39,7 +39,7 @@ Class map:
   flow task; a python or rust project's ``AGENTS.md`` names no ``ARDUINO_`` key.
 
 Rules are checked phrase-level within ONE bullet, table row or paragraph (a "unit", as
-``tests.test_board_holds_the_queue.units`` splits them), on normalised text; never line numbers.
+``tests._helpers.units`` splits them), on normalised text; never line numbers.
 
 Isolation (NON-NEGOTIABLE): every ``init`` runs in process in the sandbox of
 ``tests.test_init_tool_verdicts`` — a hand-written ``install.toml`` under a per-test temp
@@ -67,11 +67,13 @@ from tests._helpers import (
     complete_verdicts,
     git_flow_calls,
     md_section,
+    norm_units,
     registration_route_findings,
     requirement_row,
     retired_registration_words,
+    units,
+    units_with,
 )
-from tests.test_board_holds_the_queue import norm_units, units, units_with
 from tests.test_bootstrap_shutdown_registry import normalise
 
 REPO_ROOT = Path(__file__).resolve().parent.parent

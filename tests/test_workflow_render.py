@@ -46,9 +46,12 @@ from unittest import mock
 
 from modelb_axi import agents, deploy, permission_policy, scaffold
 from tests import test_package_publishing as publishing
-from tests._helpers import PUSH_BRANCHES_LINES, VISIBILITIES
+from tests._helpers import (
+    GUARDED_ROOTS,
+    PUSH_BRANCHES_LINES,
+    VISIBILITIES,
+)
 from tests.test_project_permission_policy import sha256_text as _sha256
-from tests.test_raw_runner_guard import GUARDED_ROOTS
 from tests.test_release_targets import UNSAFE_DIRS
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -616,6 +619,43 @@ class ReleaseTargetsDefinedOnceTest(unittest.TestCase):
         with mock.patch.object(module, "parse_target", wraps=real) as spy:
             render_files(STACKS, ["pypi", "npm:pkg"])
         self.assertEqual(sorted(_parsed_items(spy, real)), ["npm:pkg", "pypi"])
+
+
+# ---- Model B's own release files (CR-MDB-068 §S7; moved here 2026-12-19 from
+# test_model_b_release_files, a module deleted that day) ----
+
+#: §S7 — the render Model B commits as its own: its stack and its release targets (the value its
+#: local, gitignored ``.env`` records as ``RELEASE_TARGETS``; never read by a test).
+MODEL_B_STACKS = ["python"]
+MODEL_B_TARGETS = ["pypi", "npm:pi-package"]
+#: CR-MDB-115 §S3 — Model B is public: its own workflow is the public render (never read from
+#: ``.env``).
+MODEL_B_VISIBILITY = "public"
+
+
+class ModelBReleaseFilesTest(unittest.TestCase):
+    """CR-MDB-068 §S7 — Model B's three files are the render's, byte for byte."""
+
+    # MIGRATED at CR-MDB-115 (§S3, AC6): the public render (was render(stacks, targets, source)).
+    def test_each_file_is_the_render_byte_for_byte(self):
+        rendered = render_files(MODEL_B_STACKS, MODEL_B_TARGETS, SOURCE,
+                                visibility=MODEL_B_VISIBILITY)
+        self.assertEqual(sorted(rendered), sorted(RENDERED_FILES), "precondition: three files")
+        for rel, text in rendered.items():
+            with self.subTest(file=rel):
+                path = REPO_ROOT / rel
+                self.assertTrue(path.is_file(), f"§S7: Model B commits {rel}")
+                self.assertEqual(path.read_bytes(), text.encode("utf-8"),
+                                 f"§S7: {rel} is render({MODEL_B_STACKS!r}, {MODEL_B_TARGETS!r}, "
+                                 f"visibility={MODEL_B_VISIBILITY!r})'s text, byte for byte")
+
+    def test_no_other_workflow_or_script_is_committed_under_github(self):
+        # Regression pin: holds today; fails the moment a second, hand-written workflow or script
+        # appears beside the rendered ones.
+        found = sorted(p.relative_to(REPO_ROOT).as_posix()
+                       for p in (REPO_ROOT / ".github").rglob("*")
+                       if p.is_file() and "__pycache__" not in p.parts)
+        self.assertEqual(found, sorted(RENDERED_FILES))
 
 
 if __name__ == "__main__":

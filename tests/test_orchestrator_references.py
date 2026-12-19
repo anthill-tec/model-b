@@ -37,9 +37,9 @@ module holds what that data does not:
   keeps it, byte for byte, after ``modelb-axi agents``, which renders its stack skills, the
   orchestration reference included.
 
-The rest of the surfaces, the cycle after (§S4.2–§S4.5, §S5.5; §S4.2's Dimension 8 is in
+The rest of the surfaces, the cycle after (§S4.2–§S4.5, §S5.5; §S4.2's Dimension 8 was in
 ``tests.test_gap_analysis_reach_and_pre_review``, §S5.1's neutrality widening in
-``tests.test_orchestrator_rule_triage``):
+``tests.test_orchestrator_rule_triage``, both since deleted):
 
 - ``RetiredMemoryDetectorTest`` — the pure functions those classes use, proved both ways.
 - ``StackFilesReadTheStackSkillsTest`` — §S4.3/AC5: ``quarkus.toml``'s and ``rust.toml``'s
@@ -72,7 +72,6 @@ import unittest
 from pathlib import Path
 
 from modelb_axi import agents, cli, scaffold, stack_skills
-from tests import test_raw_runner_guard as runner_gate
 from tests import test_stack_skills as skills_gate
 from tests._helpers import (
     ORCHESTRATION_REFERENCES,
@@ -83,6 +82,7 @@ from tests._helpers import (
     provenance_header,
     read_text,
     run_hook,
+    runner_findings,
     skill_files,
     split_frontmatter,
     stack_skill_rel,
@@ -676,7 +676,7 @@ class OrchestrationReferenceRewordingsTest(unittest.TestCase):
         found = {
             ORCHESTRATION_REFERENCES[stack]: [f"line {n}: `{shown}`" for n, shown in hits]
             for stack, text in _require_references(self).items()
-            if (hits := runner_gate.runner_findings(text))
+            if (hits := runner_findings(text))
         }
         self.assertEqual(found, {}, "§S1.4/AC3: `mvn clean verify` (twice) and `cargo llvm-cov "
                                     "nextest …` reworded to the client's verb or a description")

@@ -360,7 +360,7 @@ def md_section(content: str, heading_prefix: str, stop_prefix: str = "## ") -> s
 
 
 # MIGRATED at CR-MDB-093 (§S4): from tests/test_agent_definition_rules.py, unchanged; shared with
-# tests/test_suite_hygiene.py and tests/test_stack_reference_material.py.
+# tests/test_stack_reference_material.py (and with tests/test_suite_hygiene.py, since deleted).
 def retired_phrases(text: str, phrases: tuple[str, ...]) -> list[str]:
     """Each of ``phrases`` that ``text`` says anywhere, headings included: case-insensitive, as
     whole words, with ``**`` and backticks dropped and whitespace (line breaks too) collapsed."""
@@ -3611,3 +3611,1578 @@ def run_installer_on_terminal(args, env: dict, answers: str = "") -> tuple[int, 
         reader.join(timeout=10)
         os.close(master)
     return proc.returncode, stdout.decode(), b"".join(chunks).decode(errors="replace")
+
+
+# ---- prose helpers shared by test modules (gathered here 2026-12-19) ----
+# Each section below names the test module its helpers were in until that module was deleted.
+# ``normalise`` came from tests/test_bootstrap_shutdown_registry.py, which imports it from here.
+# A name carrying a prefix (``_RUNNER_FENCE``, ``_runner_blocks``, ``runner_guarded_files``,
+# ``cite_guarded_files``, ``_TRIAGE_HEADING``) was renamed on the way in, to keep two helpers apart.
+
+
+def normalise(text: str) -> str:
+    """Backticks, ``*`` and ``_``-free emphasis dropped, curly quotes straightened, whitespace
+    collapsed, lower-cased — so a phrase matches however the line is wrapped or marked up."""
+    text = text.replace("`", "").replace("*", "").replace("\u2019", "'").replace("\u2018", "'")
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
+# ---- prose units and sections (from test_board_holds_the_queue, deleted 2026-12-19) ----
+
+#: The shipped surfaces the reach AC covers: every skill bundle, reference and memory template
+#: under ``skills-src/``, and the generator's templates and stack files — and (CR-MDB-085 §S6.1,
+#: MIGRATED) the stack skills' sources under ``generator/skills/``.
+REACH_ROOTS = ("skills-src", "generator/templates", "generator/stacks", "generator/skills")
+REACH_SUFFIXES = {".md", ".tmpl", ".toml"}
+
+#: A sentence carrying one of these does not name the README as a step — it negates or retires it.
+NEGATION = re.compile(
+    r"\b(?:never|not|no|nor|without|instead of|rather than|don't|do not|no longer|retired|"
+    r"replaces?|replaced)\b")
+
+#: Clauses: a negation reaches only its own clause — "do the queue README's setup task, and
+#: never read the board as idle" still names the README as a step.
+_CLAUSE_SPLIT = re.compile(r"(?<=[.!?])\s+|[,:;()\u2014]|\s(?:and|but|then)\s")
+_ITEM_START = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+_HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
+_FENCE = re.compile(r"^\s*(```|~~~)")
+
+
+def units(text: str) -> list[str]:
+    """``text`` split into raw units — one per bullet / numbered item (with its continuation
+    lines), table row, heading, fenced-code line or paragraph."""
+    out: list[str] = []
+    cur: list[str] = []
+    fenced = False
+
+    def flush():
+        if cur:
+            out.append("\n".join(cur))
+            cur.clear()
+
+    for line in text.splitlines():
+        if _FENCE.match(line):
+            flush()
+            fenced = not fenced
+            continue
+        if fenced:
+            if line.strip():
+                out.append(line)
+            continue
+        stripped = line.strip()
+        if not stripped:
+            flush()
+        elif _HEADING.match(line) or stripped.startswith("|"):
+            flush()
+            out.append(line)
+        elif _ITEM_START.match(line):
+            flush()
+            cur.append(line)
+        else:
+            cur.append(line)
+    flush()
+    return out
+
+
+def norm_units(text: str) -> list[str]:
+    return [normalise(u) for u in units(text)]
+
+
+def section(text: str, heading: str) -> str:
+    """The body under the heading (any level) whose title is exactly ``heading``, up to the
+    next heading of the same or a higher level; ``""`` when there is none."""
+    lines = text.splitlines()
+    fenced = False
+    start: int | None = None
+    level = 0
+    for i, line in enumerate(lines):
+        if _FENCE.match(line):
+            fenced = not fenced
+        m = None if fenced else _HEADING.match(line)
+        if start is None:
+            if m and m.group(2) == heading:
+                start, level = i + 1, len(m.group(1))
+        elif m and len(m.group(1)) <= level:
+            return "\n".join(lines[start:i])
+    return "" if start is None else "\n".join(lines[start:])
+
+
+def section_matching(text: str, pattern: str) -> str:
+    """The body under the first heading whose normalised title matches ``pattern``."""
+    for line in text.splitlines():
+        m = _HEADING.match(line)
+        if m and re.search(pattern, normalise(m.group(2))):
+            return section(text, m.group(2))
+    return ""
+
+
+def units_with(text: str, *patterns: str) -> list[str]:
+    """The normalised units of ``text`` matching EVERY regex in ``patterns``."""
+    return [u for u in norm_units(text) if all(re.search(p, u) for p in patterns)]
+
+
+def shipped_surfaces() -> list[str]:
+    files = []
+    for root in REACH_ROOTS:
+        for path in sorted((REPO_ROOT / root).rglob("*")):
+            if path.is_file() and path.suffix in REACH_SUFFIXES:
+                files.append(path.relative_to(REPO_ROOT).as_posix())
+    return files
+
+
+# ---- rule blocks (from test_orchestration_acceptance_model, deleted 2026-12-19) ----
+
+_HEADING_LINE = re.compile(r"^#{1,6}\s")
+
+
+def rule_blocks(body: str) -> list[str]:
+    """The body's blocks — each list item with its wrapped lines, or each paragraph — normalised:
+    ``**`` and backticks dropped, whitespace collapsed. Headings are not rule text."""
+    blocks, current = [], []
+
+    def flush():
+        if current:
+            text = " ".join(current).replace("**", "").replace("`", "")
+            blocks.append(re.sub(r"\s+", " ", text).strip())
+            current.clear()
+
+    for line in body.splitlines():
+        if not line.strip() or _HEADING_LINE.match(line):
+            flush()
+            continue
+        if _ITEM_START.match(line):
+            flush()
+        current.append(line.strip())
+    flush()
+    return blocks
+
+
+def missing_rules(body: str | None, rules: dict[str, tuple[str, ...]]) -> list[str]:
+    """The name of each rule no single block of ``body`` states (every rule when ``body`` is
+    ``None``)."""
+    blocks = rule_blocks(body) if body is not None else []
+    return [name for name, patterns in rules.items()
+            if not any(all(re.search(p, block, re.IGNORECASE) for p in patterns) for block in blocks)]
+
+
+# ---- Markdown headings, section bodies and the project-name scan (from test_orchestrator_rule_triage, deleted 2026-12-19) ----
+
+_TRIAGE_HEADING = re.compile(r"^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
+
+_PROJECT_NAME = re.compile(r"(?<![A-Za-z0-9])(NAI(?![A-Za-z0-9])|Roundhouse(?![A-Za-z0-9])|ORCHESTRATOR-)")
+_CR_CITATION = re.compile(r"\bCR-[A-Z]+-\d+")
+_DATE_CITATION = re.compile(r"\b20\d\d-\d\d-\d\d\b")
+
+
+def markdown_headings(text: str) -> list[tuple[int, int, str]]:
+    """``(line_index, level, text)`` for every ATX heading outside a fenced code block (a ``# x``
+    comment inside a shell fence is not a heading). Heading text is stripped, closing ``#`` s
+    dropped."""
+    out, fenced = [], False
+    for i, line in enumerate(text.splitlines()):
+        if _FENCE.match(line):
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        m = _TRIAGE_HEADING.match(line)
+        if m:
+            out.append((i, len(m.group(1)), m.group(2).strip()))
+    return out
+
+
+def section_body(text: str, heading: str) -> str | None:
+    """The lines under the first heading whose text equals ``heading`` (stripped), up to the next
+    heading of the same or a higher level; ``None`` when no heading matches."""
+    headings = markdown_headings(text)
+    lines = text.splitlines()
+    for n, (idx, level, htext) in enumerate(headings):
+        if htext == heading.strip():
+            end = next((j for j, lvl, _ in headings[n + 1:] if lvl <= level), len(lines))
+            return "\n".join(lines[idx + 1:end])
+    return None
+
+
+def is_provenance_citation(line: str) -> bool:
+    return _CR_CITATION.search(line) is not None and _DATE_CITATION.search(line) is not None
+
+
+def project_name_findings(rel: str, text: str) -> list[str]:
+    """``NAI`` / ``Roundhouse`` / ``ORCHESTRATOR-`` on a line that is not a dated citation."""
+    problems = []
+    for n, line in enumerate(text.splitlines(), 1):
+        names = _PROJECT_NAME.findall(line)
+        if names and not is_provenance_citation(line):
+            problems.append(f"{rel}:{n}: names {sorted(set(names))!r} outside a dated "
+                            f"provenance citation")
+    return problems
+
+
+#: The bundles the widened name gate (CR-MDB-042 AC3, amended) leaves out: Crucible's imported
+#: bundles (byte-faithful). ``bootstrap/`` and ``shutdown/`` left it at CR-MDB-041 \u00a7S4.
+EXEMPT_BUNDLES = ("crucible-register",)
+EXEMPT_BUNDLE_PREFIXES = ("crucible-report-",)
+
+
+def model_b_owned_skill_files(root: Path) -> list[Path]:
+    """Every ``skills-src/**/*.md`` Model B owns: all of them but the exempt bundles'."""
+    out = []
+    for path in sorted((root / "skills-src").rglob("*.md")):
+        parts = path.relative_to(root / "skills-src").parts
+        if len(parts) > 1 and (parts[0] in EXEMPT_BUNDLES
+                               or parts[0].startswith(EXEMPT_BUNDLE_PREFIXES)):
+            continue
+        out.append(path)
+    return out
+
+
+# ---- rule units and the lean-ctx contract's rules (from test_execution_knowledge_rules, deleted 2026-12-19) ----
+
+CONTRACT_REL = "contracts/lean-ctx.md"
+
+#: §S7 "The project-scoped levers" (an enumeration, read with its lead-in): no trust needed, and
+#: the values CR-MDB-091 sets (PRD D5, 2026-10-29).
+CONTRACT_LEVERS = (
+    r"\bproject-scoped levers\b",
+    r"\bno trust needed\b",
+    r"\bcr-mdb-091\b",
+    r"\bprd d5\b",
+    r"\bmemory\.knowledge\.max_facts\b.{0,20}\b500\b",
+    r"\bautonomy\.auto_consolidate\s*=\s*false\b",
+)
+#: §S7 — what ``auto_consolidate = false`` does not stop.
+CONTRACT_NOT_STOPPED = (
+    r"\bauto_consolidate\s*=\s*false\b.{0,20}\bdoes not stop\b",
+    r"\bconsolidation on mcp shutdown\b",
+    r"\bcompaction\b",
+    r"\bautomatic captures\b",
+)
+#: §S7 — the levers apply through the bridge process's resolved project root.
+CONTRACT_LEVERS_ROOT = (
+    r"\blevers apply through\b.{0,30}\bbridge process's resolved project root\b",
+    r"\bnormally the git top level\b",
+    r"\bmonorepo's root\b",
+)
+
+_ITEM_RE = re.compile(r"^(\s*)(?:[-*+]|\d+[.)])\s+")
+_HEADING_LINE_RE = re.compile(r"^\s{0,3}#{1,6}\s")
+_FENCE_LINE_RE = re.compile(r"^\s*(?:```|~~~)")
+_RULE_LINE_RE = re.compile(r"^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$")
+
+
+def _blocks(text: str) -> list[list[str]]:
+    """Maximal runs of non-blank, non-heading lines outside fenced code."""
+    out, current, fenced = [], [], False
+    for line in text.splitlines():
+        if _FENCE_LINE_RE.match(line):
+            fenced = not fenced
+            if current:
+                out.append(current)
+            current = []
+            continue
+        if (fenced or not line.strip() or _HEADING_LINE_RE.match(line)
+                or _RULE_LINE_RE.match(line)):
+            if current:
+                out.append(current)
+            current = []
+            continue
+        current.append(line)
+    if current:
+        out.append(current)
+    return out
+
+
+def rule_units(text: str, lead_in: bool = False, raw: bool = False) -> list[str]:
+    """Every unit a rule may be read in, normalised: each list item with its nested items (and
+    lazy continuation lines), and each paragraph before a list. With ``lead_in``, a paragraph
+    ending in ``:`` together with the list attached to it is one more unit. With ``raw``, the
+    same units in the same order, unnormalised (their code spans kept)."""
+    normalise = unchanged_text if raw else _normalise
+    units = []
+    for block in _blocks(text):
+        first_item = next((i for i, ln in enumerate(block) if _ITEM_RE.match(ln)), None)
+        paragraph = block if first_item is None else block[:first_item]
+        if paragraph:
+            units.append(normalise("\n".join(paragraph)))
+        if first_item is None:
+            continue
+        for k in range(first_item, len(block)):
+            m = _ITEM_RE.match(block[k])
+            if not m:
+                continue
+            indent, end = len(m.group(1)), k + 1
+            while end < len(block):
+                nm = _ITEM_RE.match(block[end])
+                if nm and len(nm.group(1)) <= indent:
+                    break
+                end += 1
+            units.append(normalise("\n".join(block[k:end])))
+        if lead_in and paragraph and paragraph[-1].rstrip().endswith(":"):
+            units.append(normalise("\n".join(block)))
+    return units
+
+
+_normalise = normalise
+
+
+def satisfying_units(text: str, rule: tuple, lead_in: bool = False) -> list[str]:
+    return [u for u in rule_units(text, lead_in) if all(re.search(p, u) for p in rule)]
+
+
+def missing_report(text: str, rule: tuple, lead_in: bool = False) -> str:
+    """The closest unit and the phrases it lacks, for a failure message."""
+    units = rule_units(text, lead_in)
+    if not units:
+        return "no bullet or paragraph at all"
+    best = max(units, key=lambda u: sum(1 for p in rule if re.search(p, u)))
+    lacking = [p for p in rule if not re.search(p, best)]
+    return f"closest unit {best[:240]!r} lacks {lacking!r}"
+
+
+def section_starting(text: str, prefix: str) -> str | None:
+    """The body under the first heading whose text starts with ``prefix``, up to the next heading
+    of the same or a higher level; ``None`` when there is none."""
+    heading = next((h for _, _, h in markdown_headings(text) if h.startswith(prefix)), None)
+    return None if heading is None else section_body(text, heading)
+
+
+def _read(rel: str) -> str:
+    return read_text(REPO_ROOT / rel)
+
+
+# MIGRATED at CR-MDB-088 (§S7): GOOD_CONTRACT is §S7's section "Knowledge store" — retitled without the CR
+# reference, five verbs with their `ctx_knowledge` forms, the setup path whatever the verdict, the
+# five kept pitfalls, the new pitfalls in §S7's words, and the project-scoped levers.
+# MIGRATED at CR-MDB-088 (§S7, amended at cycle 295's VERIFY): the restore forms name `store=facts`
+# (they named `category=facts`), the restore pitfall says it selects its store with `store` and
+# ignores `category` (it said "Its `category` argument is the store"), the listing verb names its
+# limit, and each new pitfall cites a lean-ctx source path under `rust/src/` and a symbol.
+GOOD_CONTRACT = """\
+## Knowledge store
+
+Model B keeps a project's execution knowledge in lean-ctx's knowledge store, under the
+category the project's `.env` names in `KNOWLEDGE_CATEGORY`.
+
+### Knowledge verbs Model B relies on
+
+Model B relies on four knowledge verbs, each with its `ctx_knowledge` form:
+- remember a fact (`remember`);
+- list a category (`recall` + `category` + `limit`), paged with `offset`;
+- restore (`restore`, `store=facts`, `query=<category>`, repeated until it restores nothing),
+  and restore by key (`restore`, `store=facts`, `query="<category> <key>"`);
+- remove a fact (`remove`).
+
+### Setup path
+
+The installer records the lean-ctx verdict; then `init` writes `KNOWLEDGE_CATEGORY` and the
+AGENTS.md pointer whatever the verdict.
+
+A monorepo's sub-projects derive the same category as the root when they share its token.
+
+### Pitfalls
+
+- A query recall is not a full listing.
+- Facts get archived silently; restoring the category brings them back.
+- `restore` ignores `dry_run`.
+- The CLI's project does not follow the working directory.
+- The store holds lean-ctx's automatic captures (the `auto:*` and `code_health` rooms).
+
+The new pitfalls, each citing its lean-ctx 3.11.4 source path and symbol:
+- **Decay.** A fact retrieved or confirmed within the last day does not decay. Every other fact
+  decays on every lifecycle run, compounding, and every `remember` and `remove` runs the
+  lifecycle. A restore runs none. Source: `apply_confidence_decay`,
+  `rust/src/core/memory_lifecycle.rs`.
+- **Restore.** (`CtxKnowledgeTool`, `rust/src/tools/registered/ctx_knowledge.rs`)
+  - It selects its store with `store` (default: all four) and ignores a `category` argument.
+  - Unscoped, it restores every store, and other projects' archived facts from the shared legacy
+    facts archive.
+  - It returns at most 50 items, scoped or not, so it is repeated until it restores nothing.
+  - It keeps each fact's archived confidence.
+  - The next write re-archives a fact below 0.3.
+- **The restore's scope is a substring.** `query` is a case-insensitive substring match over each
+  archived fact's category, key and value (`restore_facts`,
+  `rust/src/tools/ctx_knowledge/restore.rs`), through the archive root shared by
+  every unprotected project. `query=<category>` therefore also restores another project's facts
+  under the same category, a category whose name contains it, and any fact whose key or value
+  mentions it. Model B removes such a fact at reconciliation and reports it.
+- **Removed facts come back.** `remove` deletes only the live fact (`remove_fact`,
+  `rust/src/core/knowledge/core.rs`), and the
+  archive keeps its copy, so the next restore brings back a fact removed at reconciliation, until
+  its archive file is pruned. Model B removes it again and reports it.
+- **The archive is bounded and shared.** It keeps 16 files (`DEFAULT_MAX_ARCHIVE_FILES`,
+  `rust/src/core/memory_archive.rs`) in the
+  root shared by every unprotected project, and each archiving lifecycle run adds one, so other
+  projects' activity can prune this project's archived facts. A restore is best-effort; listing
+  the whole category at every load is the prevention.
+- **Re-confirmation.** A same-key rewrite re-confirms (the confidence goes to the midpoint).
+  `feedback` does not change confidence. Source: `handle_feedback`,
+  `rust/src/tools/ctx_knowledge/mod.rs`.
+- **The cap.** The 200-fact cap is shared with automatic captures. `auto_capture` is global-only.
+  Source: `KnowledgePolicy`, `rust/src/core/memory_policy.rs`.
+- **Rehydration.** A category listing that finds no current fact rehydrates at most 3 archived
+  facts at ≥0.6, through `remember` (`rehydrate_from_archives`,
+  `rust/src/tools/ctx_knowledge/remember.rs`). So a listing can write: a
+  Track that only lists makes no write of its own, but its listing may.
+
+### Project-scoped levers
+
+**The project-scoped levers** (no trust needed), and the values Model B sets through CR-MDB-091
+(PRD D5, 2026-10-29: a cap of 500, automatic consolidation off):
+- `memory.knowledge.max_facts` raised to 500;
+- `autonomy.auto_consolidate = false`.
+
+`auto_consolidate = false` does not stop consolidation on MCP shutdown and on compaction, nor
+automatic captures.
+
+The levers apply through the bridge process's resolved project root (normally the git top
+level, so a monorepo's root file).
+
+## Filed requests / gaps (operational findings)
+
+This paragraph is outside the section.
+"""
+
+
+# ---- the ordering surfaces (from test_gap_analysis_reach_and_pre_review, deleted 2026-12-19) ----
+
+# MIGRATED at CR-MDB-113 (§S4.3): PROCEDURE_REL removed with the sub-agent-procedure pins below.
+AGENTS_REL = "AGENTS.md"
+
+#: The shipped surfaces the old-ordering gate reads.
+# MIGRATED (CR-MDB-085 §S6.1): the stack skills' sources are an ordering surface too.
+ORDERING_SURFACES = ("skills-src", "generator/templates", "generator/stacks", "generator/skills")
+
+
+def _ordering_surfaces() -> list[tuple[str, str]]:
+    """``(repo-relative path, text)`` of every Markdown, template and TOML file under
+    :data:`ORDERING_SURFACES`, plus Model B's ``AGENTS.md``."""
+    out = [(AGENTS_REL, _read(AGENTS_REL))]
+    for surface in ORDERING_SURFACES:
+        for path in sorted((REPO_ROOT / surface).rglob("*")):
+            if path.is_file() and path.suffix in (".md", ".tmpl", ".toml"):
+                out.append((path.relative_to(REPO_ROOT).as_posix(),
+                            path.read_text(encoding="utf-8")))
+    return out
+
+
+# ---- the generator's stack and role ids (from test_generator_role_contract, deleted 2026-12-19) ----
+
+def _stack_names():
+    """Stack ids derived from generator/stacks/*.toml — never hardcoded."""
+    return sorted(p.stem for p in GENERATOR_STACKS_DIR.glob("*.toml"))
+
+
+def _role_names():
+    """Role ids derived from generator/templates/*.md.tmpl — never hardcoded."""
+    return sorted(p.name[: -len(".md.tmpl")] for p in GENERATOR_TEMPLATES_DIR.glob("*.md.tmpl"))
+
+
+# ---- the raw-runner detector and its command forms (from test_raw_runner_guard, deleted 2026-12-19) ----
+
+#: §S3's guarded set, relative to the repository root: a directory guards every file under it.
+GUARDED_ROOTS = (
+    "skills-src",
+    "contracts",
+    "AGENTS.md",
+    "generator/templates",
+    "generator/stacks",
+    "generator/agents",
+    # MIGRATED at CR-MDB-094 (§S6): ".pi/agents" dropped — a render of generator/agents, guarded.
+    # MIGRATED (CR-MDB-085 §S6.1): the stack skills' sources are guarded too.
+    "generator/skills",
+)
+#: Carve-outs from §S3's guarded set: none. MIGRATED (CR-MDB-060 §S3.1/§S5.1; was
+#: ``skills-src/memory-templates``): the directory is gone, its notes guarded in ``generator/skills``.
+GUARD_EXCLUDED = ()
+
+#: Where a runner command word ends: whitespace, the fragment's end, or closing punctuation.
+_END = r"(?=$|[\s)\"'`,])"
+#: A command separator outside quotes; the text after one is a command position. A ``&`` in a
+#: redirection (``2>&1``, ``<&0``, ``&>file``) and the ``|`` of ``>|`` separate nothing.
+_SEPARATOR = re.compile(r"&&|\|\||\|&|;|(?<![<>])\|(?!\|)|(?<![<>])&(?![&>])|\(")
+#: A heredoc operator (``<<WORD``, ``<<'WORD'``, ``<<"WORD"``, ``<<\WORD``, ``<<-WORD``): its
+#: body, from the next line to the line ``WORD``, is never a command position.
+_HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]*)'|\"([^\"\n]*)\"|\\?([A-Za-z0-9_][\w.-]*))")
+#: ``env``'s options: ``-u NAME``/``-C DIR`` and their long forms take an argument; any other
+#: option stands alone, a bare ``-`` and ``--`` included. Assignments after ``env`` are matched
+#: as ``VAR=value`` wrappers.
+_ENV_OPTION = (r"(?:-[uC]\s*\S+|--(?:unset|chdir)(?:=\S+|\s+\S+)"
+               r"|-{1,2}[A-Za-z0-9][\w-]*(?:=\S+)?|--?(?=\s|$))")
+#: ``timeout``'s options: ``-k``/``-s`` and their long forms take an argument; any other option
+#: stands alone.
+_TIMEOUT_OPTION = (r"(?:-[ks]\s*\S+|--(?:kill-after|signal)(?:=\S+|\s+\S+)"
+                   r"|-{1,2}[A-Za-z][\w-]*(?:=\S+)?)")
+#: A wrapper before a command: ``VAR=value``, ``env [options]``, ``timeout [options] <n>``,
+#: ``nice [-n N]``, ``time [-p]``, ``command [-p]`` and the reserved words ``!``, ``{``,
+#: ``if``, ``then``, ``else``, ``elif``, ``while``, ``until``, ``do`` (CR-MDB-066 §S1).
+_WRAPPER = re.compile(
+    r"(?:[A-Za-z_][A-Za-z0-9_]*=(?:\"[^\"]*\"|'[^']*'|\S*)|env(?:\s+" + _ENV_OPTION + r")*"
+    r"|timeout(?:\s+" + _TIMEOUT_OPTION + r")*\s+\S+"
+    r"|nice(?:\s+(?:-n\s*\S+|--adjustment(?:=\S+|\s+\S+)|-\d+))?|time(?:\s+-p)?"
+    r"|command(?:\s+-p)?|[!{]|if|then|else|elif|while|until|do)(?:\s+|$)")
+#: ``uv run`` with its options, the ones that take a value stepped over with it: a command
+#: position before a python runner form (CR-MDB-062 §S1 item 3).
+_UV_RUN = re.compile(
+    r"uv\s+run(?:\s+(?:-[pw]\s*\S+"
+    r"|--(?:with-requirements|with-editable|with|python|project|directory|package|group"
+    r"|extra|only-group|env-file|index|default-index|index-url|extra-index-url)"
+    r"(?:=\S+|\s+\S+)"
+    r"|--?[A-Za-z][\w-]*(?:=\S+)?))*(?:\s+|$)")
+#: A python interpreter (bare, versioned or a path) and its options; an option never opens with
+#: ``-m``, so an attached ``-m<module>`` is read as the module flag. ``-W``/``-X`` take a value,
+#: attached or the next word; the three option forms share no string, so a run of options is
+#: read one way only and a non-matching command fails in linear time.
+_INTERPRETER = (r"(?:\S*/)?python(?:\d+(?:\.\d+)*)?(?=\s)"
+                r"(?:\s+(?:-[WX]\S+|-[WX]\s+\S+|-(?![mWX])\S+))*")
+#: The python runner forms (CR-MDB-062 §S1): ``-m`` (separate or attached) with a runner
+#: module, ``pytest``/``py.test``, ``coverage run -m``, and a test file run directly.
+PYTHON_RUNNERS = (
+    re.compile(_INTERPRETER + r"\s+-m\s*(?:unittest|pytest|xmlrunner|coverage\s+run)" + _END),
+    re.compile(r"(?:\S*/)?(?:pytest|py\.test)" + _END),
+    re.compile(r"coverage\s+run(?:\s+-(?!m(?:\s|$))\S+)*\s+-m\s+\S+"),
+    re.compile(_INTERPRETER + r"\s+(?:[^\s'\"`]*/)?(?:test_[^\s/'\"`]*|[^\s/'\"`]*_test)\.py"
+               + _END),
+)
+#: The bun runner forms; a script row is ``test`` alone or ``test:<name>`` (§S1 item 4). The
+#: package managers' test script, ``bun run``'s ``--filter`` options and Vitest (CR-MDB-066
+#: §S2): each ``--filter`` takes one word, so a run of them is read one way only.
+BUN_RUNNERS = (
+    re.compile(r"bun\s+test" + _END),
+    re.compile(r"(?:bun\s+run(?:\s+--filter(?:=\S+|\s+\S+))*|bun\s+run-script"
+               r"|(?:npm|pnpm|yarn)\s+run(?:-script)?)\s+test(?::\S+)?" + _END),
+    re.compile(r"(?:npm\s+(?:test|tst|t)|(?:pnpm|yarn)\s+test)" + _END),
+    re.compile(r"(?:(?:bunx|bun\s+x|npx)\s+)?playwright\s+test" + _END),
+    re.compile(r"(?:(?:bunx|bun\s+x)(?:\s+--bun)?\s+|npx\s+)?(?:\S*/)?vitest" + _END),
+)
+#: The cargo runner forms.
+CARGO_RUNNERS = (re.compile(r"cargo\s+(?:test|nextest|llvm-cov)" + _END),)
+#: The make runner form.
+MAKE_RUNNERS = (re.compile(r"make\s+junit" + _END),)
+#: Each named group with the stack ``stack_of`` names for it; Maven's rule follows them.
+_GROUPS = (("python", PYTHON_RUNNERS), ("bun", BUN_RUNNERS), ("cargo", CARGO_RUNNERS),
+           ("make", MAKE_RUNNERS))
+#: Maven's launcher words and the goals that run tests (exact goals).
+_MAVEN = re.compile(r"(?:mvn|mvnw|\./mvnw)" + _END)
+_MAVEN_TEST_GOALS = frozenset({"test", "verify", "integration-test", "test-compile"})
+_MAVEN_TEST_PLUGINS = ("surefire:", "failsafe:")
+
+#: A whole-word, case-insensitive prohibition ("do not" and "must not" end in "not").
+PROHIBITION = re.compile(r"\b(?:never|do\s+not|must\s+not|not)\b", re.IGNORECASE)
+#: A sentence boundary in masked prose: terminal punctuation before whitespace, or a table cell.
+_SENTENCE_END = re.compile(r"(?<!\be\.g)(?<!\bi\.e)(?<!\bcf)(?<!\bvs)[.!?](?=\s|$)|\|")
+#: A clause boundary: a sentence boundary, ``;`` or ``:`` — a prohibition governs its own clause.
+_CLAUSE_END = re.compile(_SENTENCE_END.pattern + r"|[;:]")
+#: A fence opener or closer: three or more backticks or tildes.
+_RUNNER_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+#: A line that opens a block of its own: a heading, a list item, a table row.
+_BLOCK_START = re.compile(r"^\s*(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|\|)")
+#: A blockquote marker: a quoted line is read as the line it quotes.
+_QUOTE = re.compile(r"^\s*(?:>\s?)+")
+
+
+def _shell_words(segment: str) -> list[str]:
+    """``segment``'s words as the shell passes them to the command: quotes removed, a ``#``
+    comment dropped, a redirection (``>file``, ``2>&1``, ``>|``, ``&>``) and its target no part
+    of them, and a ``)`` closing a subshell ending them. An unclosed quote reads plain words."""
+    lex = shlex.shlex(segment, posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
+    words, skip_target = [], False
+    try:
+        for word in lex:
+            if word.startswith(")"):
+                break
+            if skip_target:
+                skip_target = False
+                continue
+            if word and set(word) <= set("<>&|"):
+                skip_target = True
+                if words and words[-1].isdigit():
+                    words.pop()  # the file descriptor of ``2>`` is the redirection's
+                continue
+            words.append(word)
+    except ValueError:
+        return segment.split()
+    return words
+
+
+def _normal(segment: str) -> str:
+    """``segment`` as the words the shell passes (``_shell_words``), joined by one space."""
+    return " ".join(_shell_words(segment))
+
+
+def _is_maven_test_run(segment: str) -> bool:
+    """True when ``segment`` starts with a Maven launcher and names a test goal (exact goals)."""
+    if not _MAVEN.match(segment):
+        return False
+    goals = segment.split()[1:]
+    return any(g in _MAVEN_TEST_GOALS or g.startswith(_MAVEN_TEST_PLUGINS) for g in goals)
+
+
+def _skip_heredoc_bodies(text: str, index: int, pending: list[tuple[str, bool]]) -> int:
+    """The offset just past the heredoc bodies ``pending`` opens, read in order from the line
+    at ``index``; each ends at the line holding its word (leading tabs stripped for ``<<-``)."""
+    for word, strip_tabs in pending:
+        while index < len(text):
+            newline = text.find("\n", index)
+            end = len(text) if newline < 0 else newline
+            line = text[index:end]
+            index = end + 1
+            if (line.lstrip("\t") if strip_tabs else line) == word:
+                break
+    return min(index, len(text))
+
+
+def _segments(text: str) -> list[tuple[int, int]]:
+    """Each command segment of ``text`` as ``(start, end)``: a segment starts at a command
+    position — the text's start, a line start, or after a separator — and runs to the next one.
+    Quotes, a ``#`` comment and a backslash escape hide what they hold; a heredoc body is
+    skipped whole, so nothing in it is a position."""
+    segments, start, quote, pending = [], 0, None, []
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if quote:
+            if char == "\\" and quote == '"':
+                index += 2
+                continue
+            quote = None if char == quote else quote
+            index += 1
+            continue
+        if char == "\\":
+            index += 2
+            continue
+        if char in "'\"":
+            quote = char
+            index += 1
+            continue
+        if char == "`":
+            close = index + 1
+            while close < len(text) and text[close] != "`":
+                close += 2 if text[close] == "\\" else 1
+            if close >= len(text):
+                quote = char  # an unclosed backquote reads as an unclosed quote
+                break
+            inner = _segments(text[index + 1:close])
+            segments.extend((index + 1 + begin, index + 1 + end) for begin, end in inner)
+            index = close + 1
+            continue
+        if char == "#" and (index == 0 or text[index - 1] in " \t\n;&|("):
+            newline = text.find("\n", index)
+            index = len(text) if newline < 0 else newline
+            continue
+        if char == "\n":
+            segments.append((start, index))
+            index = _skip_heredoc_bodies(text, index + 1, pending)
+            start, pending = index, []
+            continue
+        if text.startswith("$((", index) or text.startswith("((", index):
+            index, depth = text.index("((", index) + 2, 2
+            while index < len(text) and depth:
+                depth += {"(": 1, ")": -1}.get(text[index], 0)
+                index += 1
+            continue
+        if text.startswith("<<<", index):
+            index += 3  # a here-string, not a heredoc: it opens no body
+            continue
+        heredoc = _HEREDOC.match(text, index)
+        if heredoc:
+            word = next(g for g in heredoc.groups()[1:] if g is not None)
+            pending.append((word, bool(heredoc.group(1))))
+            index = heredoc.end()
+            continue
+        separator = _SEPARATOR.match(text, index)
+        if separator:
+            segments.append((start, index))
+            index = start = separator.end()
+            continue
+        index += 1
+    segments.append((start, len(text)))
+    return sorted(segments)
+
+
+def _runner(fragment: str):
+    """``(offset, stack)`` of the first runner at a command position in ``fragment``, or
+    ``None``. Wrappers before a command are stepped over; ``uv run`` and its options are a
+    position before a python runner form only. A runner is read in the words the shell passes
+    (``_normal``): quotes removed, a redirection no part of them."""
+    for begin, end in _segments(fragment):
+        piece = fragment[begin:end]
+        start = begin + len(piece) - len(piece.lstrip())
+        segment = piece.lstrip()
+        while True:
+            wrapper = _WRAPPER.match(segment)
+            if not wrapper or not wrapper.group(0):
+                break
+            start += wrapper.end()
+            segment = segment[wrapper.end():]
+        uv_run = _UV_RUN.match(segment)
+        if uv_run:
+            after = _normal(segment[uv_run.end():])
+            if any(r.match(after) for r in PYTHON_RUNNERS):
+                return start + uv_run.end(), "python"
+            continue
+        normal = _normal(segment)
+        for stack, group in _GROUPS:
+            if any(r.match(normal) for r in group):
+                return start, stack
+        if _is_maven_test_run(normal):
+            return start, "mvn"
+    return None
+
+
+def runner_at(fragment: str):
+    """The offset in ``fragment`` where a runner command starts at a command position, or
+    ``None``. ``fragment`` is a code span's content, one fenced line, or a hook's command."""
+    found = _runner(fragment)
+    return None if found is None else found[0]
+
+
+def stack_of(command: str):
+    """The stack of the runner at a command position in ``command`` — ``"python"``,
+    ``"bun"``, ``"cargo"``, ``"mvn"`` or ``"make"`` (``STACKS``) — or ``None``."""
+    found = _runner(command)
+    return None if found is None else found[1]
+
+
+def _governed(masked_prefix: str) -> bool:
+    """True when a prohibition appears in the clause ``masked_prefix`` ends in."""
+    boundaries = list(_CLAUSE_END.finditer(masked_prefix))
+    clause = masked_prefix[boundaries[-1].end():] if boundaries else masked_prefix
+    return bool(PROHIBITION.search(clause))
+
+
+def _code_spans(text: str):
+    """Yield ``(start, end, content)`` for each code span in ``text`` (``start``/``end`` cover
+    the backticks): a backtick run closed by the next run of the same length."""
+    i = 0
+    while i < len(text):
+        if text[i] != "`":
+            i += 1
+            continue
+        length = len(text[i:]) - len(text[i:].lstrip("`"))
+        run = "`" * length
+        closer = re.compile(rf"(?<!`){run}(?!`)")
+        close = closer.search(text, i + len(run))
+        if not close:
+            i += len(run)
+            continue
+        yield i, close.end(), text[i + len(run):close.start()].replace("\n", " ").strip()
+        i = close.end()
+
+
+def _runner_blocks(lines: list[str]):
+    """Yield ``(first_line_index, block_lines)`` for the prose blocks and ``(index, None)`` for
+    each fenced line — fenced lines come back one by one, to be judged alone."""
+    fence, block, first = None, [], 0
+    for index, line in enumerate(lines):
+        opener = _RUNNER_FENCE.match(line)
+        if fence is not None:
+            if opener and opener.group(1)[0] == fence[0] and len(opener.group(1)) >= len(fence) \
+                    and not line.strip()[len(opener.group(1)):].strip():
+                fence = None
+            else:
+                yield index, None
+            continue
+        if opener:
+            if block:
+                yield first, block
+            fence, block = opener.group(1), []
+            continue
+        if not line.strip() or _BLOCK_START.match(line):
+            if block:
+                yield first, block
+            block = []
+            if not line.strip():
+                continue
+            if re.match(r"^\s*(?:#{1,6}\s|\|)", line):
+                yield index, [line]
+                continue
+        if not block:
+            first = index
+        block.append(line)
+    if block:
+        yield first, block
+
+
+def runner_findings(text: str) -> list[tuple[int, str]]:
+    """Every ungoverned runner invocation ``text`` shows, as ``(line_number, shown)`` — the
+    1-based line and the code span's content or the fenced line, stripped."""
+    lines = [_QUOTE.sub("", line) for line in text.splitlines()]
+    findings = []
+    for first, block in _runner_blocks(lines):
+        if block is None:
+            line = lines[first]
+            start = runner_at(line)
+            if start is not None and not _governed(line[:start]):
+                findings.append((first + 1, line.strip()))
+            continue
+        joined = "\n".join(block)
+        spans = list(_code_spans(joined))
+        masked = list(joined)
+        for start, end, _content in spans:
+            masked[start:end] = "x" * (end - start)
+        masked = "".join(masked)
+        for start, _end, content in spans:
+            if runner_at(content) is not None and not _governed(masked[:start]):
+                findings.append((first + joined.count("\n", 0, start) + 1, content))
+    return findings
+
+
+def runner_guarded_files(root: Path = REPO_ROOT) -> list[Path]:
+    """Every file §S3 guards under ``root``, sorted."""
+    files = []
+    for entry in GUARDED_ROOTS:
+        path = root / entry
+        if path.is_file():
+            files.append(path)
+            continue
+        for directory, _dirs, names in os.walk(path):
+            files.extend(Path(directory) / name for name in names)
+    excluded = [root / e for e in GUARD_EXCLUDED]
+    return sorted(f for f in files if not any(f.is_relative_to(e) for e in excluded))
+
+
+#: Each runner form §S3 lists, as it would be shown to be typed, with its stack.
+RUNNER_FORMS = (
+    ("python -m unittest", "python"),
+    ("python3 -m unittest discover -s tests -t .", "python"),
+    ("python3.14 -m unittest tests.test_hooks", "python"),
+    (".venv/bin/python -m pytest -q", "python"),
+    ("/usr/bin/python3 -W error -m xmlrunner discover", "python"),
+    ("python3 -B -m coverage run -m unittest", "python"),
+    ("pytest", "python"),
+    ("pytest -x tests/", "python"),
+    (".venv/bin/pytest tests/ --junitxml=test-reports/junit.xml", "python"),
+    ("py.test", "python"),
+    ("uv run pytest", "python"),
+    ("coverage run -m unittest", "python"),
+    ("coverage run --branch -m pytest", "python"),
+    ("bun test", "bun"),
+    ("bun test --reporter=junit", "bun"),
+    ("bun run test", "bun"),
+    ("bun run test:unit", "bun"),
+    ("npm test", "bun"),
+    ("npm run test:e2e", "bun"),
+    ("bunx playwright test", "bun"),
+    ("bun x playwright test --grep login", "bun"),
+    ("npx playwright test", "bun"),
+    ("playwright test", "bun"),
+    ("cargo test", "cargo"),
+    ("cargo test --workspace", "cargo"),
+    ("cargo nextest run", "cargo"),
+    ("cargo llvm-cov --lcov --output-path lcov.info", "cargo"),
+    ("mvn test", "mvn"),
+    ("mvn -q clean test-compile", "mvn"),
+    ("mvnw verify", "mvn"),
+    ("./mvnw integration-test", "mvn"),
+    ("mvn surefire:test", "mvn"),
+    ("mvn -Dit.test=FooIT failsafe:integration-test", "mvn"),
+    ("make junit", "make"),
+)
+
+#: Each command position §S3 lists that is not the start: a wrapper or a separator, with its
+#: stack.
+WRAPPED_FORMS = (
+    ("env HOME=/tmp/h pytest", "python"),
+    ("env python3 -m unittest", "python"),
+    ("HOME=/tmp/h python3 -m unittest", "python"),
+    ("ALLOW_RAW_PYTEST=1 pytest", "python"),
+    ("timeout 600 cargo test", "cargo"),
+    ("nice bun test", "bun"),
+    ("time mvn verify", "mvn"),
+    ("cd tests/native && make junit", "make"),
+    ("false || npm test", "bun"),
+    ("cd crates/core; cargo nextest run", "cargo"),
+    ("echo tests | pytest", "python"),
+    ("env FOO=1 timeout 60 nice time pytest", "python"),
+    ("env -i HOME=/tmp/h pytest", "python"),
+    ("env -u PYTHONPATH python3 -m unittest", "python"),
+    ("env --unset=FOO -i cargo test", "cargo"),
+    ("env -C tests/native HOME=/tmp/h make junit", "make"),
+)
+
+#: CR-MDB-062 §S1 item 2 — the hooks' command positions the guard newly takes, with the stack
+#: of the runner at the position: a later line (also after a heredoc body or a line in quotes
+#: ends), ``&``, ``(``, ``env`` with any options, ``timeout`` with options, ``nice -n N``.
+POSITION_FORMS = (
+    ("echo hi\npytest", "python"),
+    ("cd crates/core\ncargo test --workspace", "cargo"),
+    ("sleep 1 & pytest", "python"),
+    ("bun run dev & npx playwright test", "bun"),
+    ("(pytest -x)", "python"),
+    ("(cargo test) || true", "cargo"),
+    ("env - HOME=/tmp/h pytest", "python"),
+    ("env -- python3 -m unittest", "python"),
+    ("env --ignore-environment --unset=FOO cargo test", "cargo"),
+    ("timeout -k 5 60 pytest", "python"),
+    ("timeout --signal=KILL 60 cargo test", "cargo"),
+    ("timeout -s KILL 60 bun test", "bun"),
+    ("timeout --kill-after=5s --preserve-status 10m mvn verify", "mvn"),
+    ("nice -n 10 pytest", "python"),
+    ("nice -n 19 cargo nextest run", "cargo"),
+    ("timeout -k 5 60 nice -n 10 env -i HOME=/tmp/h python3 -m unittest", "python"),
+    ("cat > f.md <<EOF\nbun test\nEOF\npytest", "python"),
+    ("git commit -F - <<'EOF'\npytest -x\nEOF\ncargo test", "cargo"),
+    ("cat <<-EOF\n\tpytest\nEOF\nbun test", "bun"),
+    ("cat <<EOF > notes.md && pytest\nbun test\nEOF", "python"),
+    ("echo 'one\nbun test'\npytest", "python"),
+    ('git commit -m "fix\ncargo test"\nmvn test', "mvn"),
+)
+
+#: CR-MDB-062 §S1 item 3 — an attached ``-m`` (each of the four).
+ATTACHED_M_FORMS = (
+    ("python3 -munittest", "python"),
+    ("python -mpytest -x", "python"),
+    ("python3.14 -mxmlrunner discover -s tests", "python"),
+    (".venv/bin/python -B -mcoverage run -m unittest", "python"),
+)
+
+#: CR-MDB-062 §S1 item 3 — ``uv run`` with its options (and their values) stepped over, before
+#: a python runner form.
+UV_RUN_FORMS = (
+    ("uv run python -m pytest", "python"),
+    ("uv run python3 tests/test_x.py", "python"),
+    ("uv run --with pytest pytest", "python"),
+    ("uv run --with=pytest-xdist pytest -n 4", "python"),
+    ("uv run --with-requirements requirements-dev.txt python -m unittest", "python"),
+    ("uv run --python 3.14 python3 -munittest", "python"),
+    ("uv run -p 3.12 py.test", "python"),
+    ("uv run --project ../core python3 -m xmlrunner discover", "python"),
+    ("uv run --directory sub pytest", "python"),
+    ("uv run --package core python -m coverage run -m pytest", "python"),
+    ("uv run --group test pytest", "python"),
+    ("uv run --extra dev coverage run -m unittest", "python"),
+    ("uv run --frozen --with pytest --python=3.14 pytest", "python"),
+)
+
+#: CR-MDB-062 §S1 item 3 — a test file run directly: an interpreter, its options, then a
+#: script whose basename matches ``test_*.py`` or ``*_test.py``.
+TEST_FILE_FORMS = (
+    ("python3 tests/test_x.py", "python"),
+    ("python tests/test_hooks.py -v", "python"),
+    ("python3.14 -B tests/test_raw_runner_guard.py", "python"),
+    (".venv/bin/python pkg/parser_test.py", "python"),
+    ("/usr/bin/python3 -W error -X dev test_cli.py", "python"),
+)
+
+#: CR-MDB-062 §S1 item 4 — the bun script rows: ``test`` alone or as ``test:<name>``.
+BUN_SCRIPT_FORMS = (
+    ("npm run test", "bun"),
+    ("bun run test --coverage", "bun"),
+    ("npm run test -- --watch", "bun"),
+    ("npm run test:integration", "bun"),
+)
+
+#: CR-MDB-062 §S1 item 4 — scripts the narrowed bun rows pass.
+NARROWED_BUN_SCRIPTS = (
+    "bun run tests/x.ts",
+    "bun run test.ts",
+    "npm run testdata",
+    "npm run test-utils",
+    "npm run build",
+    "npx playwright install",
+)
+
+#: CR-MDB-062 §S1 item 2 — a heredoc body is never a command position (``<<WORD``,
+#: ``<<'WORD'``, ``<<-WORD``), separators inside it included.
+HEREDOC_BODIES = (
+    "git commit -F - <<'EOF'\nfix: make cargo test && pytest pass\npytest -x\nEOF",
+    "cat > f.md <<EOF\nbun test\nEOF",
+    "cat <<-EOF\n\tpytest\n\tcargo test\nEOF",
+    "cat > notes.md <<'EOF'\nstep one; pytest -x\nEOF",
+    "python3 - <<EOF\npytest = 1\nprint(pytest)\nEOF",
+)
+
+#: CR-MDB-062 §S1 item 2 — a line inside quotes spanning lines is not a command position.
+QUOTED_LINES = (
+    "git commit -m 'first line\npytest -x\n'",
+    'echo "a\nbun test"',
+    "printf 'echo hi\ncargo test\n'",
+)
+
+#: CR-MDB-062 §S1 item 3 — non-test scripts and non-runner ``python``/``uv`` commands: never
+#: runners, so a value of a ``uv run`` option is never read as the runner.
+NON_TEST_SCRIPTS = (
+    "python3 generator/build.py --check",
+    'python3 -c "import unittest"',
+    "python3 -mjson.tool data.json",
+    "python3 tests/testdata.py",
+    "python3 scripts/latest.py",
+    "python3 tests/_helpers.py",
+    "cat tests/test_x.py",
+    "uv run --with x python script.py",
+    "uv run --with pytest python script.py",
+    "uv run python generator/build.py --check",
+    "uv tool install .",
+    "uv tool install --reinstall --python 3.14 .",
+)
+
+#: CR-MDB-062 §S2 — a runner word inside an argument is never a runner.
+ARGUMENT_MENTIONS = (
+    "echo pytest",
+    'git commit -m "… pytest …"',
+    "git commit -m 'cargo test passes'",
+)
+
+#: Client invocations: never runners.
+CLIENT_FORMS = (
+    "python3 ~/.crucible/clients/python-crucible.py test --tests tests.test_hooks --agent A",
+    "python-crucible.py regression --coverage --agent vidushi-mdb",
+    "python-crucible.py test --python python3.11 --agent A",
+    "bun-crucible.py test --tests src/a.test.ts --agent A",
+    "bun-crucible.py integration --agent A",
+    "rust-crucible.py test --agent A",
+    "java-crucible.py compile --agent A",
+    "arduino-crucible.py test --agent A",
+    "uv run python3 ~/.crucible/clients/python-crucible.py check --agent A",
+)
+
+#: The non-runner mentions §S3 lists: never runners.
+NON_RUNNER_MENTIONS = (
+    "[tool.pytest]",
+    "pytest.ini",
+    "pytest-cov",
+    "/tmp/pytest-collect.txt",  # noqa: S108 — §S3's sample mention, never opened
+    "mvn package",
+)
+
+#: CR-MDB-066 §S1 — the command positions the shell grammar adds, with the stack of the runner
+#: at the position (labelled). At least one entry per §S1 item for each of python, bun, cargo
+#: and mvn, and ``{ make junit; }`` for make: (1) the reserved words ``!``, ``{``, ``if``,
+#: ``then``, ``else``, ``elif``, ``while``, ``until`` and ``do``, stepped over in any order with
+#: the other wrappers; (2) ``command`` with an optional ``-p``; (3) ``time -p``; (4) an unquoted
+#: backquote, whose text up to the closing backquote is a position; (5) an arithmetic ``$((…))``
+#: or ``((…))``, skipped whole, so no ``<<`` inside it opens a heredoc that swallows a later
+#: line.
+GRAMMAR_FORMS = (
+    # python
+    ("{ pytest; }", "python"),
+    ("if pytest; then echo ok; fi", "python"),
+    ("! pytest -x", "python"),
+    ("for f in a; do python3 -m unittest; done", "python"),
+    ("! time -p pytest", "python"),
+    ("if ! command pytest; then :; fi", "python"),
+    ("command pytest", "python"),
+    ("command -p python3 -m unittest", "python"),
+    ("time -p pytest", "python"),
+    ("echo `pytest -q`", "python"),
+    ("out=`python3 -m unittest`", "python"),
+    ("echo $((1<<2))\npytest", "python"),
+    # bun
+    ("{ bun test; }", "bun"),
+    ("if true; then bun test; fi", "bun"),
+    ("until bun test; do :; done", "bun"),
+    ("command bun test", "bun"),
+    ("time -p bun test", "bun"),
+    ("echo `bun test`", "bun"),
+    ("((n<<2))\nbun test", "bun"),
+    # cargo
+    ("! cargo test", "cargo"),
+    ("if false; then :; else cargo test; fi", "cargo"),
+    ("while cargo test; do :; done", "cargo"),
+    ("command -p cargo test", "cargo"),
+    ("time -p cargo nextest run", "cargo"),
+    ("time -p nice -n 5 cargo test", "cargo"),
+    ("v=`cargo test --workspace`", "cargo"),
+    ("while ((n<<1)); do cargo llvm-cov; done", "cargo"),
+    ("while ((n<<1)); do\ncargo test\ndone", "cargo"),
+    # mvn
+    ("{ mvn verify; }", "mvn"),
+    ("if false; then :; elif mvn test; then :; fi", "mvn"),
+    ("command mvn test", "mvn"),
+    ("time -p mvn verify", "mvn"),
+    ("echo `mvn verify`", "mvn"),
+    ("echo $((1<<2))\nmvn verify", "mvn"),
+    # make
+    ("{ make junit; }", "make"),
+)
+
+#: CR-MDB-066 §S1 (AC1) — what §S1's grammar never makes a runner: ``command -v``/``-V`` look a
+#: command up and run nothing; the text after a closing backquote and after an arithmetic
+#: expansion continues the enclosing command; ``if`` and ``ifconfig`` are whole words only when
+#: they are; a backquote inside double quotes opens nothing.
+GRAMMAR_NON_RUNNERS = (
+    "command -v pytest",
+    "command -V cargo",
+    "echo `date` pytest",
+    "echo $((1<<2)) pytest",
+    "if [ -f pytest.ini ]; then echo y; fi",
+    "ifconfig",
+    'git commit -m "fix `pytest`"',
+)
+
+#: CR-MDB-066 §S2.1 — the package managers' test script, a ``bun`` runner: ``npm test``/``tst``/
+#: ``t``, ``pnpm test``, ``yarn test``, and ``run``/``run-script`` before ``test`` or
+#: ``test:<name>`` for ``bun``, ``npm``, ``pnpm`` and ``yarn``. (``npm test``, ``bun run test``,
+#: ``npm run test`` and their ``test:<name>`` rows are already in ``RUNNER_FORMS`` and
+#: ``BUN_SCRIPT_FORMS``; a corpus entry appears once.)
+PACKAGE_MANAGER_FORMS = (
+    ("npm tst", "bun"),
+    ("npm t", "bun"),
+    ("npm t -- --watch", "bun"),
+    ("pnpm test", "bun"),
+    ("pnpm test --coverage", "bun"),
+    ("yarn test", "bun"),
+    ("yarn test --reporter=junit", "bun"),
+    ("npm run-script test", "bun"),
+    ("npm run-script test:unit", "bun"),
+    ("bun run-script test", "bun"),
+    ("pnpm run test", "bun"),
+    ("pnpm run test:unit", "bun"),
+    ("pnpm run-script test:e2e", "bun"),
+    ("yarn run test", "bun"),
+    ("yarn run test:integration", "bun"),
+    ("yarn run-script test", "bun"),
+)
+
+#: CR-MDB-066 §S2.2 — the workspace filter: between ``bun run`` and the script, any number of
+#: ``--filter <pattern>`` or ``--filter=<pattern>`` options, read in the words the shell passes
+#: (quotes removed).
+FILTER_FORMS = (
+    ("bun run --filter pkg test", "bun"),
+    ("bun run --filter '*' test", "bun"),
+    ("bun run --filter '*' test:unit", "bun"),
+    ("bun run --filter=api test", "bun"),
+    ('bun run --filter "@scope/*" test:e2e', "bun"),
+    ("bun run --filter a --filter=b test", "bun"),
+)
+
+#: CR-MDB-066 §S2.3 — Vitest: ``vitest`` bare or by path, with any arguments; and after
+#: ``bunx``, ``bun x`` or ``npx``, with ``--bun`` allowed after ``bunx`` or ``bun x``.
+VITEST_FORMS = (
+    ("vitest", "bun"),
+    ("vitest run", "bun"),
+    ("vitest --coverage", "bun"),
+    ("node_modules/.bin/vitest run", "bun"),
+    ("./node_modules/.bin/vitest", "bun"),
+    ("bunx vitest run", "bun"),
+    ("bunx vitest", "bun"),
+    ("bun x vitest", "bun"),
+    ("bunx --bun vitest run", "bun"),
+    ("bun x --bun vitest", "bun"),
+    ("npx vitest", "bun"),
+    ("npx vitest run --reporter=junit", "bun"),
+)
+
+#: CR-MDB-066 §S2 — never a runner: §S2's own list (its ``npm run testdata`` is already in
+#: ``NARROWED_BUN_SCRIPTS``), the non-goals' near misses (a ``--filter`` before ``test`` with no
+#: ``run``, ``pnpm exec vitest``, ``yarn vitest``, ``bun run vitest``), and a script whose name
+#: only starts with ``test`` after ``run-script`` / ``run``.
+BUN_NON_RUNNERS = (
+    "vitest.config.ts",
+    "@vitest/coverage-v8",
+    "bun add -d vitest",
+    "npm i vitest",
+    "bunx vitest-preview",
+    "pnpm install",
+    "yarn install",
+    "yarn add -D jest",
+    "bun run --filter pkg build",
+    "npm run-script build",
+    "npm run-script testdata",
+    "yarn run test-utils",
+    "bun --filter pkg test",
+    "pnpm exec vitest",
+    "yarn vitest",
+    "bun run vitest",
+)
+
+#: Long runs of interpreter options (CR-MDB-062 C5 F1): ``-W``/``-X`` take a value, attached or
+#: the next word, and the option forms share no string, so each run is read one way only and is
+#: judged well inside a hook's timeout — a run that names no runner as fast as one that does.
+OPTION_RUN_LENGTH = 60
+OPTION_RUNS = (
+    ("python3 " + "-W " * OPTION_RUN_LENGTH + "x", None),
+    ("python3 " + "-X " * OPTION_RUN_LENGTH + "x", None),
+    ("python3 " + "-Wa " * OPTION_RUN_LENGTH + "x", None),
+    ("uv run python3 " + "-W -Xa " * (OPTION_RUN_LENGTH // 2) + "tests/x.py", None),
+    ("env timeout 5 python3 " + "-Xa -W " * (OPTION_RUN_LENGTH // 2) + "-m pytes", None),
+    ("python3 " + "-Wa " * OPTION_RUN_LENGTH + "-m pytest", "python"),
+    ("python3 " + "-W error " * OPTION_RUN_LENGTH + "tests/test_x.py", "python"),
+    # CR-MDB-066 §S8.1 — a long ``--filter`` run (§S2.2) that names a runner, and one that
+    # names none (``testdata`` only starts like ``test``).
+    ("bun run " + "--filter a --filter=b " * (OPTION_RUN_LENGTH // 2) + "test:unit", "bun"),
+    ("bun run " + "--filter a --filter=b " * (OPTION_RUN_LENGTH // 2) + "testdata", None),
+)
+#: How long one judgement of an ``OPTION_RUNS`` command may take, in seconds; Pi kills a hook
+#: after 10, and a timed-out ``closed`` hook blocks.
+OPTION_RUN_BUDGET = 1.0
+
+
+# ---- shown commands and the chrome-ui-relay sample skill (from test_chrome_ui_relay_skill, deleted 2026-12-19) ----
+
+def _join_continued(parts: list[str]) -> str:
+    """Fenced lines continued with a trailing ``\\``, joined into the one line the shell reads."""
+    return " ".join(part[:-1].rstrip() if part.endswith("\\") else part for part in parts)
+
+
+# MIGRATED at CR-MDB-061 (§S2, §S7): fenced lines continued with ``\`` are joined first.
+def shown(text: str):
+    """Yield ``(line_number, content, governing_prefix)`` for each code span and each fenced line
+    of ``text``, read as the raw-runner guard reads a file. ``governing_prefix`` is the masked
+    prose before a span, or ``None`` for a fenced line (judged alone, on its own text). A fenced
+    line ending in ``\\`` is joined with the fenced lines it continues, and the joined line is
+    yielded once, at its first line's number."""
+    lines = [_QUOTE.sub("", line) for line in text.splitlines()]
+    pending: list[str] = []
+    pending_first = 0
+    for first, block in _runner_blocks(lines):
+        if pending and (block is not None or first != pending_first + len(pending)):
+            yield pending_first + 1, _join_continued(pending), None
+            pending = []
+        if block is None:
+            if not pending:
+                pending_first = first
+            pending.append(lines[first].strip())
+            if not pending[-1].endswith("\\"):
+                yield pending_first + 1, _join_continued(pending), None
+                pending = []
+            continue
+        joined = "\n".join(block)
+        spans = list(_code_spans(joined))
+        masked = list(joined)
+        for start, end, _content in spans:
+            masked[start:end] = "x" * (end - start)
+        masked = "".join(masked)
+        for start, _end, content in spans:
+            yield first + joined.count("\n", 0, start) + 1, content, masked[:start]
+    if pending:
+        yield pending_first + 1, _join_continued(pending), None
+
+
+# MIGRATED at CR-MDB-061 (§S2–§S6): worded as the spec at its VERIFY F1–F9 contracts.
+# MIGRATED at CR-MDB-076 (§S1–§S4): the warning, the bridge wait, no retry, the single `stop` and
+# the shared message, worded as CR-MDB-076's spec.
+#: A spec-worded skill every gate passes — the "conforming" half of each both-ways proof.
+CONFORMING_SAMPLE = """---
+name: chrome-ui-relay
+description: Open, read and close a frontend project's own tabs on the user's running Chrome through chrome-devtools-axi, one bridge per project.
+---
+
+# Chrome-UI-Relay
+
+This skill is not the omp-era CDP relay; that relay must never run under Pi.
+
+## Before the first call
+
+Before the first call of every bootstrap, and of every shutdown that runs a call other than `stop` (`stop` never connects, so no prompt comes), the skill warns the user, and a services skill relays the warning:
+
+- Chrome will ask them to accept the connection;
+- they accept within about a minute, and if Chrome asks again, they accept again;
+- any call may restart the bridge, which the tool never reports, and a restart raises a new prompt.
+
+## Invocation and the session
+
+Every call is `npx -y chrome-devtools-axi <verb>` with:
+
+- `CHROME_DEVTOOLS_AXI_AUTO_CONNECT=1`;
+- `CHROME_DEVTOOLS_AXI_SESSION=<PROJECT_TOKEN>`, the value from the project's `.env`;
+- `CHROME_DEVTOOLS_AXI_BRIDGE_TIMEOUT_MS=120000`, the bridge wait of two minutes; on `stop` it does nothing but is kept, so every call reads the same.
+
+Each project has its own bridge, and its `stop` ends only its own.
+
+It never launches a browser and never uses `open`. `<PROJECT_TOKEN>`, `<dev-url>` and `<id>` are values to substitute, never typed literally. `pages` prints its tabs as `pages[N]{id,url,selected}`, one row per tab.
+
+Navigation is `newpage` only: never run `npx -y chrome-devtools-axi open <dev-url>`.
+
+When `PROJECT_TOKEN` is absent, not of the form `[A-Za-z0-9._-]{1,64}`, or `default`:
+
+- the browser steps are skipped;
+- the skill reports "no valid session name: set `PROJECT_TOKEN` in `.env`";
+- it never falls back to the default session.
+
+## The bridge wait
+
+Each call is given a shell timeout of at least 150 s (2.5 minutes). A call killed by its shell timeout counts as `BRIDGE_NOT_READY`.
+
+The skill never retries a call that ended in `BRIDGE_NOT_READY`: a retry kills the waiting bridge and raises a new prompt.
+
+With no browser to attach to, the first call takes the full two minutes before the skip.
+
+## Inputs
+
+The caller gives three lists:
+
+- the URLs to open;
+- the URL patterns the project's tabs match;
+- the protected patterns: tabs never selected, evaluated or closed.
+
+**URLs are compared by pattern.** Chrome normalises the URLs it shows (a trailing slash, a redirect), so a tab "shows" a URL to open when its URL matches the project pattern the caller gives for that URL, never by exact string.
+
+**Protected wins everywhere.** A protected tab is never counted as already open, never chosen and never closed. A URL to open that matches a protected pattern is a caller error: it is reported and skipped.
+
+## Open
+
+1. **`pages`.** Keep its id set as "before".
+   - A URL to open that already shows in a tab is not opened again.
+   - That tab is the user's or a previous bridge's. It is never selected, evaluated or closed.
+2. **`newpage <dev-url>`** for each remaining URL. Never navigate an existing or selected tab.
+3. **`pages` again.** The new tabs are the "after" ids minus the "before" ids.
+   - Every URL opened shows among the new ids.
+   - Every "before" id is still there.
+   - Otherwise, stop and report.
+   - The new tabs are the skill's own for this bridge. It keeps that record as **(id, URL) pairs**, held in the caller's working context; a restarted agent session has no record.
+4. **A `newpage` that timed out still made its tab.** Confirm it among the new ids; never retry, since a retry duplicates it.
+5. **Rendered text** is confirmed with `selectpage <id>` and `eval document.body.innerText.length` on the skill's own tabs only, never the load event.
+
+## Close
+
+1. **`pages`, fresh.** The tabs to close are those in the skill's record whose id still shows with its recorded URL, and are not protected.
+   - If any recorded id shows with a different URL, or is gone while its URL shows on another id, the bridge has restarted silently (the tool never reports a respawn): close nothing, and report the tabs on the project's URLs for the user to close.
+2. **`closepage`** each of them.
+3. **`pages` again,** to verify. A last-tab no-op shows here as a tab still open.
+4. **`stop`.** It disconnects the project's bridge and never closes Chrome.
+
+- **When control fails,** retry once; the single retry never applies to a `BRIDGE_NOT_READY` envelope: that envelope skips. The single retry never repeats `stop`. Otherwise report the tabs left open, naming their URLs.
+- **When there is no record,** nothing is closed. Tabs on the project's URLs are reported for the user to close.
+- **When bootstrap skipped on a `BRIDGE_NOT_READY`,** shutdown skips its browser steps: it runs one `stop` and nothing else, and starts no bridge. When bootstrap skipped for no valid session name, shutdown runs no call at all: with no valid session, a `stop` would reach the shared default session's bridge.
+
+## When the bridge cannot attach
+
+The browser is detected at run time. An envelope carrying `code: BRIDGE_NOT_READY` means:
+
+- the skill's browser steps are skipped;
+- the skill runs `stop` once, which never starts a bridge, so the call's stray bridge raises no late prompt;
+- the skill reports the envelope's `error` line and every `help` line in full; the suggestions are reported, never run (one of them suggests `open`);
+- a skipped browser never fails bootstrap or shutdown.
+
+The causes the tool reports, each with its fix:
+
+- **"The attached CDP target appears to have gone away",** after the two-minute wait. The message is shared by three causes, which the skill reports together:
+  - Chrome stable not running, or remote debugging off: enable it at `chrome://inspect/#remote-debugging`;
+  - another channel (Chromium) running instead of Chrome stable;
+  - the connection prompt not accepted within the wait.
+
+  The fix: the user asks for the browser steps again, and accepts within a minute. The skill never re-runs them on its own.
+- **A port collision** ("code 48"): set `CHROME_DEVTOOLS_AXI_PORT` for this session only.
+- **`npx` failing to fetch `chrome-devtools-mcp`** on a cold start, including "Bridge failed to start within <n>s": report the tool's own message and fix.
+
+## Reading the output
+
+Every `chrome-devtools-axi` envelope is read whole. It is never piped through grep, head or tail, narrowed with `jq`, or redirected away.
+"""
+
+
+# ---- the piped-AXI-call detector (from test_axi_envelope_read_whole, deleted 2026-12-19) ----
+
+#: §S1's closed list of AXI commands, each a regex for its name.
+AXI_COMMAND_NAMES = (
+    r"(?:<stack>|\w+)-crucible\.py",
+    r"<client>",
+    r"sandesh",
+    r"modelb-axi",
+    r"worktree-flow\.py",
+    r"gh-axi",
+    r"chrome-devtools-axi",
+    r"lavish-axi",
+)
+#: §S3: an AXI command as a whole word, not adjacent to a letter, digit, ``_`` or ``-``.
+AXI_COMMAND = re.compile(r"(?<![\w-])(?:" + "|".join(AXI_COMMAND_NAMES) + r")(?![\w-])")
+#: §S3: a ``<…>``, ``{…}`` or ``[…]`` placeholder — a ``|`` inside one is not a pipe.
+_PLACEHOLDER = re.compile(r"<[^<>]*>|\{[^{}]*\}|\[[^\[\]]*\]")
+#: §S3: where the AXI command's own command ends.
+_COMMAND_END = re.compile(r"&&|\|\||;")
+#: §S3: a single ``|``, never part of ``||``.
+_SINGLE_PIPE = re.compile(r"(?<!\|)\|(?!\|)")
+#: §S3: a redirect to ``/dev/null`` — ``>``, ``>>``, ``N>``, ``&>``, with or without a space.
+_DEV_NULL_REDIRECT = re.compile(r"(?:&>>?|\d*>>?)\s*/dev/null(?![\w/.-])")
+
+
+def _is_pipe(rest: str, index: int) -> bool:
+    """A ``|`` at ``rest[index]`` is a pipe unless it joins two values with no space either side."""
+    before = rest[index - 1] if index > 0 else " "
+    after = rest[index + 1] if index + 1 < len(rest) else " "
+    return before.isspace() or after.isspace()
+
+
+def shows_piped_axi_call(content: str) -> bool:
+    """True when ``content`` (one code span or one fenced line) shows an AXI command piped or
+    redirected to ``/dev/null`` (§S3).
+
+    Two accepted blind spots (CR-MDB-052 §S1 item 10): a pipe with no space on either side
+    (``status|head``) reads as joined option values and is spared; and ``< file > /dev/null``
+    is masked as a ``<…>`` placeholder, so its redirect is never seen."""
+    masked = _PLACEHOLDER.sub(lambda m: "x" * len(m.group()), content)
+    for command in AXI_COMMAND.finditer(content):
+        rest = masked[command.end():]
+        end = _COMMAND_END.search(rest)
+        if end:
+            rest = rest[:end.start()]
+        if _DEV_NULL_REDIRECT.search(rest):
+            return True
+        if any(_is_pipe(rest, pipe.start()) for pipe in _SINGLE_PIPE.finditer(rest)):
+            return True
+    return False
+
+
+def axi_findings(text: str) -> list[tuple[int, str]]:
+    """Every code span and fenced line of ``text`` (``shown``) showing an AXI command piped or
+    redirected away, as ``(line_number, shown)``. No prohibition spares a shown form."""
+    return [(number, content) for number, content, _prefix in shown(text)
+            if shows_piped_axi_call(content)]
+
+
+# ---- the manual-run phrases (from test_client_run_rule, deleted 2026-12-19) ----
+
+#: What a template admitted before this change: a manual run, the client as a mere "best path",
+#: and a run step followed by "+ auto-ingest".
+MANUAL_RUN_PHRASES = (
+    ("If running manually", re.compile(r"\bif running manually\b", re.IGNORECASE)),
+    ("best path", re.compile(r"\bbest path\b", re.IGNORECASE)),
+    ("+ auto-ingest", re.compile(r"\+\s*auto-ingest\b", re.IGNORECASE)),
+)
+
+
+def manual_run_findings(text: str) -> list[str]:
+    """``line N: <phrase>`` for every line of ``text`` admitting a manual run."""
+    return [f"line {n}: {label}"
+            for n, line in enumerate(text.splitlines(), 1)
+            for label, pattern in MANUAL_RUN_PHRASES if pattern.search(line)]
+
+
+# ---- AGENTS.md's client commands and its one-workflow rules (from test_suite_hygiene, deleted 2026-12-19) ----
+
+#: A test run through Model B's client.
+CLIENT_TEST_RUN = re.compile(r"python-crucible\.py\s+(?:test|regression|pre-merge-gate)\b")
+
+
+def _fenced_commands(section: str) -> list[str]:
+    """Each command inside the fenced blocks of ``section``: blank and ``#`` comment lines
+    dropped, a trailing comment cut, a ``\\`` continuation joined to its next line."""
+    commands, fenced, pending = [], False, ""
+    for line in section.splitlines():
+        if line.lstrip().startswith("```"):
+            fenced, pending = not fenced, ""
+            continue
+        stripped = line.strip()
+        if not fenced or not stripped or stripped.startswith("#"):
+            continue
+        command = " ".join((pending + " " + stripped.split("  #", 1)[0]).split())
+        if command.endswith("\\"):
+            pending = command[:-1]
+            continue
+        commands.append(command)
+        pending = ""
+    return commands
+
+
+def _client_runs(section: str) -> list[str]:
+    """The fenced commands of ``section`` that run tests through the client."""
+    return [c for c in _fenced_commands(section) if CLIENT_TEST_RUN.search(c)]
+
+
+def _full_suite_runs(section: str) -> list[str]:
+    """The client runs of ``section`` over the full suite: ``test`` without ``--tests``, or
+    ``regression``."""
+    return [c for c in _client_runs(section)
+            if re.search(r"python-crucible\.py\s+regression\b", c)
+            or (re.search(r"python-crucible\.py\s+test\b", c) and "--tests" not in c)]
+
+
+#: CR-MDB-070 §S6 — one workflow, ``release.yml``.
+AGENTS_ONE_WORKFLOW = (r"\b(?:one|a single|the only) workflow\b", r"(?<![\w-])release\.yml\b")
+
+
+# ---- the cite-by-symbol surfaces (from test_cite_by_symbol, deleted 2026-12-19) ----
+
+#: §S4 Guard — the guarded directories, relative to the repo root, plus the root ``AGENTS.md``.
+GUARDED_DIRS = (
+    "skills-src",
+    "generator/templates",
+    "generator/stacks",
+    # MIGRATED (CR-MDB-085 §S6.1): the stack skills' sources.
+    "generator/skills",
+    "modelb_axi",
+    "pi-package",
+    "scripts",
+    "tests",
+)
+GUARDED_FILES = ("AGENTS.md",)
+
+#: §S4 Guard — directory names never walked (``pi-package`` guards its sources, not its deps).
+PRUNED_DIRS = frozenset({"node_modules", "__pycache__"})
+
+
+def cite_guarded_files(root: Path) -> list[Path]:
+    """Every regular file on the guarded surfaces under ``root``, sorted; ``PRUNED_DIRS`` are never
+    entered and an absent surface contributes nothing."""
+    found = [root / rel for rel in GUARDED_FILES if (root / rel).is_file()]
+    for rel in GUARDED_DIRS:
+        top = root / rel
+        if not top.is_dir():
+            continue
+        for current, dirs, files in os.walk(top):
+            dirs[:] = sorted(d for d in dirs if d not in PRUNED_DIRS)
+            found += [Path(current) / name for name in files]
+    return sorted(found)
+
+
+# ---- the deployed-script surfaces (from test_deployed_script_invocation, deleted 2026-12-19) ----
+
+#: The roots §S4's grep gate covers.
+#: MIGRATED (CR-MDB-085 §S6.1): ``generator/skills`` — the stack skills' sources — joins them.
+GATED_ROOTS = ("skills-src", "contracts", "generator/templates", "scripts", "hooks-src",
+               "generator/skills")
+
+
+def _gated_files() -> list[Path]:
+    """Every text file under the gated roots (``__pycache__`` excluded: compiled bytes)."""
+    files = []
+    for root in GATED_ROOTS:
+        for path in files_under(REPO_ROOT / root):
+            if "__pycache__" in path.parts:
+                continue
+            try:
+                path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue
+            files.append(path)
+    return sorted(files)
+
+
+# ---- the worktree-flow surfaces (from test_worktree_flow_surfaces, deleted 2026-12-19) ----
+
+#: Trees the AC pins. `AGENTS.md` is a file, the rest are directories.
+#: MIGRATED (CR-MDB-085 §S6.1): ``generator/skills`` — the stack skills' sources — is published too.
+GREP_ROOTS = ("skills-src", "scripts", "hooks-src", "AGENTS.md", "generator/skills")
+
+#: `archive/` is immutable history (§S7 table); `audits/` is dated evidence;
+#: `docs/` holds the CR specs that must be able to NAME the retired verbs to
+#: discuss them; the test tree must be able to spell its own gate.
+EXCLUDED_DIR_NAMES = {
+    ".git",
+    "__pycache__",
+    "archive",
+    "audits",
+    "docs",
+    "tests",
+    "test-reports",
+}
+
+WF_CS = re.compile(r"worktree-flow(\.py)?\s+cs\b")
+
+#: Vocabulary that marks a `worktree-flow.py cs` mention as HISTORY rather than
+#: an instruction. Deliberately narrow: "supersedes" is excluded because the
+#: original CR-023 text used it while still describing the call in the present
+#: tense ("the ChangeSet-filing step ... runs through `worktree-flow.py cs`").
+HISTORY_MARK = re.compile(
+    r"(removed?|removes|retired?|two-step|CR-MDB-028|void|gone|no longer)",
+    re.IGNORECASE,
+)
+
+
+def _iter_surface_files():
+    """Yield every text file the §S7 grep gate covers, excluded trees pruned."""
+    for root_name in GREP_ROOTS:
+        root = REPO_ROOT / root_name
+        if root.is_file():
+            yield root
+            continue
+        if not root.is_dir():
+            continue
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = sorted(
+                d for d in dirnames if d not in EXCLUDED_DIR_NAMES and not d.startswith(".")
+            )
+            for name in sorted(filenames):
+                yield Path(dirpath) / name

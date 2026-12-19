@@ -23,6 +23,11 @@ Class map (one per C3 acceptance criterion or part of one):
   its cwd (no ``$WF_WORKTREE_ROOT``), allows a write inside ``<repo>/.worktrees/<cr>/`` and blocks
   one outside; a legacy ``.claude/worktrees/<cr>`` cwd is not a worktree context; the real
   ``worktree-flow.py start`` creates ``<main>/.worktrees/<cr>`` and the hook enforces that tree.
+- ``WorktreeFlowEnterExitHintTest`` — the real ``worktree-flow.py start`` names
+  ``modelb_worktree_enter`` with the worktree path, and ``finish`` and ``abort`` remind the
+  orchestrator to exit (CR-MDB-039's; here since 2026-12-19).
+- ``WorktreeFlowStatusCycleFieldTest`` — the real ``worktree-flow.py status`` puts no ``cycle``
+  field in its envelope and no cycle on the human board (here since 2026-12-19).
 - ``ChezmoiBundleRetiredTest`` — ``skills-src/chezmoi/`` is gone, the deploy engine discovers no
   ``chezmoi`` bundle, and ``chezmoi`` appears nowhere in ``skills-src/``, ``generator/``,
   ``contracts/`` or ``modelb_axi/``.
@@ -61,7 +66,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests._helpers import REPO_ROOT, at_line
+from tests._helpers import REPO_ROOT, at_line, decode_envelope
 from tests.test_harness_neutral_skills import (
     CLAUDE_HOME_RE,
     CLAUDE_HOME_SURFACES,
@@ -406,6 +411,151 @@ class WorktreeLayoutBehaviourTest(unittest.TestCase):
                                         "a write outside the worktree-flow worktree")
         inside = self._hook(str(expected / "notes.md"), expected)
         self.assertEqual(inside.returncode, 0, f"inside the worktree-flow worktree is allowed: {inside.stdout!r}")
+
+# ---- worktree-flow.py's own output (moved here 2026-12-19 from two test modules deleted that day:
+# WorktreeFlowEnterExitHintTest from test_worktree_isolation_text, CR-MDB-039's, and
+# WorktreeFlowStatusCycleFieldTest from test_orchestration_rules_from_crucible) ----
+
+ENTER_TOOL = "modelb_worktree_enter"
+EXIT_TOOL = "modelb_worktree_exit"
+#: The fixture CR every worktree-flow run of WorktreeFlowEnterExitHintTest uses.
+FIXTURE_CR = "CR-XYZ-039"
+#: The retired ``start`` hint (``→ enter it: cd <wt_dir>``).
+BARE_CD_HINT_RE = re.compile(r"\benter\s+it:\s*cd\b")
+
+class WorktreeFlowEnterExitHintTest(unittest.TestCase):
+    """CR-MDB-039 §S2 — ``worktree-flow.py start`` names ``modelb_worktree_enter`` with the worktree
+    path; ``finish`` and ``abort`` remind the orchestrator to exit."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="mdb-039-c2-wf-")).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.main = _dbless_project(self.tmp)  # a git repo on `main` with one commit
+        # `finish` merges into the gitflow develop branch; the fixture's is `main`. The merge
+        # needs an identity, and a nested worktree must not dirty the integration tree.
+        for key, value in (("gitflow.branch.develop", "main"),
+                           ("user.name", "CR-MDB-039-C2"),
+                           ("user.email", "cr-mdb-039@example.invalid"),
+                           ("core.hooksPath", "/dev/null")):
+            _git_c3(self.main, "config", key, value)
+        exclude = self.main / ".git" / "info" / "exclude"
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        with exclude.open("a", encoding="utf-8") as fh:
+            fh.write(".worktrees/\n")
+        self.wt_dir = self.main / ".worktrees" / FIXTURE_CR
+
+    def _start(self):
+        result = _run_wf("start", "--cr", FIXTURE_CR, "--base", "main",
+                         "--project-dir", str(self.main), cwd=self.tmp)
+        self.assertEqual(result.returncode, 0,
+                         f"precondition: start exits 0: stdout={result.stdout!r} stderr={result.stderr!r}")
+        self.assertIn(str(self.wt_dir), _registered_worktrees(self.main),
+                      "precondition: start registers <main>/.worktrees/<cr>")
+        return result
+
+    def test_start_prints_exactly_one_line_naming_modelb_worktree_enter_with_the_worktree_path(self):
+        result = self._start()
+        lines = [ln for ln in result.stdout.splitlines() if ENTER_TOOL in ln]
+        self.assertEqual(len(lines), 1,
+                         f"§S2: `start` (plain output, stdout) must print exactly one line naming "
+                         f"`{ENTER_TOOL}`; stdout={result.stdout!r}")
+        self.assertIn(str(self.wt_dir), lines[0],
+                      f"§S2: the enter instruction must name the worktree path {self.wt_dir}; "
+                      f"got {lines[0]!r}")
+
+    def test_start_prints_no_bare_cd_enter_hint_on_either_channel(self):
+        result = self._start()
+        for channel, text in (("stdout", result.stdout), ("stderr", result.stderr)):
+            with self.subTest(channel=channel):
+                self.assertIsNone(BARE_CD_HINT_RE.search(text),
+                                  f"§S2: the `→ enter it: cd <wt_dir>` line is replaced by the "
+                                  f"`{ENTER_TOOL}` instruction; {channel}={text!r}")
+                self.assertNotIn(f"cd {self.wt_dir}", text,
+                                 f"§S2: `start` must not instruct `cd {self.wt_dir}` (a Pi session's "
+                                 f"cwd is fixed at launch); {channel}={text!r}")
+
+    def test_finish_reminds_on_stderr_to_exit_with_modelb_worktree_exit_and_keeps_a_pure_envelope(self):
+        self._start()
+        (self.wt_dir / "work.txt").write_text("done\n", encoding="utf-8")
+        for argv in (("add", "-A"), ("commit", "-q", "-m", "work")):
+            done = _git_c3(self.wt_dir, *argv)
+            self.assertEqual(done.returncode, 0, f"precondition: git {argv}: {done.stderr}")
+        result = _run_wf("finish", "--cr", FIXTURE_CR, "--project-dir", str(self.main), cwd=self.tmp)
+        self.assertEqual(result.returncode, 0,
+                         f"precondition: finish exits 0: stdout={result.stdout!r} stderr={result.stderr!r}")
+        reminders = [ln for ln in result.stderr.splitlines() if EXIT_TOOL in ln]
+        self.assertEqual(len(reminders), 1,
+                         f"§S2: `finish` (AXI verb: stderr is the human channel) must print exactly "
+                         f"one reminder naming `{EXIT_TOOL}`; stderr={result.stderr!r}")
+        envelope = decode_envelope(result.stdout).get("axi", {})
+        self.assertEqual((envelope.get("verb"), envelope.get("ok"), envelope.get("cr")),
+                         ("finish", True, FIXTURE_CR),
+                         f"stdout stays one decodable finish envelope; stdout={result.stdout!r}")
+
+    def test_abort_reminds_on_stdout_to_exit_with_modelb_worktree_exit(self):
+        self._start()
+        result = _run_wf("abort", "--cr", FIXTURE_CR, "--reason", "fixture",
+                         "--project-dir", str(self.main), cwd=self.tmp)
+        self.assertEqual(result.returncode, 0,
+                         f"precondition: abort exits 0: stdout={result.stdout!r} stderr={result.stderr!r}")
+        self.assertNotIn(str(self.wt_dir), _registered_worktrees(self.main),
+                         "precondition: abort removed the worktree")
+        reminders = [ln for ln in result.stdout.splitlines() if EXIT_TOOL in ln]
+        self.assertEqual(len(reminders), 1,
+                         f"§S2: `abort` (plain output, stdout) must print exactly one reminder "
+                         f"naming `{EXIT_TOOL}`; stdout={result.stdout!r}")
+
+class WorktreeFlowStatusCycleFieldTest(unittest.TestCase):
+    """CR-MDB-059 §S4 — ``worktree-flow.py status`` parses no ``C<n>`` from a commit subject: no
+    ``cycle`` field in the envelope, no cycle on the human board. Drives the real script on a
+    throwaway repo with one CR worktree whose latest commit subject holds ``C1``."""
+
+    SUBJECT = "test(CR-FOO-001 C1): RED — write the failing tests"
+
+    def setUp(self):
+        base = Path(tempfile.mkdtemp(prefix="modelb-wf-cycle-")).resolve()
+        self.addCleanup(shutil.rmtree, base, ignore_errors=True)
+        self.repo = base / "repo"
+        self.repo.mkdir()
+        self.worktree = self.repo / ".worktrees" / "CR-FOO-001"
+        for cwd, argv in (
+                (self.repo, ("init", "-q", "-b", "develop", ".")),
+                (self.repo, ("-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty",
+                             "-m", "init")),
+                (self.repo, ("worktree", "add", "-q", "-b", "feature/CR-FOO-001-labels",
+                             str(self.worktree))),
+                (self.worktree, ("-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty",
+                                 "-m", self.SUBJECT))):
+            proc = _git_c3(cwd, *argv)
+            self.assertEqual(proc.returncode, 0, f"fixture git {argv}: {proc.stderr}")
+        self.result = _run_wf("status", "--project-dir", str(self.repo))
+        self.assertEqual(self.result.returncode, 0, self.result.stderr)
+
+    def _row(self) -> dict:
+        axi = decode_envelope(self.result.stdout)["axi"]
+        rows = [r for r in axi["worktrees"] if r.get("cr") == "CR-FOO-001"]
+        self.assertEqual(len(rows), 1, axi["worktrees"])
+        return rows[0]
+
+    def test_the_status_envelope_row_carries_no_cycle_field(self):
+        row = self._row()
+        self.assertEqual(row["last_subject"], self.SUBJECT, "the board still reads the branch")
+        self.assertEqual(row["phase"], "RED", "the phase parse is not §S4's to remove")
+        self.assertNotIn("cycle", row)
+
+    def test_no_status_envelope_row_carries_a_cycle_field(self):
+        axi = decode_envelope(self.result.stdout)["axi"]
+        self.assertEqual(len(axi["worktrees"]), 2, axi["worktrees"])
+        self.assertEqual([sorted(r) for r in axi["worktrees"] if "cycle" in r], [])
+
+    def test_the_human_board_phase_line_names_no_cycle(self):
+        phase_lines = [line.strip() for line in self.result.stderr.splitlines()
+                       if line.strip().startswith("phase:")]
+        self.assertEqual(len(phase_lines), 1, self.result.stderr)
+        before_subject = phase_lines[0].split("last:", 1)[0]
+        self.assertIn("RED", before_subject)
+        self.assertNotRegex(before_subject, r"\bC1\b")
+        self.assertIn(self.SUBJECT, phase_lines[0], "the last subject is still shown whole")
 
 # =================================================================== §S4 ====
 

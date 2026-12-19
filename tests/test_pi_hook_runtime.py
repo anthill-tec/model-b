@@ -14,8 +14,8 @@ Out of scope for C1 (land in later cycles, NOT tested here):
     — C2.
   * §S6 (.gitignore / worktree carry) — C3. §S7 (retire the cycle-todo-
     naming guard) moved INTO C2 (orchestrator scope widen, this pass) --
-    see tests/test_hook_retirement.py, which owns its retired identifier
-    and every AC about it; this file never spells that name.
+    see tests/test_hook_retirement.py (since deleted), which owned its retired
+    identifier and every AC about it; this file never spells that name.
 
 CR-MDB-030 cycle C2 ADDS (this pass — §S3 payload contract + §S4 matcher on
 the neutral name, per the mapping table in the CR spec):
@@ -29,7 +29,7 @@ the neutral name, per the mapping table in the CR spec):
     `hooks-src/scripts/*` directory per the AC's literal wording; §S7 (the
     cycle-todo-naming guard's retirement) is now ALSO C2's job (scope
     widened), so this grep gate is expected to reach GREEN entirely within
-    this cycle once tests/test_hook_retirement.py's own AC does too --
+    this cycle once the AC of tests/test_hook_retirement.py (since deleted) does too --
     porting the six surviving scripts to the neutral vocabulary was
     always C2's job.
   * `PiHookWriteBoundaryAcrossToolsTest` — `block-write-outside-worktree`
@@ -720,15 +720,15 @@ class ScriptVocabularyAndSchemaDocTest(unittest.TestCase):
     """AC (\u00a7S3): grep gate over hooks-src/scripts/* + schema.md doc checks.
 
     \u00a7S7's cycle-todo-naming guard retirement moved into THIS cycle (C2) --
-    its script's own removal, and every reference to its name, is
-    tests/test_hook_retirement.py's job (the ONE module allowed to spell
-    it). This gate still scans the WHOLE hooks-src/scripts/* directory
+    its script's own removal, and every reference to its name, was
+    tests/test_hook_retirement.py's job (since deleted; the ONE module allowed to
+    spell it). This gate still scans the WHOLE hooks-src/scripts/* directory
     (the AC's literal scope) for the SIX SURVIVING scripts' vocabulary
     (`Bash`/`Write`/`Edit`/`NotebookEdit`/`TaskCreate`/`MultiEdit`/
     `file_path`); it would ALSO catch the retired script's own leftover
     `TaskCreate` reference if that file still physically exists when this
     runs -- a second, independent signal alongside
-    tests/test_hook_retirement.py's dedicated existence check, not a
+    tests/test_hook_retirement.py's dedicated existence check (since deleted), not a
     duplicate of it (this gate's job is the SIX-script vocabulary; the
     retired script's presence/absence is incidental to it).
     """

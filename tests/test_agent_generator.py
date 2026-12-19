@@ -274,6 +274,37 @@ class BuildPyIdempotenceS3Test(unittest.TestCase):
             f"stdout:\n{result.stdout[:2000]}\nstderr:\n{result.stderr[:2000]}",
         )
 
+    # Moved here 2026-12-19 from GeneratorRoleContractS6aTest (test_generator_role_contract, a
+    # module deleted that day), CR-MDB-017 §S6a's drift gate; unchanged.
+    def test_s6a_generated_agents_are_not_hand_edited(self):
+        """`python3 generator/build.py --check` exits 0 — no hand-edit, no drift.
+
+        This is the ONE assertion in the module that shells out. It is
+        justified because the CR names this exact command as the drift gate
+        ("prove `--check` clean; no generated file is hand-edited"): the
+        property under test IS the exit status of that command, so
+        re-implementing the render-and-diff in the test would assert a
+        second, divergent gate instead of the one the CR specifies.
+
+        Unlike its siblings this gate is GREEN today (the tree is clean at
+        b1b013d). It is here as the anti-regression half of §S6a: it trips the
+        moment GREEN edits a file under generator/agents/ by hand instead of
+        regenerating it from a template or stack edit.
+        """
+        completed = subprocess.run(
+            [sys.executable, "generator/build.py", "--check"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(
+            completed.returncode,
+            0,
+            "generator/build.py --check reported drift — a generated definition was "
+            "hand-edited instead of regenerated (CR-MDB-017 §S6a):\n"
+            f"  stdout: {completed.stdout.strip()}\n  stderr: {completed.stderr.strip()}",
+        )
+
     def test_s3_check_flag_exits_one_and_names_the_mutated_file(self):
         """CR-MDB-032 \u00a7S2: the drift is injected into a TEMP COPY of the
         build inputs (generator/, modelb_axi/ and build.py's other declared

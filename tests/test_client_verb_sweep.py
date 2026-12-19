@@ -32,10 +32,10 @@ What this module deliberately does NOT do:
 - It never shells out: no ``grep``, no ``subprocess``, no server, no client. Every scan is a
   Python tree walk over repo text.
 - It reads no Crucible client and mirrors no Crucible flag surface (CR-MDB-017 §S5 risk note).
-- It does not re-assert what ``tests/test_skills_handover.py`` already gates (zero
+- It does not re-assert what ``tests/test_skills_handover.py`` gated until it was deleted (zero
   ``WORKFLOW_CYCLE_ID`` in ``ZeroWorkflowCycleIdUnderSkillsSrcTest``, the v2 touch contract in
   ``CrucibleSkillRoutingAndProtocolSyncTest``, the v2 heartbeat form in
-  ``RepoWideHeartbeatGrepGateTest``), nor what ``tests/test_client_role_contract.py`` (C1) gates for
+  ``RepoWideHeartbeatGrepGateTest``), nor what ``tests/test_client_role_contract.py`` (C1, since deleted) gated for
   ``register --role``/``--cycle``.
 - It excludes the files that DEFINE a ban from that ban's scan: ``archive/``, ``docs/``,
   ``audits/``, ``docs/research/crucible-clients-skills-guard.test.ts`` and ``tests/`` (this

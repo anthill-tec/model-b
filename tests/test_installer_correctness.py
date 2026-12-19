@@ -41,14 +41,17 @@ pathlib + contextlib/io for in-process stdout/stderr capture.
 """
 
 import argparse
+import builtins
 import contextlib
 import functools
 import hashlib
 import io
 import os
+import pathlib
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import tomllib
@@ -2237,6 +2240,96 @@ class InstalledEnvelopeFieldsMatchInstallTomlAndForeignFileTest(unittest.TestCas
             expected_rel, manifest_paths,
             f"§S6/§S3: the foreign file must NEVER be recorded in "
             f"the manifest ([[files]]); got manifest_paths={manifest_paths!r}",
+        )
+
+
+# ---- sandboxed execution (CR-MDB-032 §S2; moved here 2026-12-19 from test_suite_hermeticity, a
+# module deleted that day). Not in tests/test_installer.py: its second test loads that whole
+# module, and would load itself. ----
+
+DRIFT_TEST_ID = (
+    "tests.test_agent_generator.BuildPyIdempotenceS3Test."
+    "test_s3_check_flag_exits_one_and_names_the_mutated_file"
+)
+_WRITE_MODE_CHARS = frozenset("wax+")
+_IGNORED_WRITE_PARTS = frozenset({"__pycache__", "test-reports"})
+
+
+class SandboxedExecutionS2Test(unittest.TestCase):
+    """CR-MDB-032 §S2 — no test mutates a tracked file; the installer module's children run
+    sandboxed."""
+
+    maxDiff = None
+
+    def test_s2_generator_drift_test_writes_no_tracked_file(self):
+        writes = set()
+        real_open, real_path_open = builtins.open, pathlib.Path.open
+
+        def _note(target, mode):
+            if not (_WRITE_MODE_CHARS & set(str(mode))):
+                return
+            try:
+                resolved = Path(os.fspath(target)).resolve()
+            except TypeError:
+                return
+            if resolved.is_relative_to(REPO_ROOT) and not (_IGNORED_WRITE_PARTS & set(resolved.parts)):
+                writes.add(resolved.relative_to(REPO_ROOT).as_posix())
+
+        def spy_open(file, mode="r", *args, **kwargs):
+            _note(file, mode)
+            return real_open(file, mode, *args, **kwargs)
+
+        def spy_path_open(self, mode="r", *args, **kwargs):
+            _note(self, mode)
+            return real_path_open(self, mode, *args, **kwargs)
+
+        result = unittest.TestResult()
+        suite = unittest.defaultTestLoader.loadTestsFromName(DRIFT_TEST_ID)
+        with mock.patch.object(builtins, "open", spy_open), \
+                mock.patch.object(pathlib.Path, "open", spy_path_open):
+            suite.run(result)
+        self.assertEqual(result.testsRun, 1)
+        self.assertTrue(
+            result.wasSuccessful(),
+            "the drift test itself must pass:\n" + "\n".join(tb for _, tb in result.failures + result.errors),
+        )
+        self.assertEqual(
+            sorted(writes), [],
+            "§S2: the generator drift test must mutate a TEMP COPY of the generator tree, never a "
+            "tracked file in place",
+        )
+
+    def test_s2_installer_module_runs_pin_home_and_path(self):
+        ambient_home = os.environ.get("HOME")
+        ambient_path = os.environ.get("PATH")
+        envs = []
+        real_run = subprocess.run
+
+        def spy_run(*args, **kwargs):
+            argv = args[0] if args else kwargs.get("args")
+            if isinstance(argv, (list, tuple)) and "-m" in argv and "modelb_axi" in argv:
+                envs.append((list(map(str, argv[2:])), kwargs.get("env")))
+            return real_run(*args, **kwargs)
+
+        result = unittest.TestResult()
+        suite = unittest.defaultTestLoader.loadTestsFromName("tests.test_installer")
+        with mock.patch.object(subprocess, "run", spy_run):
+            suite.run(result)
+        self.assertTrue(
+            result.wasSuccessful(),
+            "tests.test_installer itself must pass:\n"
+            + "\n".join(tb for _, tb in result.failures + result.errors),
+        )
+        self.assertGreater(len(envs), 0, "no `python -m modelb_axi` child was observed — vacuous run")
+        leaks = [
+            (argv, "HOME" if env is None or env.get("HOME") == ambient_home else "PATH")
+            for argv, env in envs
+            if env is None or env.get("HOME") == ambient_home or env.get("PATH") == ambient_path
+        ]
+        self.assertEqual(
+            leaks, [],
+            f"§S2: {len(leaks)} of {len(envs)} `python -m modelb_axi` children in tests.test_installer "
+            "inherit the ambient HOME or PATH; every _run_module call pins both to the sandbox",
         )
 
 

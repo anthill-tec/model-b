@@ -106,7 +106,7 @@ VIOLATION_LINE = 2
 
 def _site(path: str, line: int) -> str:
     """A report's ``<path>:<line>`` site, built at run time so this module carries no literal
-    path-and-line citation (``tests.test_cite_by_symbol``'s guard)."""
+    path-and-line citation (the guard of ``tests.test_cite_by_symbol``, since deleted)."""
     return f"{path}:{line}"
 
 #: One ``[[forbid]]`` rule the library breaks once, one ``[[require_present]]`` rule whose

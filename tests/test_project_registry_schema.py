@@ -56,9 +56,8 @@ from modelb_axi import permission_policy as _permission_policy
 from modelb_axi import scaffold, workflows
 from modelb_axi.hooks import compile_wiring
 from tests import test_agents_verb_permission_policy as _policy_pins
-from tests import test_chrome_ui_relay_skill as _chrome_ui_relay
-from tests import test_crucible_skill as _crucible_skill_gates
 from tests._helpers import (
+    CONFORMING_SAMPLE,
     GIT_ISOLATION_ENV,
     PRODUCTION_BRANCH_KEY,
     SCOPE_PROBING_SKILL_REL,
@@ -77,9 +76,8 @@ from tests._helpers import (
 from tests.test_package_publishing import build_wheel
 
 # Imports above: build_wheel is the shared isolated wheel build (MIGRATED at CR-MDB-069 C1 RED,
-# §S1); test_crucible_skill (the sibling grep gate's provenance exemption) and
-# test_chrome_ui_relay_skill (CR-MDB-076 §S4's spec-worded sample) are module imports, so their
-# TestCase classes are not re-collected here.
+# §S1); CONFORMING_SAMPLE is CR-MDB-076 §S4's spec-worded sample skill, in tests/_helpers.py since
+# test_chrome_ui_relay_skill was deleted (2026-12-19).
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_PATH = REPO_ROOT / "modelb_axi" / "project_schema.toml"
 SCHEMA_WHEEL_MEMBER = "modelb_axi/project_schema.toml"
@@ -2516,14 +2514,18 @@ def _imported_crucible_bundles() -> frozenset:
     return frozenset(re.findall(r"^- `(crucible-[a-z-]+)`\s*$", section, re.MULTILINE))
 
 
-#: The no-project-value gate's provenance exemption: the SAME file the sibling
-#: grep gate exempts (test_crucible_skill.CrucibleSkillS5Test.GREP_GATE_EXEMPT,
-#: also test_client_path_anchoring.PROVENANCE_EXEMPTION) — a record at the
+#: The provenance record names the deliberately NOT-imported agent-protocol bundle (Option B) --
+#: a record, not a consumer. (Until 2026-12-19 this was ``GREP_GATE_EXEMPT`` on
+#: test_crucible_skill's ``CrucibleSkillS5Test``, a module deleted then.)
+GREP_GATE_EXEMPT = ("CRUCIBLE-HANDOVER.md",)
+
+#: The no-project-value gate's provenance exemption: the SAME file
+#: test_client_path_anchoring.PROVENANCE_EXEMPTION names — a record at the
 #: skills-src root, not a bundle, never deployed, naming real Sandesh
 #: addresses as history.
 PROVENANCE_RECORDS = frozenset(
     f"skills-src/{name}"
-    for name in _crucible_skill_gates.CrucibleSkillS5Test.GREP_GATE_EXEMPT
+    for name in GREP_GATE_EXEMPT
 )
 
 
@@ -2791,7 +2793,7 @@ class ChromeUiRelayBridgeWaitNameTest(unittest.TestCase):
         self.assertTrue(NOT_REGISTRY_KEYS[CHROME_UI_RELAY_BRIDGE_WAIT_NAME].strip())
 
     def test_the_detector_flags_only_the_bridge_wait_in_the_spec_worded_sample(self):
-        sample = _chrome_ui_relay.CONFORMING_SAMPLE
+        sample = CONFORMING_SAMPLE
         self.assertEqual(self._flagged(sample, self._before()), [CHROME_UI_RELAY_BRIDGE_WAIT_NAME])
         self.assertEqual(self._flagged(sample, NOT_REGISTRY_KEYS), [])
 

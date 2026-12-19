@@ -98,8 +98,7 @@ from typing import TYPE_CHECKING
 from unittest import mock
 
 from tests import _helpers
-from tests._helpers import HOOK_SCRIPTS_DIR, build_tree, load_hook_module, run_hook
-from tests.test_raw_runner_guard import (
+from tests._helpers import (
     ARGUMENT_MENTIONS,
     ATTACHED_M_FORMS,
     BUN_NON_RUNNERS,
@@ -109,6 +108,7 @@ from tests.test_raw_runner_guard import (
     GRAMMAR_FORMS,
     GRAMMAR_NON_RUNNERS,
     HEREDOC_BODIES,
+    HOOK_SCRIPTS_DIR,
     NARROWED_BUN_SCRIPTS,
     NON_RUNNER_MENTIONS,
     NON_TEST_SCRIPTS,
@@ -122,6 +122,9 @@ from tests.test_raw_runner_guard import (
     UV_RUN_FORMS,
     VITEST_FORMS,
     WRAPPED_FORMS,
+    build_tree,
+    load_hook_module,
+    run_hook,
     stack_of,
 )
 

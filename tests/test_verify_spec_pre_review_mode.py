@@ -7,7 +7,8 @@ Contract: ``docs/changes/CR-MDB-046-gap-analysis-reach-and-spec-review.md`` §S3
 RENDERED agents — every stack (globbed from ``generator/stacks/*.toml``), each in its lean-ctx form
 and its built-in form, rendered in memory by ``modelb_axi.agents.render`` from the committed
 templates, stack files and ``builtin-tools.toml`` (``generator/build.py --check`` keeps the
-committed ``generator/agents/`` in step; it is gated in ``tests.test_generator_role_contract``).
+committed ``generator/agents/`` in step; it was gated in ``tests.test_generator_role_contract``,
+since deleted).
 
 What is pinned (the patterns are the spec's own words; the rest of each sentence is free):
 
@@ -37,8 +38,8 @@ What is pinned (the patterns are the spec's own words; the rest of each sentence
   it, but fenced lines are not a bullet or paragraph.
 - **The registration command:** MIGRATED at CR-MDB-113 (§S4.3): ``report_command_findings`` (exactly
   one ``--role report`` register command, inside the pre-review section) is removed, since the
-  survey mode registers ``report`` too. That no ``--role report`` command binds ``--cycle`` is the
-  data check in ``tests.test_generator_role_contract``.
+  survey mode registers ``report`` too. That no ``--role report`` command binds ``--cycle`` was the
+  data check in ``tests.test_generator_role_contract``, since deleted.
 - **Branch-mode scoping** (``branch_scope_findings``): every statement of First Actions' cycle
   requirement and the ingest (in First Actions, What You Do and Final Actions), every statement
   under Gate Criteria, and the report ending the VERIFY cycle's work is scoped to branch
@@ -56,7 +57,7 @@ What is pinned (the patterns are the spec's own words; the rest of each sentence
   agent carries a ``report`` registration is removed; the red agent's chore brief registers one.
 
 A rule is read phrase-level in one unit: a list item with its nested items, or a paragraph
-(``units`` from ``tests.test_gap_analysis_reach_and_pre_review``: ``rule_units`` with each table row
+(``units`` below: ``rule_units`` with each table row
 a unit), normalised (lower-cased, backticks and ``*`` dropped). Every detector is a pure function
 returning problem strings (``[]`` = clean), proven both ways on synthetic text in
 ``PreReviewModeDetectorTest``; no test pins a line number.
@@ -69,17 +70,22 @@ import unittest
 from functools import cache
 
 from modelb_axi.agents import AgentRenderError, load_stack_params, render
-from tests._helpers import rendered_project_agents, split_frontmatter
-from tests.test_bootstrap_shutdown_registry import normalise
-from tests.test_gap_analysis_reach_and_pre_review import missing, units
-from tests.test_generator_role_contract import (
+from tests._helpers import (
     GENERATOR_DIR,
     REPO_ROOT,
-    STACKS_DIR,
-    TEMPLATES_DIR,
     _stack_names,
+    markdown_headings,
+    rendered_project_agents,
+    rule_units,
+    split_frontmatter,
 )
-from tests.test_orchestrator_rule_triage import markdown_headings
+from tests._helpers import (
+    GENERATOR_STACKS_DIR as STACKS_DIR,
+)
+from tests._helpers import (
+    GENERATOR_TEMPLATES_DIR as TEMPLATES_DIR,
+)
+from tests.test_bootstrap_shutdown_registry import normalise
 
 FORMS = (("lean-ctx", True), ("built-in", False))
 
@@ -205,6 +211,20 @@ STACK_SPECIFICS_NAMED = r"\bverify specifics\b|\bgotchas\b|\bstack(?:'s)? (?:ver
 
 
 # ------------------------------------------------------------------ reading ----
+
+def units(text: str) -> list[str]:
+    """``rule_units`` over ``text``, every Markdown table row a unit of its own."""
+    return rule_units(re.sub(r"(?m)^(\s*\|.*)$", r"\1\n", text))
+
+
+def missing(text: str, rule: tuple) -> str:
+    all_units = units(text)
+    if not all_units:
+        return "no bullet or paragraph at all"
+    best = max(all_units, key=lambda u: sum(1 for p in rule if re.search(p, u)))
+    lacking = [p for p in rule if not re.search(p, best)]
+    return f"closest unit {best[:240]!r} lacks {lacking!r}"
+
 
 def sections(body: str) -> list[dict]:
     """Every heading's own text (up to the next heading of any level) with its ``chain`` — the
@@ -420,8 +440,8 @@ class VerifyPreReviewSectionTest(_RenderedVerify):
                               f"{label}: its pre-review section is not the template's render")
 
     # MIGRATED at CR-MDB-113 (§S4.3): test_the_report_registration_binds_no_cycle_and_follows_the_branch_mode_command
-    # removed (exactly one `--role report` command); its no-`--cycle` half is the data check in
-    # tests.test_generator_role_contract.
+    # removed (exactly one `--role report` command); its no-`--cycle` half was the data check in
+    # tests.test_generator_role_contract, since deleted.
 
 
 # ------------------------------------------------- §S3 — branch-mode scoping ----

@@ -89,12 +89,16 @@ from unittest import mock
 
 from modelb_axi import agents, scaffold
 from tests import test_agents_verb_permission_policy as _policy
-from tests import test_execution_knowledge_rules as _rules
 from tests import test_init_tool_verdicts as _verdicts
 from tests import test_install_guide as _guide
 from tests import test_project_setup_section as _setup
 from tests import test_project_tools_setup as _tools
 from tests._helpers import (
+    CONTRACT_LEVERS,
+    CONTRACT_LEVERS_ROOT,
+    CONTRACT_NOT_STOPPED,
+    CONTRACT_REL,
+    GOOD_CONTRACT,
     NO_BASH_EXTENSION_REL,
     POLICY_REL,
     SCOPE_PROBING_SKILL_REL,
@@ -104,9 +108,13 @@ from tests._helpers import (
     agents_verb_parser,
     complete_verdicts,
     decode_axi,
+    missing_report,
+    norm_units,
+    rule_units,
+    satisfying_units,
+    section_starting,
     without_project_bundles,
 )
-from tests.test_board_holds_the_queue import norm_units
 from tests.test_bootstrap_shutdown_registry import normalise
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -926,7 +934,7 @@ class ProjectConfigNoteTest(InitProjectCase):
 
 #: §S5's section: ``contracts/lean-ctx.md`` § "Project-scoped levers".
 LEVERS_HEADING = "Project-scoped levers"
-#: §S5 AC: the new pins, one unit each (``tests.test_execution_knowledge_rules.rule_units``:
+#: §S5 AC: the new pins, one unit each (``tests._helpers.rule_units``:
 #: normalised, backticks dropped, lower-cased).
 CONTRACT_CONFIG_PINS = {
     "where the levers are set": (
@@ -945,14 +953,14 @@ CONTRACT_CONFIG_PINS = {
 def contract_config_findings(section: str) -> list[str]:
     """§S5 AC: the name of each :data:`CONTRACT_CONFIG_PINS` entry no single unit of ``section``
     carries whole."""
-    units = _rules.rule_units(section)
+    units = rule_units(section)
     return [name for name, rule in CONTRACT_CONFIG_PINS.items()
             if not any(all(re.search(p, unit) for p in rule) for unit in units)]
 
 
 def levers_section(text: str) -> str:
     """The body of § "Project-scoped levers"; an ``AssertionError`` when there is none."""
-    body = _rules.section_starting(text, LEVERS_HEADING)
+    body = section_starting(text, LEVERS_HEADING)
     if body is None:
         raise AssertionError(f"no heading starting {LEVERS_HEADING!r}")
     return body
@@ -973,7 +981,7 @@ Where the levers are set, and what the project file does:
 - Any project file sets `autonomy.silent_preload` (default `true`) over the global value, even
   one that does not name it (`Config::merge_local`, `rust/src/core/config/merge.rs`).
 """
-#: The anchor in ``tests.test_execution_knowledge_rules.GOOD_CONTRACT`` the new bullets follow.
+#: The anchor in ``tests._helpers.GOOD_CONTRACT`` the new bullets follow.
 #: MIGRATED at CR-MDB-107 (§S3.3): the larger-category sentence is gone, so the paragraph ends at
 #: the monorepo's root file.
 _LEVERS_LAST_PARAGRAPH_END = "so a monorepo's root file).\n"
@@ -981,9 +989,9 @@ _LEVERS_LAST_PARAGRAPH_END = "so a monorepo's root file).\n"
 
 def good_contract() -> str:
     """``GOOD_CONTRACT`` with :data:`GOOD_CONTRACT_CONFIG` after its levers' last paragraph."""
-    if _rules.GOOD_CONTRACT.count(_LEVERS_LAST_PARAGRAPH_END) != 1:
+    if GOOD_CONTRACT.count(_LEVERS_LAST_PARAGRAPH_END) != 1:
         raise AssertionError(f"fixture anchor {_LEVERS_LAST_PARAGRAPH_END!r} in GOOD_CONTRACT")
-    return _rules.GOOD_CONTRACT.replace(
+    return GOOD_CONTRACT.replace(
         _LEVERS_LAST_PARAGRAPH_END, _LEVERS_LAST_PARAGRAPH_END + "\n" + GOOD_CONTRACT_CONFIG)
 
 
@@ -999,15 +1007,15 @@ class ContractProjectConfigDetectorTest(unittest.TestCase):
     def test_the_good_section_has_no_finding_and_keeps_the_pinned_levers(self):
         section = levers_section(good_contract())
         self.assertEqual(contract_config_findings(section), [])
-        for rule, lead_in in ((_rules.CONTRACT_LEVERS, True), (_rules.CONTRACT_NOT_STOPPED, False),
+        for rule, lead_in in ((CONTRACT_LEVERS, True), (CONTRACT_NOT_STOPPED, False),
                               # MIGRATED at CR-MDB-107 (§S3.3): CONTRACT_LARGER_CATEGORY removed.
-                              (_rules.CONTRACT_LEVERS_ROOT, False)):
+                              (CONTRACT_LEVERS_ROOT, False)):
             with self.subTest(rule=rule[0]):
-                self.assertTrue(_rules.satisfying_units(section, rule, lead_in),
-                                _rules.missing_report(section, rule, lead_in))
+                self.assertTrue(satisfying_units(section, rule, lead_in),
+                                missing_report(section, rule, lead_in))
 
     def test_todays_section_lacks_every_new_pin(self):
-        self.assertEqual(contract_config_findings(levers_section(_rules.GOOD_CONTRACT)),
+        self.assertEqual(contract_config_findings(levers_section(GOOD_CONTRACT)),
                          list(CONTRACT_CONFIG_PINS))
 
     def test_each_pin_is_lost_by_its_one_cut(self):
@@ -1054,12 +1062,12 @@ class ContractProjectConfigDetectorTest(unittest.TestCase):
 
 class ContractProjectConfigTest(unittest.TestCase):
     """§S5 AC: ``contracts/lean-ctx.md`` § "Project-scoped levers" carries the new pins (its
-    existing pins are ``tests.test_execution_knowledge_rules``', unmigrated)."""
+    existing pins were ``tests.test_execution_knowledge_rules``', a module deleted 2026-12-19)."""
 
     def test_the_contracts_levers_section_records_the_scaffolded_config(self):
-        text = (REPO_ROOT / _rules.CONTRACT_REL).read_text(encoding="utf-8")
+        text = (REPO_ROOT / CONTRACT_REL).read_text(encoding="utf-8")
         found = contract_config_findings(levers_section(text))
-        self.assertEqual(found, [], f"§S5: {_rules.CONTRACT_REL} § {LEVERS_HEADING!r} lacks "
+        self.assertEqual(found, [], f"§S5: {CONTRACT_REL} § {LEVERS_HEADING!r} lacks "
                                     f"{found!r}")
 
 

@@ -94,7 +94,7 @@ checked as data (:data:`EXPECTED_DECLARATION`, :data:`STACK_SKILL_SOURCES`,
   cycle 311's VERIFY: :func:`java_whole_rule_findings` proved both ways, then each of
   :data:`JAVA_COMMIT_RULE_RELS` states the whole rule in one block (:data:`JAVA_WHOLE_COMMIT_RULE`).
 - ``SharedPhraseHelperTest`` — CR-MDB-093 §S4, amended at cycle 311's VERIFY: ``retired_phrases``
-  is defined once, in ``tests/_helpers.py``, and the three modules using it import it from there.
+  is defined once, in ``tests/_helpers.py``, and the modules using it import it from there.
 - ``StackGeneralityTermsTest`` / ``StackTreeGeneralityDetectorTest`` / ``StackGeneralityTreeTest``
   — CR-MDB-079 §S5/AC3/AC4 (``docs/changes/CR-MDB-079-bun-stack-general-to-every-bun-project.md``,
   DN-multi-harness-deploy-model §D25, amended 2026-10-30): no stack file names one project.
@@ -162,34 +162,35 @@ import unittest
 from pathlib import Path
 
 from modelb_axi import agents, stack_skills
-from tests import test_axi_envelope_read_whole as axi_gate
-from tests import test_board_holds_the_queue as board_gate
-from tests import test_cite_by_symbol as cite_gate
-from tests import test_deployed_script_invocation as deployed_gate
-from tests import test_gap_analysis_reach_and_pre_review as ordering_gate
 from tests import test_project_registry_schema as registry_gate
-from tests import test_raw_runner_guard as runner_gate
 from tests import test_skill_bundle_guards as bundle_gate
 from tests import test_skill_frontmatter as frontmatter_gate
 from tests import test_tooling_detachment as tooling_gate
-from tests import test_worktree_flow_surfaces as worktree_gate
 from tests._helpers import (
     ORCHESTRATION_REFERENCES,
     REPO_ROOT,
     RepoAssetsSandbox,
+    _gated_files,
+    _iter_surface_files,
+    _ordering_surfaces,
+    cite_guarded_files,
     installed_crucible_file,
     md_section,
+    missing_rules,
     read_text,
     read_text_lenient,
     retired_phrases,  # MIGRATED at CR-MDB-093 (§S4)
+    rule_blocks,
+    runner_findings,
+    runner_guarded_files,
+    section_body,
+    shipped_surfaces,
     skill_files,
     split_frontmatter,
     stack_skill_rel,
 )
 from tests._helpers import provenance_header as _header_comment
 from tests._helpers import rendered_definition as _rendered
-from tests.test_orchestration_acceptance_model import missing_rules, rule_blocks
-from tests.test_orchestrator_rule_triage import section_body
 
 GENERATOR_DIR = REPO_ROOT / "generator"
 STACKS_DIR = GENERATOR_DIR / "stacks"
@@ -1273,7 +1274,7 @@ class StackSkillRewordingsTest(unittest.TestCase):
         found = [
             f"{p.relative_to(REPO_ROOT).as_posix()} line {n}: `{shown}`"
             for p in self.files
-            for n, shown in runner_gate.runner_findings(read_text(p))
+            for n, shown in runner_findings(read_text(p))
         ]
         self.assertEqual(found, [], "§S5.1: a stack skill teaches no runner invocation")
 
@@ -1798,31 +1799,35 @@ class QuarkusTomlCitesJavaStackTest(unittest.TestCase):
 
 
 def _gate_collections() -> dict[str, set[Path]]:
-    """What each gate §S6.1 names reads, as absolute paths."""
+    """What each gate §S6.1 names reads, as absolute paths.
+
+    2026-12-19: seven of these gates' modules were deleted with the prose test modules (the
+    raw-runner guard, the AXI envelope guard and the five whose keys end "(deleted)"); their file
+    collectors live in ``tests/_helpers.py``, and this still reads them."""
 
     def resolved(paths):
         return {Path(p).resolve() for p in paths}
 
     return {
-        "raw-runner guard": resolved(runner_gate.guarded_files()),
-        "AXI envelope guard": resolved(axi_gate.guarded_files()),
+        "raw-runner guard": resolved(runner_guarded_files()),
+        "AXI envelope guard": resolved(runner_guarded_files()),
         "skill-frontmatter checks": resolved(frontmatter_gate._stack_skill_files()),
         "test_tooling_detachment": resolved(
             p
             for root in tooling_gate.S6_SCAN_ROOTS
             for p in tooling_gate._scan_files(root)
         ),
-        "test_deployed_script_invocation": resolved(deployed_gate._gated_files()),
+        "test_deployed_script_invocation (deleted)": resolved(_gated_files()),
         "test_project_registry_schema": resolved(
             REPO_ROOT / rel for rel, _ in registry_gate._shipped_files()
         ),
-        "test_worktree_flow_surfaces": resolved(worktree_gate._iter_surface_files()),
-        "test_board_holds_the_queue": resolved(
-            REPO_ROOT / rel for rel in board_gate.shipped_surfaces()
+        "test_worktree_flow_surfaces (deleted)": resolved(_iter_surface_files()),
+        "test_board_holds_the_queue (deleted)": resolved(
+            REPO_ROOT / rel for rel in shipped_surfaces()
         ),
-        "test_cite_by_symbol": resolved(cite_gate.guarded_files(REPO_ROOT)),
-        "test_gap_analysis_reach_and_pre_review": resolved(
-            REPO_ROOT / rel for rel, _ in ordering_gate._ordering_surfaces()
+        "test_cite_by_symbol (deleted)": resolved(cite_guarded_files(REPO_ROOT)),
+        "test_gap_analysis_reach_and_pre_review (deleted)": resolved(
+            REPO_ROOT / rel for rel, _ in _ordering_surfaces()
         ),
     }
 
@@ -2219,7 +2224,8 @@ class JavaWholeCommitRuleTest(unittest.TestCase):
 #: use it; it is defined once, in ``tests/_helpers.py``, and each module imports it from there.
 PHRASE_HELPER = "retired_phrases"
 PHRASE_HELPER_HOME = "tests/_helpers.py"
-PHRASE_HELPER_USERS = ("tests/test_agent_definition_rules.py", "tests/test_suite_hygiene.py",
+# 2026-12-19: tests/test_suite_hygiene.py, the third user, was deleted with the prose test modules.
+PHRASE_HELPER_USERS = ("tests/test_agent_definition_rules.py",
                        "tests/test_stack_reference_material.py")
 
 
@@ -2237,7 +2243,7 @@ def _imported_from(path: Path, name: str) -> list[str]:
 
 class SharedPhraseHelperTest(unittest.TestCase):
     """CR-MDB-093 §S4 (amended at cycle 311's VERIFY) — ``retired_phrases`` lives once, in
-    ``tests/_helpers.py``, and the three modules that use it import it from there."""
+    ``tests/_helpers.py``, and the modules that use it import it from there."""
 
     def test_the_phrase_helper_is_defined_once_in_the_shared_helpers(self):
         defining = sorted(path.relative_to(REPO_ROOT).as_posix()

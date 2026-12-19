@@ -78,15 +78,21 @@ import tomllib
 import unittest
 from pathlib import Path
 
-from tests._helpers import REPO_ROOT, md_section
-from tests.test_axi_envelope_read_whole import axi_findings
-from tests.test_board_holds_the_queue import norm_units, section_matching, units
+from tests._helpers import (
+    REPO_ROOT,
+    _fenced_commands,
+    _full_suite_runs,
+    axi_findings,
+    manual_run_findings,
+    md_section,
+    norm_units,
+    runner_findings,
+    section_matching,
+    units,
+)
 from tests.test_bootstrap_shutdown_registry import normalise
 from tests.test_client_path_anchoring import _anchoring_hits, _fixture_tree
-from tests.test_client_run_rule import manual_run_findings
 from tests.test_project_registry_schema import _registry_names_named
-from tests.test_raw_runner_guard import runner_findings
-from tests.test_suite_hygiene import _fenced_commands, _full_suite_runs
 
 AGENTS_MD = REPO_ROOT / "AGENTS.md"
 PYPROJECT = REPO_ROOT / "pyproject.toml"

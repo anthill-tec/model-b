@@ -103,8 +103,8 @@ AGENTS_MD = REPO_ROOT / "AGENTS.md"
 # §S3 (CR-MDB-030, migrated this cycle): the five remaining imported
 # Model-B-owned guard scripts + the new ambient-board-status (six protocol
 # scripts total, AC2) -- the cycle-todo-naming guard retired under §S7
-# (CR-MDB-030 C2, tests/test_hook_retirement.py owns that AC now; its
-# retired identifier is spelled ONLY there, never here).
+# (CR-MDB-030 C2; tests/test_hook_retirement.py, since deleted, owned that AC, and
+# its retired identifier was spelled ONLY there, never here).
 # MIGRATED (CR-MDB-062 §S2/§S8): the two new runner hooks join the roster --
 # eight protocol scripts in all.
 # MIGRATED (CR-MDB-100 §S1/§S7.3): the git flow hook joins -- nine in all.
@@ -207,8 +207,8 @@ class ProtocolScriptLibraryStructureTest(unittest.TestCase):
     """AC2 structural pin: all six SURVIVING scripts exist, are executable,
     and are clean of the forbidden WORKFLOW_CYCLE_ID / .claude/scripts
     references. The cycle-todo-naming guard retired under \u00a7S7 (CR-MDB-030
-    C2) -- its own nonexistence is tests/test_hook_retirement.py's job, not
-    this structural pin's."""
+    C2) -- its own nonexistence was the job of tests/test_hook_retirement.py
+    (since deleted), not this structural pin's."""
 
     def test_all_nine_protocol_scripts_exist_executable_and_clean_of_forbidden_references(self):
         self.assertEqual(len(ALL_SCRIPT_NAMES), 9)
@@ -355,7 +355,7 @@ class RemainingGuardScriptsSmokeTest(unittest.TestCase):
     MIGRATED (CR-MDB-030 \u00a7S3/\u00a7S7, this cycle): `tool_name` moved to the
     neutral vocabulary (`bash`), and the cycle-todo-naming guard's entry is
     REMOVED -- it is retired under \u00a7S7, so nothing here asserts its
-    behaviour anymore; tests/test_hook_retirement.py owns its nonexistence."""
+    behaviour anymore; tests/test_hook_retirement.py (since deleted) owned its nonexistence."""
 
     def setUp(self):
         self._tmp_cwd = tempfile.mkdtemp(prefix="modelb-hooks-benign-cwd-")
