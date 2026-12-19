@@ -135,7 +135,9 @@ Ruled by the user on 19 December 2026.
    that neither the orchestrator nor the user asks for a feature that is far outside the project's scope, so that
    design decisions are taken with care. AUDIT is a design-phase agent, and never the author of the spec. A spec the
    audit finds outside the goals is brought back within them or dropped. If the user insists, with a rationale for
-   widening the project's scope, this document and the foundational design are refactored first.
+   widening the project's scope, this document and the foundational design are refactored first. The audit replaces
+   the spec pre-review: no other agent reviews a spec before it is built. AUDIT challenges a spec and never adds a
+   criterion: an addition goes back to the spec's author.
 
 ## Parts
 

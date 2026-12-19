@@ -75,11 +75,11 @@ before the change request is taken up. It compares three things and aligns the s
 **Audit.** The adversarial check of a spec against the project's goals and scope, made after the gap analysis has
 edited the spec and before anything is built. It also runs across a release's specs in the design session that opens
 the release. A spec found outside the goals is brought back within them or dropped; if the user insists on widening
-the scope, with a rationale, the architecture document is refactored first.
+the scope, with a rationale, the architecture document is refactored first. It replaces the spec pre-review.
 
 **AUDIT.** The role of the agent that makes the audit. AUDIT is a business stakeholder, not a technical reviewer: it
 asks whether a feature and its acceptance criteria serve the project's larger goals, and catches a spec that does
-not.
+not. It challenges a criterion and never writes one: an addition goes back to the spec's author.
 
 **Points.** The size of a change request on the scale 1, 2, 3, 5, 8, 13. Larger work is split. Points size work;
 they do not measure its value.
