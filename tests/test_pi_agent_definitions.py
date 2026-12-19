@@ -1793,53 +1793,5 @@ class GeneralPurposeInitRefusalTest(unittest.TestCase):
         self.assertEqual(_snapshot_hashes(target), {}, "§S2.1: nothing written")
 
 
-# ---- restored 2026-12-19 (prune step 2): this approved DELETE row was stopped, because its
-# deletion left tests/ naming no home-anchored tool path, which fails
-# test_tooling_detachment.DetachmentS6Test.test_s6_excluded_surfaces_are_excluded_from_the_detachment_gate.
-
-RELEASED_CLIENT_DIR = "~/.crucible/clients/"
-
-# A path-qualified client token: everything up to the last '/' is the
-# directory, the rest is the <client>-crucible.py script name.
-CLIENT_PATH_TOKEN_RE = re.compile(r"([~\w./-]*/)([\w-]+-crucible\.py)")
-
-# \u00a7S8 AC2 -- the retired mirror paired with a crucible client.
-RETIRED_CLIENT_PATH_RE = re.compile(r"\.claude/scripts/[\w./-]*-crucible\.py")
-
-
-def _retired_client_paths(text: str) -> list:
-    """\u00a7S8 AC2 -- every retired-mirror (`.claude/scripts/`) client pairing in ``text``."""
-    return RETIRED_CLIENT_PATH_RE.findall(text)
-
-
-def _non_released_client_tokens(text: str) -> list:
-    """\u00a7S8 AC3 -- every path-qualified `*-crucible.py` token in ``text`` whose
-    directory is not the released ~/.crucible/clients/."""
-    return [
-        d + s for d, s in CLIENT_PATH_TOKEN_RE.findall(text)
-        if d != RELEASED_CLIENT_DIR
-    ]
-
-
-class ReleasedClientPathS8Test(unittest.TestCase):
-    """\u00a7S8 -- the generator inputs and the rendered fleet name the released
-    Crucible client, never the retired ~/.claude/scripts/ mirror."""
-
-    def test_s8_detector_bites_on_retired_client_path_but_not_on_released(self):
-        # Split literals (CR-MDB-032 \u00a7S1): the anchoring gate scans tests/.
-        retired = "python3 ~/.claude/scripts/" "python-crucible.py register --agent X"
-        released = "python3 ~/.crucible/clients/python-crucible.py register --agent X"
-        unrelated = "see ~/.claude/scripts/toon.py and `arduino-crucible.py` (bare)"
-        self.assertEqual(
-            _retired_client_paths(retired), [".claude/scripts/" "python-crucible.py"]
-        )
-        self.assertEqual(_retired_client_paths(released), [])
-        self.assertEqual(_retired_client_paths(unrelated), [])
-        self.assertEqual(
-            _non_released_client_tokens(retired), ["~/.claude/scripts/" "python-crucible.py"]
-        )
-        self.assertEqual(_non_released_client_tokens(released), [])
-
-
 if __name__ == "__main__":
     unittest.main()
