@@ -1,0 +1,101 @@
+# Model B — Architecture
+
+**Status:** DRAFT 2026-12-19, for the user's affirmation. The purpose, the primary goal and the rules of specification
+are the user's own statements. The five goals beneath the primary one, and their measures, are proposed.
+
+The words used here are defined in [the dictionary](dictionary.md).
+
+## Purpose
+
+Model B is a workflow in which a person directs AI agents to build software by test-driven development with
+independent review, so that every change serves the goals of the system as a whole.
+
+## Goals
+
+The primary goal, as the user stated it:
+
+> Effective TDD, and goal-oriented specs that meet the goals of the system as a whole.
+
+It holds when these five are true of every project that uses Model B, Model B itself included.
+
+| # | Goal | How we know |
+|---|---|---|
+| 1 | **Test first, reviewed independently.** Every change to what a project ships starts from a failing test, and is reviewed by an agent that wrote none of it. | Each merged change request has a RED run that failed, a GREEN run that passed, and a VERIFY. |
+| 2 | **Every spec serves a goal.** A change request names the goal it serves. Its spec states what must be true and how to check it, in the project's dictionary words, and says nothing of how to build it. | Read at the gap analysis, and again at VERIFY. |
+| 3 | **The thinking is done before the building.** A change request merges with its spec as it stood when its branch was cut, and without a FIX cycle. | The share of change requests with a FIX cycle, and with a spec edit after the branch was cut. |
+| 4 | **Tests in proportion.** Every test protects behaviour someone relies on. None checks text, layout or counts. | Test functions per acceptance criterion, and the share of tests that run the system. |
+| 5 | **Light to carry.** An orchestrator can start a change request having read little, because each rule is written once and no tool is explained twice. | The lines an orchestrator must read before a change request's first cycle. |
+
+Where Model B itself starts, from the review of 19 December 2026. The targets are the user's to set.
+
+| Goal | Starting point |
+|---|---|
+| 3 | 28 of 83 completed change requests name a FIX cycle, and 14 of the latest 17. The spec was edited after the branch was cut in 58%. |
+| 4 | The latest change request added 61 test functions for 8 criteria. About 40% of the suite's test methods never run the system. |
+| 5 | About 2,785 lines. |
+
+## Rules of specification
+
+These are the user's rules for how any project that uses Model B is specified.
+
+1. **One language.** The project keeps a dictionary: the most precise and the simplest words it can find, one meaning
+   each, written for the user to read. When a word is unclear, the dictionary decides. (After Eric Evans,
+   *Domain-Driven Design*.)
+2. **The goals are the measure.** They are agreed at the start of the project, and the project lives or dies by them.
+3. **Look back at the goals.** Whenever a spec evolves or a new feature is asked for, ask whether it moves away from
+   the goals. If it might, tell the user, even when it is only an estimate.
+4. **Intent and scope match.** Design makes sure that the scope to be built is what the user intends. That is the work
+   of the gap analysis, done at the SCRUM between change requests.
+5. **Scope may change; the goals are consulted.** Every design change is read against this document. Scope that goes
+   beyond the goals is re-affirmed and approved by the user, who is given the context and the downstream impact.
+6. **The orchestrator keeps these rules** whenever it designs with the user.
+
+## Principles
+
+- **Features are locked.** A feature changes only for a stated need, as a named override the user consents to.
+- **A spec says what, not how.** It states the functionality expected and criteria that can be checked.
+- **The gap analysis closes a triangle** before anything is built: the feature as the user intends it, the code as it
+  stands, and the architecture.
+- **FIX cycles and spec edits during a change request are exceptions.** Each is a sign that the gap analysis missed
+  something.
+- **Tests test features, never guard.**
+- **Review is independent.** The agent that verifies a change wrote none of it and changes nothing.
+- **Tools keep their own intent.** Model B uses each tool for what it is for. It does not repeat what a tool
+  documents, keep a second copy of what a tool holds, or override what a tool decides.
+- **Each rule is written once.**
+- **Model B follows what it ships.**
+- **It lives in the project root and depends on no single harness.**
+
+## Parts
+
+What Model B gives a project:
+
+| Part | What it is for |
+|---|---|
+| Skills | Instructions for the orchestrator and the agents: how to specify, analyse, build, review and release. |
+| Agent definitions | How a harness starts an agent in the role RED, GREEN, VERIFY or FIX, for the project's stacks. |
+| Hooks | Rules the harness enforces, such as running tests only through Crucible. |
+| `modelb-axi` | Sets a project up, brings it up to date, and reports whether it is ready to release. |
+| Stack material | What each stack needs to build, test and package. |
+
+What Model B relies on and does not own:
+
+| Tool | Its job |
+|---|---|
+| Crucible | Runs and records tests, and holds the board: the one record of the state of the work. |
+| Sandesh | Carries messages between orchestrators. |
+| lean-ctx | Compresses what an agent reads. |
+| The harness and its extensions | Run the agents and give them their tools, permissions and sub-agents. |
+
+## Using this document
+
+- It is read at every design change (rule 5).
+- It changes only by the user's ruling. Each change is dated under History.
+- Every project that adopts Model B keeps its own architecture document and its own dictionary.
+- The PRD and the design notes under `docs/research/` remain the record of the decisions made so far. This document
+  states what those decisions are for. A decision that works against a goal here is raised with the user.
+
+## History
+
+- 2026-12-19: first written, from the user's statements of 13 to 19 December 2026 and the critical review of
+  19 December.
