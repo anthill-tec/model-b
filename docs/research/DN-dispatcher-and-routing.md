@@ -56,6 +56,10 @@ The words used here are defined in [the dictionary](../dictionary.md). The goals
 4. Routing adapts through the configuration, never inside the dispatcher. The main orchestrator watches what the
    dispatcher reports, recommends a change, consults the user where required, and writes the change back. The next
    agent started follows it.
+   - The orchestrator acts and then reports when it moves a role to another harness or model already allowed, changes
+     a role's effort, or makes any change that lowers cost.
+   - The orchestrator asks the user first before it adds a harness or a provider, raises any budget, moves AUDIT off
+     the most advanced model, or moves RED or GREEN to a weaker model (user ruling 2026-12-19).
 5. An adversarial role never runs on the same LLM as the work it checks (rule of building 8). The router refuses a
    change that would break this.
 6. Local models stay in scope, through the Pi harness.
@@ -109,6 +113,5 @@ with a local model; and any provider's usage interface.
 - Whether the dispatcher uses each vendor's interactive program through `herdr`, its non-interactive mode, or both.
 - How a rule that a hook enforces today, such as running tests only through Crucible, is enforced in another
   vendor's session.
-- Where the line is for consulting the user on a routing change.
 - Whether the routing configuration is tracked with the project or kept per machine, since plans are personal.
 - The shape of Crucible's commands, which follows its design note.
