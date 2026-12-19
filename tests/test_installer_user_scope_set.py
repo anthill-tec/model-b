@@ -590,5 +590,169 @@ class HistoricalDefinitionsInteractivePlanTest(_HistoricalDefinitionsCase):
                       f"shown={prompts[0]!r}")
 
 
+# ---------------------------------------------------------------------------
+# §S3.3 -- a definition is kept whenever its backup, or its removal, fails
+# ---------------------------------------------------------------------------
+
+
+class HistoricalDefinitionsNoBackupDirectoryTest(_HistoricalDefinitionsCase):
+    """§S3.3, through the installer: when no backup directory can be made under
+    ``MODELB_HOME`` -- a regular FILE sits where ``backups/`` must go (the real filesystem
+    refuses the ``mkdir``) -- every present definition is kept byte for byte, nothing is
+    removed, one warning names each kept file, ``historical_backup`` is null and the run still
+    succeeds."""
+
+    def test_every_definition_is_kept_when_the_backup_directory_cannot_be_made(self):
+        first = self.write_definition(HISTORICAL_FILE)
+        second = self.write_definition(HISTORICAL_OTHER)
+        before = self.tree_state(self.agents_dir())
+        blocker = self.modelb_home / historical.BACKUPS_DIRNAME
+        blocker.write_text("not a directory\n", encoding="utf-8")
+
+        result, axi = self.run_installer("--stacks", "python")
+
+        self.assert_installed(result, axi)
+        self.assertEqual(self.tree_state(self.agents_dir()), before,
+                         "§S3.3: nothing in the agent directory is removed or changed")
+        self.assertEqual(sorted(self.historical(axi, "historical_kept")),
+                         sorted([HISTORICAL_FILE, HISTORICAL_OTHER]), f"axi={axi!r}")
+        self.assertEqual(self.historical(axi, "historical_removed"), [], f"axi={axi!r}")
+        self.assertIsNone(axi.get("historical_backup"), f"axi={axi!r}")
+        for path in (first, second):
+            with self.subTest(kept=path.name):
+                self.assertEqual(len(self.warnings_naming(axi, str(path))), 1,
+                                 f"one warning names {path}; warnings={axi.get('warnings')!r}")
+        self.assertTrue(blocker.is_file(), "the file in the way is left as it was")
+
+
+@unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0,
+                 "root unlinks from a read-only directory, so the removal cannot be made to fail")
+class HistoricalDefinitionRemovalFailureTest(_HistoricalDefinitionsCase):
+    """§S3.3, through the installer: a definition that is backed up but cannot be removed --
+    its directory is read-only (mode 0555, the real filesystem refuses the ``unlink``) -- is
+    kept, its backup copy stays and is reported, and a warning names both."""
+
+    def test_a_definition_that_cannot_be_removed_is_kept_and_its_backup_reported(self):
+        definition = self.write_definition(HISTORICAL_FILE)
+        original = definition.read_bytes()
+        self.agents_dir().chmod(0o555)
+        self.addCleanup(self.agents_dir().chmod, 0o755)
+
+        result, axi = self.run_installer("--stacks", "python")
+
+        self.assert_installed(result, axi)
+        self.assertEqual(definition.read_bytes(), original, "§S3.3: the definition is kept")
+        self.assertEqual(self.historical(axi, "historical_kept"), [HISTORICAL_FILE],
+                         f"axi={axi!r}")
+        self.assertEqual(self.historical(axi, "historical_removed"), [], f"axi={axi!r}")
+        backup = self.assert_backup_under_modelb_home(axi)
+        entries = self.backup_entries(backup)
+        self.assertEqual(list(entries), [HISTORICAL_FILE])
+        self.assertEqual(entries[HISTORICAL_FILE].read_bytes(), original)
+        warnings = self.warnings_naming(axi, str(definition))
+        self.assertEqual(len(warnings), 1, f"warnings={axi.get('warnings')!r}")
+        self.assertIn(str(backup / HISTORICAL_FILE), warnings[0])
+
+
+class HistoricalDefinitionsBackupRaceTest(unittest.TestCase):
+    """§S3.3, in process through ``historical.remove_definitions``: the two backup failures the
+    real filesystem cannot produce on demand. A copy that fails part-way leaves no partial file
+    in the backup directory and keeps the definition; a backup that fails because another run
+    removed the name meanwhile is neither removed nor kept here, and not warned about. Both
+    are caused by patching ``shutil.copy2`` as ``historical`` sees it (a partial ``dest``
+    written, then ``OSError``)."""
+
+    def setUp(self):
+        root = Path(tempfile.mkdtemp(prefix="modelb-historical-race-"))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        self.agents_dir = root / "agents"
+        self.agents_dir.mkdir()
+        self.modelb_home = root / "modelb-home"
+        self.warnings: list[str] = []
+
+    def _write(self, name: str) -> Path:
+        path = self.agents_dir / name
+        path.write_text(f"# {name}\n", encoding="utf-8")
+        return path
+
+    def _failing_copy(self, *, remove_source: bool):
+        def copy2(source, dest, follow_symlinks=True):
+            Path(dest).write_bytes(Path(source).read_bytes()[:3])
+            if remove_source:
+                os.unlink(source)
+            raise OSError(28, "No space left on device")
+        return copy2
+
+    def _remove(self, *, remove_source: bool) -> dict:
+        with mock.patch.object(historical.shutil, "copy2",
+                               side_effect=self._failing_copy(remove_source=remove_source)):
+            return historical.remove_definitions(self.agents_dir, self.modelb_home,
+                                                 self.warnings.append)
+
+    def _backup_files(self) -> list[Path]:
+        backups = self.modelb_home / historical.BACKUPS_DIRNAME
+        return sorted(p for p in backups.rglob("*") if not p.is_dir())
+
+    def test_a_partial_copy_is_removed_and_the_definition_kept(self):
+        definition = self._write(HISTORICAL_FILE)
+        result = self._remove(remove_source=False)
+        self.assertEqual(result, {"historical_removed": [],
+                                  "historical_kept": [HISTORICAL_FILE],
+                                  "historical_backup": None})
+        self.assertEqual(definition.read_text(encoding="utf-8"), f"# {HISTORICAL_FILE}\n")
+        self.assertEqual(self._backup_files(), [], "no partial copy is left behind")
+        self.assertEqual(len([w for w in self.warnings if str(definition) in w]), 1,
+                         f"warnings={self.warnings!r}")
+
+    def test_a_name_gone_when_its_backup_fails_is_neither_kept_nor_warned_about(self):
+        self._write(HISTORICAL_FILE)
+        result = self._remove(remove_source=True)
+        self.assertEqual(result, {"historical_removed": [], "historical_kept": [],
+                                  "historical_backup": None})
+        self.assertEqual(self.warnings, [])
+        self.assertEqual(self._backup_files(), [], "no partial copy is left behind")
+
+
+class HistoricalAgentsDirTest(unittest.TestCase):
+    """§S3.2: the directory the removal acts on -- ``$PI_CODING_AGENT_DIR/agents`` when that
+    variable is set; else ``~/.pi/agent/agents`` only when the target root is the home
+    directory; else none, so nothing is removed."""
+
+    def test_the_directory_acted_on_for_each_environment_and_target_root(self):
+        root = Path(tempfile.mkdtemp(prefix="modelb-historical-dir-")).resolve()
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        home, other, agent_dir = root / "home", root / "other", root / "agent"
+        for path in (home, other):
+            path.mkdir()
+        rows = [
+            ("no variable, no target root", None, None, None),
+            ("no variable, a target root that is not home", None, other, None),
+            ("no variable, the home directory", None, home,
+             home / ".pi" / "agent" / "agents"),
+            ("the variable set, no target root", str(agent_dir), None, agent_dir / "agents"),
+            ("the variable set, a target root that is not home", str(agent_dir), other,
+             agent_dir / "agents"),
+            ("the variable blank", "  ", home, home / ".pi" / "agent" / "agents"),
+        ]
+        for label, variable, target_root, expected in rows:
+            with self.subTest(row=label):
+                env = {"HOME": str(home)}
+                if variable is not None:
+                    env[AGENT_DIR_ENV] = variable
+                with mock.patch.dict(os.environ, env):
+                    if variable is None:
+                        os.environ.pop(AGENT_DIR_ENV, None)
+                    self.assertEqual(historical.historical_agents_dir(target_root), expected)
+
+    def test_no_directory_means_nothing_is_removed_or_backed_up(self):
+        root = Path(tempfile.mkdtemp(prefix="modelb-historical-none-"))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        warnings: list[str] = []
+        result = historical.remove_definitions(None, root, warnings.append)
+        self.assertEqual(result, {"historical_removed": [], "historical_kept": [],
+                                  "historical_backup": None})
+        self.assertEqual((warnings, list(root.iterdir())), ([], []))
+
+
 if __name__ == "__main__":
     unittest.main()
