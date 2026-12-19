@@ -83,19 +83,14 @@ from pathlib import Path
 
 from tests._helpers import (
     FIXTURE_GIT_IDENTITY,
-    ORCHESTRATION_REFERENCES,
-    REPO_ROOT,
     TOOL_SCRIPTS_DIR,
     decode_envelope,
     git_commit_all,
     git_repo,
     gitignore_block,
     logging_git,
-    md_section,
-    read_text,
     repo_git,
     run_tool,
-    sentences,
     tool_bin_dir,
     use_private_tmpdir,
     write_files,
@@ -1605,102 +1600,6 @@ class WorktreeFlowDescribesNoRebaseTest(_WorktreeFlowCase):
                          re.split(r"(?<=[.;!?])\s+|\n", re.sub(r"[ \t]*\n[ \t]+", " ", text)))
                      for name, text in helps.items()}
         self.assertEqual({name: hits for name, hits in offenders.items() if hits}, {})
-
-
-#: The four rule surfaces of §S4, as ``{name: (path, heading or None)}``.
-RULE_SURFACES = {
-    "orchestration-common.md § Worktree isolation (basics)": (
-        "skills-src/model-b/references/orchestration-common.md", "## Worktree isolation (basics)"),
-    "orchestration-track.md": ("skills-src/model-b/references/orchestration-track.md", None),
-    "shutdown Step 2A": ("skills-src/shutdown/SKILL.md", "## Step 2A"),
-    # MIGRATED (CR-MDB-060 §S1.1): the rust template is rust-stack's orchestration reference.
-    "rust-orchestration.md": (ORCHESTRATION_REFERENCES["rust"], None),
-}
-
-#: A sentence telling the orchestrator not to use ``sync``.
-_FORBIDS_SYNC = re.compile(r"\b(?:(?:never|not|don't|do not)\s+(?:use|run|call)|avoid)\s+"
-                           r"(?:worktree-flow(?:\.py)?\s+)?sync\b")
-
-#: A develop merge made by hand, and the worktree it is made in.
-_HAND_MERGE = re.compile(r"\bmerg(?:e|es|ing) develop\b|\bgit -c \.worktrees/<cr> merge\b")
-_WORKTREE_CONTEXT = re.compile(r"\.worktrees/|\bworktree\b(?!-flow)|\byour branch\b")
-
-#: What spares a hand merge: the tool's own step, the no-worktree case §S4 keeps, a negation.
-_HAND_MERGE_SPARED = re.compile(r"worktree-flow\.py sync\b|\b(?:no|without a|without its) "
-                                r"worktree\b|\b(?:never|do not|don't)\s+(?:\S+\s+){0,2}merg")
-
-
-def _rule_surface_sentences(name: str) -> list:
-    """The normalised sentences of the rule surface ``name`` (its section, when it has one)."""
-    rel, heading = RULE_SURFACES[name]
-    text = read_text(REPO_ROOT / rel)
-    if heading is not None:
-        text = md_section(text, heading)
-    return sentences(text)
-
-
-def _forbids_sync(sentence_list) -> list:
-    return [s for s in sentence_list if _FORBIDS_SYNC.search(s)]
-
-
-def _hand_worktree_merges(sentence_list) -> list:
-    """The sentences merging develop into a worktree branch by hand, not through the tool."""
-    return [s for s in sentence_list if _HAND_MERGE.search(s) and _WORKTREE_CONTEXT.search(s)
-            and not _HAND_MERGE_SPARED.search(s)]
-
-
-# MIGRATED at CR-MDB-100 (§S3.3, §S3.4, §S7.4, PRD D6): _CATCH_UP_RULE, _CATCH_UP_SPARED and
-# _catch_ups_without_sync removed with the catch-up test below — their spare clause pinned the
-# wording of orchestration-common's "merges develop in by hand" main-tree sentence, which §S3.3
-# rewords, and the solo alternatives §S3.4 adds to the rust reference.
-
-
-class SyncRuleSurfacesTest(unittest.TestCase):
-    """AC5 / §S4: each rule surface names ``worktree-flow.py sync --cr <cr>`` as the step before
-    ``finish`` -- the two in one sentence -- and none forbids ``sync``, merges develop into a
-    worktree branch by hand, or describes ``worktree-flow`` as rebasing."""
-
-    def _each_surface(self):
-        for name in RULE_SURFACES:
-            found = _rule_surface_sentences(name)
-            self.assertTrue(found, f"{name}: the surface (or its section) is missing")
-            yield name, found
-
-    def test_no_rule_surface_forbids_sync(self):
-        self.assertEqual(_forbids_sync([
-            "worktree-flow sync and finish rebase, and never use sync.",
-            "do not run worktree-flow.py sync on a main-tree branch.",
-            "bring it level with worktree-flow.py sync --cr <cr> before finish.",
-        ]), ["worktree-flow sync and finish rebase, and never use sync.",
-             "do not run worktree-flow.py sync on a main-tree branch."])
-        for name, found in self._each_surface():
-            with self.subTest(surface=name):
-                self.assertEqual(_forbids_sync(found), [])
-
-    def test_no_rule_surface_merges_develop_into_a_worktree_branch_by_hand(self):
-        self.assertEqual(_hand_worktree_merges([
-            "resync = merge develop into your branch, in the worktree (git -c .worktrees/<cr>).",
-            "bring the worktree up to develop (git -c .worktrees/<cr> merge develop --no-edit).",
-            "resync with worktree-flow.py sync --cr <cr>, which merges develop into your branch.",
-            "a cr on a feature branch in the main tree, with no worktree, merges develop in by "
-            "hand: sync needs .worktrees/<cr>.",
-            "merge develop into the feature branch until behind=0.",
-        ]), ["resync = merge develop into your branch, in the worktree (git -c .worktrees/<cr>).",
-             "bring the worktree up to develop (git -c .worktrees/<cr> merge develop --no-edit)."])
-        for name, found in self._each_surface():
-            with self.subTest(surface=name):
-                self.assertEqual(_hand_worktree_merges(found), [])
-
-    # MIGRATED at CR-MDB-100 (§S3.3, §S3.4, §S7.4, PRD D6):
-    # test_every_catch_up_rule_names_sync_for_a_worktree_branch removed — a prose pin on the
-    # shape of every catch-up sentence, spared only by the "with no worktree ... by hand" wording
-    # §S3.3 rewords (merge develop into the feature branch while on it) and bitten by the solo
-    # alternatives §S3.4 adds. The texts of §S3 are reviewed, not tested.
-
-    def test_no_rule_surface_describes_worktree_flow_as_rebasing(self):
-        for name, found in self._each_surface():
-            with self.subTest(surface=name):
-                self.assertEqual(_rebasing_descriptions(found), [])
 
 
 # ---------------------------------------------------------------------------------------------

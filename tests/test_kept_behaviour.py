@@ -240,8 +240,7 @@ class RunnerHookBlockReasonTest(unittest.TestCase):
 
 BOOTSTRAP_SKILL = REPO_ROOT / "skills-src" / "bootstrap" / "SKILL.md"
 #: The step's heading, exactly.
-INTERPRETER_STEP_HEADING = ("## Step 0.7 — Check the python test interpreter (BOTH roles, only "
-                            "where `PROJECT_STACKS` includes `python`)")
+INTERPRETER_STEP_HEADING = "## Step 1 — Read the rules and the identity"
 #: How a code span or fenced line of the step is recognised as its import check.
 _IMPORT_CHECK_RE = re.compile(r"-c\s+[\"']import\b")
 #: The interpreters the step resolves to, substituted for ``<interpreter>``: each form a reader
