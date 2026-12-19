@@ -33,7 +33,7 @@ user:
 1. be tied to no single provider;
 2. take up newer model capabilities as they appear;
 3. benefit from the price competition between providers;
-4. choose a model by role or by effort, which is the Roundhouse vision;
+4. choose a model by role or by effort;
 5. use the economical quotas of several providers' subscriptions.
 
 Where Model B itself starts, from the review of 19 December 2026. The targets are the user's to set.
@@ -144,4 +144,5 @@ What Model B relies on and does not own:
 - 2026-12-19: the rules of building added, from the user's rulings on that review.
 - 2026-12-19: affirmed by the user.
 - 2026-12-19: goal 6 added by the user's ruling; it was a principle before. Its measure is staged, by the user's
-  ruling of the same day: role agents first, the orchestrator after. Its five reasons added in the user's words.
+  ruling of the same day: role agents first, the orchestrator after. Its five reasons added in the user's words (the
+  retired Roundhouse project's name removed from the fourth, by the user's ruling).
