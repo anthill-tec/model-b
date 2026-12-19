@@ -166,8 +166,8 @@ The user consented to each on 19 December 2026.
 
 ## Decisions
 
-Ruled by the user on 19 December 2026, each as recommended. One point is still open: which release the dispatcher's
-wave belongs to (decision 15).
+Ruled by the user on 19 December 2026, each as recommended. The dispatcher's wave, steps 11 to 15, is in release
+1.1.0 (decision 15).
 
 1. **Who performs the gap analysis.** Recommended: the orchestrator, with the user, at the SCRUM; a fresh read-only
    agent builds the entry-point table. Alternative: the orchestrator alone.
@@ -194,8 +194,8 @@ wave belongs to (decision 15).
 13. **The routing configuration: tracked, or per machine.** Recommended: per machine, since plans are personal,
     written by the questions at `init`.
 14. **The Crucible bundles.** Recommended: reduced under rule of building 7, and Crucible told before it is done.
-15. **Releases.** Recommended: steps 1 to 10 are release 1.1.0; the dispatcher, steps 11 to 15, is the wave after,
-    in 1.1.0 or 1.2.0 as the user rules.
+15. **Releases.** Steps 1 to 10 are release 1.1.0; the dispatcher, steps 11 to 15, is the wave after, also in
+    1.1.0 (user ruling).
 16. **Wave 3.** The outcomes in the table above, and the closing of the overtaken change requests on the board.
 
 ## Possible drift
