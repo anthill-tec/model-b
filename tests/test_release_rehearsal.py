@@ -1895,8 +1895,7 @@ class PublishGuardConformingSampleProofTest(PublishGuardExecutionTest):
 # executed on the rendered workflow: two version tags at HEAD fail naming both, none exits 0 with
 # nothing to release (CreateReleaseTagStepExecutionTest, on Model B's rendered release.yml, and
 # tests.test_rendered_release_workflow.CreateReleaseExecutionTest, on every render). The skill's
-# statements of that behaviour are gated by tests.test_install_guide (RENDERED_WORKFLOW_PHRASES),
-# and a fenced `gh release create` in its ## Releases is a fault there.
+# statements of that behaviour are prose, reviewed rather than tested.
 
 
 # ------------------------------------------------------------- CR-MDB-070 C4 RED (VERIFY F6) ----

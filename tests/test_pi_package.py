@@ -30,7 +30,7 @@ Orchestrator rulings (2026-09-24, on the cycle-111 RED design):
   dispatch, a blank line — and the rest of it (:func:`split_readme_header`) is
   compared to :func:`render_readme` byte for byte.
 - D2 \u2014 the marked-region convention has one parser,
-  ``tests.test_install_guide.parse_marked_regions``, reused here.
+  ``tests._helpers.parse_marked_regions``, reused here.
 - D3 \u2014 the README is a target of every ``build.py`` invocation (like
   the codec copy): ``build`` writes it, ``--check`` prints
   ``pi-package/README.md`` when it drifts, ``--list`` prints its path.
@@ -100,8 +100,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests._helpers import workflow_job, workflow_job_working_directory, workflow_steps
-from tests.test_install_guide import parse_marked_regions
+from tests._helpers import (
+    parse_marked_regions,
+    workflow_job,
+    workflow_job_working_directory,
+    workflow_steps,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PI_PACKAGE = REPO_ROOT / "pi-package"

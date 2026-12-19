@@ -52,7 +52,7 @@ Class map:
   (:func:`contract_config_findings`, one cut per pin).
 - ``GuideProjectConfigDetectorTest`` / ``GuideProjectConfigTest`` — §S6: the guide's
   ``project-trust`` region carries the config paragraph (:func:`check_trust_lean_ctx_config`,
-  proved both ways on ``tests.test_install_guide.conforming_guide()``).
+  proved both ways on ``conforming_guide()`` (from the deleted ``tests/test_install_guide.py``)).
 - ``SdistLeanCtxConfigTest`` — §S7: the sdist does not ship a root ``.lean-ctx.toml``.
   (MIGRATED at CR-MDB-094 (§S6): ``ModelBOwnLeanCtxConfigTest`` is removed with its two tests of
   Model B's own committed config; ``InitWritesTheLeanCtxConfigTest`` and the ``agents`` verb
@@ -80,20 +80,23 @@ import importlib
 import inspect
 import os
 import re
+import shutil
 import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
+from functools import lru_cache
 from pathlib import Path
 from unittest import mock
 
 from modelb_axi import agents, scaffold
 from tests import test_agents_verb_permission_policy as _policy
 from tests import test_init_tool_verdicts as _verdicts
-from tests import test_install_guide as _guide
 from tests import test_project_setup_section as _setup
 from tests import test_project_tools_setup as _tools
 from tests._helpers import (
+    _FENCE_RE,
     CONTRACT_LEVERS,
     CONTRACT_LEVERS_ROOT,
     CONTRACT_NOT_STOPPED,
@@ -105,6 +108,7 @@ from tests._helpers import (
     VERDICT_ABSENT,
     AgentsVerbPolicyCase,
     InitProjectCase,
+    _fence_mask,
     agents_verb_parser,
     complete_verdicts,
     decode_axi,
@@ -115,9 +119,365 @@ from tests._helpers import (
     satisfying_units,
     section_starting,
     without_project_bundles,
+    write_interpreter_fixture,
 )
+from tests._helpers import requirements_rows as _requirements
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+# ---- the install guide's helpers this module reads (from test_install_guide, deleted 2026-12-19) ----
+
+GUIDE = REPO_ROOT / "docs" / "install-guide.md"
+
+
+CLI_SOURCE = REPO_ROOT / "modelb_axi" / "cli.py"
+
+
+# (A) — one exact heading per install topic, in guide order.
+PREREQUISITES = "Prerequisites"
+
+
+STACKS = "Choosing stacks"
+
+
+PREFLIGHT = "Reading the pre-flight"
+
+
+WARNINGS = "Warnings: what stops working"
+
+
+OFFERS = "Install offers"
+
+
+MISSING = "Missing capabilities"
+
+
+OUTCOMES = "Install outcomes"
+
+
+REAL_HOME = "Installing into your home directory"
+
+
+WIDENING = "Adding stacks later"
+
+
+TRUST = "Project trust"
+
+
+MARKED = "Marked regions"
+
+
+INSTALL_TOPICS = (
+    PREREQUISITES, STACKS, PREFLIGHT, WARNINGS, OFFERS, MISSING, OUTCOMES,
+    REAL_HOME, WIDENING, TRUST,
+)
+
+
+# (G) — where the installer comes from (VERIFY cycle 100 findings 2/6), and
+# the source-copy note that stays true after publishing (CR-MDB-038 \u00a7S4).
+# MIGRATED at CR-MDB-063 C3 RED (§S7): each install and update command names `--python 3.14`
+# (was: `uv tool install modelb-axi`, `uv tool install .`); the two update commands join them.
+INSTALLER_INSTALL = "uv tool install --python 3.14 modelb-axi"
+
+
+INSTALLER_UPGRADE = "uv tool upgrade --python 3.14 modelb-axi"
+
+
+SOURCE_COPY_INSTALL = "uv tool install --python 3.14 ."
+
+
+SOURCE_COPY_UPDATE = "uv tool install --reinstall --python 3.14 ."
+
+
+_INLINE_CODE_RE = re.compile(r"(`+)(.+?)\1")
+
+
+def code_texts(text: str) -> list[str]:
+    """Every inline code span (outside fences) and every fenced-block line."""
+    lines = text.splitlines()
+    out = []
+    for line, fenced in zip(lines, _fence_mask(lines), strict=True):
+        if fenced:
+            if not _FENCE_RE.match(line):
+                out.append(line)
+            continue
+        out.extend(m.group(2).strip() for m in _INLINE_CODE_RE.finditer(line))
+    return out
+
+
+def _token_re(term: str) -> re.Pattern:
+    return re.compile(r"(?<![\w-])" + re.escape(term) + r"(?![\w-])")
+
+
+def has_code_token(text: str, term: str) -> bool:
+    """``term`` appears as a whole token inside a code span or fenced block."""
+    pattern = _token_re(term)
+    return any(pattern.search(code) for code in code_texts(text))
+
+
+def sections(text: str, level: str = "## ") -> dict[str, str]:
+    """Heading text -> section text (heading line through the line before
+    the next heading of the same level). Headings inside fences ignored."""
+    lines = text.splitlines()
+    mask = _fence_mask(lines)
+    starts = [i for i, (ln, f) in enumerate(zip(lines, mask, strict=True))
+              if not f and ln.startswith(level) and not ln.startswith(level.strip() + "#")]
+    out: dict[str, str] = {}
+    for n, start in enumerate(starts):
+        end = starts[n + 1] if n + 1 < len(starts) else len(lines)
+        out.setdefault(lines[start][len(level):].strip(), "\n".join(lines[start:end]))
+    return out
+
+
+def install_outcomes() -> list[str]:
+    """Every outcome literal ``cli.py`` passes to ``_emit_install_envelope``."""
+    tree = ast.parse(CLI_SOURCE.read_text(encoding="utf-8"))
+    found = []
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id == "_emit_install_envelope" and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and isinstance(node.args[0].value, str)
+                and node.args[0].value not in found):
+            found.append(node.args[0].value)
+    return found
+
+
+def known_stacks() -> list[str]:
+    from modelb_axi.scaffold import KNOWN_STACKS
+    return list(KNOWN_STACKS)
+
+
+def verdicts() -> list[str]:
+    from modelb_axi.capabilities import ABSENT, DETECTED, UNKNOWN
+    from modelb_axi.toolchains import INSTALLED
+    return [DETECTED, ABSENT, UNKNOWN, INSTALLED]
+
+
+def toolchain_installer_terms() -> list[str]:
+    """Probe names and installer commands of every toolchain probe that has
+    an installer the pre-flight can offer."""
+    from modelb_axi.requirements import STACK_TOOLCHAINS, install_display
+    terms = []
+    for probes in STACK_TOOLCHAINS.values():
+        for probe in probes:
+            if probe.get("install"):
+                for term in (probe["name"], install_display(probe["install"])):
+                    if term not in terms:
+                        terms.append(term)
+    return terms
+
+
+def policy_dir_name() -> str:
+    from modelb_axi.permission_policy import POLICY_RELPATH
+    return POLICY_RELPATH.parts[1]
+
+
+_GROUP_LINE_RE = re.compile(r"^([a-z][a-z0-9-]*(?: [a-z0-9-]+)?): (?:\S+=\S+\s*)+$")
+
+
+@lru_cache(maxsize=1)
+def preflight_prefixes() -> tuple[str, ...]:
+    """The pre-flight's group-line prefixes, read from a REAL installer run
+    in a sandbox (fake ``uv``/``sandesh``, sandboxed HOME and Pi agent dir,
+    ``--stacks python``, no ``--target-root`` so nothing deploys). A stack
+    line is normalised to ``stack <name>``."""
+    root = Path(tempfile.mkdtemp(prefix="modelb-install-guide-"))
+    try:
+        bin_dir, home, agent = root / "bin", root / "home", root / "agent"
+        for d in (bin_dir, home, agent):
+            d.mkdir()
+        # MIGRATED at CR-MDB-047 C1 RED (§S1 version floor): a current sandesh.
+        # MIGRATED at CR-MDB-064 C2 RED (§S7): `python3` and `uv` are the shared installer
+        # fixture's — an interpreter at the 3.14 floor, which the pre-flight requires
+        # (CR-MDB-064 §S2), and a `uv` answering `uv python find --system '>=3.14'`.
+        write_interpreter_fixture(bin_dir, uv_body="#!/bin/sh\nexit 0\n")
+        exe = bin_dir / "sandesh"
+        exe.write_text("#!/bin/sh\necho 'sandesh 0.4.0'\nexit 0\n", encoding="utf-8")
+        exe.chmod(0o755)
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(REPO_ROOT) + (
+            os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+        env.update(PATH=str(bin_dir), HOME=str(home), PI_CODING_AGENT_DIR=str(agent))
+        env.pop("MODELB_TARGET_ROOT", None)
+        result = subprocess.run(
+            [sys.executable, "-m", "modelb_axi", "--yes", "--harnesses", "pi",
+             "--modelb-home", str(root / "modelb-home"), "--stacks", "python",
+             "--allow-missing-capabilities"],
+            capture_output=True, text=True, timeout=60,
+            stdin=subprocess.DEVNULL, env=env,
+        )
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    stacks = set(known_stacks())
+    prefixes: list[str] = []
+    for line in result.stderr.splitlines():
+        match = _GROUP_LINE_RE.match(line)
+        if not match:
+            continue
+        prefix = match.group(1)
+        if prefix.startswith("stack ") and prefix[len("stack "):] in stacks:
+            prefix = "stack <name>"
+        if prefix not in prefixes:
+            prefixes.append(prefix)
+    if not prefixes:
+        raise AssertionError(
+            "no pre-flight group line could be derived from a sandboxed "
+            f"installer run; exit={result.returncode} stderr={result.stderr!r}"
+        )
+    return tuple(prefixes)
+
+
+def _section(text: str, heading: str) -> str:
+    return sections(text).get(heading, "")
+
+
+def subcommand_flag(command: str, flag: str) -> str:
+    """``flag`` if the installer's ``command`` subcommand declares it, else AssertionError — the
+    gate follows the code (CR-MDB-068 §S8)."""
+    from modelb_axi.cli import _build_parser
+    sub = next(a for a in _build_parser()._actions  # stdlib argparse: the declared actions
+               if isinstance(a, argparse._SubParsersAction))
+    if command not in sub.choices:
+        raise AssertionError(f"the installer parser no longer declares the {command!r} "
+                             f"subcommand (declared: {sorted(sub.choices)})")
+    flags = {o for action in sub.choices[command]._actions for o in action.option_strings}
+    if flag not in flags:
+        raise AssertionError(f"`modelb-axi {command}` no longer declares {flag} "
+                             f"(declared: {sorted(flags)})")
+    return flag
+
+
+#: The PyPI project page shows the whole guide as the package readme
+#: (orchestrator ruling R3, 2026-09-24, cycle 106: prose, not a table).
+PYPI_PAGE = "PyPI project page"
+
+
+def _prose_blocks(section: str) -> list[str]:
+    """Paragraphs and list items of ``section`` (fenced code excluded)."""
+    lines = section.splitlines()
+    mask = _fence_mask(lines)
+    text = "\n".join("" if fenced else ln for ln, fenced in zip(lines, mask, strict=True))
+    return [b for b in re.split(r"\n\s*\n|\n(?=\s*[-*] )", text) if b.strip()]
+
+
+#: The verb that re-renders an existing project's policy.
+AGENTS_COMMAND = "modelb-axi agents"
+
+
+def check_trust_policy_rerender(text: str) -> list[str]:
+    """CR-MDB-077 §S4: a paragraph (or list item) of ``Project trust`` names
+    ``modelb-axi agents`` in code, with ``re-render``, ``policy`` and ``--force-managed`` (the
+    verb's own flag) in the same paragraph."""
+    flag = subcommand_flag("agents", "--force-managed")
+    naming = [b for b in _prose_blocks(_section(text, TRUST)) if has_code_token(b, AGENTS_COMMAND)]
+    if not naming:
+        return [f"{TRUST}: no paragraph names `{AGENTS_COMMAND}` in code"]
+    if any(re.search(r"\bre-render\w*", normalise(b)) and re.search(r"\bpolicy\b", normalise(b))
+           and _token_re(flag).search(b) for b in naming):
+        return []
+    return [f"{TRUST}: the `{AGENTS_COMMAND}` paragraph does not say it re-renders the policy, "
+            f"left alone unless `{flag}`"]
+
+
+#: The conforming guide's installer step (PyPI + the always-true source-copy
+#: note, CR-MDB-038 \u00a7S4).
+#: MIGRATED at CR-MDB-063 C3 RED (§S7): each form names its update command too.
+_CONFORMING_INSTALLER_LINE = (
+    f"- The installer, from PyPI: `{INSTALLER_INSTALL}`, updated with `{INSTALLER_UPGRADE}`; "
+    f"or, from a source copy: `{SOURCE_COPY_INSTALL}`, updated with `{SOURCE_COPY_UPDATE}`"
+)
+
+
+#: The conforming guide's statement of where workflow permissions come from
+#: (CR-MDB-038 \u00a7S3).
+_CONFORMING_PERMISSION_SOURCE = (
+    "Workflow permissions come from each project's policy, loaded once you run "
+    "`/trust` in the project."
+)
+
+
+#: CR-MDB-077 §S4 — the conforming guide's policy list item and its re-render paragraph.
+#: MIGRATED at CR-MDB-089 (§S4): the item also allows the process tool and the web tools, named
+#: in prose (was: anything not listed asks; the Sandesh tools allowed, except archiving and
+#: unarchiving a project).
+CONFORMING_POLICY_ITEM = (
+    "- its permission policy, `.pi/extensions/pi-permission-system/config.json`: anything not "
+    "listed asks; the process tool and the web tools are also allowed; the Sandesh extension's "
+    "tools are allowed, except archiving and unarchiving a project, which ask.")
+
+
+CONFORMING_POLICY_RERENDER = (
+    "Run `modelb-axi agents` from an existing project's root to re-render its policy, for "
+    "example after upgrading. A policy you have edited is left alone unless `--force-managed`.")
+
+
+#: CR-MDB-091 §S6 — the conforming guide's lean-ctx project-config paragraph, after the policy
+#: re-render paragraph: ``init`` also writes ``.lean-ctx.toml`` (the fact cap, automatic
+#: consolidation off); it needs no ``lean-ctx trust``, lean-ctx's decision and not Pi's ``/trust``;
+#: ``modelb-axi agents`` re-renders it, an edited one left alone unless ``--force-managed``. It
+#: names no policy, so the policy re-render gate still reads its own paragraph alone.
+#: ``tests.test_lean_ctx_project_config`` proves its gate on it.
+CONFORMING_LEAN_CTX_CONFIG = (
+    "`init` also writes `.lean-ctx.toml`, lean-ctx's project config: the knowledge store's fact "
+    "cap and automatic consolidation off. It needs no `lean-ctx trust`, which is lean-ctx's "
+    "decision and not Pi's `/trust`. `modelb-axi agents` re-renders it; one you have edited is "
+    "left alone unless `--force-managed`.")
+
+
+#: CR-MDB-058 §S7 — the conforming guide's statement of what the marked regions are for.
+CONFORMING_MARKED_REGIONS_USE = (
+    "Release notes link to this guide. The regions feed the generated package README.")
+
+
+def conforming_guide() -> str:
+    rows = _requirements()
+    uv = next(r for r in rows if r["id"] == "uv")
+    tier1 = [r for r in rows if r["tier"] == 1]
+    always_rest = [r for r in rows if r["scope"] == "always" and r["tier"] != 1 and r["id"] != "uv"]
+    prereq = ["Install Pi first; its packages come next."]
+    prereq += [f"- `{r['remediation']}`" for r in tier1]
+    prereq += [f"- `{uv['remediation']}`", "- `git`, from your package manager.",
+               _CONFORMING_INSTALLER_LINE]
+    prereq += [f"- `{r['id']}`: `{r['remediation']}`" for r in always_rest]
+    stack_lines = ["Choose with `--stacks " + ",".join(known_stacks()) + "`.",
+                   " ".join(f"`{s}`" for s in known_stacks()),
+                   "A stack installs the `crucible-report-<stack>` bundle; it does not install a toolchain."]
+    preflight = ["```"]
+    for p in preflight_prefixes():
+        preflight.append(("stack <name>:" if p == "stack <name>" else f"{p}:") + " x=y")
+    preflight.append("```")
+    preflight.append(" ".join(f"`{v}`" for v in verdicts()))
+    warnings = [f"- `{r['id']}`: the {r['asset_families'][0]} will not work" for r in rows]
+    offers = ["`pi install` and `" + toolchain_installer_terms()[0] + "` are offered; `--yes` never confirms them."]
+    required = [r["id"] for r in tier1 if r["policy"] == "required"]
+    missing = ["`--allow-missing-capabilities` continues without " + ", ".join(f"`{i}`" for i in required)]
+    outcomes = [f"- `{o}`" for o in install_outcomes()]
+    bodies = {
+        PREREQUISITES: prereq, STACKS: stack_lines, PREFLIGHT: preflight,
+        WARNINGS: warnings, OFFERS: offers, MISSING: missing, OUTCOMES: outcomes,
+        REAL_HOME: ["Pass `--target-root ~` explicitly."],
+        WIDENING: ["Re-run with `--reinstall --stacks python,rust`."],
+        # MIGRATED at CR-MDB-077 (§S4): the policy item allows the Sandesh tools except
+        # archiving and unarchiving, and a paragraph names the verb that re-renders the policy
+        # (was: the load line and the permission source only).
+        # MIGRATED at CR-MDB-091 (§S6): the lean-ctx project-config paragraph follows the policy
+        # re-render paragraph (CONFORMING_LEAN_CTX_CONFIG).
+        TRUST: [f"`.pi/extensions` and `{policy_dir_name()}` load once you run `/trust`.",
+                "", _CONFORMING_PERMISSION_SOURCE, "", CONFORMING_POLICY_ITEM, "",
+                CONFORMING_POLICY_RERENDER, "", CONFORMING_LEAN_CTX_CONFIG],
+    }
+    out = ["# Installing", "", "<!-- install-guide:begin install -->", ""]
+    for heading in INSTALL_TOPICS:
+        out += [f"## {heading}", "", *bodies[heading], ""]
+    out += ["<!-- install-guide:end install -->", "", f"## {MARKED}", "",
+            "Regions open with `<!-- install-guide:begin <name> -->` and close with "
+            "`<!-- install-guide:end <name> -->`.", "",
+            # MIGRATED at CR-MDB-058 C3 RED (§S7): the section says what the regions are for.
+            CONFORMING_MARKED_REGIONS_USE, "",
+            f"The {PYPI_PAGE} shows the whole guide, as the package readme.", ""]
+    return "\n".join(out)
 
 #: The module §S1 adds, and its source.
 CONFIG_MODULE = "modelb_axi.lean_ctx_config"
@@ -183,6 +543,7 @@ def _bound_arguments(function, call) -> dict:
 
 
 # ------------------------------------------------------------------ §S1 the render ----
+
 
 class LeanCtxConfigRenderTest(unittest.TestCase):
     """§S1 AC — the render: the two levers, the marker over the body, one trailing newline, the
@@ -254,6 +615,7 @@ class LeanCtxConfigRenderTest(unittest.TestCase):
 
 # ------------------------------------------------------------------ §S1 the placement ----
 
+
 class PlaceProjectConfigTest(unittest.TestCase):
     """§S1 — ``place_project_config`` writes the render at the root under the ownership rules
     and reports each outcome."""
@@ -316,6 +678,7 @@ class PlaceProjectConfigTest(unittest.TestCase):
 
 # ------------------------------------------------------------------ §S1 the substring hazard ----
 
+
 class OverrideHazardsDetectorTest(unittest.TestCase):
     """§S1 AC — :func:`override_hazards`, proved both ways on synthetic text."""
 
@@ -348,6 +711,7 @@ class OverrideHazardsInTheRenderTest(unittest.TestCase):
 
 
 # ------------------------------------------------------------------ §S1 no lean-ctx command ----
+
 
 class ProcessImportsDetectorTest(unittest.TestCase):
     """§S1 AC — :func:`process_imports`, proved both ways on synthetic modules."""
@@ -396,6 +760,7 @@ class LeanCtxConfigModuleSourceTest(unittest.TestCase):
 
 
 # ------------------------------------------------------------------ §S2 init writes it ----
+
 
 class InitWritesTheLeanCtxConfigTest(InitProjectCase):
     """§S2 AC — ``init`` writes one ``.lean-ctx.toml`` at the root, whatever the shape and the
@@ -1073,7 +1438,7 @@ class ContractProjectConfigTest(unittest.TestCase):
 
 # ------------------------------------------------------------------ §S6 the guide ----
 
-_GUIDE_WHERE = _guide.TRUST
+_GUIDE_WHERE = TRUST
 GUIDE_NO_PARAGRAPH = f"{_GUIDE_WHERE}: no paragraph names `{CONFIG_RELPATH}` in code"
 GUIDE_NO_VERB = f"{_GUIDE_WHERE}: the `{CONFIG_RELPATH}` paragraph does not name `modelb-axi agents`"
 GUIDE_NO_FLAG = f"{_GUIDE_WHERE}: the `{CONFIG_RELPATH}` paragraph does not name `--force-managed`"
@@ -1086,9 +1451,9 @@ GUIDE_PI_TRUST = (f"{_GUIDE_WHERE}: the `{CONFIG_RELPATH}` paragraph does not na
 def _guide_paragraph_faults(block: str) -> list[str]:
     flat = normalise(block)
     out = []
-    if not _guide.has_code_token(block, _guide.AGENTS_COMMAND):
+    if not has_code_token(block, AGENTS_COMMAND):
         out.append(GUIDE_NO_VERB)
-    if not _guide.has_code_token(block, _guide.subcommand_flag("agents", "--force-managed")):
+    if not has_code_token(block, subcommand_flag("agents", "--force-managed")):
         out.append(GUIDE_NO_FLAG)
     if not says_lean_ctx_trust_not_needed(flat):
         out.append(GUIDE_NO_TRUST_NEEDED)
@@ -1102,8 +1467,8 @@ def check_trust_lean_ctx_config(text: str) -> list[str]:
     ``modelb-axi agents`` and ``--force-managed`` in code; a sentence of it says ``lean-ctx trust``
     is not needed for the file, and a separate clause names Pi's ``/trust`` as a different
     decision. The closest such paragraph's faults; one fault when none names the file."""
-    blocks = [b for b in _guide._prose_blocks(_guide._section(text, _guide.TRUST))
-              if _guide.has_code_token(b, CONFIG_RELPATH)]
+    blocks = [b for b in _prose_blocks(_section(text, TRUST))
+              if has_code_token(b, CONFIG_RELPATH)]
     if not blocks:
         return [GUIDE_NO_PARAGRAPH]
     return min((_guide_paragraph_faults(b) for b in blocks), key=len)
@@ -1111,12 +1476,12 @@ def check_trust_lean_ctx_config(text: str) -> list[str]:
 
 class GuideProjectConfigDetectorTest(unittest.TestCase):
     """§S6 AC — :func:`check_trust_lean_ctx_config`, proved both ways on
-    ``tests.test_install_guide.conforming_guide()``, one cut per item."""
+    ``conforming_guide()`` (from the deleted ``tests/test_install_guide.py``), one cut per item."""
 
-    PARA = _guide.CONFORMING_LEAN_CTX_CONFIG
+    PARA = CONFORMING_LEAN_CTX_CONFIG
 
     def setUp(self):
-        self.guide = _guide.conforming_guide()
+        self.guide = conforming_guide()
         self.assertEqual(self.guide.count(self.PARA), 1, "the paragraph is in the fixture")
 
     def cut(self, old: str, new: str) -> str:
@@ -1157,19 +1522,19 @@ class GuideProjectConfigDetectorTest(unittest.TestCase):
         split = self.cut("`/trust`. `modelb-axi agents`", "`/trust`.\n\n`modelb-axi agents`")
         self.assertEqual(check_trust_lean_ctx_config(split), [GUIDE_NO_VERB, GUIDE_NO_FLAG])
         moved = self.guide.replace(self.PARA, "").replace(
-            f"## {_guide.WIDENING}\n", f"## {_guide.WIDENING}\n\n{self.PARA}\n")
+            f"## {WIDENING}\n", f"## {WIDENING}\n\n{self.PARA}\n")
         self.assertEqual(check_trust_lean_ctx_config(moved), [GUIDE_NO_PARAGRAPH])
 
     def test_the_conforming_guide_still_passes_the_policy_re_render_gate(self):
         """§S6: the policy paragraph's gate stays green beside the new paragraph."""
-        self.assertEqual(_guide.check_trust_policy_rerender(self.guide), [])
+        self.assertEqual(check_trust_policy_rerender(self.guide), [])
 
 
 class GuideProjectConfigTest(unittest.TestCase):
     """§S6 AC: the real guide's ``project-trust`` region carries the config paragraph."""
 
     def test_the_guides_project_trust_region_carries_the_config_paragraph(self):
-        self.assertEqual(check_trust_lean_ctx_config(_guide.GUIDE.read_text(encoding="utf-8")), [])
+        self.assertEqual(check_trust_lean_ctx_config(GUIDE.read_text(encoding="utf-8")), [])
 
 
 # ------------------------------------------------------------------ §S7 Model B's own config ----

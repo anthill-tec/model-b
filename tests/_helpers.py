@@ -3612,14 +3612,6 @@ def sentences(text: str) -> list[str]:
 # ---- prose units and sections (from test_board_holds_the_queue, deleted 2026-12-19) ----
 
 
-#: A sentence carrying one of these does not name the README as a step — it negates or retires it.
-NEGATION = re.compile(
-    r"\b(?:never|not|no|nor|without|instead of|rather than|don't|do not|no longer|retired|"
-    r"replaces?|replaced)\b")
-
-#: Clauses: a negation reaches only its own clause — "do the queue README's setup task, and
-#: never read the board as idle" still names the README as a step.
-_CLAUSE_SPLIT = re.compile(r"(?<=[.!?])\s+|[,:;()\u2014]|\s(?:and|but|then)\s")
 _ITEM_START = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
 _FENCE = re.compile(r"^\s*(```|~~~)")
@@ -4809,3 +4801,69 @@ def _full_suite_runs(section: str) -> list[str]:
 
 #: CR-MDB-070 §S6 — one workflow, ``release.yml``.
 AGENTS_ONE_WORKFLOW = (r"\b(?:one|a single|the only) workflow\b", r"(?<![\w-])release\.yml\b")
+
+
+# ---- the install guide's marked regions (from test_install_guide, deleted 2026-12-19) ----
+
+# (C)
+MARKER_PREFIX = "<!-- install-guide:"
+
+
+_NAME = r"[a-z0-9]+(?:-[a-z0-9]+)*"
+
+
+BEGIN_RE = re.compile(rf"^<!-- install-guide:begin ({_NAME}) -->$")
+
+
+END_RE = re.compile(rf"^<!-- install-guide:end ({_NAME}) -->$")
+
+
+_FENCE_RE = re.compile(r"^\s*(```|~~~)")
+
+
+def _fence_mask(lines: list[str]) -> list[bool]:
+    """True for every line that is inside (or delimits) a fenced block."""
+    mask, inside, fence = [], False, None
+    for line in lines:
+        match = _FENCE_RE.match(line)
+        if match and (not inside or match.group(1) == fence):
+            mask.append(True)
+            inside, fence = (not inside), (match.group(1) if not inside else None)
+            continue
+        mask.append(inside)
+    return mask
+
+
+def parse_marked_regions(text: str) -> tuple[list[tuple[str, int, int]], list[str]]:
+    """The guide's marked regions, in order: ``(name, begin_line, end_line)``
+    with 0-based indices of the two marker lines, plus the marker faults
+    (malformed, nested, unmatched, never-ended). Markers inside fenced blocks
+    are ignored. The one parser of the convention: :func:`check_marked_regions`
+    and the Pi package README gate (``tests/test_pi_package.py``) both use it
+    (CR-MDB-029 \u00a7S1, orchestrator ruling D2, 2026-09-24)."""
+    lines = text.splitlines()
+    mask = _fence_mask(lines)
+    out: list[str] = []
+    regions: list[tuple[str, int, int]] = []
+    open_region: tuple[str, int] | None = None
+    for i, (line, fenced) in enumerate(zip(lines, mask, strict=True)):
+        stripped = line.strip()
+        if fenced or not stripped.startswith(MARKER_PREFIX):
+            continue
+        begin, end = BEGIN_RE.match(stripped), END_RE.match(stripped)
+        if begin:
+            if open_region is not None:
+                out.append(f"line {i + 1}: region {begin.group(1)!r} nested in {open_region[0]!r}")
+            else:
+                open_region = (begin.group(1), i)
+        elif end:
+            if open_region is None or open_region[0] != end.group(1):
+                out.append(f"line {i + 1}: end {end.group(1)!r} has no matching begin")
+            else:
+                regions.append((open_region[0], open_region[1], i))
+                open_region = None
+        else:
+            out.append(f"line {i + 1}: malformed marker {stripped!r}")
+    if open_region is not None:
+        out.append(f"region {open_region[0]!r} is never ended")
+    return regions, out

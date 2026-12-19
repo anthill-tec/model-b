@@ -25,8 +25,8 @@ Orchestrator rulings (2026-09-24, cycle 106) these tests pin:
   ``Version`` equals ``__version__`` in ``modelb_axi/__init__.py``; and a
   behavioural probe rewrites ``__version__`` to ``9.9.9`` in a temp copy of
   the build inputs and expects a ``9.9.9`` wheel.
-- R3 (the guide names the PyPI project page) lives in
-  ``tests/test_install_guide.py`` — prose in ``## Marked regions``.
+- R3 (the guide names the PyPI project page) is prose in the guide's
+  ``## Marked regions``, reviewed rather than tested.
 - R4 (§S2): an acceptance pin that passes before the metadata change (the
   sdist already carries every asset root); proven the other way by a
   mutation done by hand at RED time (not a committed test) — an sdist

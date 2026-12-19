@@ -2854,7 +2854,7 @@ class SampleBiteProofTest(_ExecutionCase):
 # token for the first publish, then the trusted publisher added and the token deleted) by
 # init's npm setup task and the rendered header's npm setup item; the header's pypi and npm
 # setup items say their environment admits the version tags, because the release event's
-# ref is the tag. (The git-workflow skill's targets table: tests.test_install_guide.)
+# ref is the tag. (The git-workflow skill's targets table is prose, reviewed rather than tested.)
 
 # MIGRATED at CR-MDB-104 (§S5.3): NO_NPM_TOKEN, NOT_A_REPOSITORY_SECRET and
 # AN_ENVIRONMENT_SECRET, npm_token_faults's faults, are removed with it (PRD D6: a prose pin on a
