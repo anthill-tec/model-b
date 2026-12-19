@@ -27,6 +27,15 @@ It holds when these six are true of every project that uses Model B, Model B its
 | 5 | **Light to carry.** An orchestrator can start a change request having read little, because each rule is written once and no tool is explained twice. | The lines an orchestrator must read before a change request's first cycle. |
 | 6 | **The harness that suits the project.** A project can be started on a harness other than the one Model B was built on, chosen for what its models can do and for the subscription plans the user holds. | In two stages. First, a change request's role agents run on each supported vendor's own program. Then, an orchestrator takes a change request from start to merge on each supported harness. |
 
+Goal 6 is a strategy, in the user's words: many providers' accounts and subscriptions, used flexibly. It lets the
+user:
+
+1. be tied to no single provider;
+2. take up newer model capabilities as they appear;
+3. benefit from the price competition between providers;
+4. choose a model by role or by effort, which is the Roundhouse vision;
+5. use the economical quotas of several providers' subscriptions.
+
 Where Model B itself starts, from the review of 19 December 2026. The targets are the user's to set.
 
 | Goal | Starting point |
@@ -135,4 +144,4 @@ What Model B relies on and does not own:
 - 2026-12-19: the rules of building added, from the user's rulings on that review.
 - 2026-12-19: affirmed by the user.
 - 2026-12-19: goal 6 added by the user's ruling; it was a principle before. Its measure is staged, by the user's
-  ruling of the same day: role agents first, the orchestrator after.
+  ruling of the same day: role agents first, the orchestrator after. Its five reasons added in the user's words.
