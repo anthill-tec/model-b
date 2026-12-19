@@ -1,8 +1,7 @@
 # Model B — Architecture
 
-**Status:** DRAFT 2026-12-19, for the user's affirmation. The purpose, the primary goal, the rules of specification
-and the rules of building are the user's own statements and rulings. The five goals beneath the primary one, and
-their measures, are proposed.
+**Status:** AFFIRMED by the user, 2026-12-19. It changes only by the user's ruling. The targets for goals 3, 4 and 5
+are not yet set.
 
 The words used here are defined in [the dictionary](dictionary.md).
 
@@ -132,3 +131,4 @@ What Model B relies on and does not own:
 - 2026-12-19: first written, from the user's statements of 13 to 19 December 2026 and the critical review of
   19 December.
 - 2026-12-19: the rules of building added, from the user's rulings on that review.
+- 2026-12-19: affirmed by the user.
