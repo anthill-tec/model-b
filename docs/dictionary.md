@@ -11,7 +11,8 @@ this page decides. Every project that adopts Model B keeps a dictionary like it 
 A **project** has **goals**, set down in its **architecture document**. A **feature** is something the system does
 that serves a goal. A **change request** changes one feature: its **spec** says what must be true, and its
 **acceptance criteria** say how to check it. Before any code is written, a **gap analysis** sets the feature beside
-the code and the architecture and closes the distance between them. The **orchestrator** then builds the change in
+the code and the architecture and closes the distance between them, and an **audit** then challenges the spec against
+the goals. The **orchestrator** then builds the change in
 **cycles**: in **RED** an **agent** writes a test that fails, in **GREEN** another makes it pass, and in **VERIFY** a
 third checks the result against the criteria. The **user** approves the merge. Change requests travel in **waves**, a
 **release** ships what the waves merged, and the **board** remembers all of it.
@@ -70,6 +71,15 @@ before the change request is taken up. It compares three things and aligns the s
       the code ——————————— the architecture
    (as it stands)        (goals and decisions)
 ```
+
+**Audit.** The adversarial check of a spec against the project's goals and scope, made after the gap analysis has
+edited the spec and before anything is built. It also runs across a release's specs in the design session that opens
+the release. A spec found outside the goals is brought back within them or dropped; if the user insists on widening
+the scope, with a rationale, the architecture document is refactored first.
+
+**AUDIT.** The role of the agent that makes the audit. AUDIT is a business stakeholder, not a technical reviewer: it
+asks whether a feature and its acceptance criteria serve the project's larger goals, and catches a spec that does
+not.
 
 **Points.** The size of a change request on the scale 1, 2, 3, 5, 8, 13. Larger work is split. Points size work;
 they do not measure its value.
@@ -144,10 +154,12 @@ agents write the code and the tests. An orchestrator is one of three:
 - **Track:** a worker that builds its assigned change requests alongside other Tracks, and answers to Mainline;
 - **Solo:** a Mainline working alone, with no Tracks.
 
-**Agent.** A worker the orchestrator dispatches for one part of one cycle, in the role RED, GREEN, VERIFY or FIX.
+**Agent.** A worker the orchestrator dispatches for one job: a part of one cycle, in the role RED, GREEN, VERIFY or
+FIX, or an audit, in the role AUDIT.
 
-**Adversarial role.** A role whose job is to find what is wrong in another's work: VERIFY, and any second reader of a
-spec or a gap analysis. It runs on a different LLM from the work it checks.
+**Adversarial role.** A role whose job is to find what is wrong in another's work: VERIFY, which checks a change
+against its criteria, and AUDIT, which checks a spec against the goals. It runs on a different LLM from the work it
+checks.
 
 ## Tracking
 

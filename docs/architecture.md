@@ -124,9 +124,18 @@ Ruled by the user on 19 December 2026.
    item.
 7. **Model B does not explain its tools.** A skill names the tool and the task, and the tool's own help is the
    reference. A skill adds context only where that help does not give enough.
-8. **An adversarial role runs on another LLM.** VERIFY, and any second reader of a spec or a gap analysis, uses a
-   different LLM from the work it checks: another provider's model where the project has two providers, otherwise a
-   different model from the same provider. RED and GREEN may share one.
+8. **An adversarial role runs on another LLM.** VERIFY and AUDIT each use a different LLM from the work they
+   check: another provider's model where the project has two providers, otherwise a different model from the same
+   provider, and then the stronger of the two. RED and GREEN may share one. A change request's VERIFY is scoped to its
+   criteria, so it does not need the most advanced model at the highest effort.
+9. **Every spec is audited before it is built.** After the gap analysis has edited the spec, the AUDIT agent takes
+   it apart against the project's goals and scope: the features it defines and its acceptance criteria. AUDIT is a
+   business stakeholder, not a technical reviewer: its job is to catch a spec that is not aligned with the larger
+   goals. The audit also runs across a release's specs in the design session that opens the release. Its purpose is
+   that neither the orchestrator nor the user asks for a feature that is far outside the project's scope, so that
+   design decisions are taken with care. AUDIT is a design-phase agent, and never the author of the spec. A spec the
+   audit finds outside the goals is brought back within them or dropped. If the user insists, with a rationale for
+   widening the project's scope, this document and the foundational design are refactored first.
 
 ## Parts
 
@@ -135,7 +144,7 @@ What Model B gives a project:
 | Part | What it is for |
 |---|---|
 | Skills | Instructions for the orchestrator and the agents: how to specify, analyse, build, review and release. |
-| Agent definitions | How a harness starts an agent in the role RED, GREEN, VERIFY or FIX, for the project's stacks. |
+| Agent definitions | How a harness starts an agent in the role RED, GREEN, VERIFY or FIX, for the project's stacks, or in the role AUDIT. |
 | Hooks | Rules the harness enforces, such as running tests only through Crucible. |
 | Permission policy | The harness settings that keep an agent's actions inside the project and the workflow. |
 | `modelb-axi` | Sets a project up, brings it up to date, and reports whether it is ready to release. |
@@ -166,6 +175,8 @@ What Model B relies on and does not own:
 - 2026-12-19: affirmed by the user.
 - 2026-12-19: rule of building 8 added by the user's ruling: an adversarial role runs on another LLM.
 - 2026-12-19: the indices added by the user's ruling; no targets are set.
+- 2026-12-19: rule of building 9 added by the user's ruling: every spec is audited against the goals and scope
+  before it is built. Rule 8 completed: with one provider, the adversarial role takes the stronger model.
 - 2026-12-19: rules of building 2 and 3 completed by the user's rulings: a question from RED is settled within the
   cycle; a change to prose alone is design-time work, not a change request.
 - 2026-12-19: goal 6 added by the user's ruling; it was a principle before. Its measure is staged, by the user's
