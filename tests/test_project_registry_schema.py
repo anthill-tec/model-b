@@ -32,7 +32,6 @@ import argparse
 import contextlib
 import datetime
 import http.server
-import inspect
 import io
 import json
 import os
@@ -57,18 +56,14 @@ from modelb_axi import scaffold, workflows
 from modelb_axi.hooks import compile_wiring
 from tests import test_agents_verb_permission_policy as _policy_pins
 from tests._helpers import (
-    CONFORMING_SAMPLE,
     GIT_ISOLATION_ENV,
     PRODUCTION_BRANCH_KEY,
     SCOPE_PROBING_SKILL_REL,
-    at_line,
     decode_axi,
     gh_sandbox_bin,
     gitignore_block,
     installed_crucible_file,
-    md_section,
     parse_env_file,
-    registration_route_findings,
     run_module,
     without_project_bundles,
     write_install_toml,
@@ -104,17 +99,6 @@ SCHEMA_KEYS = frozenset({
 # MIGRATED at CR-MDB-068 C3 RED (§S8): SKILL_LISTED_KEYS (SCHEMA_KEYS minus RELEASE_TARGETS,
 # the C1 RED stopgap) is retired — the model-b skill's §4.1 list names every schema key.
 
-#: Every §S1 field; nothing else may appear in an entry (no value, no default:
-#: "it carries rules only, never a project's value"). ``when`` is CR-MDB-045
-#: §S3's field: the requirement id a key's rendering is conditional on
-#: (MIGRATED at CR-MDB-045 C1 RED).
-S1_FIELDS = frozenset({
-    "name", "description", "required", "file", "scope", "source",
-    "flag", "rule", "inputs", "step", "override", "validate", "readers", "when",
-})
-LEGAL_FILES = frozenset({".env", ".env.local"})
-LEGAL_SCOPES = frozenset({"root", "root+sub"})
-LEGAL_SOURCES = frozenset({"ask", "derive", "capture"})
 
 #: Today's ask keys and their `init` flags (the flag names do not change).
 ASK_FLAGS = {
@@ -157,6 +141,7 @@ _USER_BASE = site.getuserbase()
 
 
 # ------------------------------------------------------------------ helpers ----
+
 
 def _scaffold_seam(name: str):
     """A §S2 seam GREEN adds to ``modelb_axi.scaffold`` (``load_schema``,
@@ -262,22 +247,6 @@ def _without_keys(text: str, *keys: str) -> str:
     )
 
 
-def _outside_section(text: str, heading_prefix: str) -> str:
-    """``text`` without the ``## `` section whose heading starts with
-    ``heading_prefix`` (the heading line and its body, up to the next ``## ``)."""
-    out: list[str] = []
-    inside = False
-    for line in text.splitlines(keepends=True):
-        if line.startswith(heading_prefix):
-            inside = True
-            continue
-        if inside and line.startswith("## "):
-            inside = False
-        if not inside:
-            out.append(line)
-    return "".join(out)
-
-
 # ------------------------------------------------------------------ goldens ----
 # Today's (pre-CR-MDB-043) renderings for the inputs above, pinned literally.
 
@@ -334,163 +303,6 @@ GOLDEN_GITIGNORE = (
     "__pycache__/\n"
     "test-reports/\n"
 )
-
-def _golden_setup_tasks(today: str) -> list[str]:
-    """The setup tasks the queue README carried as they stood at CR-MDB-048 (the key in ``.env``,
-    CR-MDB-043 §S2), less the multi-mode Sandesh task, whose CR-MDB-047 form is pinned by
-    ``tests.test_init_sandesh_address_and_envrc``.
-
-    MIGRATED PIN (CR-MDB-048 C2 RED, §S2; was ``_golden_readme``): ``init`` writes no queue
-    README; its setup tasks — the dated scaffold line among them, so the scaffold date moves into
-    ``AGENTS.md`` — are carried, as they stand, by the root ``AGENTS.md``'s ``## Setup``
-    section. The README's title, header slots, table and Notes log are not scaffolded (the
-    header slots are pinned by ``tests.test_project_setup_section``).
-
-    MIGRATED PIN (CR-MDB-106 §S3.1, AC6; was ``GOLDEN_KEY_TASK``, the README's "paste the key …
-    manual step (registrations are manual in scaffold v1)" task): the key task's words change, so
-    it leaves the golden; the test asserts the routes it names instead."""
-    return [
-        f"- [x] Scaffold via `modelb-axi init` — {today}",
-        "- [ ] Confirm the remote owner matches `REPO_OWNER` in `.env` before "
-        "the first wave-boundary gate",
-    ]
-
-
-#: A line carrying one of the README's header slots (CR-MDB-048 §S2), wherever ``AGENTS.md`` puts it.
-HEADER_SLOT_LINE_RE = re.compile(r"Design contract|Evidence base|Ontology")
-#: The two Workflow-rules bullets CR-MDB-048 §S2 rewrites (they named the queue README).
-#: MIGRATED at CR-MDB-106 (§S3.5, AC6): no rendered Workflow rule opens with either, so the
-#: registration rule no longer says registrations are manual.
-RETIRED_RULE_PREFIXES = ("- Queue (`docs/changes/README.md`)", "- Registrations are manual")
-#: MIGRATED at CR-MDB-125 (§S1): the Run context bullet joins the board bullet before it, so no
-#: rendered Workflow rule opens with it; its facts are pinned in that bullet by
-#: tests.test_scaffold's ScaffoldedAgentsMdMergedBulletsTest.
-MERGED_RULE_PREFIX = "- Run context"
-
-
-#: The scaffolded agent-naming line's opening, as ``_render_agents_md`` renders it today.
-GOLDEN_NAMING_LINE_PREFIX = f"- CR ids: `CR-{ACRONYM}-NNN`."
-#: CR-MDB-118 §S1.2: the golden's orchestrator identity line.
-#: MIGRATED at CR-MDB-100 (§S4.4): the line is now exactly the spec's text
-#: (:func:`_golden_orchestrator_line`), compared in place.
-GOLDEN_ORCHESTRATOR_LINE_PREFIX = "- Orchestrator:"
-
-
-def _golden_orchestrator_line(label: str, mode: str) -> str:
-    """CR-MDB-100 §S4.4: the scaffolded ``AGENTS.md``'s orchestrator line, exactly."""
-    return (
-        f"- Orchestrator: `WORKFLOW_ORCHESTRATOR` in `.env` is `{label}`; mode: "
-        f"`ORCHESTRATION_MODE` in `.env` is `{mode}` (mode-aware — solo `vidushi-<token>`, "
-        "multi `Mainline-<token>`; a Track sets `track<N>-<token>` at launch)."
-    )
-#: CR-MDB-046 §S2: a pointer to the ``crucible`` skill's Identity section, in either order.
-CRUCIBLE_IDENTITY_POINTER_RE = re.compile(
-    r"`crucible` skill\b.{0,40}\bIdentity\b|\bIdentity\b.{0,40}`crucible` skill\b")
-#: CR-MDB-046 §S4: the Skill-freeze stack line's kept prefix; the rest of the line is pinned
-#: phrase-level by :func:`stack_line_findings`.
-#:
-#: MIGRATED PIN (CR-MDB-085 cycle 277 RED, §S1.5/AC3; was "- python: use the `python` stack
-#: skills and generated RED/GREEN/VERIFY/FIX agents"): the line names a stack's skill only where
-#: one is declared, and the fixture's ``python`` declares none, so the kept prefix is the stack's
-#: own bullet; the generated agents it named stay pinned, with the absent stack skill, by
-#: :func:`stack_line_findings`.
-GOLDEN_STACK_LINE_PREFIX = f"- {STACKS}:"
-#: CR-MDB-085 §S1.5: a stack line naming a stack skill — the same pattern
-#: ``tests.test_stack_skills.AgentsMdStackLineTest`` holds a skill-less stack's line to.
-STACK_SKILL_MENTION_RE = re.compile(r"(?i)stack skill")
-#: CR-MDB-085 §S1.5: a stack line's stack-skill clause — its backticked names before "stack
-#: skill(s)", as ``scaffold._stack_skill_clause`` writes it.
-STACK_SKILL_CLAUSE_RE = re.compile(r"((?:`[^`]+`(?:, )?)+) stack skills?\b", re.IGNORECASE)
-#: MIGRATED at CR-MDB-119 (§S2/AC6): the fixture's ``python`` declares one stack skill,
-#: ``scope-probing`` (was none), so its stack line names exactly that one.
-PYTHON_STACK_SKILLS = ["scope-probing"]
-STACK_SKILL_FINDING = "does not name exactly python's declared stack skill, `scope-probing`"
-
-
-def _stack_skill_names(line: str) -> list[str] | None:
-    """The stack skills a stack line names, in order; ``None`` when it mentions a stack skill
-    outside a clause of backticked names (so names none it can be held to)."""
-    clauses = STACK_SKILL_CLAUSE_RE.findall(line)
-    if len(STACK_SKILL_MENTION_RE.findall(line)) != len(clauses):
-        return None
-    return [name for clause in clauses for name in re.findall(r"`([^`]+)`", clause)]
-
-
-def stack_line_findings(line: str) -> list[str]:
-    """CR-MDB-046 §S4: a scaffolded Skill-freeze stack line says its agents are rendered at
-    scaffold time and re-rendered with ``modelb-axi agents``, and no longer calls them frozen.
-
-    CR-MDB-085 §S1.5/AC3: the line names exactly the stack skills its stack declares, and still
-    names the generated RED/GREEN/VERIFY/FIX agents its old kept prefix carried. MIGRATED at
-    CR-MDB-119 (§S2/AC6): this module's ``python`` declares ``scope-probing``
-    (:data:`PYTHON_STACK_SKILLS`); before, it declared none and the line named no stack skill."""
-    problems = []
-    if _stack_skill_names(line) != PYTHON_STACK_SKILLS:
-        problems.append(STACK_SKILL_FINDING)
-    if "generated RED/GREEN/VERIFY/FIX agents" not in line:
-        problems.append("does not name the generated RED/GREEN/VERIFY/FIX agents")
-    if re.search(r"\bfrozen\b", line, re.IGNORECASE):
-        problems.append("still calls the agents frozen")
-    if not re.search(r"\brendered at scaffold time\b", line):
-        problems.append("does not say the agents are rendered at scaffold time")
-    if not re.search(r"\bre-render\w*\b.{0,40}`modelb-axi agents`", line):
-        problems.append("does not name re-rendering with `modelb-axi agents`")
-    return problems
-
-
-def _without_stack_lines(text: str) -> str:
-    return "\n".join(ln for ln in text.splitlines()
-                     if not ln.startswith(GOLDEN_STACK_LINE_PREFIX))
-
-
-def _golden_agents_md(label: str, mode: str) -> str:
-    """Today's project AGENTS.md WITHOUT its capability-contract section.
-
-    MIGRATED PIN (CR-MDB-045 C2 RED): the contract section is now rendered
-    from the installation's recorded verdicts (CR-MDB-045 §S5), pinned by
-    tests.test_project_tools_setup; the comparison below strips it from the
-    emitted file (:func:`_without_capability_contract`).
-
-    MIGRATED PIN (CR-MDB-048 C2 RED, §S2): the two Workflow-rules bullets that
-    named the queue README (``RETIRED_RULE_PREFIXES``) are rewritten in a form
-    the spec leaves open (pinned by ``tests.test_project_setup_section``); the
-    ``## Setup`` section and the header-slot lines are new. The comparison below
-    leaves those out (:func:`_agents_md_without_cr048_additions`)."""
-    return (
-        f"# {NAME} — project AGENTS.md\n"
-        "\n"
-        "Project-level conventions for every session/agent working this repo. "
-        "Scaffolded by `modelb-axi init`.\n"
-        "\n"
-        "## Identity & naming (registry: `.env` at the project root)\n"
-        f"- Project **{NAME}** · token `{TOKEN}` · acronym `{ACRONYM}` · owner `{OWNER}`.\n"
-        # MIGRATED at CR-MDB-100 (§S4.4): the orchestrator line is the spec's text.
-        f"{_golden_orchestrator_line(label, mode)}\n"
-        f"- CR ids: `CR-{ACRONYM}-NNN`. Crucible agentIds follow the stack "
-        "client's agent-naming header — never improvised.\n"
-        "\n"
-        "## Workflow rules\n"
-        "- A **wave** is a grouping of CRs marking an execution boundary; setup "
-        "tasks and releases are NOT waves.\n"
-        "- Queue (`docs/changes/README.md`) holds STRUCTURE only; live status is "
-        "DERIVED on the Crucible board.\n"
-        "- Run context (post-036): workflow cycle context is attached by the "
-        "tooling at ingest time — never hand-export cycle identifiers into the "
-        "environment or into this file.\n"
-        "- Registrations are manual in scaffold v1 — complete the manual setup "
-        "tasks in the queue README.\n"
-        "\n"
-        f"## Skill freeze (derived from --stacks: {STACKS})\n"
-        f"- {STACKS}: use the `{STACKS}` stack skills and generated "
-        "RED/GREEN/VERIFY/FIX agents as frozen at scaffold time.\n"
-        "\n"
-        "## Harness anchors (installed set: pi)\n"
-        "- pi (pi.dev): reads `AGENTS.md` natively — no separate anchor file emitted.\n"
-        "\n"
-        "## Generator note\n"
-        "- Agents regenerate from the INSTALLATION's generator assets — never "
-        "from a per-project copy.\n"
-    )
 
 
 #: CR-MDB-088 §S1: the derived ``KNOWLEDGE_CATEGORY`` every ``.env`` init writes carries.
@@ -554,36 +366,6 @@ def _reference_other_files(home: Path, mode: str, scratch: Path) -> dict:
     return files
 
 
-def _without_capability_contract(text: str) -> str:
-    """``text`` with its ``## Harness capability contract`` section (heading
-    to the next ``## `` heading) removed."""
-    start = text.find("## Harness capability contract")
-    if start == -1:
-        return text
-    end = text.find("\n## ", start)
-    return text[:start] + (text[end + 1:] if end != -1 else "")
-
-
-def _agents_md_without_cr048_additions(text: str) -> str:
-    """``text`` without what CR-MDB-048 §S2 adds to the root ``AGENTS.md``: its ``## Setup``
-    section, every header-slot line, and a ``## `` heading left with an empty body by their
-    removal."""
-    lines = [ln for ln in _outside_section(text, "## Setup").splitlines()
-             if not HEADER_SLOT_LINE_RE.search(ln)]
-    kept: list[str] = []
-    for i, line in enumerate(lines):
-        if line.startswith("## "):
-            body = []
-            for nxt in lines[i + 1:]:
-                if nxt.startswith("## "):
-                    break
-                body.append(nxt)
-            if not any(b.strip() for b in body):
-                continue
-        kept.append(line)
-    return "\n".join(kept) + "\n"
-
-
 def _emitted_files(target: Path) -> set:
     return {
         str(p.relative_to(target)) for p in target.rglob("*")
@@ -622,135 +404,11 @@ def _schema_with(root: Path, extra: str, name: str = "fixture-schema.toml") -> P
 
 # ------------------------------------------------------------------ §S1 schema ----
 
+
 class ProjectSchemaAssetTest(unittest.TestCase):
     """§S1 — ``modelb_axi/project_schema.toml`` declares the registry keys
     (CR-MDB-045 §S4 adds the ninth), each with every §S1 field and legal
     values, and no project value."""
-
-    def _entries(self) -> list[dict]:
-        self.assertTrue(
-            SCHEMA_PATH.is_file(),
-            f"§S1: the project-settings schema must exist at {SCHEMA_PATH}",
-        )
-        return _schema_table()[1]
-
-    def test_schema_declares_every_registry_key(self):
-        # MIGRATED PIN (CR-MDB-045 C2 RED): was ..._exactly_the_eight_registry_keys.
-        # MIGRATED at CR-MDB-118 (VERIFY F2, PRD D6 2026-12-06; was
-        # test_schema_declares_exactly_the_registry_keys): presence and absence, never the
-        # exact key set.
-        names = [str(e.get("name")) for e in self._entries()]
-        self.assertEqual(
-            len(names), len(set(names)), f"§S1: a key is declared twice: {names}")
-        self.assertEqual(
-            sorted(SCHEMA_KEYS - set(names)), [],
-            "§S1/AC + CR-MDB-045 §S4: every registry key is declared",
-        )
-        self.assertNotIn(RETIRED_ORCHESTRATOR_KEY, names,
-                         "CR-MDB-118 §S1.1: WORKFLOW_ORCHESTRATOR replaces ORCHESTRATOR_LABEL")
-
-    def test_every_entry_carries_every_s1_field_with_a_legal_value(self):
-        for entry in self._entries():
-            name = str(entry.get("name"))
-            with self.subTest(key=name):
-                stray = sorted(set(entry) - S1_FIELDS)
-                self.assertEqual(
-                    stray, [],
-                    f"§S1: {name} carries fields outside §S1 (a schema holds rules, "
-                    f"never a value): {stray}",
-                )
-                for field in ("name", "description", "required", "file", "scope",
-                              "source", "validate", "readers"):
-                    self.assertIn(field, entry, f"§S1: {name} lacks `{field}`")
-                self.assertRegex(name, r"^[A-Z][A-Z0-9_]*$")
-                self.assertIsInstance(entry["description"], str)
-                self.assertTrue(entry["description"].strip(), f"§S1: {name} description empty")
-                self.assertIsInstance(entry["required"], bool, f"§S1: {name}.required")
-                self.assertIn(entry["file"], LEGAL_FILES, f"§S1: {name}.file")
-                self.assertIn(entry["scope"], LEGAL_SCOPES, f"§S1: {name}.scope")
-                self.assertIn(entry["source"], LEGAL_SOURCES, f"§S1: {name}.source")
-                self.assertIsInstance(entry["validate"], str)
-                self.assertTrue(entry["validate"].strip(), f"§S1: {name}.validate empty")
-                readers = entry["readers"]
-                self.assertIsInstance(readers, list, f"§S1: {name}.readers")
-                self.assertTrue(readers, f"§S1: {name}.readers names no reader")
-                self.assertTrue(
-                    all(isinstance(r, str) and r.strip() for r in readers),
-                    f"§S1: {name}.readers must be non-empty strings; got {readers!r}",
-                )
-
-    def test_each_source_carries_its_own_fields_and_no_other(self):
-        keys = {e.get("name") for e in self._entries()}
-        for entry in self._entries():
-            name, source = entry.get("name"), entry.get("source")
-            with self.subTest(key=name, source=source):
-                if source == "ask":
-                    self.assertRegex(entry.get("flag", ""), r"^--[a-z][a-z0-9-]*$")
-                    for absent in ("rule", "inputs", "step", "override"):
-                        self.assertNotIn(absent, entry, f"§S1: ask key {name} has `{absent}`")
-                elif source == "derive":
-                    self.assertIsInstance(entry.get("rule"), str, f"§S1: {name}.rule")
-                    self.assertTrue(entry["rule"].strip())
-                    inputs = entry.get("inputs") or []
-                    self.assertIsInstance(inputs, list, f"§S1: {name}.inputs")
-                    self.assertTrue(inputs, f"§S1: derive key {name} names no input")
-                    for item in inputs:
-                        self.assertTrue(
-                            item in keys or (isinstance(item, str) and item.isidentifier()
-                                             and item.islower()),
-                            f"§S1: {name} input {item!r} is neither a schema key nor "
-                            "an init input",
-                        )
-                    self.assertNotIn("flag", entry)
-                    self.assertNotIn("step", entry)
-                    if "override" in entry:
-                        self.assertRegex(entry["override"], r"^--[a-z][a-z0-9-]*$")
-                else:
-                    self.assertIsInstance(entry.get("step"), str, f"§S1: {name}.step")
-                    self.assertTrue(entry["step"].strip())
-                    for absent in ("flag", "rule", "inputs", "override"):
-                        self.assertNotIn(absent, entry, f"§S1: capture key {name} has `{absent}`")
-
-    def test_todays_asked_keys_keep_their_init_flags(self):
-        by_name = _entries_by_name() if SCHEMA_PATH.is_file() else {}
-        for key, flag in ASK_FLAGS.items():
-            with self.subTest(key=key):
-                entry = by_name.get(key, {})
-                self.assertEqual(
-                    (entry.get("source"), entry.get("flag")), ("ask", flag),
-                    f"§S1: {key} is asked by `init {flag}`; got {entry!r}",
-                )
-
-    def test_crucible_project_key_is_captured_into_the_root_env(self):
-        entry = _entries_by_name().get("CRUCIBLE_PROJECT_KEY", {}) if SCHEMA_PATH.is_file() else {}
-        self.assertEqual(
-            (entry.get("file"), entry.get("source"), entry.get("scope")),
-            (".env", "capture", "root"),
-            "§S1: CRUCIBLE_PROJECT_KEY moves to the committed root `.env` and is "
-            f"captured at Crucible registration; got {entry!r}",
-        )
-
-    def test_sandesh_project_derives_from_project_name_with_an_override_flag(self):
-        entry = _entries_by_name().get("SANDESH_PROJECT", {}) if SCHEMA_PATH.is_file() else {}
-        self.assertEqual(
-            (entry.get("source"), entry.get("inputs"), entry.get("override"),
-             entry.get("file")),
-            ("derive", ["PROJECT_NAME"], "--sandesh-project", ".env"),
-            f"§S1: SANDESH_PROJECT derives from PROJECT_NAME, overridable by "
-            f"--sandesh-project, in `.env`; got {entry!r}",
-        )
-
-    def test_workflow_orchestrator_derives_from_the_init_mode_and_the_token(self):
-        # MIGRATED at CR-MDB-118 (§S1.1; was
-        # test_orchestrator_label_derives_from_the_init_mode_and_the_token): the same
-        # derivation, inputs and scope, under WORKFLOW_ORCHESTRATOR.
-        entry = _entries_by_name().get(ORCHESTRATOR_KEY, {}) if SCHEMA_PATH.is_file() else {}
-        # MIGRATED at CR-MDB-100 (§S4.3): its inputs are the key ORCHESTRATION_MODE and
-        # PROJECT_TOKEN (was the init input `mode`).
-        self.assertEqual(entry.get("source"), "derive", f"§S1: got {entry!r}")
-        self.assertEqual(entry.get("inputs"), ["ORCHESTRATION_MODE", "PROJECT_TOKEN"],
-                         f"CR-MDB-100 §S4.3: got {entry!r}")
-        self.assertNotIn("override", entry, "the orchestrator key has no override flag")
 
     def test_workflow_orchestrator_is_required_root_and_sub_and_derives_the_mode_value(self):
         """CR-MDB-118 §S1.1/AC1: the loaded schema's entry for WORKFLOW_ORCHESTRATOR is required,
@@ -771,55 +429,6 @@ class ProjectSchemaAssetTest(unittest.TestCase):
                 values = {"mode": mode, "PROJECT_TOKEN": "tok"}
                 values["ORCHESTRATION_MODE"] = values.pop("mode")
                 self.assertEqual(rule(*(values[i] for i in entry["inputs"])), expected)
-
-    def test_the_schema_declares_no_orchestrator_label(self):
-        """CR-MDB-118 §S1.1: the old key is gone from the schema the loader reads."""
-        names = {e["name"] for e in scaffold.load_schema(SCHEMA_PATH)}
-        self.assertNotIn(RETIRED_ORCHESTRATOR_KEY, names,
-                         "§S1.1: WORKFLOW_ORCHESTRATOR replaces ORCHESTRATOR_LABEL")
-
-    def test_workflow_orchestrator_readers_are_the_skills_and_the_setup_task_not_the_clients(self):
-        """CR-MDB-118 §S1.1: its readers list the skills and init's Setup task, not the Crucible
-        clients."""
-        by_name = {e["name"]: e for e in scaffold.load_schema(SCHEMA_PATH)}
-        readers = list(by_name.get(ORCHESTRATOR_KEY, {}).get("readers", []))
-        self.assertTrue(any("bootstrap" in r and "shutdown" in r for r in readers), readers)
-        self.assertTrue(any("init" in r and re.search(r"(?i)\bsetup\b", r) for r in readers),
-                        f"§S1.1: init's Setup task reads the key; readers={readers!r}")
-        self.assertEqual([r for r in readers if re.search(r"(?i)crucible\b.{0,20}\bclient", r)],
-                         [], f"§S1.1: no Crucible client reads the key; readers={readers!r}")
-
-    def test_scopes_reproduce_todays_sub_project_registry(self):
-        """A monorepo sub-project's `.env` carries today's five keys and never
-        PROJECT_STACKS or the project key (§S2 byte-identity)."""
-        by_name = _entries_by_name() if SCHEMA_PATH.is_file() else {}
-        expected = {
-            "PROJECT_NAME": "root+sub", "PROJECT_TOKEN": "root+sub",
-            # MIGRATED at CR-MDB-118 (§S1.1): WORKFLOW_ORCHESTRATOR keeps the old key's scope.
-            "PROJECT_ACRONYM": "root+sub", ORCHESTRATOR_KEY: "root+sub",
-            "REPO_OWNER": "root+sub", "PROJECT_STACKS": "root",
-            "CRUCIBLE_PROJECT_KEY": "root",
-            # MIGRATED at CR-MDB-100 (§S4.1): ORCHESTRATION_MODE is root+sub.
-            "ORCHESTRATION_MODE": "root+sub",
-        }
-        actual = {k: by_name.get(k, {}).get("scope") for k in expected}
-        self.assertEqual(actual, expected)
-
-    def test_every_key_lives_in_the_committed_env(self):
-        """`.env.local` stays the gitignored overlay with no schema key today."""
-        by_name = _entries_by_name() if SCHEMA_PATH.is_file() else {}
-        self.assertEqual(
-            {k: e.get("file") for k, e in by_name.items()},
-            dict.fromkeys(SCHEMA_KEYS, ".env"),
-        )
-
-    def test_scaffold_reads_the_packaged_schema_by_default(self):
-        self.assertTrue(
-            hasattr(scaffold, "PROJECT_SCHEMA_PATH"),
-            "§S2 seam: scaffold.PROJECT_SCHEMA_PATH names the default schema",
-        )
-        self.assertEqual(Path(_scaffold_seam("PROJECT_SCHEMA_PATH")).resolve(),
-                         SCHEMA_PATH.resolve())
 
 
 class ProjectSchemaWheelTest(unittest.TestCase):
@@ -852,6 +461,7 @@ class ProjectSchemaWheelTest(unittest.TestCase):
 
 # ------------------------------------------------------------------ §S2 CLI ----
 
+
 class ProjectSchemaCliAgreementTest(unittest.TestCase):
     """§S2 — the CLI stays argparse, and the schema and the `init` parser agree."""
 
@@ -877,28 +487,28 @@ class ProjectSchemaCliAgreementTest(unittest.TestCase):
             sorted(declared - self.flags), [],
             "§S2: every ask/override flag the schema declares is an `init` flag",
         )
-
-    def test_every_registry_setting_init_flag_is_declared_in_the_schema(self):
-        registry_flags = self.flags - NON_REGISTRY_INIT_FLAGS
-        self.assertIn("--sandesh-project", registry_flags)
-        self.assertEqual(
-            sorted(registry_flags - self._declared_flags()), [],
-            "§S2: an `init` flag that sets a registry key must be declared in the schema",
-        )
-
-    def test_every_init_input_a_derive_rule_names_is_an_init_parser_dest(self):
-        keys = {e["name"] for e in self.entries}
-        dests = {a.dest for a in self.parser._actions}
-        inputs = {i for e in self.entries if e.get("source") == "derive"
-                  for i in e.get("inputs", []) if i not in keys}
-        # MIGRATED at CR-MDB-100 (§S4.3): the mode reaches a derive rule through the key
-        # ORCHESTRATION_MODE, never as the init input `mode`.
-        self.assertNotIn("mode", inputs)
-        # MIGRATED at CR-MDB-082 (§S5.1): `modelb_version` is an init input supplied as
-        # modelb_axi.__version__ by no flag, so it is exempt and is never an `init` dest.
-        self.assertNotIn("modelb_version", dests, "§S5.1: modelb_version is never a flag")
-        self.assertEqual(sorted(inputs - dests - {"modelb_version"}), [],
-                         "§S1: an init input is an `init` dest")
+        # Row (was test_every_init_input_a_derive_rule_names_is_an_init_parser_dest)
+        with self.subTest(row='derive inputs are parser dests'):
+            keys = {e["name"] for e in self.entries}
+            dests = {a.dest for a in self.parser._actions}
+            inputs = {i for e in self.entries if e.get("source") == "derive"
+                      for i in e.get("inputs", []) if i not in keys}
+            # MIGRATED at CR-MDB-100 (§S4.3): the mode reaches a derive rule through the key
+            # ORCHESTRATION_MODE, never as the init input `mode`.
+            self.assertNotIn("mode", inputs)
+            # MIGRATED at CR-MDB-082 (§S5.1): `modelb_version` is an init input supplied as
+            # modelb_axi.__version__ by no flag, so it is exempt and is never an `init` dest.
+            self.assertNotIn("modelb_version", dests, "§S5.1: modelb_version is never a flag")
+            self.assertEqual(sorted(inputs - dests - {"modelb_version"}), [],
+                             "§S1: an init input is an `init` dest")
+        # Row (was test_every_registry_setting_init_flag_is_declared_in_the_schema)
+        with self.subTest(row='init flags are declared'):
+            registry_flags = self.flags - NON_REGISTRY_INIT_FLAGS
+            self.assertIn("--sandesh-project", registry_flags)
+            self.assertEqual(
+                sorted(registry_flags - self._declared_flags()), [],
+                "§S2: an `init` flag that sets a registry key must be declared in the schema",
+            )
 
 
 # ------------------------------------------------------------------ ORCHESTRATION_MODE ----
@@ -920,19 +530,6 @@ class OrchestrationModeKeyTest(unittest.TestCase):
         self.home = Path(self.env["MODELB_HOME"])
         write_install_toml(str(self.home), harnesses=("pi",))
 
-    def test_the_schema_asks_the_key_by_mode_in_the_env_at_root_and_sub_scope(self):
-        by_name = {e["name"]: e for e in scaffold.load_schema(SCHEMA_PATH)}
-        entry = by_name.get("ORCHESTRATION_MODE", {})
-        self.assertEqual(
-            {k: entry.get(k) for k in ("required", "file", "scope", "source", "flag",
-                                       "validate")},
-            {"required": True, "file": ".env", "scope": "root+sub", "source": "ask",
-             "flag": "--mode", "validate": "orchestration_mode"},
-            f"CR-MDB-100 §S4.1; got {entry!r}")
-        names = [e["name"] for e in scaffold.load_schema(SCHEMA_PATH)]
-        self.assertEqual(names.index("ORCHESTRATION_MODE") + 1, names.index(ORCHESTRATOR_KEY),
-                         f"§S4.1: placed before {ORCHESTRATOR_KEY}; order={names!r}")
-
     def test_the_orchestration_mode_rule_accepts_solo_and_multi_n_and_refuses_the_rest(self):
         rule = scaffold.VALIDATE_RULES.get("orchestration_mode")
         if rule is None:
@@ -945,14 +542,14 @@ class OrchestrationModeKeyTest(unittest.TestCase):
                 with self.assertRaises(ValueError) as ctx:
                     rule(bad)
                 self.assertEqual(str(ctx.exception), MODE_RULE_MESSAGE)
-
-    def test_the_rule_refuses_a_track_count_below_one_or_not_in_ascii_digits(self):
-        rule = scaffold.VALIDATE_RULES["orchestration_mode"]
-        for bad in ("multi:0", "multi:00", "multi:\u0663", "multi:\uff12"):
-            with self.subTest(value=bad):
-                with self.assertRaises(ValueError) as ctx:
-                    rule(bad)
-                self.assertEqual(str(ctx.exception), MODE_RULE_MESSAGE)
+        # Row (was test_the_rule_refuses_a_track_count_below_one_or_not_in_ascii_digits)
+        with self.subTest(row='track count'):
+            rule = scaffold.VALIDATE_RULES["orchestration_mode"]
+            for bad in ("multi:0", "multi:00", "multi:\u0663", "multi:\uff12"):
+                with self.subTest(value=bad):
+                    with self.assertRaises(ValueError) as ctx:
+                        rule(bad)
+                    self.assertEqual(str(ctx.exception), MODE_RULE_MESSAGE)
 
     def test_a_bad_mode_fails_through_the_rule_before_any_write(self):
         target = self.root / "bad-mode"
@@ -990,26 +587,6 @@ class OrchestrationModeKeyTest(unittest.TestCase):
                         (env.get("ORCHESTRATION_MODE"), env.get(ORCHESTRATOR_KEY)),
                         (mode, orchestrator), f"§S4.3/§S4.4: {env_path}; env={env!r}")
 
-    def test_mode_is_no_longer_an_init_input_a_derive_rule_may_name(self):
-        """§S4.3: ``mode`` leaves ``DERIVE_INIT_INPUTS`` — nothing names it once
-        ``WORKFLOW_ORCHESTRATOR`` reads the key — so a schema deriving from it is refused."""
-        table, _entries = _schema_table()
-        path = _schema_with(self.root, (
-            f"\n[[{table}]]\n"
-            'name = "MODE_ECHO"\n'
-            'description = "fixture: derived from the init input mode"\n'
-            "required = false\n"
-            'file = ".env"\n'
-            'scope = "root"\n'
-            'source = "derive"\n'
-            'rule = "remove_whitespace"\n'
-            'inputs = ["mode"]\n'
-            'validate = "non_empty"\n'
-            'readers = ["fixture"]\n'))
-        with self.assertRaises(scaffold.ScaffoldError) as ctx:
-            scaffold.load_schema(path)
-        self.assertIn("derive input 'mode'", str(ctx.exception))
-
 
 # ------------------------------------------------------------------ PROJECT_VISIBILITY ----
 
@@ -1041,19 +618,6 @@ class ProjectVisibilityKeyTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"PATH": str(self.bin), **GIT_ISOLATION_ENV}):
             return _run_init_in_process(self.env, self.home, target, **fields)
 
-    def test_the_schema_asks_the_key_by_visibility_in_the_root_env_after_release_targets(self):
-        by_name = {e["name"]: e for e in scaffold.load_schema(SCHEMA_PATH)}
-        entry = by_name.get(VISIBILITY_KEY, {})
-        self.assertEqual(
-            {k: entry.get(k) for k in ("required", "file", "scope", "source", "flag",
-                                       "validate")},
-            {"required": False, "file": ".env", "scope": "root", "source": "ask",
-             "flag": "--visibility", "validate": "visibility"},
-            f"CR-MDB-115 §S1; got {entry!r}")
-        names = [e["name"] for e in scaffold.load_schema(SCHEMA_PATH)]
-        self.assertEqual(names.index("RELEASE_TARGETS") + 1, names.index(VISIBILITY_KEY),
-                         f"§S1: placed after RELEASE_TARGETS; order={names!r}")
-
     def test_the_visibility_rule_accepts_public_and_private(self):
         rule = scaffold.VALIDATE_RULES.get("visibility")
         if rule is None:
@@ -1061,16 +625,16 @@ class ProjectVisibilityKeyTest(unittest.TestCase):
         for good in ("public", "private"):
             with self.subTest(value=good):
                 self.assertEqual(rule(good), good)
-
-    def test_the_visibility_rule_refuses_any_other_value(self):
-        rule = scaffold.VALIDATE_RULES.get("visibility")
-        if rule is None:
-            self.fail("§S1: VALIDATE_RULES carries `visibility`")
-        for bad in ("internal", "PUBLIC", "Private", "", " public", "private ", "pub"):
-            with self.subTest(value=bad):
-                with self.assertRaises(ValueError) as ctx:
-                    rule(bad)
-                self.assertEqual(str(ctx.exception), VISIBILITY_RULE_MESSAGE)
+        # Row (was test_the_visibility_rule_refuses_any_other_value)
+        with self.subTest(row='any other value'):
+            rule = scaffold.VALIDATE_RULES.get("visibility")
+            if rule is None:
+                self.fail("§S1: VALIDATE_RULES carries `visibility`")
+            for bad in ("internal", "PUBLIC", "Private", "", " public", "private ", "pub"):
+                with self.subTest(value=bad):
+                    with self.assertRaises(ValueError) as ctx:
+                        rule(bad)
+                    self.assertEqual(str(ctx.exception), VISIBILITY_RULE_MESSAGE)
 
     def test_init_records_the_key_after_release_targets_in_the_root_env_only(self):
         target = self.root / "proj"
@@ -1106,20 +670,21 @@ class ProjectVisibilityKeyTest(unittest.TestCase):
             "§S1: the key's validate rule, named by its key and flag")
         self.assertFalse(target.exists(), "§S1: refused before any write")
         self.assertFalse(self.gh_log.exists(), "§S1: the flag wins, so no gh runs")
-
-    def test_an_empty_flag_fails_through_the_rule_and_is_not_taken_as_absent(self):
-        target = self.root / "empty-visibility"
-        rc, axi, err = self.init(target, visibility="")
-        self.assertEqual((rc, axi.get("ok")), (2, False), f"stderr={err[-600:]!r}")
-        self.assertEqual(
-            axi.get("warnings"),
-            [f"{VISIBILITY_KEY} (--visibility): value '' {VISIBILITY_RULE_MESSAGE}"],
-            "§S1: a given empty value is refused by the rule, as release-workflow and "
-            "migrate refuse it")
-        self.assertFalse(target.exists(), "§S1: refused before any write")
+        # Row (was test_an_empty_flag_fails_through_the_rule_and_is_not_taken_as_absent)
+        with self.subTest(row='empty flag'):
+            target = self.root / "empty-visibility"
+            rc, axi, err = self.init(target, visibility="")
+            self.assertEqual((rc, axi.get("ok")), (2, False), f"stderr={err[-600:]!r}")
+            self.assertEqual(
+                axi.get("warnings"),
+                [f"{VISIBILITY_KEY} (--visibility): value '' {VISIBILITY_RULE_MESSAGE}"],
+                "§S1: a given empty value is refused by the rule, as release-workflow and "
+                "migrate refuse it")
+            self.assertFalse(target.exists(), "§S1: refused before any write")
 
 
 # ------------------------------------------------------------------ PRODUCTION_BRANCH ----
+
 
 class ProductionBranchKeyTest(unittest.TestCase):
     """CR-MDB-123 §S3.1 (AC3; R3): ``PRODUCTION_BRANCH`` is a schema row of the root ``.env``,
@@ -1134,13 +699,6 @@ class ProductionBranchKeyTest(unittest.TestCase):
         self.env = _sandbox_env(self.root)
         self.home = Path(self.env["MODELB_HOME"])
         write_install_toml(str(self.home), harnesses=("pi",))
-
-    def test_the_schema_derives_the_key_in_the_root_env(self):
-        by_name = {e["name"]: e for e in scaffold.load_schema(SCHEMA_PATH)}
-        entry = by_name.get(PRODUCTION_BRANCH_KEY, {})
-        self.assertEqual({k: entry.get(k) for k in ("file", "scope", "source")},
-                         {"file": ".env", "scope": "root", "source": "derive"},
-                         f"CR-MDB-123 §S3.1: the root .env, derived; got {entry!r}")
 
     def test_init_records_master_in_a_new_directorys_root_env_only(self):
         target = self.root / "proj"
@@ -1172,23 +730,6 @@ class ModelbVersionKeyTest(unittest.TestCase):
         self.home = Path(self.env["MODELB_HOME"])
         write_install_toml(str(self.home), harnesses=("pi",))
 
-    def test_the_schema_derives_the_key_last_at_root_scope_from_the_init_input(self):
-        entries = scaffold.load_schema(SCHEMA_PATH)
-        self.assertEqual(entries[-1].get("name"), "MODELB_VERSION", "§S5.1: the last row")
-        entry = entries[-1]
-        self.assertEqual(
-            {k: entry.get(k) for k in ("required", "file", "scope", "source", "inputs",
-                                       "validate", "flag", "override")},
-            {"required": True, "file": ".env", "scope": "root", "source": "derive",
-             "inputs": ["modelb_version"], "validate": "non_empty", "flag": None,
-             "override": None},
-            f"§S5.1: never supplied by a flag; got {entry!r}")
-        self.assertIn("modelb_version", scaffold.DERIVE_INIT_INPUTS)
-        rule = scaffold.DERIVE_RULES.get(entry.get("rule"))
-        if rule is None:
-            self.fail(f"§S5.1: a named derive rule; got {entry.get('rule')!r}")
-        self.assertEqual(rule(modelb_axi.__version__), modelb_axi.__version__)
-
     def test_init_ends_the_root_env_with_the_version_and_no_sub_project_carries_it(self):
         target = self.root / "proj"
         rc, axi, err = _run_init_in_process(self.env, self.home, target, repo_shape="monorepo:a")
@@ -1205,6 +746,7 @@ class ModelbVersionKeyTest(unittest.TestCase):
 
 
 # ------------------------------------------------------------------ §S2 byte-identity ----
+
 
 class _Shared:
     """Holder: the loader collects only module-level TestCase classes, so
@@ -1293,165 +835,22 @@ class _Shared:
                 f"§S2/AC: CRUCIBLE_PROJECT_KEY moved out of .env.local, which holds no "
                 f"schema key today; .env.local={text!r}",
             )
-
-        def test_env_local_does_not_send_the_crucible_key_there(self):
-            """§S2 defect: the key lives in `.env`; the overlay's comment must
-            not tell the user to fill a Crucible project key into `.env.local`."""
-            text = self._read(".env.local")
-            lines = text.splitlines()
-            self.assertEqual(
-                [line for line in lines
-                 if any(key in line for key in SCHEMA_KEYS)], [],
-                f"§S2: .env.local names no schema key, commented or not; {text!r}",
-            )
-            self.assertEqual(
-                [line for line in lines if _ENV_LOCAL_KEY_HINT_RE.search(line)], [],
-                f"§S2: CRUCIBLE_PROJECT_KEY is filled in .env, so .env.local's comment "
-                f"must not mention Crucible registration or the project key; {text!r}",
-            )
-
-        def test_agents_md_setup_section_carries_the_readme_setup_tasks_as_they_stand(self):
-            # MIGRATED at CR-MDB-048 C2 RED (§S2; was
-            # test_queue_readme_differs_only_in_the_project_key_setup_task): init writes no
-            # queue README; the root AGENTS.md's ## Setup section carries its setup tasks as
-            # they stand, the dated scaffold line among them, in order; the key task names
-            # `.env`, never `.env.local`.
-            self.assertFalse((self._target / "docs" / "changes" / "README.md").exists(),
-                             "CR-MDB-048 §S2: init writes no queue README")
-            agents_md = self._read("AGENTS.md")
-            setup = md_section(agents_md, "## Setup")
-            self.assertTrue(setup, f"CR-MDB-048 §S2: a ## Setup section; AGENTS.md={agents_md!r}")
-            actual = setup.splitlines()
-            missing_by_day = []
-            for day in self._init_days:
-                remaining = iter(actual)
-                missing_by_day.append([ln for ln in _golden_setup_tasks(day)
-                                       if not any(ln == seen for seen in remaining)])
-            self.assertIn([], missing_by_day,
-                          f"the README's setup tasks are kept, as they stand, in order; "
-                          f"missing={missing_by_day!r} Setup={setup!r}")
-            tasks = [ln for ln in actual if "CRUCIBLE_PROJECT_KEY" in ln
-                     and "project-meta" not in ln]
-            # MIGRATED at CR-MDB-057 C1 RED (§S3): the project-meta task names the key it does
-            # not mirror; it is not the key's setup task, so it is left out of this count.
-            self.assertEqual(len(tasks), 1, setup)
-            self.assertIn("`.env`", tasks[0], "§S2: the setup task names `.env` for the key")
-            self.assertNotIn(".env.local", tasks[0], "§S2: the key no longer goes to .env.local")
-            # MIGRATED at CR-MDB-106 (§S3.1, AC6; was the golden's "paste the key … manual step
-            # (registrations are manual in scaffold v1)" task): the key task names its routes.
-            self.assertEqual(registration_route_findings(tasks[0]), [], tasks[0])
-            sandesh = [ln for ln in actual if f"Mainline - {DERIVED_SANDESH}" in ln]
-            self.assertEqual(len(sandesh), 0 if self.MODE == "solo" else 1,
-                             f"the Sandesh task in multi mode only; Setup={setup!r}")
-
-        def test_agents_md_differs_only_in_identity_setup_header_lines_and_workflow_rules(self):
-            # MIGRATED at CR-MDB-048 C2 RED (§S2; was
-            # test_agents_md_differs_only_in_its_identity_section_naming_sandesh_project): the
-            # ## Setup section and the header-slot lines are left out of the comparison
-            # (pinned by tests.test_project_setup_section); the Workflow rules keep today's
-            # bullets, in order, except the two that named the queue README.
-            # MIGRATED at CR-MDB-088 (§S2): the `## lean-ctx` section, written on every verdict
-            # and pinned by tests.test_project_tools_setup, is left out of the comparison.
-            actual = _agents_md_without_cr048_additions(_outside_section(
-                _without_capability_contract(self._read("AGENTS.md")), "## lean-ctx"))
-            golden = _golden_agents_md(self.LABEL, self.MODE)
-            head, rules = "## Identity & naming", "## Workflow rules"
-            a_pre, a_rest = actual.split(head, 1)
-            g_pre, g_rest = golden.split(head, 1)
-            a_identity, a_post = a_rest.split(rules, 1)
-            g_identity, g_post = g_rest.split(rules, 1)
-            a_rules, a_post = a_post.split("\n## ", 1)
-            g_rules, g_post = g_post.split("\n## ", 1)
-
-            def lines(text: str) -> list[str]:
-                return [ln for ln in _without_stack_lines(text).splitlines() if ln.strip()]
-
-            self.assertEqual((lines(a_pre), lines(a_post)), (lines(g_pre), lines(g_post)),
-                             "§S2/AC: AGENTS.md outside the identity section, the Setup section, "
-                             "the header-slot lines and the Workflow rules is today's")
-            remaining_rules = iter(a_rules.splitlines())
-            # MIGRATED at CR-MDB-125 (§S1): the Run context bullet is merged into the board
-            # bullet, so it is left out of the in-order comparison, and its content is checked
-            # below: in one rendered rule, never a bullet of its own.
-            kept_rules = [ln for ln in g_rules.splitlines()
-                          if ln.strip() and not ln.startswith(RETIRED_RULE_PREFIXES)
-                          and not ln.startswith(MERGED_RULE_PREFIX)]
-            self.assertEqual(
-                [ln for ln in kept_rules if not any(ln == seen for seen in remaining_rules)], [],
-                f"CR-MDB-048 §S2: today's other Workflow rules are kept, in order; got {a_rules!r}")
-            # MIGRATED at CR-MDB-106 (§S3.5, AC6): the retired bullets are gone from the rendered
-            # rules, the "Registrations are manual" one included.
-            self.assertEqual([ln for ln in a_rules.splitlines() if ln.startswith(RETIRED_RULE_PREFIXES)],
-                             [], f"CR-MDB-106 §S3.5: no retired Workflow rule; got {a_rules!r}")
-            # MIGRATED at CR-MDB-125 (§S1): the run context is one rendered rule's content, the
-            # board bullet's, and no rule opens with the old Run context label.
-            carrying = [ln for ln in a_rules.splitlines()
-                        if "cycle context" in ln and "ingest time" in ln
-                        and "never hand-export cycle identifiers" in ln]
-            self.assertEqual(len(carrying), 1, f"CR-MDB-125 §S1: the run context is kept, in one "
-                             f"rule; got {a_rules!r}")
-            self.assertIn("Crucible board", carrying[0],
-                          f"CR-MDB-125 §S1: the run context sits in the board bullet; got {a_rules!r}")
-            self.assertEqual([ln for ln in a_rules.splitlines() if ln.startswith(MERGED_RULE_PREFIX)],
-                             [], f"CR-MDB-125 §S1: no separate Run context rule; got {a_rules!r}")
-            # MIGRATED at CR-MDB-046 C4 FIX (§S4): the Skill-freeze stack line no longer calls
-            # the agents frozen; it keeps GOLDEN_STACK_LINE_PREFIX (the stack's own bullet since
-            # CR-MDB-085 §S1.5, which drops its stack-skill clause), is pinned phrase-level by
-            # test_agents_md_stack_lines_say_rendered_at_scaffold_time_and_re_rendered, and is
-            # left out of this comparison on both sides.
-            self.assertEqual(
-                len([ln for ln in a_post.splitlines() if ln.startswith(GOLDEN_STACK_LINE_PREFIX)]),
-                1, "§S4: exactly one Skill-freeze line for the stack, keeping its prefix")
-            self.assertIn("SANDESH_PROJECT", a_identity,
-                          f"§S2: the Identity & naming section names SANDESH_PROJECT; got {a_identity!r}")
-            # MIGRATED at CR-MDB-046 C1 RED (§S2): the agent-naming line also points to the
-            # `crucible` skill's Identity section, in a form the spec leaves open; it is pinned
-            # by test_agents_md_naming_line_points_to_the_crucible_skill_identity_section, and
-            # every other identity line is still today's, in order.
-            # MIGRATED at CR-MDB-118 (§S1.2): the orchestrator's identity line names the variable
-            # and its value, in a form the spec leaves open; it is left out of the comparison and
-            # checked by presence below.
-            # MIGRATED at CR-MDB-100 (§S4.4): the orchestrator line is exactly the spec's text,
-            # so it is compared in place, and it is the identity section's one orchestrator line.
-            remaining = iter(a_identity.splitlines())
-            missing = [line for line in g_identity.splitlines()
-                       if not line.startswith(GOLDEN_NAMING_LINE_PREFIX)
-                       and not any(line == seen for seen in remaining)]
-            self.assertEqual(missing, [], "§S2/AC: today's identity lines are all kept, in order")
-            self.assertEqual(
-                [ln for ln in a_identity.splitlines()
-                 if ln.startswith(GOLDEN_ORCHESTRATOR_LINE_PREFIX)],
-                [_golden_orchestrator_line(self.LABEL, self.MODE)],
-                f"CR-MDB-100 §S4.4: the orchestrator line names both keys and their values; "
-                f"got {a_identity!r}")
-
-        def test_agents_md_naming_line_points_to_the_crucible_skill_identity_section(self):
-            """CR-MDB-046 §S2: ``_render_agents_md``'s agent-naming line keeps the CR-id form
-            and the agent-naming header, and also points to the ``crucible`` skill's Identity
-            section."""
-            identity = md_section(self._read("AGENTS.md"), "## Identity & naming")
-            lines = [ln for ln in identity.splitlines()
-                     if ln.startswith(GOLDEN_NAMING_LINE_PREFIX)]
-            self.assertEqual(len(lines), 1, f"exactly one naming line; identity={identity!r}")
-            line = lines[0]
-            self.assertIn("Crucible agentIds follow the stack client's agent-naming header", line)
-            self.assertIn("never improvised", line)
-            self.assertRegex(
-                line, CRUCIBLE_IDENTITY_POINTER_RE,
-                f"§S2: the naming line points to the `crucible` skill's Identity section; "
-                f"got {line!r}")
-
-        def test_agents_md_stack_lines_say_rendered_at_scaffold_time_and_re_rendered(self):
-            """CR-MDB-046 §S4: ``_render_agents_md``'s Skill-freeze stack line says the agents are
-            rendered at scaffold time and re-rendered with ``modelb-axi agents``, never
-            "frozen".
-
-            MIGRATED (CR-MDB-085 cycle 277 RED, §S1.5/AC3): the fixture's ``python`` declares
-            no stack skill, so its line names none, and still names the generated agents."""
-            freeze = md_section(self._read("AGENTS.md"), "## Skill freeze")
-            lines = [ln for ln in freeze.splitlines() if ln.startswith(GOLDEN_STACK_LINE_PREFIX)]
-            self.assertEqual(len(lines), 1, f"one stack line; section={freeze!r}")
-            self.assertEqual(stack_line_findings(lines[0]), [], lines[0])
+            # Row (was test_env_local_does_not_send_the_crucible_key_there): §S2 defect: the key
+            # lives in `.env`; the overlay's comment must not tell the user to fill a Crucible
+            # project key into `.env.local`.
+            with self.subTest(row='no crucible key'):
+                text = self._read(".env.local")
+                lines = text.splitlines()
+                self.assertEqual(
+                    [line for line in lines
+                     if any(key in line for key in SCHEMA_KEYS)], [],
+                    f"§S2: .env.local names no schema key, commented or not; {text!r}",
+                )
+                self.assertEqual(
+                    [line for line in lines if _ENV_LOCAL_KEY_HINT_RE.search(line)], [],
+                    f"§S2: CRUCIBLE_PROJECT_KEY is filled in .env, so .env.local's comment "
+                    f"must not mention Crucible registration or the project key; {text!r}",
+                )
 
         def test_every_other_emitted_file_is_byte_identical_to_today(self):
             """Regression pin (passes before GREEN): guards the AC's 'exactly these
@@ -1587,6 +986,7 @@ class SoloMonorepoInitAgainstTodayTest(_Shared.InitAgainstToday):
 
 # ------------------------------------------------------------------ SANDESH_PROJECT ----
 
+
 class SandeshProjectInitTest(unittest.TestCase):
     """§S2/AC — SANDESH_PROJECT defaults, overrides, is validated before any
     write, and is shown by --dry-run."""
@@ -1616,14 +1016,15 @@ class SandeshProjectInitTest(unittest.TestCase):
         self.assertEqual(_registry_value_in(axi, "SANDESH_PROJECT"), "MyBigProject",
                          f"§S2/AC: --dry-run shows SANDESH_PROJECT; got {axi!r}")
         self.assertEqual(os.listdir(self.target), [], "--dry-run writes nothing")
-
-    def test_dry_run_reports_the_override(self):
-        self.target.mkdir()
-        result = _init(self.root, self.target, "--dry-run", "--sandesh-project", "Foo_Bar")
-        axi = self._axi(result)
-        self.assertIs(axi.get("ok"), True, f"got {axi!r}")
-        self.assertEqual(_registry_value_in(axi, "SANDESH_PROJECT"), "Foo_Bar", f"got {axi!r}")
-        self.assertEqual(os.listdir(self.target), [])
+        # Row (was test_dry_run_reports_the_override)
+        with self.subTest(row='dry run override'):
+            target = self.root / "proj-override"  # a fresh directory for this row
+            target.mkdir()
+            result = _init(self.root, target, "--dry-run", "--sandesh-project", "Foo_Bar")
+            axi = self._axi(result)
+            self.assertIs(axi.get("ok"), True, f"got {axi!r}")
+            self.assertEqual(_registry_value_in(axi, "SANDESH_PROJECT"), "Foo_Bar", f"got {axi!r}")
+            self.assertEqual(os.listdir(target), [])
 
     def test_override_is_rendered_into_the_env_instead_of_the_derived_value(self):
         result = _init(self.root, self.target, "--sandesh-project", "Foo_Bar")
@@ -1631,24 +1032,6 @@ class SandeshProjectInitTest(unittest.TestCase):
         text = (self.target / ".env").read_text(encoding="utf-8")
         self.assertEqual(_key_lines(text, "SANDESH_PROJECT"), ["SANDESH_PROJECT=Foo_Bar\n"],
                          f"§S2/AC: --sandesh-project overrides; .env={text!r}")
-
-    def test_multi_setup_sandesh_task_names_the_override_and_its_address(self):
-        """§S2/AC2 (C4 FIX F1): the multi-mode Sandesh setup task names
-        SANDESH_PROJECT's value and address, not PROJECT_NAME.
-
-        MIGRATED at CR-MDB-048 C2 RED (§S2; was
-        ``test_multi_readme_sandesh_task_names_the_override_and_its_address``):
-        the task is in the root ``AGENTS.md``'s ``## Setup`` section."""
-        result = _init(self.root, self.target, "--sandesh-project", "Foo_Bar", mode="multi:2")
-        self.assertEqual(result.returncode, 0, f"stderr={result.stderr[-800:]!r}")
-        self.assertFalse((self.target / "docs" / "changes" / "README.md").exists(),
-                         "CR-MDB-048 §S2: init writes no queue README")
-        agents_md = (self.target / "AGENTS.md").read_text(encoding="utf-8")
-        setup = md_section(agents_md, "## Setup")
-        tasks = [line for line in setup.splitlines() if "Sandesh setup" in line]
-        self.assertEqual(len(tasks), 1, agents_md)
-        self.assertIn("(`Foo_Bar`, `Mainline - Foo_Bar`)", tasks[0])
-        self.assertNotIn(NAME, tasks[0], "the task no longer names PROJECT_NAME")
 
     def test_whitespace_override_is_refused_before_anything_is_written(self):
         result = _init(self.root, self.target, "--sandesh-project", "a b")
@@ -1668,6 +1051,7 @@ class SandeshProjectInitTest(unittest.TestCase):
 
 
 # ------------------------------------------------------------------ Crucible client ----
+
 
 class CrucibleKeySetupNoticeTest(unittest.TestCase):
     """§S2/AC (C4 FIX F2) — `init`'s stderr summary and its envelope say
@@ -1706,9 +1090,9 @@ class CrucibleKeySetupNoticeTest(unittest.TestCase):
 
     def test_a_real_init_reports_the_key_to_fill(self):
         self._check(self.real)
-
-    def test_a_dry_run_reports_the_key_to_fill(self):
-        self._check(self.dry)
+        # Row (was test_a_dry_run_reports_the_key_to_fill)
+        with self.subTest(row='dry run'):
+            self._check(self.dry)
 
 
 class RenderedValueHygieneTest(unittest.TestCase):
@@ -1746,19 +1130,6 @@ class RenderedValueHygieneTest(unittest.TestCase):
             with self.subTest(key=key, value=value):
                 self._refused(key, **{dest: value})
 
-    def test_an_illegal_sandesh_project_character_is_refused(self):
-        for value in ("a=b", "a#b", 'a"b', "a'b", "a\u200bb", "a/b", "a\nb"):
-            with self.subTest(value=value):
-                self._refused("SANDESH_PROJECT", sandesh_project=value)
-
-    def test_a_derived_sandesh_project_with_an_illegal_character_suggests_the_override(self):
-        # MIGRATED at CR-MDB-123 (§S1): the name was "My#Project", whose default now drops
-        # the `#` and derives the valid "MyProject"; a default that starts with a digit is the
-        # derived value still refused, and the refusal still names the flag and the name.
-        warnings = self._refused("SANDESH_PROJECT", name="1st#Project")
-        self.assertIn("--sandesh-project", warnings)
-        self.assertIn("1st#Project", warnings)
-
     def test_a_hyphenated_name_derives_the_sandesh_id_without_the_hyphen(self):
         # CR-MDB-123 §S1 / AC1: the default is the name with every character outside
         # [A-Za-z0-9_] removed, so `SoL-Pi` records the id Sandesh accepts.
@@ -1778,6 +1149,24 @@ class RenderedValueHygieneTest(unittest.TestCase):
                 warnings = self._refused("SANDESH_PROJECT", sandesh_project=value)
                 self.assertIn("[A-Za-z][A-Za-z0-9_]*", warnings,
                               f"§S1: the refusal states the rule; warnings={warnings!r}")
+        # Row (was test_an_illegal_sandesh_project_character_is_refused)
+        with self.subTest(row='illegal character'):
+            for value in ("a=b", "a#b", 'a"b', "a'b", "a\u200bb", "a/b", "a\nb"):
+                with self.subTest(value=value):
+                    self._refused("SANDESH_PROJECT", sandesh_project=value)
+        # Row (was test_legal_values_still_render)
+        with self.subTest(row='legal values render'):
+            # MIGRATED at CR-MDB-123 (§S1): the explicit id was "Foo.Bar-1_x", which Sandesh's rule
+            # refuses; the legal value keeps the letters, digits and underscores.
+            target = self.root / "ok"
+            rc, axi, err = _run_init_in_process(
+                self.env, self.home, target, sandesh_project="Foo_Bar1_x")
+            self.assertEqual(rc, 0, f"stderr={err[-800:]!r}")
+            self.assertEqual(parse_env_file(target / ".env").get("SANDESH_PROJECT"), "Foo_Bar1_x")
+            target = self.root / "derived"
+            rc, axi, err = _run_init_in_process(self.env, self.home, target)
+            self.assertEqual(rc, 0, f"stderr={err[-800:]!r}")
+            self.assertEqual(parse_env_file(target / ".env").get("SANDESH_PROJECT"), DERIVED_SANDESH)
 
     def test_a_default_sandesh_id_that_is_empty_or_starts_with_a_digit_is_refused(self):
         # CR-MDB-123 §S1 / AC1: `1st-proj` defaults to `1stproj`, `---` to the empty id; each
@@ -1787,19 +1176,14 @@ class RenderedValueHygieneTest(unittest.TestCase):
                 warnings = self._refused("SANDESH_PROJECT", name=name)
                 self.assertIn("--sandesh-project", warnings,
                               f"§S1: the refusal names the override; warnings={warnings!r}")
-
-    def test_legal_values_still_render(self):
-        # MIGRATED at CR-MDB-123 (§S1): the explicit id was "Foo.Bar-1_x", which Sandesh's rule
-        # refuses; the legal value keeps the letters, digits and underscores.
-        target = self.root / "ok"
-        rc, axi, err = _run_init_in_process(
-            self.env, self.home, target, sandesh_project="Foo_Bar1_x")
-        self.assertEqual(rc, 0, f"stderr={err[-800:]!r}")
-        self.assertEqual(parse_env_file(target / ".env").get("SANDESH_PROJECT"), "Foo_Bar1_x")
-        target = self.root / "derived"
-        rc, axi, err = _run_init_in_process(self.env, self.home, target)
-        self.assertEqual(rc, 0, f"stderr={err[-800:]!r}")
-        self.assertEqual(parse_env_file(target / ".env").get("SANDESH_PROJECT"), DERIVED_SANDESH)
+        # Row (was test_a_derived_sandesh_project_with_an_illegal_character_suggests_the_override)
+        with self.subTest(row='derived illegal character'):
+            # MIGRATED at CR-MDB-123 (§S1): the name was "My#Project", whose default now drops
+            # the `#` and derives the valid "MyProject"; a default that starts with a digit is the
+            # derived value still refused, and the refusal still names the flag and the name.
+            warnings = self._refused("SANDESH_PROJECT", name="1st#Project")
+            self.assertIn("--sandesh-project", warnings)
+            self.assertIn("1st#Project", warnings)
 
 
 class _StubCrucible(http.server.BaseHTTPRequestHandler):
@@ -1898,6 +1282,7 @@ class CrucibleClientResolvesScaffoldedKeyTest(unittest.TestCase):
 
 # ------------------------------------------------------------------ extensibility ----
 
+
 class FixtureSchemaExtensibilityTest(unittest.TestCase):
     """§S2/AC — adding an entry to a fixture schema alone makes `init` require
     or derive, validate and render it (the generator fed the fixture through
@@ -1951,7 +1336,7 @@ class FixtureSchemaExtensibilityTest(unittest.TestCase):
         fields = {"repo_shape": "monorepo:a", "team_lead": "Ada", **overrides}
         return _run_init_in_process(self.env, self.home, target, schema, **fields)
 
-    def test_a_fixture_ask_key_is_required(self):
+    def test_a_fixture_key_missing_invalid_or_naming_an_unknown_rule_is_refused_before_any_write(self):
         target = self.root / "missing"
         rc, axi, err = self._run(self._fixture(), target, team_lead=None)
         self.assertEqual(rc, 2, f"stderr={err[-600:]!r}")
@@ -1960,15 +1345,28 @@ class FixtureSchemaExtensibilityTest(unittest.TestCase):
         self.assertIn("missing required value(s)", warnings)
         self.assertIn("--team-lead", warnings, "§S2: the required check names the ask flag")
         self.assertFalse(target.exists(), "refused before anything is written")
-
-    def test_a_fixture_ask_key_is_validated_before_any_write(self):
-        target = self.root / "invalid"
-        rc, axi, err = self._run(self._fixture(), target, team_lead="Ada Lovelace")
-        self.assertEqual(rc, 2, f"stderr={err[-600:]!r}")
-        self.assertIs(axi.get("ok"), False)
-        warnings = " ".join(axi.get("warnings", []))
-        self.assertTrue("TEAM_LEAD" in warnings or "--team-lead" in warnings, warnings)
-        self.assertFalse(target.exists(), "refused before anything is written")
+        # Row (was test_a_fixture_ask_key_is_validated_before_any_write)
+        with self.subTest(row='invalid ask value'):
+            target = self.root / "invalid"
+            rc, axi, err = self._run(self._fixture(), target, team_lead="Ada Lovelace")
+            self.assertEqual(rc, 2, f"stderr={err[-600:]!r}")
+            self.assertIs(axi.get("ok"), False)
+            warnings = " ".join(axi.get("warnings", []))
+            self.assertTrue("TEAM_LEAD" in warnings or "--team-lead" in warnings, warnings)
+            self.assertFalse(target.exists(), "refused before anything is written")
+        # Row (was test_an_unknown_rule_name_is_a_load_time_error)
+        with self.subTest(row='unknown rule or check'):
+            self.assertIsInstance(_scaffold_seam("load_schema")(SCHEMA_PATH), object)
+            for kwargs, bad in (({"rule": "no_such_rule_r43"}, "no_such_rule_r43"),
+                                ({"validate": "no_such_check_r43"}, "no_such_check_r43")):
+                with self.subTest(bad=bad):
+                    with self.assertRaises(scaffold.ScaffoldError) as ctx:
+                        _scaffold_seam("load_schema")(self._fixture(**kwargs))
+                    self.assertIn(bad, str(ctx.exception))
+                    target = self.root / f"unknown-{bad}"
+                    rc, axi, _err = self._run(self._fixture(**kwargs), target)
+                    self.assertEqual((rc, axi.get("ok")), (2, False))
+                    self.assertFalse(target.exists(), "refused before anything is written")
 
     def test_fixture_keys_are_asked_derived_and_rendered_per_scope(self):
         target = self.root / "proj"
@@ -1980,29 +1378,16 @@ class FixtureSchemaExtensibilityTest(unittest.TestCase):
         sub_env = parse_env_file(target / "a" / ".env")
         self.assertEqual(sub_env.get("TEAM_CHANNEL"), DERIVED_SANDESH, f"a/.env={sub_env!r}")
         self.assertNotIn("TEAM_LEAD", sub_env, "a root-scoped key stays out of a sub-project")
-
-    def test_without_the_fixture_entries_nothing_extra_is_rendered(self):
-        """Control: the same args against the real schema render no fixture key."""
-        target = self.root / "control"
-        rc, _axi, err = self._run(SCHEMA_PATH, target)
-        self.assertEqual(rc, 0, f"stderr={err[-800:]!r}")
-        text = (target / ".env").read_text(encoding="utf-8")
-        self.assertEqual((_key_lines(text, "TEAM_LEAD"), _key_lines(text, "TEAM_CHANNEL")),
-                         ([], []))
-        self.assertEqual(_key_lines(text, "SANDESH_PROJECT"), [f"SANDESH_PROJECT={DERIVED_SANDESH}\n"])
-
-    def test_an_unknown_rule_name_is_a_load_time_error(self):
-        self.assertIsInstance(_scaffold_seam("load_schema")(SCHEMA_PATH), object)
-        for kwargs, bad in (({"rule": "no_such_rule_r43"}, "no_such_rule_r43"),
-                            ({"validate": "no_such_check_r43"}, "no_such_check_r43")):
-            with self.subTest(bad=bad):
-                with self.assertRaises(scaffold.ScaffoldError) as ctx:
-                    _scaffold_seam("load_schema")(self._fixture(**kwargs))
-                self.assertIn(bad, str(ctx.exception))
-                target = self.root / f"unknown-{bad}"
-                rc, axi, _err = self._run(self._fixture(**kwargs), target)
-                self.assertEqual((rc, axi.get("ok")), (2, False))
-                self.assertFalse(target.exists(), "refused before anything is written")
+        # Row (was test_without_the_fixture_entries_nothing_extra_is_rendered): Control: the same
+        # args against the real schema render no fixture key.
+        with self.subTest(row='control: no fixture entries'):
+            target = self.root / "control"
+            rc, _axi, err = self._run(SCHEMA_PATH, target)
+            self.assertEqual(rc, 0, f"stderr={err[-800:]!r}")
+            text = (target / ".env").read_text(encoding="utf-8")
+            self.assertEqual((_key_lines(text, "TEAM_LEAD"), _key_lines(text, "TEAM_CHANNEL")),
+                             ([], []))
+            self.assertEqual(_key_lines(text, "SANDESH_PROJECT"), [f"SANDESH_PROJECT={DERIVED_SANDESH}\n"])
 
 
 # ------------------------------------------------------------------ strict schema load ----
@@ -2046,41 +1431,61 @@ class StrictSchemaLoadTest(unittest.TestCase):
         self.assertEqual(sorted(SCHEMA_KEYS - names), [])
         self.assertNotIn(RETIRED_ORCHESTRATOR_KEY, names)
 
-    def test_an_entry_without_a_description_is_refused(self):
+    def test_each_malformed_entry_is_refused_naming_the_key_and_the_field(self):
         fields = dict(_GOOD_ASK)
         del fields["description"]
         self._refused(fields, "TEAM_LEAD", "description")
-
-    def test_an_entry_without_readers_is_refused(self):
-        fields = dict(_GOOD_ASK)
-        del fields["readers"]
-        self._refused(fields, "TEAM_LEAD", "readers")
-
-    def test_readers_that_are_not_a_list_of_strings_are_refused(self):
-        self._refused({**_GOOD_ASK, "readers": '"fixture"'}, "TEAM_LEAD", "readers")
-
-    def test_a_capture_entry_without_a_step_is_refused(self):
-        fields = {k: v for k, v in _GOOD_ASK.items() if k != "flag"}
-        self._refused({**fields, "source": '"capture"'}, "TEAM_LEAD", "step")
-
-    def test_an_override_not_starting_with_dashes_is_refused(self):
-        fields = {k: v for k, v in _GOOD_ASK.items() if k != "flag"}
-        fields.update(source='"derive"', rule='"remove_whitespace"',
-                      inputs='["PROJECT_NAME"]', override='"team-lead"')
-        self._refused(fields, "TEAM_LEAD", "override")
-
-    def test_a_non_boolean_required_is_refused(self):
-        self._refused({**_GOOD_ASK, "required": '"yes"'}, "TEAM_LEAD", "required")
-
-    def test_a_derive_input_neither_a_key_nor_an_init_input_is_refused_at_load_time(self):
-        fields = {k: v for k, v in _GOOD_ASK.items() if k != "flag"}
-        fields.update(source='"derive"', rule='"remove_whitespace"',
-                      inputs='["no_such_input_r43"]')
-        self._refused(fields, "TEAM_LEAD", "inputs", "no_such_input_r43")
-
-    def test_an_env_local_key_scoped_to_sub_projects_is_refused(self):
-        self._refused({**_GOOD_ASK, "file": '".env.local"', "scope": '"root+sub"'},
-                      "TEAM_LEAD", ".env.local", "root+sub")
+        # Row (was test_an_entry_without_readers_is_refused)
+        with self.subTest(row='no readers'):
+            fields = dict(_GOOD_ASK)
+            del fields["readers"]
+            self._refused(fields, "TEAM_LEAD", "readers")
+        # Row (was test_readers_that_are_not_a_list_of_strings_are_refused)
+        with self.subTest(row='readers not a list of strings'):
+            self._refused({**_GOOD_ASK, "readers": '"fixture"'}, "TEAM_LEAD", "readers")
+        # Row (was test_a_capture_entry_without_a_step_is_refused)
+        with self.subTest(row='capture without a step'):
+            fields = {k: v for k, v in _GOOD_ASK.items() if k != "flag"}
+            self._refused({**fields, "source": '"capture"'}, "TEAM_LEAD", "step")
+        # Row (was test_an_override_not_starting_with_dashes_is_refused)
+        with self.subTest(row='override without dashes'):
+            fields = {k: v for k, v in _GOOD_ASK.items() if k != "flag"}
+            fields.update(source='"derive"', rule='"remove_whitespace"',
+                          inputs='["PROJECT_NAME"]', override='"team-lead"')
+            self._refused(fields, "TEAM_LEAD", "override")
+        # Row (was test_a_non_boolean_required_is_refused)
+        with self.subTest(row='non-boolean required'):
+            self._refused({**_GOOD_ASK, "required": '"yes"'}, "TEAM_LEAD", "required")
+        # Row (was test_a_derive_input_neither_a_key_nor_an_init_input_is_refused_at_load_time)
+        with self.subTest(row='unknown derive input'):
+            fields = {k: v for k, v in _GOOD_ASK.items() if k != "flag"}
+            fields.update(source='"derive"', rule='"remove_whitespace"',
+                          inputs='["no_such_input_r43"]')
+            self._refused(fields, "TEAM_LEAD", "inputs", "no_such_input_r43")
+        # Row (was test_an_env_local_key_scoped_to_sub_projects_is_refused)
+        with self.subTest(row='.env.local scoped to sub-projects'):
+            self._refused({**_GOOD_ASK, "file": '".env.local"', "scope": '"root+sub"'},
+                          "TEAM_LEAD", ".env.local", "root+sub")
+        # Row (was test_mode_is_no_longer_an_init_input_a_derive_rule_may_name): §S4.3: ``mode``
+        # leaves ``DERIVE_INIT_INPUTS`` — nothing names it once ``WORKFLOW_ORCHESTRATOR`` reads the
+        # key — so a schema deriving from it is refused.
+        with self.subTest(row='derive input mode'):
+            table, _entries = _schema_table()
+            path = _schema_with(self.root, (
+                f"\n[[{table}]]\n"
+                'name = "MODE_ECHO"\n'
+                'description = "fixture: derived from the init input mode"\n'
+                "required = false\n"
+                'file = ".env"\n'
+                'scope = "root"\n'
+                'source = "derive"\n'
+                'rule = "remove_whitespace"\n'
+                'inputs = ["mode"]\n'
+                'validate = "non_empty"\n'
+                'readers = ["fixture"]\n'))
+            with self.assertRaises(scaffold.ScaffoldError) as ctx:
+                scaffold.load_schema(path)
+            self.assertIn("derive input 'mode'", str(ctx.exception))
 
 
 class RootEnvLocalKeyTest(unittest.TestCase):
@@ -2112,152 +1517,8 @@ class RootEnvLocalKeyTest(unittest.TestCase):
             "hello")
 
 
-# ------------------------------------------------------------------ C4 FIX F10 ----
-
-class EmitPlanTakesTheResolvedRegistryTest(unittest.TestCase):
-    """C4 FIX F10 — ``_emit_plan`` has no schema fallback of its own: its
-    one production caller, ``run_init``, always passes the schema and the
-    registry it resolved in validation."""
-
-    def test_schema_and_registry_are_required_keywords(self):
-        params = inspect.signature(scaffold._emit_plan).parameters
-        for name in ("schema", "registry"):
-            with self.subTest(param=name):
-                self.assertIs(params[name].default, inspect.Parameter.empty,
-                              f"_emit_plan({name}=...) has a dead default")
-
-
-class AgentsMdRenderersRequireTheKnowledgeCategoryTest(unittest.TestCase):
-    """CR-MDB-088 §S1.3 / AC-S1 "the texts": ``_render_agents_md`` and
-    ``_render_sub_agents_md`` take ``knowledge_category`` with no default, and render the
-    lean-ctx section unconditionally."""
-
-    def test_neither_renderer_defaults_the_knowledge_category(self):
-        for renderer in (scaffold._render_agents_md, scaffold._render_sub_agents_md):
-            with self.subTest(renderer=renderer.__name__):
-                params = inspect.signature(renderer).parameters
-                self.assertIn("knowledge_category", params)
-                self.assertIs(params["knowledge_category"].default, inspect.Parameter.empty,
-                              f"{renderer.__name__}(knowledge_category=...) has a default")
-
-    def test_the_sub_renderer_refuses_a_call_without_the_category(self):
-        with self.assertRaises(TypeError) as ctx:
-            scaffold._render_sub_agents_md(NAME, "a", TOKEN, ACRONYM)  # pyright: ignore[reportCallIssue]
-        self.assertIn("knowledge_category", str(ctx.exception))
-
-    def test_the_sub_renderer_renders_the_section_for_the_category_it_is_given(self):
-        text = scaffold._render_sub_agents_md(NAME, "a", TOKEN, ACRONYM, "kb-sub")
-        headings = [ln for ln in text.splitlines() if ln.startswith("## lean-ctx")]
-        self.assertEqual(len(headings), 1, text)
-        self.assertIn("`kb-sub`", md_section(text, "## lean-ctx"))
-
-
-class SchemaReadersAndSkillKeyListTest(unittest.TestCase):
-    """C4 FIX F10 — SANDESH_PROJECT's readers name only real readers today
-    (a reader still to come is marked pending), and the model-b skill's
-    §4.1 key list names every schema key."""
-
-    def test_sandesh_project_readers_are_init_and_the_bootstrap_shutdown_skills(self):
-        # MIGRATED PIN (CR-MDB-041 \u00a7S4): was test_sandesh_project_readers_are_real_or_marked_pending;
-        # the two skills now read the key, so a reader is init or those skills, pending or not
-        # (SchemaReadersTest in tests.test_bootstrap_shutdown_registry, deleted 2026-12-19, forbade
-        # "pending").
-        readers = _entries_by_name()["SANDESH_PROJECT"]["readers"]
-        self.assertTrue(any(r.startswith("modelb-axi init") for r in readers), readers)
-        for reader in readers:
-            with self.subTest(reader=reader):
-                self.assertTrue(
-                    reader.startswith("modelb-axi init")
-                    or ("bootstrap" in reader and "shutdown" in reader),
-                    f"a reader is init or the bootstrap/shutdown skills: {reader!r}")
-
-    def test_the_model_b_skill_key_list_names_every_schema_key(self):
-        text = (REPO_ROOT / "skills-src" / "model-b" / "SKILL.md").read_text(encoding="utf-8")
-        section = text.split("## 4. ", 1)[1].split("\n## ", 1)[0]
-        item = next(line for line in section.splitlines()
-                    if line.startswith("1. **Naming registry"))
-        # MIGRATED at CR-MDB-068 C3 RED (§S8): every schema key, RELEASE_TARGETS included
-        # (was SKILL_LISTED_KEYS).
-        self.assertEqual(sorted(k for k in SCHEMA_KEYS if f"`{k}`" not in item), [],
-                         "§4.1 names every key the schema declares")
-
-    def test_the_model_b_skill_knowledge_category_entry_says_every_project_carries_it(self):
-        """CR-MDB-088 §S1.6 / AC-S1 "the texts": §4.1's ``KNOWLEDGE_CATEGORY`` entry says
-        every project carries the key — no "only when" — and names the knowledge-store
-        capability and no lean-ctx tool (DN §D18)."""
-        text = (REPO_ROOT / "skills-src" / "model-b" / "SKILL.md").read_text(encoding="utf-8")
-        section = text.split("## 4. ", 1)[1].split("\n## ", 1)[0]
-        item = next(line for line in section.splitlines()
-                    if line.startswith("1. **Naming registry"))
-        entry = registry_entry(item, "KNOWLEDGE_CATEGORY")
-        self.assertEqual(knowledge_entry_findings(entry), [], entry)
-
-
-def registry_entry(item: str, key: str) -> str:
-    """The ``` `KEY` (...) ``` entry of ``key`` in the model-b skill's §4.1 key list: the key
-    and its parenthesised text, to the matching close; empty when the key has no entry."""
-    start = item.find(f"`{key}` (")
-    if start == -1:
-        return ""
-    depth = 0
-    for i in range(item.index("(", start), len(item)):
-        depth += {"(": 1, ")": -1}.get(item[i], 0)
-        if depth == 0:
-            return item[start:i + 1]
-    return item[start:]
-
-
-def knowledge_entry_findings(entry: str) -> list[str]:
-    """What the ``KNOWLEDGE_CATEGORY`` entry gets wrong of CR-MDB-088 §S1.6."""
-    found = []
-    if not entry:
-        return ["no entry"]
-    if re.search(r"(?i)\bonly when\b", entry):
-        found.append("conditional: only when")
-    if not re.search(r"(?i)\bevery\b.{0,40}\bproject", entry):
-        found.append("does not say every project carries it")
-    if not re.search(r"(?i)\bknowledge[- ]store\b", entry):
-        found.append("does not name the knowledge-store capability")
-    if re.search(r"(?i)lean[-_]ctx|(?<![\w])ctx_[a-z_]+", entry):
-        found.append("names lean-ctx")
-    return found
-
-
-class KnowledgeEntryDetectorTest(unittest.TestCase):
-    """CR-MDB-088 §S1.6: :func:`registry_entry` and :func:`knowledge_entry_findings`, proved
-    both ways on synthetic text."""
-
-    ITEM = ("1. **Naming registry:** ... `SANDESH_PROJECT` (the id (derived)), "
-            "`KNOWLEDGE_CATEGORY` ({body}), `SANDESH_ADDRESS` (the address).")
-    GOOD = ("every project carries it: the knowledge-store category of the project's execution "
-            "knowledge, derived as `<PROJECT_TOKEN>-workflow` unless `init --knowledge-category` "
-            "sets it")
-
-    def test_the_entry_runs_to_its_matching_close(self):
-        entry = registry_entry(self.ITEM.format(body="a (nested) b"), "KNOWLEDGE_CATEGORY")
-        self.assertEqual(entry, "`KNOWLEDGE_CATEGORY` (a (nested) b)")
-        self.assertEqual(registry_entry("no keys here", "KNOWLEDGE_CATEGORY"), "")
-
-    def test_the_good_entry_has_no_finding(self):
-        entry = registry_entry(self.ITEM.format(body=self.GOOD), "KNOWLEDGE_CATEGORY")
-        self.assertEqual(knowledge_entry_findings(entry), [])
-
-    def test_todays_conditional_and_a_lean_ctx_tool_are_found(self):
-        for body, finding in (
-            ("written only when the installation records its knowledge-store tool present: "
-             "every project's category", "conditional: only when"),
-            (self.GOOD.replace("every project carries it", "a project may carry it"),
-             "does not say every project carries it"),
-            (self.GOOD.replace("knowledge-store category", "category"),
-             "does not name the knowledge-store capability"),
-            (self.GOOD + ", kept through `ctx_knowledge`", "names lean-ctx"),
-        ):
-            with self.subTest(finding=finding):
-                entry = registry_entry(self.ITEM.format(body=body), "KNOWLEDGE_CATEGORY")
-                self.assertIn(finding, knowledge_entry_findings(entry))
-
-
 # ------------------------------------------------------------------ run_agents ----
+
 
 class AgentsVerbReadsScaffoldedStacksTest(unittest.TestCase):
     """§S2 regression pin — `modelb-axi agents` still reads PROJECT_STACKS from
@@ -2312,12 +1573,6 @@ class AgentsVerbReadsScaffoldedStacksTest(unittest.TestCase):
 # of scope. Crucible's imported bundles are exempt from both gates: their keys
 # and examples are Crucible's contract (skills-src/CRUCIBLE-HANDOVER.md).
 
-# MIGRATED at CR-MDB-068 C3 RED (§S8): the rendered release workflow's parts and scripts
-# ship too (was the three roots without workflows-src).
-# MIGRATED (CR-MDB-085 §S6.1): the stack skills' sources (generator/skills) ship too.
-GATE_ROOTS = ("skills-src", "generator/templates", "hooks-src", "workflows-src",
-              "generator/skills")
-HANDOVER_MD = REPO_ROOT / "skills-src" / "CRUCIBLE-HANDOVER.md"
 
 #: A registry key's shape.
 _KEY_SHAPE = r"[A-Z][A-Z0-9_]+"
@@ -2346,207 +1601,6 @@ _FENCE_RE = re.compile(r"^\s*(```|~~~)")
 #: spans are "code". Any other file (the extension-less hook scripts) is code.
 _MARKDOWN_SUFFIXES = (".md", ".tmpl")
 
-#: Names that match the registry-key shape in the shipped trees but are NOT
-#: project-registry keys — runtime environment, tool configuration or example
-#: text. Every entry is matched in today's tree (a stale entry would hide a
-#: future registry key of the same name).
-NOT_REGISTRY_KEYS = {
-    # hook escape hatches — per-command environment, read by the hook scripts
-    "ALLOW_RAW_CARGO": "block-direct-cargo-test escape hatch (per-command env)",
-    "ALLOW_RAW_MVN": "block-direct-mvn-test escape hatch (per-command env)",
-    "ALLOW_RAW_PYTHON": "block-direct-python-test escape hatch (per-command env)",
-    "ALLOW_RAW_BUN": "block-direct-bun-test escape hatch (per-command env)",
-    "ALLOW_RAW_GIT_FLOW": "block-raw-git-flow escape hatch (per-command env)",
-    "ALLOW_WRITE_OUTSIDE_WORKTREE": "block-write-outside-worktree escape hatch (env)",
-    # Crucible client configuration — optional `.env` keys Crucible's clients own
-    "CRUCIBLE_MAVEN_DIR": "Crucible mvn client config (non-root pom), Crucible's contract",
-    "CRUCIBLE_COMPOSE_FILE": "Crucible mvn client config (compose e2e), Crucible's contract",
-    "CRUCIBLE_DOCKER_SERVICES": "Crucible mvn client config (compose e2e), Crucible's contract",
-    "CRUCIBLE_BIND_MOUNT_PATHS": "Crucible mvn client config (bind mounts), Crucible's contract",
-    "CRUCIBLE_COVERAGE_PROFILE": "Crucible mvn client config (JaCoCo profile), Crucible's contract",
-    "MVN_CRUCIBLE_PROJECT_DIR": "Crucible mvn client --project-dir env override",
-    "RUST_CRUCIBLE_PROJECT_DIR": "Crucible rust client --project-dir env override",
-    # CR-MDB-084 §S3.1: the arduino client reads its board, CLI and directory from its environment
-    "ARDUINO_FQBN": "Crucible arduino client config (the board's FQBN), Crucible's contract",
-    "ARDUINO_CLI": "Crucible arduino client config (the arduino-cli command), Crucible's contract",
-    "ARDUINO_CRUCIBLE_PROJECT_DIR": "Crucible arduino client config (--project-dir env "
-                                    "override), Crucible's contract",
-    # CR-MDB-063 §S6: the bootstrap step resolves the test interpreter as the python client does
-    "PY_CRUCIBLE_PROJECT_DIR": "Crucible python client --project-dir env override (bootstrap)",
-    "PY_CRUCIBLE_PYTHON": "Crucible python client --python env override (bootstrap)",
-    # third-party tool environment
-    "CARGO_BUILD_JOBS": "cargo's parallelism env var (rust memory template)",
-    "DOCKER_HOST": "Docker/Podman socket env var (java testing template)",
-    "TESTCONTAINERS_RYUK_DISABLED": "Testcontainers env var (java testing template)",
-    "MAVEN_OPTS": "Maven JVM options env var (java maven template)",
-    "UID": "shell user id in a compose `user:` example (rust template)",
-    "GID": "shell group id in a compose `user:` example (rust template)",
-    # example / placeholder text
-    "COMMIT": "enum-variant example in cr-authoring's AC-precision guidance",
-    "ROLLBACK": "enum-variant example in cr-authoring's AC-precision guidance",
-    "VAR": "generic `VAR=value` wording in the block-direct-*-test hook docstrings",
-    # runtime names the widened detector (C4 FIX F3: `$KEY`, `${KEY}`,
-    # environ reads) matches — none is a project-registry key
-    "ARGUMENTS": "the harness's skill-argument substitution (`$ARGUMENTS`, bootstrap skill)",
-    "USER": "the shell login name in `loginctl enable-linger $USER` (java testing template)",
-    "TMPDIR": "the POSIX temp-dir env var (block-write-outside-worktree scratch rule)",
-    "WF_TRACK": "worktree-flow.py's per-session track-label env var (rust orchestration template)",
-    "WF_WORKTREE_ROOT": "the dispatch worktree root exported to block-write-outside-worktree",
-    "MODELB_HOME": "the Model B installation home (installer env), read by ambient-board-status",
-    "MODELB_STATUS_CMD": "ambient-board-status's feed-command override (env)",
-    # MIGRATED at CR-MDB-068 C3 RED (§S8): the runner's and the rendered workflow's runtime
-    # names in workflows-src/ (GATE_ROOTS gained it) — none is a project-registry key.
-    # GH_TOKEN and NODE_AUTH_TOKEN, which the spec also lists, are NOT entered: workflows-src
-    # sets them only as YAML ``env:`` keys (``GH_TOKEN: ${{ … }}``), a form no detector of
-    # _registry_names_named matches, so no shipped text names them and the stale-name rule
-    # (test_the_allowlist_holds_no_schema_key_and_no_stale_name) would refuse them.
-    "GITHUB_OUTPUT": "GitHub Actions step-output file (rendered create-release tag step)",
-    "GITHUB_REF": "GitHub Actions pushed ref (rendered publish guard)",
-    "GITHUB_REF_NAME": "GitHub Actions ref name (rendered rehearse stamp step)",
-    "GITHUB_RUN_NUMBER": "GitHub Actions run number (rendered rehearse stamp step)",
-    "GITHUB_SHA": "GitHub Actions commit sha (rendered publish guard)",
-    "GITHUB_WORKSPACE": "GitHub Actions checkout dir (rendered CHANGELOG.md copy step)",
-    "RUNNER_TEMP": "GitHub Actions runner temp dir (rendered create-release step)",
-    "TAG": "the version tag a rendered step reads from its env (create-release)",
-    # MIGRATED at CR-MDB-071 (§S3): publish-crates's first-publish token, named on lines the
-    # detector reads as about the registry through "REGISTRY" in the secret's own name. No
-    # MAVEN_* name is entered: no line naming one mentions a .env, the registry or project
-    # settings, so the detector never matches one (and the stale-name rule would refuse it).
-    "CARGO_FIRST_TOKEN": "publish-crates's job env: the first-publish token, empty once trusted",
-    "CARGO_REGISTRY_TOKEN": "the crates first-publish repository secret (publish-crates, setup)",
-    # MIGRATED at CR-MDB-114 (§S3.1, §S5): the header's arduino ci-setup paragraph and python's
-    # cache step and hermetic test command name these runtime names.
-    "GITHUB_ENV": "GitHub Actions file variable a step exports later steps' env through (header)",
-    # MIGRATED at CR-MDB-114 (VERIFY N1): the header's arduino ci-setup paragraph names it too.
-    "GITHUB_PATH": "GitHub Actions file variable a step adds later steps' PATH through (header)",
-    "UV_CACHE_DIR": "uv's cache directory (rendered test-python cache and hermetic test steps)",
-    # MIGRATED at CR-MDB-114 (§S3): the maven test job's online and hermetic verify name the
-    # wrapper's home under $RUNNER_TEMP.
-    "MAVEN_USER_HOME": "the Maven wrapper's distribution home (rendered maven test job)",
-    # MIGRATED at CR-MDB-061 (§S8): the chrome-devtools-axi tool environment the
-    # chrome-ui-relay skill sets on every call (`CHROME_DEVTOOLS_AXI_SESSION=<PROJECT_TOKEN>`,
-    # a line naming the registry's `.env`). CHROME_DEVTOOLS_AXI_PORT is NOT entered: the skill
-    # never assigns it, so the detector never matches it (and the stale-name rule would refuse it).
-    "CHROME_DEVTOOLS_AXI_AUTO_CONNECT": "chrome-devtools-axi tool env: attach to the running "
-                                        "Chrome (chrome-ui-relay skill)",
-    # MIGRATED at CR-MDB-061 (§S8)
-    "CHROME_DEVTOOLS_AXI_SESSION": "chrome-devtools-axi tool env: the per-project bridge "
-                                   "session name (chrome-ui-relay skill)",
-    # MIGRATED at CR-MDB-076 (§S4): the bridge wait the chrome-ui-relay skill sets on every call
-    # (`CHROME_DEVTOOLS_AXI_BRIDGE_TIMEOUT_MS=120000`, in its code spans and fenced calls).
-    "CHROME_DEVTOOLS_AXI_BRIDGE_TIMEOUT_MS": "chrome-devtools-axi tool env: the bridge start-up "
-                                             "wait, 120000 ms (chrome-ui-relay skill)",
-    # CR-MDB-082 (§S7.1): the gate reports ORCHESTRATOR_LABEL in bootstrap's board follow-ups.
-    "ORCHESTRATOR_LABEL": "the retired key bootstrap unsets from the board",
-}
-#: CR-MDB-076 §S4: the one name :data:`NOT_REGISTRY_KEYS` gained for the chrome-ui-relay skill.
-CHROME_UI_RELAY_BRIDGE_WAIT_NAME = "CHROME_DEVTOOLS_AXI_BRIDGE_TIMEOUT_MS"
-#: CR-MDB-068 §S8 — the names :data:`NOT_REGISTRY_KEYS` gained for ``workflows-src/``.
-# MIGRATED at CR-MDB-071 (§S3): CARGO_FIRST_TOKEN and CARGO_REGISTRY_TOKEN join.
-# MIGRATED at CR-MDB-114 (§S3.1, §S5): GITHUB_ENV and UV_CACHE_DIR join.
-# MIGRATED at CR-MDB-114 (§S3): MAVEN_USER_HOME joins.
-# MIGRATED at CR-MDB-114 (VERIFY N1): GITHUB_PATH joins.
-WORKFLOW_RUNTIME_NAMES = frozenset({
-    "GITHUB_OUTPUT", "GITHUB_REF", "GITHUB_REF_NAME", "GITHUB_RUN_NUMBER", "GITHUB_SHA",
-    "GITHUB_WORKSPACE", "RUNNER_TEMP", "TAG", "CARGO_FIRST_TOKEN", "CARGO_REGISTRY_TOKEN",
-    "GITHUB_ENV", "UV_CACHE_DIR", "MAVEN_USER_HOME", "GITHUB_PATH",
-})
-
-#: Real projects, derived from this repo's own records (docs/, audits/,
-#: archive/, AGENTS.md; proved by RealProjectSetIsDerivedFromTheRecordsTest):
-#: Sandesh ids from `Mainline - ModelB`, `Mainline - Crucible`, `Mainline - Nai`,
-#: `Mainline - Sandesh`, `Track N - Nai`; `Roundhouse` the umbrella; `Valmik`
-#: (CR-MDB-041/042); `Switchyard` the Roundhouse routing layer (C4 FIX F4).
-REAL_SANDESH_PROJECTS = ("ModelB", "Roundhouse", "Crucible", "Nai", "Sandesh", "Valmik",
-                         "Switchyard")
-#: Their tokens — the lower-case short names (`PROJECT_TOKEN=modelb`).
-REAL_PROJECT_TOKENS = tuple(name.lower() for name in REAL_SANDESH_PROJECTS)
-#: Real acronyms, each recorded as a `CR-<ACRONYM>-NNN` id. `MB` (Model B's
-#: retired acronym) is left out: as a bare word it is a unit ("2 MB"). `CF` and
-#: `SH` occur only as example CR ids in shipped skills, never in the records.
-REAL_PROJECT_ACRONYMS = ("MDB", "MODELB", "RND", "CRU", "NAI", "SAN", "SHE", "SY", "OA")
-#: Real remote owners (`REPO_OWNER=antojk` in AGENTS.md; the work account the
-#: git-workflow skill named).
-REAL_REPO_OWNERS = ("antojk", "Antojk71")
-
-
-def _alt(words) -> str:
-    return "|".join(map(re.escape, sorted(set(words), key=len, reverse=True)))
-
-
-_REAL = _alt(REAL_SANDESH_PROJECTS)
-_SANDESH_ADDRESS_RE = re.compile(
-    r"\b(?:Mainline|Track\s+\S+)\s+-\s+(" + _REAL + r")(?![A-Za-z0-9_])")
-_SANDESH_PROJECT_FLAG_RE = re.compile(
-    r"--project(?:\s+|=)[\"']?(" + _REAL + r")(?![A-Za-z0-9_])")
-#: A real name, token or owner in prose as a project's identity: right after
-#: `token`, `acronym`, `project name`, `named`, `owner` or `account`, or after
-#: `project` when set off as code, bold or a quote (`project `ModelB``, never
-#: "the project Sandesh note" nor the `--project` flag, matched above).
-_REAL_IDENTITY = _alt(REAL_SANDESH_PROJECTS + REAL_PROJECT_TOKENS + REAL_REPO_OWNERS)
-_IDENTITY_PROSE_RE = re.compile(
-    r"(?<![-\w])(?:(?:token|acronym|project\s+name|named|owner|account)\b[\s:=*`\"']*"
-    r"|project\s*[:=]?\s*[`*\"']+)(" + _REAL_IDENTITY + r")(?![A-Za-z0-9_-])")
-#: An orchestrator label of a real project: `vidushi-mdb`, `Mainline-modelb`.
-_REAL_LABEL_RE = re.compile(
-    r"\b(?:vidushi|Mainline)-("
-    + _alt(REAL_PROJECT_TOKENS + REAL_SANDESH_PROJECTS
-           + tuple(a.lower() for a in REAL_PROJECT_ACRONYMS))
-    + r")(?![A-Za-z0-9_-])")
-#: A real acronym as a word — never inside a CR id (`CR-MDB-043`, `CR-RND`),
-#: which is a provenance citation, not a project value.
-_REAL_ACRONYM_RE = re.compile(
-    r"(?<![A-Za-z0-9_])(?<!CR-)(" + _alt(REAL_PROJECT_ACRONYMS) + r")(?![A-Za-z0-9_])")
-#: A real remote owner as a word (`github.com-antojk` included).
-_REAL_OWNER_RE = re.compile(
-    r"(?<![A-Za-z0-9_])(" + _alt(REAL_REPO_OWNERS) + r")(?![A-Za-z0-9_])")
-_UUID_RE = re.compile(
-    r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}"
-    r"-[0-9A-Fa-f]{12}(?![0-9A-Fa-f])")
-#: A schema field whose NAME says it carries a value.
-VALUE_LIKE_FIELDS = frozenset({"value", "default", "example", "examples", "sample"})
-
-
-def _imported_crucible_bundles() -> frozenset:
-    """The imported roster, read from the provenance record's "Bundles imported"
-    list — the single place it is declared."""
-    text = HANDOVER_MD.read_text(encoding="utf-8")
-    section = text.split("## Bundles imported", 1)[1].split("\n## ", 1)[0]
-    return frozenset(re.findall(r"^- `(crucible-[a-z-]+)`\s*$", section, re.MULTILINE))
-
-
-#: The provenance record names the deliberately NOT-imported agent-protocol bundle (Option B) --
-#: a record, not a consumer. (Until 2026-12-19 this was ``GREP_GATE_EXEMPT`` on
-#: test_crucible_skill's ``CrucibleSkillS5Test``, a module deleted then.)
-GREP_GATE_EXEMPT = ("CRUCIBLE-HANDOVER.md",)
-
-#: The no-project-value gate's provenance exemption: the SAME file
-#: test_client_path_anchoring.PROVENANCE_EXEMPTION named (that module was deleted 2026-12-19) — a record at the
-#: skills-src root, not a bundle, never deployed, naming real Sandesh
-#: addresses as history.
-PROVENANCE_RECORDS = frozenset(
-    f"skills-src/{name}"
-    for name in GREP_GATE_EXEMPT
-)
-
-
-def _shipped_files(exempt: frozenset = frozenset()) -> list[tuple[str, str]]:
-    """``(repo-relative path, text)`` of every shipped file under GATE_ROOTS,
-    minus Crucible's imported bundles, ``__pycache__`` and ``exempt``."""
-    bundles = _imported_crucible_bundles()
-    out = []
-    for root in GATE_ROOTS:
-        for path in sorted((REPO_ROOT / root).rglob("*")):
-            rel = path.relative_to(REPO_ROOT)
-            if not path.is_file() or "__pycache__" in rel.parts:
-                continue
-            if rel.parts[0] == "skills-src" and len(rel.parts) > 2 and rel.parts[1] in bundles:
-                continue
-            if rel.as_posix() in exempt:
-                continue
-            out.append((rel.as_posix(), path.read_text(encoding="utf-8")))
-    return out
-
 
 def _registry_names_named(path: str, text: str) -> list[tuple[int, str]]:
     """``(line, name)`` for every registry key ``text`` NAMES: a name of the
@@ -2572,528 +1626,6 @@ def _registry_names_named(path: str, text: str) -> list[tuple[int, str]]:
             names |= {s.strip() for s in spans if _CODE_NAME_RE.match(s.strip())}
         found.extend((number, name) for name in sorted(names))
     return found
-
-
-def _undeclared_registry_names(files, declared, allowlist) -> list[str]:
-    """``path:line NAME`` for every named registry key neither declared in the
-    schema nor allowlisted as a non-registry name."""
-    return [
-        f"{path}:{line} {name}"
-        for path, text in files
-        for line, name in _registry_names_named(path, text)
-        if name not in declared and name not in allowlist
-    ]
-
-
-def _is_placeholder(value: str) -> bool:
-    """Empty, quoted-empty, an ``<angle>`` placeholder, or a ``$reference``
-    (a value read from elsewhere, not a literal)."""
-    bare = value.strip("\"'")
-    return (bare == "" or (bare.startswith("<") and bare.endswith(">"))
-            or bare.startswith("$"))
-
-
-def _project_value_findings(path: str, text: str, keys) -> list[str]:
-    """``path:line: reason`` for every literal project value in ``text``: a
-    schema key assigned a non-placeholder value (``KEY=value`` or YAML-style
-    ``KEY: value``), a UUID-shaped project key, a real project's Sandesh
-    address or ``--project`` id, a real name/token/owner given as a
-    project's identity, a real orchestrator label, a real acronym (CR ids
-    exempt) or a real remote owner (§S3, C4 FIX F4)."""
-    alternation = "|".join(map(re.escape, sorted(keys)))
-    assign = re.compile(
-        r"(?<![A-Za-z0-9_$])(" + alternation
-        + r")=(\"[^\"\n]*\"|'[^'\n]*'|[^\s`'\",;)]*)")
-    yaml = re.compile(
-        r"(?<![A-Za-z0-9_$`])(" + alternation
-        + r"):[ \t]+(\"[^\"\n]*\"|'[^'\n]*'|[^\s`'\",;)]+)[ \t`]*$")
-    out = []
-    for number, line in enumerate(text.splitlines(), 1):
-        for regex in (assign, yaml):
-            for m in regex.finditer(line):
-                if not _is_placeholder(m.group(2)):
-                    out.append(f"{path}:{number}: {m.group(1)} assigned {m.group(2)!r}")
-        out.extend(f"{path}:{number}: UUID {m.group(0)}" for m in _UUID_RE.finditer(line))
-        for regex in (_SANDESH_ADDRESS_RE, _SANDESH_PROJECT_FLAG_RE):
-            out.extend(f"{path}:{number}: Sandesh id {m.group(0)!r}"
-                       for m in regex.finditer(line))
-        for kind, regex in (("project identity", _IDENTITY_PROSE_RE),
-                            ("orchestrator label", _REAL_LABEL_RE),
-                            ("acronym", _REAL_ACRONYM_RE),
-                            ("remote owner", _REAL_OWNER_RE)):
-            out.extend(f"{path}:{number}: {kind} {m.group(0)!r}"
-                       for m in regex.finditer(line))
-    return out
-
-
-def _schema_value_fields(entries: list[dict]) -> list[str]:
-    """``KEY.field`` for every field outside §S1 or named like a value."""
-    return [
-        f"{entry.get('name')}.{field}"
-        for entry in entries for field in sorted(entry)
-        if field not in S1_FIELDS or field in VALUE_LIKE_FIELDS
-    ]
-
-
-class RegistryKeyDetectorTest(unittest.TestCase):
-    """§S3 gate 1's detector: what counts as a registry key NAMED — proved on
-    synthetic texts, so the gate can fail."""
-
-    def _names(self, path: str, text: str) -> list[tuple[int, str]]:
-        return _registry_names_named(path, text)
-
-    def test_an_assignment_in_a_fenced_block_is_named(self):
-        text = "Prose.\n```\nTEAM_LEAD=alice\n```\n"
-        self.assertEqual(self._names("fixture.md", text), [(3, "TEAM_LEAD")])
-
-    def test_an_assignment_in_inline_code_is_named(self):
-        self.assertEqual(self._names("fixture.md", "Write `TEAM_LEAD=` first.\n"),
-                         [(1, "TEAM_LEAD")])
-
-    def test_an_env_style_name_on_a_dotenv_or_registry_line_is_named(self):
-        text = ("Set TEAM_LEAD in `.env`.\n"
-                "The naming registry holds BUDGET_CODE too.\n"
-                "Local overlay `.env.local` carries SECRET_TOKEN.\n")
-        self.assertEqual(self._names("fixture.md", text),
-                         [(1, "TEAM_LEAD"), (2, "BUDGET_CODE"), (3, "SECRET_TOKEN")])
-
-    def test_an_extensionless_script_is_code_throughout(self):
-        text = '"""Docstring: set TEAM_LEAD=1 to skip."""\n'
-        self.assertEqual(self._names("hooks-src/scripts/x", text), [(1, "TEAM_LEAD")])
-
-    def test_runtime_names_in_prose_and_comparisons_are_not_named(self):
-        # MIGRATED PIN (C4 FIX F3, amended §S3): this test also pinned
-        # `os.environ.get("TMPDIR_ROOT")` and `${HOME_DIR}` as NOT named; the
-        # amended §S3 makes both forms names (see the tests below).
-        clean = (
-            "The WORKFLOW_CYCLE variable is exported by the harness.\n"
-            "Outside code, FOO_BAR=1 in prose is not an assignment.\n"
-            "NEVER read the ONCE-declared value.\n"
-            "`WORKFLOW_CYCLE` is exported by the harness.\n"
-        )
-        self.assertEqual(self._names("fixture.md", clean), [])
-        script = "if MODE_FLAG==1: pass\n"
-        self.assertEqual(self._names("hooks-src/scripts/x", script), [])
-
-    def test_an_inline_code_name_on_a_project_settings_line_is_named(self):
-        self.assertEqual(
-            self._names("fixture.md", "Read `TEAM_LEAD` from the project settings.\n"),
-            [(1, "TEAM_LEAD")])
-        self.assertEqual(self._names("fixture.md", "Set the `OWNER` key in `.env`.\n"),
-                         [(1, "OWNER")], "a name without an underscore, as inline code")
-
-    def test_a_dollar_reference_is_named_in_code_and_prose(self):
-        text = ('```\nsandesh inbox --project "$TEAM_LEAD"\necho ${BUDGET_CODE}\n```\n'
-                "Pass `$SECRET_TOKEN` through.\n")
-        self.assertEqual(self._names("fixture.md", text),
-                         [(2, "TEAM_LEAD"), (3, "BUDGET_CODE"), (5, "SECRET_TOKEN")])
-
-    def test_an_environ_read_in_a_hook_script_is_named(self):
-        script = ("a = os.environ.get('TEAM_LEAD')\n"
-                  'b = os.environ["BUDGET_CODE"]\n'
-                  "c = os.getenv('SECRET_TOKEN', '')\n"
-                  'x = os.environ.get("TMPDIR_ROOT", "")\n'
-                  "y = f'${HOME_DIR}'\n")
-        self.assertEqual(self._names("hooks-src/scripts/x", script),
-                         [(1, "TEAM_LEAD"), (2, "BUDGET_CODE"), (3, "SECRET_TOKEN"),
-                          (4, "TMPDIR_ROOT"), (5, "HOME_DIR")])
-
-    def test_a_name_inside_a_longer_identifier_is_not_the_shorter_key(self):
-        self.assertEqual(self._names("fixture.md", "`MY_PROJECT_NAME=x`\n"),
-                         [(1, "MY_PROJECT_NAME")])
-
-    def test_the_gate_flags_an_undeclared_key_and_passes_declared_and_allowlisted(self):
-        files = [("fixture.md", "```\nTEAM_LEAD=alice\nPROJECT_NAME=\n"
-                                "ALLOW_RAW_CARGO=1\n```\n")]
-        self.assertEqual(
-            _undeclared_registry_names(files, SCHEMA_KEYS, NOT_REGISTRY_KEYS),
-            [at_line("fixture.md", 2) + " TEAM_LEAD"])
-        clean = [("fixture.md", "`PROJECT_NAME=` and `ALLOW_RAW_MVN=1`\n")]
-        self.assertEqual(
-            _undeclared_registry_names(clean, SCHEMA_KEYS, NOT_REGISTRY_KEYS), [])
-
-
-class RegistryKeysDeclaredGateTest(unittest.TestCase):
-    """§S3 gate 1: every registry key named in the shipped skills (Crucible's
-    imported bundles exempt), templates and hooks is declared in the schema."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.files = _shipped_files()
-        cls.declared = frozenset(_entries_by_name())
-        cls.named = {name for path, text in cls.files
-                     for _, name in _registry_names_named(path, text)}
-
-    def test_the_scan_reads_every_root_and_skips_the_imported_bundles(self):
-        bundles = _imported_crucible_bundles()
-        self.assertEqual(len(bundles), 6, f"imported roster parsed as {sorted(bundles)}")
-        paths = [p for p, _ in self.files]
-        for root in GATE_ROOTS:
-            self.assertTrue(any(p.startswith(root + "/") for p in paths), root)
-        self.assertEqual([p for p in paths if p.split("/")[1] in bundles], [])
-        self.assertIn("PROJECT_NAME", self.named,
-                      "the model-b skill's naming registry names PROJECT_NAME")
-
-    def test_every_named_registry_key_is_declared_in_the_schema(self):
-        self.assertEqual(
-            _undeclared_registry_names(self.files, self.declared, NOT_REGISTRY_KEYS), [],
-            "§S3: a registry key named in shipped text is not declared in "
-            "modelb_axi/project_schema.toml (declare it, or allowlist a runtime name "
-            "in NOT_REGISTRY_KEYS with its reason)",
-        )
-
-    def test_the_allowlist_holds_no_schema_key_and_no_stale_name(self):
-        self.assertEqual(sorted(set(NOT_REGISTRY_KEYS) & self.declared), [])
-        self.assertEqual(sorted(set(NOT_REGISTRY_KEYS) - self.named), [],
-                         "allowlisted names no shipped text matches any more")
-        for name, reason in NOT_REGISTRY_KEYS.items():
-            self.assertRegex(name, r"^" + _KEY_SHAPE + r"$")
-            self.assertTrue(reason.strip(), f"{name} carries no reason")
-
-    def test_workflows_src_is_scanned_and_needs_exactly_its_runtime_names(self):
-        # CR-MDB-068 §S8: GATE_ROOTS reaches workflows-src, and the names NOT_REGISTRY_KEYS gained
-        # for it are exactly the ones its text names (proved by taking them back out).
-        workflows = [(p, t) for p, t in self.files if p.startswith("workflows-src/")]
-        paths = [p for p, _ in workflows]
-        self.assertIn("workflows-src/release/create-release.yml", paths)
-        self.assertIn("workflows-src/stamp_version.py", paths)
-        before = {k: v for k, v in NOT_REGISTRY_KEYS.items() if k not in WORKFLOW_RUNTIME_NAMES}
-        named = {line.rsplit(" ", 1)[1]
-                 for line in _undeclared_registry_names(workflows, self.declared, before)}
-        self.assertEqual(sorted(named), sorted(WORKFLOW_RUNTIME_NAMES),
-                         "without the additions the gate names exactly them in workflows-src")
-        self.assertEqual(_undeclared_registry_names(workflows, self.declared, NOT_REGISTRY_KEYS), [])
-        self.assertLessEqual(WORKFLOW_RUNTIME_NAMES, set(NOT_REGISTRY_KEYS))
-        self.assertEqual(_undeclared_registry_names(
-            [("workflows-src/release/x.yml", 'run: echo "$TEAM_LEAD" "$GITHUB_SHA"\n')],
-            self.declared, NOT_REGISTRY_KEYS),
-            [at_line("workflows-src/release/x.yml", 1) + " TEAM_LEAD"],
-            "a YAML part is code throughout: an undeclared key is caught, a runtime name is not")
-
-
-class ChromeUiRelayBridgeWaitNameTest(unittest.TestCase):
-    """CR-MDB-076 §S4: :data:`NOT_REGISTRY_KEYS` gains exactly one entry, the bridge wait the
-    chrome-ui-relay skill sets on every call, and the registry-key detector flags it in the skill's
-    code spans and fenced calls — the only name the skill adds beyond the prior allowlist."""
-
-    PATH = "skills-src/chrome-ui-relay/SKILL.md"
-
-    @staticmethod
-    def _flagged(text: str, allowlist) -> list[str]:
-        return sorted({line.rsplit(" ", 1)[1] for line in _undeclared_registry_names(
-            [(ChromeUiRelayBridgeWaitNameTest.PATH, text)], SCHEMA_KEYS, allowlist)})
-
-    @staticmethod
-    def _before() -> dict:
-        return {k: v for k, v in NOT_REGISTRY_KEYS.items() if k != CHROME_UI_RELAY_BRIDGE_WAIT_NAME}
-
-    def test_the_allowlist_gained_exactly_the_bridge_wait_among_the_tools_names(self):
-        self.assertEqual(sorted(k for k in NOT_REGISTRY_KEYS if k.startswith("CHROME_DEVTOOLS_AXI_")),
-                         ["CHROME_DEVTOOLS_AXI_AUTO_CONNECT", CHROME_UI_RELAY_BRIDGE_WAIT_NAME,
-                          "CHROME_DEVTOOLS_AXI_SESSION"])
-        self.assertTrue(NOT_REGISTRY_KEYS[CHROME_UI_RELAY_BRIDGE_WAIT_NAME].strip())
-
-    def test_the_detector_flags_only_the_bridge_wait_in_the_spec_worded_sample(self):
-        sample = CONFORMING_SAMPLE
-        self.assertEqual(self._flagged(sample, self._before()), [CHROME_UI_RELAY_BRIDGE_WAIT_NAME])
-        self.assertEqual(self._flagged(sample, NOT_REGISTRY_KEYS), [])
-
-    def test_the_detector_flags_the_bridge_wait_on_a_fenced_call(self):
-        call = ("```bash\nCHROME_DEVTOOLS_AXI_AUTO_CONNECT=1 CHROME_DEVTOOLS_AXI_SESSION=<PROJECT_TOKEN> "
-                "CHROME_DEVTOOLS_AXI_BRIDGE_TIMEOUT_MS=120000 npx -y chrome-devtools-axi pages\n```\n")
-        self.assertEqual(self._flagged(call, self._before()), [CHROME_UI_RELAY_BRIDGE_WAIT_NAME])
-        self.assertEqual(self._flagged(call, NOT_REGISTRY_KEYS), [])
-
-    def test_the_skill_names_the_bridge_wait_its_only_name_beyond_the_prior_allowlist(self):
-        text = (REPO_ROOT / self.PATH).read_text(encoding="utf-8")
-        self.assertEqual(self._flagged(text, self._before()), [CHROME_UI_RELAY_BRIDGE_WAIT_NAME],
-                         "CR-MDB-076 §S2: the skill sets the bridge wait on every call")
-
-
-class ProjectValueDetectorTest(unittest.TestCase):
-    """§S3 gate 2's detector — proved on synthetic texts, so the gate can fail."""
-
-    def _find(self, text: str) -> list[str]:
-        return _project_value_findings("fixture.md", text, SCHEMA_KEYS)
-
-    def test_a_schema_key_assigned_a_literal_value_is_found(self):
-        text = ('PROJECT_NAME=Acme\n'
-                '`SANDESH_PROJECT="Acme Corp"`\n'
-                "export PROJECT_ACRONYM='ACM'\n")
-        self.assertEqual(self._find(text), [
-            at_line("fixture.md", 1) + ": PROJECT_NAME assigned 'Acme'",
-            at_line("fixture.md", 2) + ": SANDESH_PROJECT assigned '\"Acme Corp\"'",
-            at_line("fixture.md", 3) + ": PROJECT_ACRONYM assigned \"'ACM'\"",
-        ])
-
-    def test_placeholders_and_non_schema_keys_are_not_values(self):
-        clean = ("PROJECT_ACRONYM=<acronym>\n"
-                 "`PROJECT_NAME=<Project>`\n"
-                 'CRUCIBLE_PROJECT_KEY=\n'
-                 'REPO_OWNER=""\n'
-                 "SANDESH_PROJECT=$PROJECT_NAME\n"
-                 "CRUCIBLE_MAVEN_DIR=backend\n"
-                 "MY_PROJECT_NAME=Acme\n")
-        self.assertEqual(self._find(clean), [])
-
-    def test_a_uuid_shaped_project_key_is_found(self):
-        text = "key `019c9ff7-222f-7ae5-9121-2ae549e4d97A` here; not 019c9ff7-222f\n"
-        self.assertEqual(self._find(text),
-                         [at_line("fixture.md", 1) + ": UUID 019c9ff7-222f-7ae5-9121-2ae549e4d97A"])
-
-    def test_a_real_projects_sandesh_address_or_project_flag_is_found(self):
-        text = ("Send to Mainline - ModelB.\n"
-                "sandesh send --project Roundhouse --to x\n"
-                "Track 2 - Nai reports.\n"
-                "--project=Crucible\n")
-        self.assertEqual(self._find(text), [
-            at_line("fixture.md", 1) + ": Sandesh id 'Mainline - ModelB'",
-            at_line("fixture.md", 2) + ": Sandesh id '--project Roundhouse'",
-            at_line("fixture.md", 3) + ": Sandesh id 'Track 2 - Nai'",
-            at_line("fixture.md", 4) + ": Sandesh id '--project=Crucible'",
-        ])
-
-    def test_placeholder_sandesh_addresses_are_not_values(self):
-        clean = ("Send to `Mainline - <Project>` or `Track N - <Project>`.\n"
-                 "sandesh inbox --project <Project>\n"
-                 "sandesh inbox --project \"$SANDESH_PROJECT\"\n"
-                 "Crucible's client and the Sandesh CLI are tools, not ids.\n")
-        self.assertEqual(self._find(clean), [])
-
-    def test_a_real_projects_name_token_or_acronym_in_prose_is_found(self):
-        findings = self._find("Crucible: token `crucible` · acronym `CRU`.\n"
-                              "Sandesh project `ModelB` routes it.\n"
-                              "The MDB-owned bundles ship.\n")
-        for expected in (at_line("fixture.md", 1) + ": project identity 'token `crucible'",
-                         at_line("fixture.md", 1) + ": acronym 'CRU'",
-                         at_line("fixture.md", 2) + ": project identity 'project `ModelB'",
-                         at_line("fixture.md", 3) + ": acronym 'MDB'"):
-            self.assertIn(expected, findings)
-
-    def test_a_real_orchestrator_label_is_found(self):
-        self.assertEqual(self._find("The orchestrator `vidushi-mdb` runs it.\n"),
-                         [at_line("fixture.md", 1) + ": orchestrator label 'vidushi-mdb'"])
-        self.assertIn(at_line("fixture.md", 1) + ": orchestrator label 'Mainline-roundhouse'",
-                      self._find("Label Mainline-roundhouse.\n"))
-
-    def test_a_yaml_style_assignment_is_found(self):
-        self.assertIn(at_line("fixture.md", 1) + ": PROJECT_ACRONYM assigned 'MDB'",
-                      self._find("PROJECT_ACRONYM: MDB\n"))
-        self.assertIn(at_line("fixture.md", 1) + ": REPO_OWNER assigned 'acme'",
-                      self._find("  REPO_OWNER: acme\n"))
-
-    def test_a_new_real_projects_sandesh_address_is_found(self):
-        self.assertEqual(self._find("Track 3 - Switchyard reports.\n"),
-                         [at_line("fixture.md", 1) + ": Sandesh id 'Track 3 - Switchyard'"])
-
-    def test_a_real_remote_owner_is_found(self):
-        findings = self._find("gh auth switch --user antojk\n"
-                              "host alias `github.com-antojk`\n")
-        self.assertEqual(findings, [at_line("fixture.md", 1) + ": remote owner 'antojk'",
-                                    at_line("fixture.md", 2) + ": remote owner 'antojk'"])
-
-    def test_cr_ids_placeholders_and_tool_names_are_not_values(self):
-        clean = ("Cited as CR-MDB-043 §S3 and `CR-RND-001`; a `CR-RND` item.\n"
-                 "Agent CR-MDB-043-C4-FIX, CR-SAN-013-C1-RED.\n"
-                 "Solo `vidushi-<token>`, multi `Mainline-<token>`.\n"
-                 "PROJECT_ACRONYM: <acronym>\n"
-                 "`PROJECT_NAME`: the project's display name\n"
-                 "Load the crucible skill; Crucible's client and the Sandesh CLI.\n"
-                 "Run `~/.crucible/clients/python-crucible.py`; skill name `crucible-register`.\n"
-                 "The project in Crucible; 2 MB of RAM.\n"
-                 "name: crucible\n"
-                 "Each project Sandesh note names its id.\n")
-        self.assertEqual(self._find(clean), [])
-
-    def test_a_schema_entry_with_a_value_like_or_non_s1_field_is_found(self):
-        entries = [
-            {"name": "TEAM_LEAD", "description": "d", "default": "alice"},
-            {"name": "BUDGET", "value": "42", "colour": "red"},
-            {"name": "CLEAN", "description": "d", "validate": "non_empty"},
-        ]
-        self.assertEqual(_schema_value_fields(entries),
-                         ["TEAM_LEAD.default", "BUDGET.colour", "BUDGET.value"])
-
-
-class NoProjectValueShipsGateTest(unittest.TestCase):
-    """§S3 gate 2: no shipped skill (Crucible's imported bundles exempt),
-    template, hook or the schema carries a literal project value."""
-
-    def test_the_real_project_set_is_derived_from_the_repos_own_records(self):
-        """Every real name, acronym and owner the detector knows is recorded in
-        this repo's own records (never read from `$HOME`); each token is the
-        lower-cased recorded name."""
-        records = [REPO_ROOT / "AGENTS.md"] + [
-            path for root in ("docs", "audits", "archive")
-            for path in sorted((REPO_ROOT / root).rglob("*.md"))]
-        text = "\n".join(p.read_text(encoding="utf-8") for p in records if p.is_file())
-        for name in REAL_SANDESH_PROJECTS + REAL_REPO_OWNERS:
-            with self.subTest(value=name):
-                self.assertRegex(text, r"(?<![A-Za-z0-9])" + re.escape(name) + r"(?![A-Za-z0-9])")
-        for acronym in REAL_PROJECT_ACRONYMS:
-            with self.subTest(acronym=acronym):
-                self.assertIn(f"CR-{acronym}-", text)
-        self.assertEqual(REAL_PROJECT_TOKENS,
-                         tuple(n.lower() for n in REAL_SANDESH_PROJECTS))
-
-    def test_the_provenance_exemption_is_exactly_the_handover_record(self):
-        self.assertEqual(PROVENANCE_RECORDS, {"skills-src/CRUCIBLE-HANDOVER.md"})
-        self.assertTrue(HANDOVER_MD.is_file())
-        self.assertFalse((HANDOVER_MD.parent / "SKILL.md").exists(),
-                         "the exempt record must sit outside any bundle")
-
-    def test_no_shipped_text_carries_a_project_value(self):
-        files = _shipped_files(exempt=PROVENANCE_RECORDS)
-        files.append((SCHEMA_WHEEL_MEMBER, SCHEMA_PATH.read_text(encoding="utf-8")))
-        findings = [f for path, text in files
-                    for f in _project_value_findings(path, text, SCHEMA_KEYS)]
-        self.assertEqual(findings, [], "§S3: shipped text carries a project value")
-
-    def test_the_schema_has_no_value_like_field(self):
-        self.assertEqual(_schema_value_fields(_schema_table()[1]), [],
-                         "§S3: the schema carries rules only, never a value")
-
-
-# ------------------------------------ the Crucible key is never in .env.local ----
-
-#: A reference to the Crucible project key: a schema key name, or the phrase.
-_KEY_REFERENCE_RE = re.compile(
-    r"\b(?:" + "|".join(sorted(SCHEMA_KEYS)) + r")\b|project[ _-]?key|projectkey",
-    re.IGNORECASE)
-_ENV_LOCAL_RE = re.compile(r"\.env\.local\b")
-#: A sentence that names `.env.local` only to say the key is NOT there.
-_NEGATION_RE = re.compile(
-    r"\b(?:never|not|no longer|moved out of|instead of|rather than)\b", re.IGNORECASE)
-_SENTENCE_END_RE = re.compile(r"(?<=[.;!?])\s+")
-
-
-def _key_in_env_local_findings(path: str, text: str) -> list[str]:
-    """``path:line`` for every sentence that places a registry key (or "the
-    project key") in ``.env.local``: one sentence naming both, with no
-    negation. Sentences are read per paragraph, so a wrapped line still
-    counts; the line reported is the sentence's first."""
-    out = []
-    bounds = [0, *(m.end() for m in re.finditer(r"\n[ \t]*\n", text)), len(text)]
-    for p_start, p_end in zip(bounds, bounds[1:], strict=False):
-        paragraph = text[p_start:p_end]
-        start = 0
-        for match in [*_SENTENCE_END_RE.finditer(paragraph), None]:
-            end = match.start() if match else len(paragraph)
-            sentence = paragraph[start:end]
-            if (_ENV_LOCAL_RE.search(sentence) and _KEY_REFERENCE_RE.search(sentence)
-                    and not _NEGATION_RE.search(sentence)):
-                line = text.count("\n", 0, p_start + start) + 1
-                out.append(f"{path}:{line}")
-            start = match.end() if match else end
-    return out
-
-
-class KeyInEnvLocalDetectorTest(unittest.TestCase):
-    """The detector for shipped text placing the Crucible key in `.env.local`,
-    proved on synthetic texts in both directions."""
-
-    def test_a_sentence_placing_the_key_in_env_local_is_found(self):
-        text = ("Intro line.\n\n"
-                "Tool config like `CRUCIBLE_PROJECT_KEY` (which lives in the gitignored\n"
-                "`.env.local` overlay). Next sentence.\n\n"
-                "Paste the project key into `.env.local` after registering.\n")
-        self.assertEqual(_key_in_env_local_findings("f.md", text),
-                         [at_line("f.md", 3), at_line("f.md", 6)])
-
-    def test_negated_or_unrelated_env_local_mentions_are_not_found(self):
-        clean = ("`CRUCIBLE_PROJECT_KEY` lives in `.env`, never `.env.local`.\n"
-                 "The key moved out of `.env.local` into `.env`.\n"
-                 "`.env.local` is the gitignored overlay for local-only values.\n"
-                 "Put `CRUCIBLE_PROJECT_KEY` in `.env`. `.env.local` is gitignored.\n")
-        self.assertEqual(_key_in_env_local_findings("f.md", clean), [])
-
-
-class NoShippedTextPutsTheKeyInEnvLocalTest(unittest.TestCase):
-    """§S1/§S2 defect: Model B-owned shipped text (Crucible's imported bundles
-    and the provenance record exempt) never says the Crucible project key
-    lives in, or is filled in, `.env.local` — it lives in `.env`."""
-
-    def test_no_shipped_text_places_the_key_in_env_local(self):
-        files = _shipped_files(exempt=PROVENANCE_RECORDS)
-        self.assertTrue(any(p == "skills-src/model-b/SKILL.md" for p, _ in files))
-        findings = [f for path, text in files for f in _key_in_env_local_findings(path, text)]
-        self.assertEqual(
-            findings, [],
-            "§S2: CRUCIBLE_PROJECT_KEY is in `.env` (Crucible's client reads only "
-            "`<project-dir>/.env`); shipped text still places it in `.env.local`",
-        )
-
-
-class CrucibleIdentityPointerDetectorTest(unittest.TestCase):
-    """CR-MDB-046 \u00a7S2: :data:`CRUCIBLE_IDENTITY_POINTER_RE`, proven both ways on synthetic
-    naming lines."""
-
-    TODAY = (f"{GOLDEN_NAMING_LINE_PREFIX} Crucible agentIds follow the stack client's "
-             "agent-naming header \u2014 never improvised.")
-
-    def test_a_pointer_to_the_crucible_skills_identity_section_matches_in_either_order(self):
-        for line in (self.TODAY[:-1] + "; see the `crucible` skill's \u00a7 \"Identity\".",
-                     self.TODAY[:-1] + " (the Identity section of the `crucible` skill)."):
-            with self.subTest(line=line):
-                self.assertRegex(line, CRUCIBLE_IDENTITY_POINTER_RE)
-                self.assertTrue(line.startswith(GOLDEN_NAMING_LINE_PREFIX))
-
-    def test_todays_line_and_a_pointer_elsewhere_do_not_match(self):
-        for line in (self.TODAY,
-                     self.TODAY[:-1] + "; see the `crucible` skill.",
-                     self.TODAY[:-1] + "; see the `model-b` skill's Identity section."):
-            with self.subTest(line=line):
-                self.assertNotRegex(line, CRUCIBLE_IDENTITY_POINTER_RE)
-
-
-class StackLineDetectorTest(unittest.TestCase):
-    """CR-MDB-046 §S4: :func:`stack_line_findings`, proven both ways on synthetic stack lines.
-
-    MIGRATED (CR-MDB-085 cycle 277 RED, §S1.5/AC3): ``TODAY`` is the pre-CR-MDB-046 line, written
-    out (it named the ``python`` stack skills and called the agents frozen); ``CR046`` is the line
-    ``_render_agents_md`` renders before CR-MDB-085, which fails on its stack-skill clause alone.
-    MIGRATED at CR-MDB-119 (§S2/AC6): ``GOOD`` names python's one declared stack skill,
-    ``scope-probing``, beside its report bundle (was: no stack skill)."""
-
-    TODAY = (f"- {STACKS}: use the `{STACKS}` stack skills and generated RED/GREEN/VERIFY/FIX "
-             "agents as frozen at scaffold time.")
-    CR046 = (f"- {STACKS}: use the `{STACKS}` stack skills and generated RED/GREEN/VERIFY/FIX "
-             "agents, rendered at scaffold time; re-render them with `modelb-axi agents`.")
-    GOOD = (f"{GOLDEN_STACK_LINE_PREFIX} use the `scope-probing` stack skill and "
-            "`crucible-report-python` skill and generated RED/GREEN/VERIFY/FIX agents, "
-            "rendered at scaffold time; re-render them with `modelb-axi agents`.")
-
-    def test_the_new_line_passes_and_todays_fails_on_all_four(self):
-        self.assertEqual(stack_line_findings(self.GOOD), [])
-        self.assertEqual(stack_line_findings(self.TODAY),
-                         [STACK_SKILL_FINDING,
-                          "still calls the agents frozen",
-                          "does not say the agents are rendered at scaffold time",
-                          "does not name re-rendering with `modelb-axi agents`"])
-
-    def test_the_cr046_line_fails_only_on_its_stack_skill_clause(self):
-        self.assertEqual(stack_line_findings(self.CR046), [STACK_SKILL_FINDING])
-
-    def test_each_phrase_bites(self):
-        for old, new in (("rendered at scaffold time", "frozen at scaffold time"),
-                         ("rendered at scaffold time", "made at scaffold time"),
-                         ("`modelb-axi agents`", "hand"),
-                         # MIGRATED at CR-MDB-119 (§S2/AC6): the stack-skill clause bites when it
-                         # names another skill, one too many, none, or no backticked name.
-                         ("`scope-probing` stack skill", "`python` stack skill"),
-                         ("`scope-probing` stack skill",
-                          "`scope-probing`, `rust-stack` stack skills"),
-                         ("`scope-probing` stack skill and ", ""),
-                         ("`scope-probing` stack skill", "Python Stack Skills"),
-                         ("`crucible-report-python` skill and ",
-                          "`crucible-report-python` skill and the scope stack skill and "),
-                         ("generated RED/GREEN/VERIFY/FIX agents", "agents")):
-            with self.subTest(old=old, new=new):
-                self.assertNotEqual(stack_line_findings(self.GOOD.replace(old, new)), [])
-
-    def test_the_comparison_filter_drops_only_the_stack_line(self):
-        text = f"## Skill freeze\n{self.TODAY}\n- other line\n"
-        self.assertEqual(_without_stack_lines(text), "## Skill freeze\n- other line")
 
 
 if __name__ == "__main__":

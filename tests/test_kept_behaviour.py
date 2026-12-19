@@ -17,6 +17,9 @@
   ``install.toml`` pointed at the repository's own assets), run at the root of a project
   scaffolded before the stack skills, leaves its ``docs/memory/`` untouched and renders its stack
   skills, the orchestration reference included.
+- ``InitRejectsAnUnknownStackTest`` — ``modelb-axi init --stacks <id>`` with an id that is no
+  known stack (the retired IDE overlay's among them) exits 2 naming the id, and lists the
+  supported stacks without it.
 
 Stdlib only.
 """
@@ -26,11 +29,12 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from modelb_axi import stack_skills
+from modelb_axi import scaffold, stack_skills
 from tests._helpers import (
     GIT_ISOLATION_ENV,
     REPO_ROOT,
@@ -40,7 +44,9 @@ from tests._helpers import (
     run_hook,
     skill_files,
     stack_skill_rel,
+    write_install_toml,
 )
+from tests.pi_capability_sandbox import AGENT_DIR_ENV
 from tests.test_stack_skills import _listed
 
 HOOK_SCRIPTS = REPO_ROOT / "hooks-src" / "scripts"
@@ -408,6 +414,70 @@ class OlderProjectKeepsDocsMemoryTest(RepoAssetsSandbox):
                       "§S3.3/AC7: the orchestration reference is rendered")
         self.assertIn(reference, _listed(axi, "written"),
                       f"§S3.3: the envelope names it written; axi={axi!r}")
+
+
+# ------------------------------------------------------------- init and an unknown stack ----
+
+
+class InitRejectsAnUnknownStackTest(unittest.TestCase):
+    """``modelb-axi init --stacks <id>`` refuses an id that is no known stack (exit 2, the
+    ScaffoldError path), naming the id and listing the supported stacks without it."""
+
+    def setUp(self):
+        self._home = tempfile.mkdtemp(prefix="modelb-axi-unknown-stack-home-")
+        self._target = tempfile.mkdtemp(prefix="modelb-axi-unknown-stack-target-")
+        self._agent_dir = tempfile.mkdtemp(prefix="modelb-axi-unknown-stack-pi-agent-")
+        for path in (self._home, self._target, self._agent_dir):
+            self.addCleanup(shutil.rmtree, path, True)
+
+    def _run_init(self, stacks_value: str):
+        write_install_toml(self._home, harnesses=("pi",))
+        env = dict(os.environ)
+        existing_pp = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = str(REPO_ROOT) + (os.pathsep + existing_pp if existing_pp else "")
+        # init runs the trust step, so the run pins PI_CODING_AGENT_DIR to a sandbox.
+        env[AGENT_DIR_ENV] = self._agent_dir
+        cmd = [
+            sys.executable, "-m", "modelb_axi", "--yes", "init",
+            "--name", "X", "--token", "x", "--acronym", "XX",
+            "--mode", "solo", "--repo-shape", "standalone",
+            "--stacks", stacks_value, "--owner", "tester",
+            "--target", self._target, "--dry-run",
+            "--modelb-home", self._home,
+        ]
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=20, env=env)
+
+    def test_init_stacks_with_an_unknown_id_is_rejected_naming_supported_stacks(self):
+        # Rows: the retired IDE overlay's id, and an id that never was a stack.
+        for unknown in ("vsc" + "ode", "no-such-stack"):
+            with self.subTest(stack=unknown):
+                result = self._run_init(unknown)
+                self.assertEqual(
+                    result.returncode, 2,
+                    f"`init --stacks {unknown}` must be REJECTED (exit 2, the ScaffoldError "
+                    f"path); got rc={result.returncode} stdout={result.stdout!r} "
+                    f"stderr={result.stderr!r}",
+                )
+                self.assertIn(
+                    f"unknown stack id(s): {unknown}", result.stderr,
+                    f"the rejection must name the offending stack id; stderr={result.stderr!r}",
+                )
+                valid_line = next(
+                    (ln for ln in result.stderr.splitlines() if "valid stacks:" in ln), "",
+                )
+                self.assertTrue(
+                    valid_line,
+                    f"the rejection must name the SUPPORTED stacks (a 'valid stacks:' line); "
+                    f"stderr={result.stderr!r}",
+                )
+                # Only the text AFTER "valid stacks:" is the supported-stacks list.
+                valid_list = valid_line.split("valid stacks:", 1)[1]
+                self.assertNotIn(unknown, valid_list,
+                                 f"the supported-stacks list must not include {unknown!r}")
+                for supported in scaffold.KNOWN_STACKS:
+                    self.assertIn(supported, valid_list,
+                                  f"the supported-stacks list must include {supported!r}: "
+                                  f"{valid_list!r}")
 
 
 if __name__ == "__main__":
