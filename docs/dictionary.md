@@ -1,7 +1,7 @@
 # Model B — Dictionary
 
-**Status:** DRAFT 2026-12-19, for the user's affirmation. It refines `docs/research/DN-model-b-language.md`
-(2026-07-15), which stays as it was written.
+**Status:** AFFIRMED by the user, 2026-12-19. It changes only by the user's ruling. It refines
+`docs/research/DN-model-b-language.md` (2026-07-15), which stays as it was written.
 
 These are Model B's words. Each has one meaning. When a spec, a skill or a conversation uses one of them unclearly,
 this page decides. Every project that adopts Model B keeps a dictionary like it for its own domain.
