@@ -44,8 +44,8 @@ it is only an estimate.
 
 ## Specifying
 
-**Change request (CR).** One change to what the project ships, with one spec, sized at 13 points or fewer. It begins
-when it is filed and ends when it merges.
+**Change request (CR).** One change to the behaviour of what the project ships, with one spec, sized at 13 points or
+fewer. It begins when it is filed and ends when it merges.
 
 **Rationale.** The need a change request answers, with the evidence for it. A change request without one is not filed.
 
@@ -115,7 +115,8 @@ standing rule. It is the exception: a change request is meant to merge without o
 nine files. A guard is not a test, and is not written.
 
 **Prose.** Text written for a person or a model to read: skills, agent definitions, documents and specs. Prose is
-reviewed and never tested. Its wording is agreed and frozen at the gap analysis.
+reviewed and never tested. Its wording is agreed and frozen at the gap analysis. A change to prose alone is
+design-time work, done as a chore is; it needs a change request only when the code that generates it changes.
 
 **System under test.** What the project ships. Tests are written for it and for nothing else.
 
@@ -125,8 +126,8 @@ reviewed and never tested. Its wording is agreed and frozen at the gap analysis.
 
 **Merge sign-off.** The user's approval to merge a change request, given on the evidence of its cycles and its gate.
 
-**Chore.** A fix to something the project does not ship, such as test plumbing or a document. It is done directly on
-the development branch, without a change request.
+**Chore.** Work done directly on the development branch, without a change request: a fix to something the project
+does not ship, such as test plumbing, or a change to prose alone once its wording is agreed.
 
 ## Actors
 
@@ -194,4 +195,4 @@ holds the board. Sandesh carries messages between orchestrators. lean-ctx compre
 | VERIFY and gate | VERIFY is a review by an agent. A gate is a run of the suite. |
 | Wave and release | A wave groups the work. A release ships it. |
 | Override and drift | An override is a change the user consented to. Drift is a change nobody decided. |
-| Change request and chore | A change request changes what ships. A chore changes what does not. |
+| Change request and chore | A change request changes how what ships behaves. A chore changes prose, or what does not ship. |

@@ -101,10 +101,12 @@ Ruled by the user on 19 December 2026.
    request is taken up. It re-examines the feature against the user's intent and the goals, and may propose a change
    of scope. The user approves anything beyond the goals.
 2. **Neither the spec nor the brief holds implementation detail.** With the spec written by the rules above, RED
-   chooses the detail from the criteria and the code, and reports its choices. Its tests are the contract.
+   chooses the detail from the criteria and the code, and reports its choices. Its tests are the contract. If RED has
+   to stop and ask, the question is settled within the cycle.
 3. **Prose is never tested.** Skills, agent definitions, documents and specs are natural language, and testing them
    as if they were code is foolish. Their wording is agreed and frozen at the gap analysis, and reviewed. Only the
-   code that generates or deploys them is tested.
+   code that generates or deploys them is tested. A change to prose alone is design-time work, done as a chore is. It
+   becomes a change request, with tests, only when the code that generates the prose changes.
 4. **What a program consumes is asserted exactly; what a person reads is not.** Files written, exit codes, keys and
    envelope fields are asserted exactly. Text for a person is tested for the fact it must carry, never for its
    wording.
@@ -164,6 +166,8 @@ What Model B relies on and does not own:
 - 2026-12-19: affirmed by the user.
 - 2026-12-19: rule of building 8 added by the user's ruling: an adversarial role runs on another LLM.
 - 2026-12-19: the indices added by the user's ruling; no targets are set.
+- 2026-12-19: rules of building 2 and 3 completed by the user's rulings: a question from RED is settled within the
+  cycle; a change to prose alone is design-time work, not a change request.
 - 2026-12-19: goal 6 added by the user's ruling; it was a principle before. Its measure is staged, by the user's
   ruling of the same day: role agents first, the orchestrator after. Its five reasons added in the user's words (the
   retired Roundhouse project's name removed from the fourth, by the user's ruling).
