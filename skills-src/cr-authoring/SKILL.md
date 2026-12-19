@@ -1,181 +1,106 @@
 ---
 name: cr-authoring
-description: Authoring and lifecycle conventions for CR (Change Request), PRD, and DN documents — spec structure, AC precision, filing a CR on the Crucible board (which holds the queue), waves, the release-is-not-a-CR boundary rule, and the CReq/CRes library-communication pattern. Use for CR, PRD, DN, acceptance criteria, spec, queue, CReq, CRes.
+description: How a change request is written and filed — the seed, the spec and its acceptance criteria, overrides, filing on the Crucible board (which holds the queue), waves, releases, closing, and the design documents a project keeps. Use for change requests, seeds, specs, acceptance criteria, overrides, the queue, design notes, and the CReq/CRes library pattern.
 ---
 
-# CR / PRD / DN Authoring — the universal doc model
+# Writing change requests
 
-The matured cross-stack doc model, backported as the standard.
-Stack-agnostic — Rust, Java/Quarkus, Bun/TS, Python, GitOps. Stack orchestration files
-reference this skill; they do not restate it.
+The words are the dictionary's. The project's `docs/architecture.md` holds the goals and the rules of specification;
+this skill applies them. The user is the primary author of every document; the orchestrator is co-author.
 
-## Three document types — clear separation
+## The documents
 
-| Doc | Lives in | Answers | Authority |
-|---|---|---|---|
-| **PRD** | `docs/research/PRD-*.md` | WHY + WHAT — the design contract | Authoritative design source. CRs cite it; never re-derive design. |
-| **DN** (Design Note) | `docs/research/DN-*.md` | a design rationale / decision / spike larger than one CR | Where design reasoning, options-considered, open questions live. |
-| **CR** (Change Request) | `docs/changes/CR-<PROJ>-NNN-*.md`, filed on the Crucible board (which holds the queue) | HOW at code level — the implementation contract | Execution scope only. Cites PRD/DN for design; hosts the precise spec + ACs. |
+| Document | Where | What it holds |
+|---|---|---|
+| Architecture document | `docs/architecture.md` | Purpose, goals, rules, principles and parts. Changes only by the user's ruling, dated in its History. |
+| Dictionary | `docs/dictionary.md` | The project's words, one meaning each. |
+| Change request | `docs/changes/CR-<ACRONYM>-NNN-<slug>.md` | One seed, then one spec. |
+| Design note | `docs/research/DN-<topic>.md` | A design too large for one change request: the options, the choice and why. |
 
-- **CRs implement; PRDs/DNs justify.** No design rationale, options-considered, or "what exists today" narrative in a CR. A CR carries a header line `**Design reference:** <PRD/DN path> §<section>` when it needs one.
-- **Authorship (user directive 2026-07-03): the human user is the PRIMARY author of every document**; the orchestrator is CO-AUTHOR only (`**Author:** <user>` + `**Co-author:** <orchestrator id> (<role — project>)`). Never credit the orchestrator as sole/primary author.
-- **Design gaps larger than current scope → a DN** (or PRD section), NOT a memory file, NOT inline CR prose.
-- Legacy `Architecture.md`/`Implementation.md` remain fine for system overview + phase tracking, but design rationale belongs in PRDs/DNs and implementation specs in CRs — don't duplicate.
+A PRD or an older design note, once frozen as history, takes no further amendments. A new ruling is dated in the
+architecture document's History; a new design gets a design note.
 
-## Two-phase workflow (universal) + where work commits
+## The seed
 
-- **Design phase → the integration branch (`develop`/`main`).** Gap analysis, then the spec pre-review when a trigger applies; spec authoring, filing on the board, PRD/DN updates. No feature branch.
-- **Execution phase → a feature branch.** RED+GREEN cycles, VERIFY, FIX, regression+merge.
-- **Where an edit commits:** free-standing spec/PRD/DN/memory edits → integration branch. Edits **caused by** an in-flight CR's RED/GREEN/VERIFY (PRD revisions surfaced by RED, new DNs, corrections of defects against the CR's own contracts) → the **feature branch**, landing atomically with the implementation. Test: if the edit makes no sense without the implementation it's tied to, it's on the feature branch.
+A change request is filed as a seed. A seed states a need and holds no criteria:
 
-## CR spec structure — DO NOT invent sections
+- **who has the problem**, and what happens today;
+- **the goal it serves**, by number. A need that serves no goal is told to the user with its context and downstream
+  impact, and is filed only with the user's approval as scope;
+- **the evidence**: what was seen, where and when.
 
-Standard order:
+It may end with notes for the gap analysis. Its status line reads `PENDING — SEED`.
 
-1. **Front matter** — `**Status:**` (it carries the pre-review record, `gap-analysis` Rule 25), `**Type:**` (feature | maintenance | bugfix | docs — MUST mirror the schedule-DB `cr_type`), `**Priority:**`, `**Depends on:**`, `**Labels:**`, `**Phase:**`, optional `**Design reference:**`.
-2. `## Context` — background, current defects.
-3. `## Scope` with `### §S1`, `### §S2`, … — one sub-section per deliverable.
-4. `## Acceptance criteria` — a checklist per §S.
-5. `## Estimated size`.
-6. `## Risk` (or `## Risks / open questions`).
-7. `## Non-goals` / `## Out of scope`.
+## The spec
 
-Rules:
+The gap analysis (the `gap-analysis` skill) writes the spec into the same file, from its one-page record, when the
+change request is taken up. The file then holds, in order:
 
-- **No `## Cycle Plan`** — cycle breakdown lives in the Crucible plan on the board, not the spec.
-- **No `## Resolved design decisions` / `## Open questions`** unless the original spec had them — inline resolutions into the relevant scope section.
-- **No version-number bumps** ("v1.1") inside the spec — git history is the version control; use date-stamped inline notes.
-- No architectural-baseline / discovery narrative — that's PRD/DN material.
-- **Front matter stays succinct (~6–8 lines).** No `file:line` "surfaces" blocks in the header — those go into the relevant `### §S` section (a short `**Surfaces (verified <date>):**` line). The `Design reference` line doubles as the gap-analysis pointer — name the exact PRD/DN + sections to read.
+1. the title and the front matter: `**Status:**`, `**Goal:**`, `**Type:**`;
+2. `## Gap analysis`: the page the analysis leaves;
+3. `## Functionality`: what the system does once the change is in, in the dictionary's words;
+4. `## Acceptance criteria`: a numbered list;
+5. `## Out of scope`.
 
-## Citing code — by symbol, never by line
+A spec says what must be true and how to check it, never how to build it. Names, formats and ordering beneath the
+criteria are the contract, which RED chooses and its tests state.
 
-- **Code is cited by symbol and file** — `` `handleCrPlan` (src/v2.ts) `` — never by `path:line`: a line number moves with every edit, a symbol does not. The rule holds in specs, PRDs, DNs, comments, docstrings and reports alike.
+## Acceptance criteria
 
-## CRs are TECHNICAL docs — no process pollution (RECURRING mistake)
+- **Each can be checked and found true or false** by observing the system: a file written, an exit code, a key, an
+  envelope field, a fact a person is told.
+- **What a program consumes is stated exactly; what a person reads is stated as the fact it carries,** never its
+  wording.
+- **A criterion on prose** (a skill, a document, a comment) is marked `(reviewed, not tested)`. VERIFY reads it; no
+  test is written for it.
+- **A criterion that forbids deleting something** is the user's ruling, or it is a defect.
+- Each criterion serves the spec's goal. Nobody ticks the list: VERIFY reports against it.
 
-Process, workflow, and rescheduling state never go in a CR file. FORBIDDEN in specs:
+## Overrides
 
-- `## Gap-analysis findings` report sections (DRIFT-N tables, dimension narratives) — spec CHANGES fold silently into Scope/ACs; the findings REPORT lives in chat + (if needed) a project-memory note.
-- `## Close-out` cycle logs (commit hashes, agent names, verdicts, gate numbers, orchestrator identity).
-- Decision/provenance labels inline in Scope (`DEC-A`, `DRIFT-3`, "user-decided") — state the requirement plainly; git carries provenance.
-- Rescheduling narration ("moved from CR-X…") — each CR states only its CURRENT truth.
-- Struck-through resolved risks — delete resolved items; keep live ones.
+A change to behaviour that an earlier change request or ruling fixed is named in the spec as **Override /
+Rationale**: what it overrides, and why. It needs the user's consent before the spec is approved.
 
-Where that content DOES go: a ruling to the PRD or a DN; a merge to `cr-close`, which posts the `cr-merged` milestone itself (a descriptive milestone is optional, never a second merge record); a follow-up to a new CR filed on the board (see the queue idiom below); statuses to the board, derived; temporary orchestration state to project memory, pruned when the wave ships. New CRs are filed at the SCRUM between implementation runs — emergent requirements become new CRs filed on the board, not mid-implementation spec edits.
+## After the branch is cut
 
-## CR IDs + canonical status
+The spec changes only in its status line. A scope change found during the work becomes a patch change request,
+filed on the board and sequenced after its parent with `cr-depends`; the parent is not held for it.
 
-- IDs: `CR-<PROJ>-NNN`, unique **numeric**, never letter-suffixed. Allocate the next free number from the board's `queue` and the spec files in `docs/changes/` (see the queue idiom below).
-- **Canonical states (text, not emoji):** `PENDING` / `IN_PROGRESS` / `COMPLETED` / `SUPERSEDED` / `DEFERRED`. Use `COMPLETED`, never `DONE`/`COMPLETE`.
+## Filing on the board
 
-## ACs are precise testing gates (MANDATORY)
+The Crucible board holds the queue and every change request's state; `docs/changes/` holds the specs. Statuses are
+read from the board, never kept in a file. Each verb's flags are in the client's help.
 
-Each AC must be directly translatable to a test assertion — exact field names/types/numbers, exact enum variant names + values, exact method signatures, exact observable outcomes. Test: *"Can I write the assertion directly from this AC?"* If no, it's too vague.
+- **Id:** `CR-<ACRONYM>-NNN`, the next number free in both the board's `queue` and `docs/changes/`.
+- **Filing:** commit the seed, then `cr-plan` (title, release, wave and `--points`), `cr-depends` (the whole
+  dependency set) and `wave-sequence` (the wave's whole order, since each call replaces it).
+- **Points:** 1, 2, 3, 5, 8 or 13. Larger work is split before it is filed.
+- **Titles:** the file's title and the board's agree; a changed title is re-posted with `cr-plan` the same day.
+- **Superseded or void:** `cr-supersede` moves the work to its successor; `cr-void` ends it with the reason. The
+  spec's status line follows.
+- **Release membership is the user's call.** In a project with no release yet, the first filing asks the user for a
+  target date for `0.1.0`, recorded with `release-propose`.
+- **A wave** groups change requests up to a pause for review. **A release** is an event at a wave's end, never a
+  change request; its procedure is in `git-workflow`.
+- **No board** (Crucible absent): the spec file alone, the id taken from `docs/changes/`. **Unregistered** (an empty
+  `CRUCIBLE_PROJECT_KEY`): do the project's setup first, then file.
 
-- **Packaging/artifact ACs are verified by BUILDING the artifact and inspecting its contents** — never by parsing build-config keys.
-- **The SUT of every tested AC is production code that runs.** An AC on docs, CHANGELOG, comments, specs,
-  citation text or workflow and config text is marked **(reviewed, not tested)** — VERIFY reads it and no test
-  is written for it. No AC is proved by a test of other tests.
-- BAD: "StreamSchema message defined." GOOD: "StreamSchema has `type_name: string` at field 1 and `fields: repeated FieldSchema` at field 2."
-- BAD: "CheckpointAction enum defined." GOOD: "CheckpointAction has `COMMIT=0` and `ROLLBACK=1` (exactly 2 variants)."
+## Change request or chore
 
-## Integration ACs are MANDATORY for any API-additive CR (non-negotiable)
+A change request changes how what ships behaves. A chore changes prose, or what does not ship, and is done on
+`develop` without a spec. When the line is unclear, ask the user.
 
-Unit-only ACs ship half-features. For **every** new public method/function/type/config field, ship:
+## Closing
 
-1. **Unit AC** — the API exists, behaves, has the right signature.
-2. **Integration requirement** — names the EXACT production path: "After this CR, `<file>:<fn>` invokes `<API>` with `<actual data source>`." No production caller in this CR → file a stub-only CR or defer the API.
-3. **Integration test** — exercises the PRODUCTION DATA PATH (real entry point, drive data, observe the API fired). MUST NOT construct the new API directly.
-4. **Caller-existence AC (mechanically auditable)** — a grep returning ≥1 non-test caller by VERIFY time. Zero non-test callers ⇒ stub ⇒ not complete. VERIFY runs the grep itself.
+Before the merge, the status line becomes `COMPLETED (shipped YYYY-MM-DD on <branch>)`, the branch's last commit.
+After the merge, `cr-close --commit <merge sha> --agent <id>` closes the change request on the board and posts its `cr-merged`
+milestone.
 
-## CR vs chore
+## Citing code
 
-A **CR changes what the project ships** → a spec, filed on the board, run on its feature branch through RED, GREEN and VERIFY. A **chore fixes what is not the system under test**, done as `orchestration-common` § Chores says. Dead code, a dependency bump or build configuration in what the project ships is a CR. Ask the user when unsure.
+Code is cited by symbol and file, `` `compile_wiring` (modelb_axi/hooks.py) ``, never by line number.
 
-## The CR queue — structure only (queue idiom, 2026-07-20)
+## CReq and CRes
 
-The **Crucible board holds the queue** and every CR's execution state; `docs/changes/` holds the
-specs. A CR is filed on the board with the queue verbs (flags and semantics: the `crucible`
-skill's queue-verbs section) — never in a table in a file.
-
-- **Filing a CR:** write the spec and commit it, then `cr-plan` (its title, release and wave),
-  `cr-depends` (its whole dependency set), and `wave-sequence` with the wave's full order — the
-  new CR placed among the CRs already in the wave, since each call replaces the whole set.
-- **Scoring:** every CR is scored when filed, with `cr-plan --points <n> --agent <id>`; a CR
-  filed by `plan-file` `--release` is scored the same way, since `plan-file` takes no
-  `--points`. The scale is 1, 2, 3, 5, 8, 13. 13 is the cap; a CR scoring more is split before
-  it is filed.
-- **Allocating an id:** the next free number is allocated from the board's `queue` and the spec
-  files in `docs/changes/` together — a number either one holds is taken.
-- **Titles stay in parity:** a spec's H1 and its board title agree. When a spec's H1 changes,
-  re-post its title with `cr-plan` in the same session. Measured 2026-09-21: a CR rewritten to
-  drop one harness for another kept its old board title for three days because only the repo
-  side was corrected.
-- **Superseding and voiding:** `cr-supersede` moves a CR's work to its successor, `cr-void` ends
-  a CR whose work is not happening, with the reason; the spec's `**Status:**` follows.
-- **Statuses are DERIVED on the Crucible board** (plans / cycles / milestones), never
-  hand-maintained in a spec or any other file.
-- **Release membership is the user's call.** Never decide which release a CR belongs to (a
-  priority may be proposed). In a project with no release yet, the first filing asks the user
-  for a target date for the label `0.1.0`, records it with `release-propose`, then files the CRs
-  into it from wave 1 (a release may hold more waves). That first filing comes when
-  the project's PRDs and design notes are decomposed into CRs, not at `init`.
-- **Header slots:** Design contract, Evidence base and Ontology are lines of the project's
-  `AGENTS.md`; the target release lives on the board, as the release's proposal.
-- **Wave** = a **grouping of CRs** marking an execution boundary (solo: a redesign point between groups); its order is its `wave-sequence` on the board. Setup tasks and the release are NOT waves.
-- **A release is NOT a CR** (user ruling 2026-09-21, correcting the earlier "release CR bundles the final gates" model). A release is a **boundary event**: the wave carrying it drains its queue on the board, a human approves starting it, it is executed per the `git-workflow` skill, and only then recorded. **Never author a release CR, never express "the wave must finish" as dependency edges on one, and never put the release procedure in a spec** — the procedure lives in `git-workflow` §Releases and is loaded at release time. Work the release genuinely needs (an archive mapping, a doc sweep) is an ordinary CR in the wave, named for what it builds. Among it is every release's test-hygiene CR, sequenced last in the final wave, so the wave has not drained while it is open (`git-workflow` §Releases).
-- **Crucible absent:** filing is the spec file alone, with the id allocated from the spec files;
-  the board steps are skipped, never imitated in a file.
-- **Unregistered** (an empty `CRUCIBLE_PROJECT_KEY` in `.env`): do the Setup section of the root
-  project's `AGENTS.md` first when it has one, and otherwise (a project scaffolded before the
-  board held the queue) its README's setup tasks; then file.
-- **A project scaffolded before the board held the queue** (its `docs/changes/` still carries a
-  README table): the trigger is the board's `queue` missing a CR whose spec exists in
-  `docs/changes/` with no merge recorded (no `cr-close`, the spec's `**Status:**` not
-  `COMPLETED`). Only those CRs are filed, with `cr-plan` (each scored with `--points`),
-  `cr-depends` and `wave-sequence`; a CR
-  `queue` already lists is never re-filed, and a wave's order is re-sent in full. The release is
-  the user's call, with the README's Target release slot proposed as the default. The README then
-  stays as history.
-
-## Closing a CR
-
-- **Board-tracked projects:** before the merge, the CR spec file's top `**Status:**` flip: `COMPLETED (shipped YYYY-MM-DD on <branch>)`. Date-only ship refs, never a merge-commit hash. After it, `cr-close --commit <merge sha> --agent <id>` closes the CR on the board (the board carries the status) and posts the `cr-merged` milestone; it takes the merge's sha, so it waits for the merge commit.
-- **Where board-tracking is absent:** close-out is the spec's `**Status:**` flip alone, made on ship before the merge ceremony; the regression-merge diff touches the spec.
-
-## Spec updates during execution — orchestrator authority vs VERIFY's
-
-**A scope change found mid-implementation goes into a patch CR** (its own spec and ACs, filed on the board and sequenced after the parent with `cr-depends`), never an inline spec edit; the parent is never held for it. On the feature branch the executing orchestrator edits its own CR's spec only for status and for defects against that CR's own contracts, plus an `## Implementation Notes` section (decisions, deferred items, follow-up pointers). Mainline never edits an IN_PROGRESS CR's spec on develop. The orchestrator MUST NOT touch the **AC checkboxes** (`- [ ]`) — those are **VERIFY's authority**; pre-marking short-circuits review. Deferred items needing a record → a follow-up CR/DN referenced from Implementation Notes.
-
-## PRD conventions
-
-- **Every PRD opens with front matter** (Version / Date / Status / Authors, Builds on / Related) followed by a `## Change Control` table, one row per revision.
-- `docs/research/PRD-*.md` is the authoritative design contract. Read the relevant PRD section COMPLETELY before implementing a CR derived from it.
-- A CR introducing a design concept not yet in the PRD: UPDATE the PRD section first, then cite it via `**Design reference:**`. Don't inline new design rationale in the CR.
-- PRD revisions surfaced mid-cycle commit on the feature branch.
-- **NO CR-breakdown section in a PRD** (user directive 2026-06-12) — decomposition into CRs is the orchestrator's recommendation, approved at wave-open, captured as CRs filed on the board, never pre-written into the design contract.
-- **Design for module boundaries.** A scoped test run is only as good as the boundaries it follows. One stack-independent way to draw them is domain-driven design's strategic layer: name the bounded contexts and a context map in the PRD or DN; unit tests stay within a context, integration tests sit at its edges, and contract tests run between contexts.
-
-## DN conventions
-
-- A DN captures a design decision/rationale/spike too large or cross-cutting for a single CR. Reference the DN from the CR(s) it informs.
-- A DN that draws or moves a module boundary names the bounded contexts it touches and updates the context map (see § PRD conventions).
-- **Investigation sub-phase output is a findings document, NOT code edits** — write findings into the CR spec under a new `### S{N} Findings` section; code fixes ship in the subsequent implementation sub-phase.
-
-## docs/ layout
-
-```text
-docs/
-  changes/
-    CR-<PROJ>-NNN-<slug>.md    # one file per CR (flat; no feature-area subdirs) — specs only; the queue is on the board
-  research/
-    PRD-<topic>.md             # design contracts
-    DN-<topic>.md              # design notes
-```
-
-## CReq/CRes — library ↔ consumer communication
-
-For shared-library projects (INBOX/OUTBOX pattern: consumers write CReq to the library's
-`Migration.md`, the library answers with CRes in `Implementation.md`):
-see [references/creq-cres.md](references/creq-cres.md).
+For a shared library and its consumers (requests written to the library, answers written back): see
+[references/creq-cres.md](references/creq-cres.md).
