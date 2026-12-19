@@ -1,7 +1,7 @@
 # DN — The restructuring plan
 
-**Status:** DRAFT 2026-12-19, for the user's ruling. Nothing in it is filed on the board, and wave 3 stays on hold
-until it is ruled.
+**Status:** RULED by the user, 2026-12-19: every override consented, every decision as recommended, the wave 3
+outcomes approved. Not yet carried out; nothing in it is on the board yet.
 
 The words used here are defined in [the dictionary](../dictionary.md). The goals and rules it carries out are in
 [the architecture document](../architecture.md). The evidence is
@@ -14,8 +14,7 @@ The architecture document states what Model B is for. What Model B ships does no
 agent definitions, the tests and the code are as the review found them. This plan carries the goals and the rules of
 building into those parts, in an order where each step makes the next one cheaper.
 
-It decides nothing the user has not ruled. Where a ruling is still needed it is listed under Decisions, each with a
-recommendation.
+It decides nothing the user has not ruled. The rulings it needed are recorded under Overrides and Decisions.
 
 ## Specifying
 
@@ -104,7 +103,8 @@ those commands through untouched is measured from its help before that rewrite. 
 
 ## Wave 3
 
-`next` gives CR-MDB-141. Every open change request in the wave is a seed. Proposed outcomes:
+`next` gives CR-MDB-141. Every open change request in the wave is a seed. Outcomes, approved by the user on
+19 December 2026:
 
 | Change request | Outcome |
 |---|---|
@@ -118,8 +118,8 @@ those commands through untouched is measured from its help before that rewrite. 
 | 130, 133, 136 hook shims | Held until stage one has measured what agents do without hooks. |
 | 132, 135, 138 worktrees, wake, migrate on each harness | Held for stage two. |
 | 128, 050, 055, 098 | Kept. Each goes through its gap analysis and AUDIT, and may be re-scoped or closed there. |
-| 074, 080, 102 project type, Go, electronics | Kept, after the role definitions change. See Possible drift. |
-| 097, 101 Chrome relay timeout, SoL-Pi status skill | A chore if prose alone; otherwise as 128. |
+| 074, 080, 102 project type, Go, electronics | Held until a goal covers them (user ruling). |
+| 097, 101 Chrome relay timeout, SoL-Pi status skill | Held until a goal covers them (user ruling). |
 
 ## The order of work
 
@@ -143,7 +143,7 @@ change request is sized at its gap analysis.
 | 13 | Change request | Providers as configuration: a second vendor's program, and Pi with a local model. | 8 | 6 |
 | 14 | Change request | Tokens counted, budgets enforced, sessions reported to Crucible. | 8 | 6 |
 | 15 | Change request | The skills dispatch through the dispatcher; Pi's own agent definitions retire. | 5 | 5, 6 |
-| 16 | — | The kept wave 3 change requests, each through its gap analysis and AUDIT. | — | — |
+| 16 | — | The kept wave 3 change requests (128, 050, 055, 098), each through its gap analysis and AUDIT. | — | — |
 
 - Steps 1 to 7 are done on develop, each reviewed by the user before it lands. Steps 1 to 3 each end with a full
   gate run and the coverage check.
@@ -152,7 +152,7 @@ change request is sized at its gap analysis.
 
 ## Overrides
 
-Each needs the user's consent.
+The user consented to each on 19 December 2026.
 
 | Override | Of | Rationale |
 |---|---|---|
@@ -164,7 +164,10 @@ Each needs the user's consent.
 | The PRD is history, not the design contract | `AGENTS.md` | It is an amendment log; the architecture document states the goals. |
 | `modelb-axi dispatch` may run in Model B's own tree | The user's rule that `modelb-axi` never runs on Model B | Model B dispatches its own agents; the verb renders nothing into the project. |
 
-## Decisions for the user
+## Decisions
+
+Ruled by the user on 19 December 2026, each as recommended. One point is still open: which release the dispatcher's
+wave belongs to (decision 15).
 
 1. **Who performs the gap analysis.** Recommended: the orchestrator, with the user, at the SCRUM; a fresh read-only
    agent builds the entry-point table. Alternative: the orchestrator alone.
@@ -203,7 +206,7 @@ Told to the user under rule of specification 3; each is an estimate.
   if its configuration and reports grow. The check is the lines an orchestrator reads, measured again after step 15.
 - **The stack and skill change requests** (074, 080, 102, 097, 101) name none of the six goals. They add to what
   Model B gives a project. Under rule of specification 5 they need the user's approval as scope, or a goal that
-  covers them.
+  covers them. The user ruled that they are held until a goal covers them.
 - **Seven of the sixteen steps are chores,** so most of the restructuring passes through no RED, GREEN or VERIFY.
   That follows rule of building 3. The user's review of each rewrite is the only check on it.
 
