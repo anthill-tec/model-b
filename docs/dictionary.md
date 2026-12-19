@@ -71,7 +71,11 @@ before the change request is taken up. It compares three things and aligns the s
    (as it stands)        (goals and decisions)
 ```
 
-**Points.** The size of a change request on the scale 1, 2, 3, 5, 8, 13. Larger work is split.
+**Points.** The size of a change request on the scale 1, 2, 3, 5, 8, 13. Larger work is split. Points size work;
+they do not measure its value.
+
+**Index.** A measure of quantity, quality, efficiency or value, read at the SCRUM to support a judgement. An index is
+never a score to reach.
 
 **Brief.** The orchestrator's instructions to an agent for one cycle: the scope and its boundaries, never how to do
 the work.

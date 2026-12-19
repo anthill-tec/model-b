@@ -1,7 +1,6 @@
 # Model B — Architecture
 
-**Status:** AFFIRMED by the user, 2026-12-19. It changes only by the user's ruling. The targets for goals 3, 4 and 5
-are not yet set.
+**Status:** AFFIRMED by the user, 2026-12-19. It changes only by the user's ruling.
 
 The words used here are defined in [the dictionary](dictionary.md).
 
@@ -36,7 +35,7 @@ user:
 4. choose a model by role or by effort;
 5. use the economical quotas of several providers' subscriptions.
 
-Where Model B itself starts, from the review of 19 December 2026. The targets are the user's to set.
+Where Model B itself starts, from the review of 19 December 2026. No targets are set: see Indices.
 
 | Goal | Starting point |
 |---|---|
@@ -44,6 +43,23 @@ Where Model B itself starts, from the review of 19 December 2026. The targets ar
 | 4 | The latest change request added 61 test functions for 8 criteria. About 40% of the suite's test methods never run the system. |
 | 5 | About 2,785 lines. |
 | 6 | One harness. Reaching one vendor's models through a third-party plugin got the user's account banned. |
+
+## Indices
+
+Ruled by the user on 19 December 2026. Four kinds of index are read together.
+
+| Kind | Index |
+|---|---|
+| Quantity | The acceptance criteria delivered: those VERIFY found met. |
+| Quality | First-pass yield: change requests merged with no FIX cycle and no spec edit after the branch was cut. Repair rate: change requests that later needed another to correct them. |
+| Efficiency | Tokens per accepted criterion, split into building, checking and rework. The rulings asked of the user per change request. |
+| Value | The movement of each goal's measure, and how the work divides between the goals and repair. |
+
+- They support a judgement, chiefly about routing. They are never a score to reach, and never a target handed to an
+  agent.
+- They are read by the user and the orchestrator at the SCRUM, at the edge of a wave or after a release. No decision
+  is programmed from them.
+- Points size a change request and decide when it is split. They do not measure value.
 
 ## Rules of specification
 
@@ -147,6 +163,7 @@ What Model B relies on and does not own:
 - 2026-12-19: the rules of building added, from the user's rulings on that review.
 - 2026-12-19: affirmed by the user.
 - 2026-12-19: rule of building 8 added by the user's ruling: an adversarial role runs on another LLM.
+- 2026-12-19: the indices added by the user's ruling; no targets are set.
 - 2026-12-19: goal 6 added by the user's ruling; it was a principle before. Its measure is staged, by the user's
   ruling of the same day: role agents first, the orchestrator after. Its five reasons added in the user's words (the
   retired Roundhouse project's name removed from the fourth, by the user's ruling).
