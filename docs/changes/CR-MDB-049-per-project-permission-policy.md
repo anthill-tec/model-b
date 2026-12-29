@@ -7,6 +7,36 @@
 **Depends on:** none (board-authoritative: read `queue`, not this line)
 **Labels:** permissions, pi, lean-ctx
 
+## Gap analysis
+
+**Analysed:** 2026-12-29, develop at 668e47c. **Goal:** 5 (light to carry). **Choice G1 is with Mainline - Genesis,
+the user's delegate for design (Sandesh #3593).**
+
+| Entry point | File and symbol | Today | Intended |
+|---|---|---|---|
+| The ask-set | `modelb_axi/permission_policy.py` `ASK_TOOLS` | Holds `ctx_call`, `lean_ctx`, `ctx_execute` with `sandesh_archive`, `sandesh_unarchive` and pi-lens's three write tools: "lean-ctx's three shell-wrapping tools" stay at the `*` ask (CR-MDB-121 §S1) | G1 |
+| The gated shells | `shell_tools`, `SHELL_COMMAND_ARGUMENT` | `ctx_shell` and `process` allowed, each command path-checked by its `command` argument | Unchanged, or extended under G1(b) |
+| The render and its placement | `render_policy`, `place_project_policy` (owner marker, CR-MDB-025 §S6) | A hand-modified file is skipped unless `--force-managed` | Unchanged |
+| Model B's own policy | `.pi/extensions/pi-permission-system/config.json` | Hand-modified: the three tools added by hand on 2026-12-19; its marker's hash no longer matches its content (measured), so `modelb-axi agents` skips it, and every later change to the renderer (CR-MDB-151's among them) never reaches it | Re-rendered once with `--force-managed` after the fix, the project-local overlay `config.local.json` kept |
+
+**Found:** the user's ruling of 2026-12-19 ("they stay allowed") and CR-MDB-121 §S1 (they stay at ask, being shells
+by another name) disagree. The ruling is the later and binds. But allowed outright, the three run commands with none
+of the folder checks CR-MDB-121 gave every allowed shell: `ctx_execute` runs code in eleven languages, `lean_ctx`
+runs the lean-ctx program with any arguments, and `ctx_call` invokes any lean-ctx tool by name.
+
+**Kept:** CR-MDB-121's gated shells; CR-MDB-025's owner marker; the `*` ask fallback.
+**Overrides:** CR-MDB-121 §S1's ask-set for these three, by the user's ruling of 2026-12-19.
+**In scope:** the three tools in the rendered policy; Model B's own policy re-rendered once. **Out of scope:** the
+other causes of prompts (CR-MDB-151).
+**Points:** 2 under G1(a); 3 under G1(b).
+
+**Choice for Genesis (Sandesh #3593):**
+
+- **G1.** (a, recommended) Allow the three outright, as the user ruled: the smallest change, and what the hand-edit
+  already does. Their commands are not folder-checked. (b) Allow them as gated shells, each by the argument that holds
+  its command, so the folder checks apply: safer, but only where the extension can read that argument (`lean_ctx`'s is
+  a list, `ctx_call`'s a nested object, `ctx_execute`'s may not be a shell), which is unmeasured.
+
 ## Re-scope (Override / Rationale)
 
 - **Override:** this seed's earlier scope, "a strict per-project permission policy: one shell tool, named commands
