@@ -84,6 +84,11 @@ record of what it started. **Out of scope:** a second provider (CR-MDB-148); spe
   structured tokens and its list-price cost. (b) Pi: today's role agents already run on it, so only the dispatch path
   changes, and its session logs are proven; it is the harness Model B was built on, and ruling 3 makes it one vendor
   among the others. No recommendation: it turns on which plan the user wants the role agents to draw on first.
+  (c) Codex with an OpenAI model (added at the user's request, Sandesh #3573): the trials measured it building a
+  change and reviewing another read-only. It reports tokens as a running total and no cost. Its billing is either the
+  user's ChatGPT plan (sign-in) or pay-per-token with an API key (`codex login --with-api-key`); the harness, the model
+  and the billing are three separate choices. Nothing blocks it as the first program beyond the budget ruling (Q17)
+  and rule 8, which then puts VERIFY and AUDIT on a model other than its own.
 - **G3, counting breaches.** (a, recommended) After the agent ends, the dispatcher counts a write outside the root
   (from git's view of both trees) and each command in the agent's stream that a hook would have blocked (a direct
   test runner, raw `git flow`), and records the count; it blocks nothing in stage one. (b) Count only writes outside

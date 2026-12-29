@@ -24,8 +24,9 @@ guarantees a ceiling before it spends, so a role with a required cap is refused 
 | Program (Q16) | What it can hold | A guaranteed cap |
 |---|---|---|
 | Pi | Tokens and cost per message, read as they come | No: reactive only; no native stop; quota not reported |
-| Claude Code | `--max-budget-usd`, a reactive stop on its own estimate that can be passed; `--max-turns`, a limit on agentic turns applied before it runs | Not as measured. A worst-case bound (turns × the most a turn can cost) is conceivable only with its own sub-agents disabled; unverified |
-| Codex | Tokens as a running total; no cost; quota not reported | No: a cost cap cannot even be measured |
+| Claude Code | `--max-budget-usd`, a reactive stop on its own estimate that can be passed; `--max-turns`, a limit on agentic turns applied before it runs | Not as measured. A turn count alone bounds no cost (Genesis #3573) |
+| Codex on the ChatGPT plan | Tokens as a running total; no cost; quota not reported | No: a cost cap cannot even be measured |
+| Codex, or any program, on an OpenAI API key | The same, plus OpenAI's hard spend limit on the key, set before it runs and enforced by OpenAI: requests return 429 at the limit | Nearest found, not guaranteed: "Enforcement is not instantaneous, so recorded spend can slightly exceed the configured amount"; the limit is monthly, per key ([Spend limits](https://developers.openai.com/api/docs/guides/spend-limits)) |
 | agy | Quota through `agy usage --json`; reactive | No; never trialled |
 
 **As ruled.**
