@@ -23,9 +23,11 @@ existing file, including when only one of the two is there.
 
 **Found for the build:** the one source today is Model B's own `docs/architecture.md` and `docs/dictionary.md`, and
 `docs/` is not in the wheel. Packaging it is a new asset root in `pyproject.toml`'s `force-include` (AGENTS.md:
-"any new asset root must be added there or it will not ship").
+"any new asset root must be added there or it will not ship"). Ruled (Sandesh #3539): an explicit allowlist of the two adopted
+assets, or of their shared sections derived from them, never `docs/` as a whole, so no other project record ships.
 
-**To verify:** a clean install from the wheel, with no repository; `--dry-run` planning exactly what a run writes;
+**To verify:** the built wheel's contents (the two assets and nothing else of `docs/`); a clean install from the
+wheel, with no repository; `--dry-run` planning exactly what a run writes;
 each partial case (only the architecture document, only the dictionary); a second run that changes nothing and keeps
 local edits.
 
