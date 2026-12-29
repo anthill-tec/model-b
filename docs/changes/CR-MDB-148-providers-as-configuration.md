@@ -54,6 +54,9 @@ interface over the network.
 - **G3, the second program.** Turns on CR-MDB-147's G2. With Claude Code first: (a, recommended) Codex, measured in the
   trials building a change and reviewing another read-only, so VERIFY and AUDIT can run on another provider at once;
   (b) agy, whose quota is reportable but which no trial has run.
+  With Pi first, as Genesis advises the user for CR-MDB-147 (Sandesh #3553): the second program is a vendor's own,
+  on another provider from the model Pi runs, so that VERIFY and AUDIT can move to it: Codex, trial-measured as a
+  reviewer, or Claude Code, if Pi's role agents run another provider's models.
 
 ## The need
 
