@@ -169,11 +169,11 @@ Crucible proposed the time indices for 1.1.0 (about 3 points) and the class and 
 **Approved for Crucible 1.2.0** by the user (Q05, Genesis #3513, confirmed #3518): the time indices, as
 CR-CRU-349 (build time from the first cycle's start to the close; design time from the gap analysis's start to the
 spec's explicit approval, elapsed and active apart, unknown where the start was not reported), and a project's own
-measurements, as CR-CRU-350. Their points, 3 and 5, are estimates. The class in Crucible's store, and any split of
-quality by model or effort, stay deferred until the R3 trial has evidence; until then the class is posted as an
+measurements, as CR-CRU-350. Their points, 3 and 5, are estimates. The class in Crucible's store waits for the R3
+trial's evidence, and quality by model and effort for comparable observations of more than one model (#3525); until then the class is posted as an
 event on the change request. Nothing changes in 1.1.0. The measurements' form is agreed between Model B and
-Crucible before CR-CRU-350's gap analysis (Sandesh #3515). Data that could not be captured, or has expired, reads
-unknown, never 0.
+Crucible before CR-CRU-350's gap analysis (Sandesh #3515). Crucible's retention limits stay as they are
+(Q11, Genesis #3523). Data that could not be captured, or has expired, reads unknown, never 0.
 
 ### No decision is programmed from them
 
