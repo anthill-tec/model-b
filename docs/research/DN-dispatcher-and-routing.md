@@ -148,10 +148,12 @@ CR-MDB-146 to 150, wave 4, after the hold.
 **Open:** how long the dispatcher waits before treating a start as uncertain, and what follows an agent whose
 terminal `herdr` detaches (CR-MDB-147); the usage reader's checks per harness, and who builds it (stage two).
 
-**Topology templates** (Genesis #3515): Model B's set begins with its two modes, `solo` and `multi-track`. In
+**Topology templates** (Genesis #3506): Model B's set begins with its two modes, `solo` and `multi-track`. In
 multi-track, Tracks repeat under Mainline; an optional Track orchestrator is a variant, not a third template. Each
-template is a fixture both sides test; a new one changes no Crucible behaviour. Nothing is built before Crucible 1.2.0
-and its contract.
+template is a fixture both sides test; a new one changes no Crucible behaviour. Topology stays independent of harness,
+model and provider, and cites Model B's definitions rather than copying them. CR-MDB-147's gap analysis checks stable
+identities, parentage with and without a Track orchestrator, and one reporter across a resume. Nothing is built before
+Crucible 1.2.0 and its contract.
 
 **Routing stays advisory.** The indicators of `DN-workflow-kpis-and-cr-classes.md` inform the orchestrator's
 recommendations at the SCRUM; no model is switched by itself (Genesis #3428, #3442).

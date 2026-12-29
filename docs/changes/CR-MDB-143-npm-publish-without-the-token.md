@@ -19,7 +19,8 @@ empty string
 This holds only while the secret is truly absent from the workflow's context. Model B's token publishing stays
 disabled, and no token is created again.
 
-**Verified at Model B's 1.1.0 release** (the release procedure, `skills-src/git-workflow/references/releases.md`; a
+**Verified at Model B's 1.1.0 release** (Genesis #3521 named CR-MDB-049, after Model B's #3519 misnamed it as the
+release step; CR-MDB-049 is the permission renderer, so the check belongs to the release procedure, `skills-src/git-workflow/references/releases.md`; a
 release is a boundary event, not a change request): before the publish, the job's npm CLI is 11.5.1 or later, the
 trusted publisher is bound to this repository, `release.yml` and environment `npm` (created again if it expired,
 Sandesh #3519), and the job has `id-token: write`; after it, the token-free publish's evidence is kept. If it fails,

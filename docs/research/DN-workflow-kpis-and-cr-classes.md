@@ -156,20 +156,23 @@ rebuilt from git and the plans at any time.
 Negotiated with Crucible (#3412); none is in a release yet, and all stay outside current commitments until the user
 settles release scope (#3428):
 
-1. A build-time index and a design-time index (F1, F2), per change request, with the median per wave and release.
-2. The class of a change request on `cr-plan` (R3 is now accepted, so this request stands).
+1. A build-time index and a design-time index (F1, F2), per change request, with the median per wave and release:
+   approved for 1.2.0 as CR-CRU-349.
+2. The class of a change request on `cr-plan` (R3 is now accepted): deferred until the trial has evidence.
 3. Named numbers posted per run, change request, wave and release (name, value, unit, commit or release), for the
-   code-quality indicators (R4 is now accepted, so this request stands).
+   code-quality indicators (R4 is now accepted, so this request stands): approved for 1.2.0 as CR-CRU-350.
 4. KPI records grouped by wave as well as by change request and release (R5's note).
 
 Crucible proposed the time indices for 1.1.0 (about 3 points) and the class and named numbers for 1.2.0 (about
 8 points) (#3424). Release scope and points are the user's.
 
-**Advised for planning** (Genesis Q05, #3512; no filing, scope or points authorized): nothing of the above in 1.1.0.
-A later release may take the time indices and named measurements, independent of the class. The class field, and any
-split of quality by model or effort, wait until the R3 trial has evidence; until then the class is posted as an
-event on the change request. Kept apart: session spend, billing and effort; class events; F2's gap-analysis start and
-spec approval; and Model B's local Q2, Q4 and exact Q3. Data that could not be captured, or that has expired, reads
+**Approved for Crucible 1.2.0** by the user (Q05, Genesis #3513, confirmed #3518): the time indices, as
+CR-CRU-349 (build time from the first cycle's start to the close; design time from the gap analysis's start to the
+spec's explicit approval, elapsed and active apart, unknown where the start was not reported), and a project's own
+measurements, as CR-CRU-350. Their points, 3 and 5, are estimates. The class in Crucible's store, and any split of
+quality by model or effort, stay deferred until the R3 trial has evidence; until then the class is posted as an
+event on the change request. Nothing changes in 1.1.0. The measurements' form is agreed between Model B and
+Crucible before CR-CRU-350's gap analysis (Sandesh #3515). Data that could not be captured, or has expired, reads
 unknown, never 0.
 
 ### No decision is programmed from them
