@@ -11,7 +11,23 @@ gap analysis writes the spec when this change request is taken up.
 ## Gap analysis
 
 **Analysed:** 2026-12-29, develop at c893169. **Goal:** 6 (the plans' quotas used economically: its reason 5). **Ruled by
-Mainline - Genesis, the user's delegate for design (Sandesh #3558).**
+Mainline - Genesis, the user's delegate for design (Sandesh #3558), and by the user on the budget policy (Q17,
+option A, Sandesh #3570).**
+
+**The budget policy, as the user ruled (Q17).** Ceilings stay mandatory. A required cap that cannot be guaranteed
+refuses the launch, with the reason. No exception is granted for reactive or advisory limits; no cap is downgraded
+automatically; no new budget kind is added to the routing.
+
+**What it means for a first pilot (design only; Sandesh #3571).** As measured on 2026-12-29, no candidate program
+guarantees a ceiling before it spends, so a role with a required cap is refused on every one:
+
+| Program (Q16) | What it can hold | A guaranteed cap |
+|---|---|---|
+| Pi | Tokens and cost per message, read as they come | No: reactive only; no native stop; quota not reported |
+| Claude Code | `--max-budget-usd`, a reactive stop on its own estimate that can be passed; `--max-turns`, a limit on agentic turns applied before it runs | Not as measured. A worst-case bound (turns × the most a turn can cost) is conceivable only with its own sub-agents disabled; unverified |
+| Codex | Tokens as a running total; no cost; quota not reported | No: a cost cap cannot even be measured |
+| agy | Quota through `agy usage --json`; reactive | No; never trialled |
+
 
 **As ruled.**
 
