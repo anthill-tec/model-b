@@ -171,8 +171,13 @@ CR-CRU-349 (build time from the first cycle's start to the close; design time fr
 spec's explicit approval, elapsed and active apart, unknown where the start was not reported), and a project's own
 measurements, as CR-CRU-350. Their points, 3 and 5, are estimates. The class in Crucible's store waits for the R3
 trial's evidence, and quality by model and effort for comparable observations of more than one model (#3525); until then the class is posted as an
-event on the change request. Nothing changes in 1.1.0. The measurements' form is agreed between Model B and
-Crucible before CR-CRU-350's gap analysis (Sandesh #3515). Crucible's retention limits stay as they are
+event on the change request. Nothing changes in 1.1.0. The measurements' form is agreed (Sandesh #3529, #3532):
+a name, a number, a unit, what it was measured at (commit, run or release), on a CR or a release, and an optional
+short label, shown and never counted, such as Q3's file. Model B posts counts, not ratios: `complex-functions` and
+`functions` (Q1), `duplicated-runs` and `runs` (Q2), `largest-module-lines` and `production-lines` (Q3, labelled with
+the file), `test-lines` and `production-lines` (Q4). R4's comparison is the same names on the CR at the merge base
+and at the merge. A later value for the same item carries a reason and wins; nothing is deleted. A label holds
+nothing that should not be shown to whoever reaches the board. Crucible's retention limits stay as they are
 (Q11, Genesis #3523). Data that could not be captured, or has expired, reads unknown, never 0.
 
 ### No decision is programmed from them
