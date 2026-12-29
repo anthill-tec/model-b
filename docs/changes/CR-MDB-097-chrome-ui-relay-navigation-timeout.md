@@ -12,6 +12,51 @@ timeout through `newpage` (a third-party package): kunchenguid/chrome-devtools-a
 CR-MDB-076 (the bridge wait, never a retry); DN-multi-harness-deploy-model §D23; Crucible #1513;
 kunchenguid/chrome-devtools-axi#193.
 
+## Gap analysis
+
+**Analysed:** 2026-12-29, develop at cef111f. **Goal:** 5, light to carry (the skill states its rules once and does
+not explain its tool); and goal 6's first stage, where any session reads what the user sees. **Choices G1 to G3 are
+with Mainline - Genesis, the user's delegate for design (Sandesh #3516); the wording below is final once ruled.**
+
+| Entry point | File and symbol | Today | Intended |
+|---|---|---|---|
+| The installer's deploy | `modelb_axi/deploy.py` `deploy_assets`: `skills-src/*` minus the per-project bundles | Deploys the skill at user scope; tests check only that it is deployed (`tests/test_installer_assets.py:116`, `tests/test_installer_user_scope_set.py:75`) | Unchanged |
+| The skill's description and opening | `skills-src/chrome-ui-relay/SKILL.md` lines 2–10 | One caller: a frontend project's services skill. "No other caller uses it." | Two callers: that one, and any Model B session that reads a page the user is looking at, in a tab of its own (G2) |
+| Open, step 4 | the same file, § Open 4 | "A `newpage` that timed out still made its tab." False against the resolved server, which closes the tab | Deleted. Step 3 already stops and reports a URL missing from the new ids, and a tab that survived shows as new and is the skill's own. A failed `newpage` is not retried (G1) |
+| Every call's settings | the same file, § Invocation | Bridge wait only; no navigation timeout exists in the tool | Unchanged now. The navigation timeout waits for a release of chrome-devtools-axi (G3) |
+| The shell timeout | the same file, § The bridge wait | At least 150 s | Unchanged now; raised with the navigation timeout (G3) |
+| The generated services skill | CR-MDB-074, a seed in wave 3 | Will call this skill at bootstrap and shutdown | Unchanged: it is the first caller, and needs nothing new until G3 |
+| The user-level `chrome-devtools-axi` skill | `~/.pi/agent/skills/chrome-devtools-axi` (not Model B's) | Overridden for a project's tabs | Overridden for the second caller's tabs too |
+
+**Measured:** kunchenguid/chrome-devtools-axi#193 closed 2026-11-01, merged to its main as `ecb14d6`: `--timeout <ms>`
+on `open` and `newpage`, and `CHROME_DEVTOOLS_AXI_NAVIGATION_TIMEOUT_MS` as the default. Not released: npm's latest is
+0.1.46 (2026-10-29), and its `--help` names no navigation timeout.
+
+**Kept:** CR-MDB-061's rulings (DN-multi-harness-deploy-model §D23: one bridge per project, `newpage` only,
+protected tabs, a tab is the skill's only if it opened it, the user's tabs never touched); CR-MDB-076's bridge wait
+and its never-retry rule.
+**Overrides:** none, if G2 keeps the user's tabs untouched. Reading a user's tab would override §D23 and needs
+consent.
+**Rules applied:** rule of building 3: this changes prose alone, so it is done as a chore once its wording is agreed,
+with no RED or GREEN (G1 asks whether the change request closes into a chore). Rule of building 7: the skill does not
+explain the tool, so step 4's account of the server and scope item 4 (naming versions) fall away.
+**In scope now:** items 1 and 5. **Waiting for upstream:** items 2 and 3, as one later chore once chrome-devtools-axi
+releases the timeout. **Out of scope:** item 4 (rule 7); reading or selecting a user's tab (G2).
+**Points:** none as a chore; 3 if it stays a change request.
+
+**Choices for Genesis (Sandesh #3516):**
+
+- **G1, the form.** (a, recommended) A chore now for items 1 and 5, reviewed, and a second chore for items 2 and 3
+  when upstream releases; CR-MDB-097 closes as overtaken by rule of building 3. (b) The change request stays, with
+  both halves, and waits for upstream. Either way a failed `newpage` is not retried.
+- **G2, which tabs the second caller reads.** (a, recommended) Only a tab it opens itself with `newpage` on the URL
+  the user names, closed when it is done: the user's tabs stay untouched, as §D23 rules. (b) Also a user's tab it is
+  pointed at, read with `selectpage` and `eval`: it sees the page exactly as the user does, but overrides §D23.
+- **G3, the navigation timeout's value, later.** (a, recommended) The skill sets
+  `CHROME_DEVTOOLS_AXI_NAVIGATION_TIMEOUT_MS=60000` on every call and raises the shell timeout to at least 210 s
+  (120 s bridge wait, 60 s navigation, 30 s margin); no per-URL value until a caller needs one. (b) A per-URL value
+  a caller passes.
+
 ## Context
 
 Crucible reported (#1513, 2026-10-30) that `chrome-devtools-axi newpage <url>` cannot open a heavy page: the
