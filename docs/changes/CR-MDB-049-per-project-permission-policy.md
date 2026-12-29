@@ -9,8 +9,25 @@
 
 ## Gap analysis
 
-**Analysed:** 2026-12-29, develop at 668e47c. **Goal:** 5 (light to carry). **Choice G1 is with Mainline - Genesis,
-the user's delegate for design (Sandesh #3593).**
+**Analysed:** 2026-12-29, develop at 668e47c. **Goal:** 5 (light to carry). **Genesis's design direction
+(Sandesh #3594): folder-checked use where enforcement is verified, review kept where it is not. The conflict with the
+user's ruling below is his to settle before wave 3.**
+
+**Measured in the extension's documentation** (`@gotgenes/pi-permission-system` 58.1.1, its README on npm and
+`docs/configuration.md` in gotgenes/pi-packages):
+
+- **Which tools can be folder-checked.** `shellTools` gates a tool "at full parity with native `bash`" by its
+  `commandArgument`, "the tool's input argument holding the shell command string". `ctx_shell` (`command`) and
+  `process` (`command`) qualify, and are gated today. None of the three does: `lean_ctx` takes an argument list,
+  `ctx_call` a nested object naming another tool, and `ctx_execute` code in eleven languages, a shell only when its
+  language is `shell`. Their enforcement is unproven, so under Genesis's direction they stay at review (ask).
+- **Keeping local edits under a managed file.** The extension loads a project-local file after the project file:
+  "A `config.local.json` holds personal policy and settings that should not be shared", and its settings screen saves
+  there, never to `config.json`. Its `permission` object merges so that a local string replaces the project's. So the
+  renderer can own `config.json` whole, while a project's own allows (the three, if the user keeps them) live in
+  `config.local.json`, which no render touches. Model B's hand-edit of 2026-12-19 is in `config.json`; moved to the
+  local file, the managed file matches its render again and later fixes reach it.
+- An unproven command can be classified by declaring it in `commandEffects`.
 
 | Entry point | File and symbol | Today | Intended |
 |---|---|---|---|
@@ -30,7 +47,7 @@ runs the lean-ctx program with any arguments, and `ctx_call` invokes any lean-ct
 other causes of prompts (CR-MDB-151).
 **Points:** 2 under G1(a); 3 under G1(b).
 
-**Choice for Genesis (Sandesh #3593):**
+**The choice as it was put (Sandesh #3593):**
 
 - **G1.** (a, recommended) Allow the three outright, as the user ruled: the smallest change, and what the hand-edit
   already does. Their commands are not folder-checked. (b) Allow them as gated shells, each by the argument that holds
