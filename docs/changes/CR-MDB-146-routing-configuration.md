@@ -8,6 +8,58 @@ gap analysis writes the spec when this change request is taken up.
 **Depends on:** none (board-authoritative: read `queue`)
 **Labels:** dispatcher, routing, init
 
+## Gap analysis
+
+**Analysed:** 2026-12-29, develop at f1829df. **Goal:** 6 (the harness that suits the project). **Choices G1 to G3
+are with Mainline - Genesis, the user's delegate for design (Sandesh #3543).**
+
+| Entry point | File and symbol | Today | Intended |
+|---|---|---|---|
+| The routing configuration | none | Nothing records a role's harness, model, effort or budget; every role agent runs on Pi on the session's model | One entry per role (RED, GREEN, VERIFY, FIX, AUDIT): harness, model, effort, budget; a version; read afresh at each dispatch (G1) |
+| `init`'s questions | `modelb_axi/scaffold.py` `run_init`, its `ask` | Asks nothing of routing | Asks the first routing, one role at a time, with a default each |
+| `migrate` | `modelb_axi/scaffold.py` `run_migrate` | — | Asks it for a project that has none; never rewrites one present |
+| A routing change | none | — | Written by a command that validates it (G3) |
+| Per-machine state | `modelb_axi/config.py` (`install.toml` under `MODELB_HOME`, its own TOML writer, atomic writes); the project's gitignored `.env.local` overlay (`scaffold.py` `_SCHEMA_FILES`) | Holds the installation and per-machine values | One of them, or beside them, holds the routing (G1) |
+| The dispatcher | CR-MDB-147 | — | Reads the role's entry before it starts an agent; with no configuration, G2 |
+
+**Measured and found:**
+
+- **Model B itself.** The user ruled that `modelb-axi migrate` is not run on Model B, and override O7 lets
+  `modelb-axi dispatch` run in Model B's own tree. So Model B's own routing cannot come from `migrate`: the command
+  of G3 writes it.
+- **Rule of building 8 needs a fact the configuration can check:** that VERIFY and AUDIT name a different model from
+  RED, GREEN and FIX. "Then the stronger of the two" and the consultation line ("a weaker model", "the most advanced
+  model") need a ranking the configuration does not hold. So the command refuses only a breach of "another model";
+  judging strength stays with the orchestrator, which asks the user where the consultation line says (rule of tool
+  or description, R6: both).
+- **Multi-track:** a Track's worktree is a separate checkout without the main tree's gitignored files, so a file kept
+  in the project tree must be found from a worktree too (G1).
+- **Versioned rules** (Genesis #3428): the configuration carries a version; every change raises it and is posted as
+  an `orchestrator-event` (the dispatcher note's "routing changes").
+
+**Kept:** DN-dispatcher-and-routing § Routing 1–7 (one provider per harness, a provider as a definition, adapting only
+through the configuration, the consultation line, rule 8 refused by the router, local models through Pi); decision 13
+(per machine, written by the questions at `init`); § Budgets 2 (a role's cap here; the wave's budget at the SCRUM,
+not here).
+**Overrides:** none.
+**In scope:** the configuration's form, its questions at `init` and `migrate`, the command that shows and changes it,
+the rule-8 refusal, the version and its event. **Out of scope:** starting an agent (CR-MDB-147); provider definitions
+beyond a harness's name (CR-MDB-148); measuring spend and holding a cap (CR-MDB-149); the wave's budget.
+**Points:** 5.
+
+**Choices for Genesis (Sandesh #3543):**
+
+- **G1, where it lives.** (a, recommended) Under `MODELB_HOME`, one file per project, keyed by the project's
+  `PROJECT_TOKEN`: per machine by construction, found from any worktree, untouched by a re-clone, never committed.
+  (b) In the project's gitignored `.env.local`: beside the other per-machine values, but missing in a Track's
+  worktree unless it is copied there, and flat keys fit five entries of four fields poorly.
+- **G2, a project with none.** (a, recommended) The dispatcher refuses to start an agent, naming the command that
+  writes the configuration: no silent default, since a default could put VERIFY on its builder's model. (b) The
+  dispatcher falls back to the orchestrator's own harness and model, as today's sub-agents do, and warns.
+- **G3, how a change is written.** (a, recommended) One command, `modelb-axi routing`, that shows the configuration
+  and sets one role's entry, refusing a rule-8 breach, raising the version and posting the event; `init` and
+  `migrate` ask through it. (b) The orchestrator edits the file; the dispatcher checks rule 8 at each start.
+
 ## The need
 
 - **Who has it:** the user, who holds plans with more than one provider, and every orchestrator that starts a role
