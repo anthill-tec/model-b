@@ -23,7 +23,7 @@ points and wave are the user's.
 |---|---|---|---|---|
 | 12:16:46 | built-in `read` of a file in another project's repository | `external_directory_read` `*` | None covers that folder; the ask was correct | 189 s |
 | 14:24:22 | `ctx_shell`: a loop running `timeout 10 <program> --version` | `<indirection-bash-wrapper>` | `bash` is allowed, but a wrapper is asked about by design (CR-MDB-121 \u00a7S3); the orchestrator's error | 975 s |
-| 14:50:48 | `google_search` | the `*` fallback | Not in the allow-list, rightly: the Antigravity-backed tools must never be called (that plugin got the user's Google account banned); the orchestrator's error | 852 s |
+| 14:50:48 | `google_search` | the `*` fallback | Not in the allow-list, rightly: the Antigravity-backed service answered that it is "disabled in this account for violation of Terms of Service"; calling it was the orchestrator's error | 852 s |
 | 15:07:42 | `ctx_shell`: `npm ls --prefix ~/.pi/agent/npm \u2026` | `external_directory` `*`, effect *unproven* | `~/.pi/agent/*` is allowed for reading, but an unproven effect is treated as a possible write | 12 s |
 | 15:08:10 | `ctx_shell`: `ls -la` and `wc -l < <file>` in `~/.pi/agent/extensions/\u2026/logs/` | `external_directory` `*`, effect *unproven* | As above; only `python3` is declared a reader (`commandEffects`) | 4 s |
 
@@ -46,4 +46,5 @@ points and wave are the user's.
 - **Time blocked** is counted from each request's waiting event to its outcome, per session and per project.
 - Real approvals stay; nothing is approved automatically; an operation already allowed must not ask twice.
 - The Antigravity-backed tools (`google_search`, `read_url_content`, `generate_image`) stay off the allow-list and are
-  never called: that plugin got the user's Google account banned.
+  not called: the service reports the account disabled for a terms-of-service violation, and the dispatcher note
+  records that a third-party plugin's use of a vendor's models got the user's account banned.
