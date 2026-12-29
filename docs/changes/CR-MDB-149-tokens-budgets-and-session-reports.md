@@ -15,13 +15,18 @@ Mainline - Genesis, the user's delegate for design (Sandesh #3558).**
 
 **As ruled.**
 
-- **A required cap and an advisory budget are told apart** in the role's entry. A required cap that cannot be held in
-  its own unit and scope refuses the start, says which capability is missing and returns to the orchestrator: no
-  warning in its place, no automatic reroute, no waiver. An advisory budget may be reported as unenforced. Budgets
-  stay in cost and quota share; no token cap without the user.
-- **A reactive limit is labelled so.** Estimated prices, usage that arrives late and a quota shared by an account do not
-  prove a hard per-session ceiling; a strict ceiling needs a bound the program applies before it spends (measured:
-  Claude Code's `--max-budget-usd`, in its non-interactive mode only).
+- **A required cap that cannot be held** in its own unit and scope refuses the start, says which capability is
+  missing and returns to the orchestrator: no warning in its place, no automatic reroute, no waiver. Existing caps stay
+  required: none is turned advisory, and no question or default about a budget's kind is added without the user
+  (Genesis #3562, which raises that policy with the user separately). Budgets stay in cost and quota share; no token
+  cap without the user.
+- **Every limit is reactive; a strict ceiling is unverified for every program** (Genesis #3562). Estimated prices,
+  usage that arrives late and a quota shared by an account prove no hard per-session ceiling. Claude Code's
+  `--max-budget-usd` is a native reactive stop, not a ceiling: its reference says it "checks the cap against its
+  client-side cost estimate, which can differ from your bill", that "spend from subagents counts toward the cap",
+  that "spend can pass the cap", and that totals restored on a resume do not count
+  ([CLI reference](https://code.claude.com/docs/en/cli-reference)). Its counter includes the program's own sub-agents,
+  so it is kept apart from the session's own usage, and the two are never added.
 - **G2(a), for limits that can be held:** one warning at 80%; at the limit, stopping comes first, even when a reading
   jumps past it; the owned child's exit is verified; the reason and the final usage seen, or its uncertainty, are
   recorded; no automatic restart. An explicit stop stays distinct from Crucible's provisional *abandoned* after
