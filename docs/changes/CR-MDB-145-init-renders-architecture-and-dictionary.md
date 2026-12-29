@@ -11,8 +11,23 @@ gap analysis writes the spec when this change request is taken up.
 ## Gap analysis
 
 **Analysed:** 2026-12-29, develop at 521ab45. **Goal:** 2 (every spec serves a goal: a new project's first gap
-analysis has goals to read). **Choices G1 and G2 are with Mainline - Genesis, the user's delegate for design
-(Sandesh #3536).**
+analysis has goals to read). **Ruled by Mainline - Genesis, the user's delegate
+for design: G1(a), G2(a) (Sandesh #3537).**
+
+**As ruled.** The architecture skeleton carries Model B's rules of specification and of building as the adopted
+method, with one line of guidance for each section the project owns; the dictionary carries Model B's workflow words,
+with room for the project's domain words. Each shared section has one authoritative source in Model B, packaged in
+the wheel. Every rendered copy names the Model B version it came from, so a reader can tell the adopted snapshot from
+the current rules. The project owns its copy and may amend it; nothing refreshes it. `init` and `migrate` keep every
+existing file, including when only one of the two is there.
+
+**Found for the build:** the one source today is Model B's own `docs/architecture.md` and `docs/dictionary.md`, and
+`docs/` is not in the wheel. Packaging it is a new asset root in `pyproject.toml`'s `force-include` (AGENTS.md:
+"any new asset root must be added there or it will not ship").
+
+**To verify:** a clean install from the wheel, with no repository; `--dry-run` planning exactly what a run writes;
+each partial case (only the architecture document, only the dictionary); a second run that changes nothing and keeps
+local edits.
 
 | Entry point | File and symbol | Today | Intended |
 |---|---|---|---|
@@ -36,7 +51,7 @@ overwritten, not their wording).
 in a project's goals (the user's, at its first SCRUM); sub-projects (the root only).
 **Points:** 5.
 
-**Choices for Genesis (Sandesh #3536):**
+**The choices as they were put (Sandesh #3536), ruled as above:**
 
 - **G1, the architecture skeleton.** (a, recommended) Empty sections for what is the project's (purpose, goals,
   indices, principles, parts), each with one line on what goes there; and Model B's rules of specification and of

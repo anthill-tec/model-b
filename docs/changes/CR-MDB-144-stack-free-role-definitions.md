@@ -11,8 +11,16 @@ gap analysis writes the spec when this change request is taken up.
 ## Gap analysis
 
 **Analysed:** 2026-12-29, develop at 959bc93. **Goal:** 1 (test first, reviewed independently: AUDIT gets a
-definition) and 5 (light to carry: a rule changed once is changed once). **Choices G1 and G2 are with Mainline -
-Genesis, the user's delegate for design (Sandesh #3534).**
+definition) and 5 (light to carry: a rule changed once is changed once). **Ruled by Mainline - Genesis, the user's
+delegate for design: G1(a), G2(a) (Sandesh #3535).**
+
+**As ruled.** Five harness-neutral role sources, rendered into Pi in wave 3 and reused unchanged by the dispatcher in
+CR-MDB-150. AUDIT has its own definition; VERIFY's retired pre-review is removed. One stack skill per stack owns that
+stack's commands, mechanics, hazards and tier guidance. Reporting contracts are referenced, never copied. `migrate`
+and `agents` keep every user-owned file and local edit, and report a conflict instead of overwriting.
+
+**To verify:** all five roles across all five stacks; the same tools for a role in every stack; the right stack
+skill chosen for each stack; AUDIT run with no VERIFY fallback; a user-owned or locally edited file left as it was.
 
 | Entry point | File and symbol | Today | Intended |
 |---|---|---|---|
@@ -36,7 +44,7 @@ dispatcher's first prompt and the retirement of Pi's definitions (CR-MDB-150); `
 role set (java has a stack skill and no definitions today).
 **Points:** 8.
 
-**Choices for Genesis (Sandesh #3534):**
+**The choices as they were put (Sandesh #3534), ruled as above:**
 
 - **G1, the form, given CR-MDB-150.** (a, recommended) The five role texts are written once as harness-neutral
   sources, and rendered for now as five Pi definitions (`red-agent`, `green-agent`, `verify-agent`, `fix-agent`,
