@@ -8,6 +8,37 @@ gap analysis writes the spec when this change request is taken up.
 **Depends on:** CR-MDB-149 (board-authoritative: read `queue`)
 **Labels:** dispatcher, skills, agents
 
+## Gap analysis
+
+**Analysed:** 2026-12-29, develop at cbde6b8. **Goal:** 5 (light to carry: one dispatch path) and 6. **Choice G1 is
+with Mainline - Genesis, the user's delegate for design (Sandesh #3559).**
+
+| Entry point | File and symbol | Today | Intended |
+|---|---|---|---|
+| Dispatching agents | `skills-src/model-b/references/orchestration-common.md` § Dispatching agents | The brief opens with an identity block whose step 1 is the exact `register` command; the agent starts as a Pi sub-agent | Role agents start through `modelb-axi dispatch`; the brief's identity block keeps the agent's id and cycle and drops the `register` step (Genesis #3553: only the duplicate session reporting goes) |
+| The sub-agent procedure | `skills-src/model-b/references/sub-agent-procedure.md` § Crucible: register first, unregister last | Every agent registers and unregisters | A dispatched agent neither registers nor unregisters; its test runs still go through the stack's client under its id and cycle (the project's chosen test-run writer) |
+| The role sources | CR-MDB-144's five, rendered as Pi definitions | The Pi definitions are what Pi's sub-agent tool starts | The dispatcher's first prompt carries them; Pi definitions are no longer rendered |
+| The renders | `modelb_axi/agents.py` `render_project`; `scaffold.py` `run_init`, `run_agents`, `run_migrate` | Write the role definitions into the project's Pi directory | Write none; `agents` and `migrate` remove the role definitions they wrote, keeping a hand-edited one and reporting the conflict (Genesis #3535) (G1) |
+| `general-purpose` | `generator/templates/general-purpose.tmpl` | A sub-agent for research and focused edits, not a role | Unchanged: not a role agent, out of stage one |
+| Model B itself | `.pi/` rendered here by `modelb-axi agents`; `migrate` is not run on Model B | Pi definitions in Model B's own tree | Removed by `modelb-axi agents`, as in any project; `dispatch` runs here by override O7 |
+
+**Kept:** ruling 3 of the dispatcher note (one dispatch path); ruling 5 (Tracks through the dispatcher only after
+stage one's measurements: a multi-track project's Mainline still starts its Tracks as today); the contract (the
+launcher writes the session, the agent's client files its runs); CR-MDB-146's ruling (no routing, no dispatch).
+**Overrides:** none.
+**In scope:** the dispatching text of the skills; the procedure's Crucible section; the renders stop and remove.
+**Out of scope:** Tracks through the dispatcher; `general-purpose` and the harness's own research sub-agents.
+**Points:** 5.
+
+**Choice for Genesis (Sandesh #3559):**
+
+- **G1, a project without a routing configuration.** Once the Pi definitions are gone and the dispatcher refuses to
+  start without routing, such a project cannot start a role agent at all. (a, recommended) `agents` and `migrate`
+  remove the role definitions only from a project that has a routing configuration; for one that has none they keep
+  them, say so, and name `modelb-axi routing`. The old path lasts only until the project's routing is written. (b)
+  They remove them everywhere, and a project without routing is stopped until its user writes one: one path at once,
+  at the cost of a stop.
+
 ## The need
 
 - **Who has it:** every orchestrator, and every project Model B renders agent definitions into.
