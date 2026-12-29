@@ -8,6 +8,65 @@ gap analysis writes the spec when this change request is taken up.
 **Depends on:** CR-MDB-144, CR-MDB-146 (board-authoritative: read `queue`)
 **Labels:** dispatcher
 
+## Gap analysis
+
+**Analysed:** 2026-12-29, develop at 56e563e. **Goal:** 6, first stage (a change request's role agents run on a
+vendor's own program). **Choices G1 to G4 are with Mainline - Genesis, the user's delegate for design
+(Sandesh #3552).**
+
+| Entry point | File and symbol | Today | Intended |
+|---|---|---|---|
+| `modelb-axi dispatch` | none (`modelb_axi/cli.py` has no such verb) | Role agents start only as Pi sub-agents inside the orchestrator's session | One process per agent: reads the role's routing entry (CR-MDB-146), starts the vendor's program lean and confined in the change request's root, confirms the turn, hands the role and the brief in the first prompt, follows the agent to its end |
+| The role text | CR-MDB-144's five role sources | Pi definitions | The first prompt carries the role's source and the brief |
+| The sub-agent procedure | `skills-src/model-b/references/sub-agent-procedure.md` | The agent registers with Crucible first and unregisters last | Unchanged here. With a dispatcher, `session-start` makes the agent known and `register` is not needed (contract §5); the procedure's text changes with the skills, in CR-MDB-150 |
+| The hooks | `hooks-src/scripts/block-direct-*-test`, `block-write-outside-worktree`, `block-raw-git-flow`, … compiled into Pi's extensions | Enforce in a Pi session only | In another vendor's session: the brief states the rule, the dispatcher confines, breaches are counted (decision 12; G3) |
+| `herdr` | `herdr` 0.9.5 on this machine | — | Ruling 4 of the dispatcher note: it opens the terminal the agent runs in, where the machine has it (G1) |
+
+**Measured** (2026-12-29, each program's own `--help`; Claude Code 2.1.358, Codex 0.180.0, Pi 1.12.0, agy 1.6.5):
+
+- **Every one has a non-interactive mode with structured output** (`claude -p --output-format stream-json`,
+  `codex exec --json`, `pi -p --mode json`, `agy -p --output-format stream-json`) and sets the model and the effort by
+  flag (`--model`, and `--effort` or `--thinking`).
+- **Starting lean on a plan:** Claude Code's `--bare`, its leanest start, reads no OAuth login, only an API key, so
+  it cannot be used on the user's plan; a lean start there is `--setting-sources project` with `--strict-mcp-config`.
+  Pi has `--agent-dir`; Codex layers profiles on its user configuration. How each keeps the user's personal settings
+  and tool servers out, while keeping the login, is measured per program at the build.
+- **Confinement:** Codex `--sandbox workspace-write` with `--cd`; agy `--sandbox`; Claude Code by permission mode and
+  settings; Pi has no sandbox. The trial's escape (a shell run through the user's own tool server) is closed by
+  starting lean, since that server is then not loaded.
+- **The lost prompt** of the trial came from typing into an interactive terminal the instant it said ready. In the
+  non-interactive modes the prompt is an argument or standard input and the first event of the stream confirms the
+  turn.
+
+**Kept:** the dispatcher note's rulings 1–8 and its Open points; decision 12; override O7 (`dispatch` may run in
+Model B's tree); the contract with Crucible (one writer per session, the launcher; test runs by the agent's own
+client); CR-MDB-146's ruling (refuse with no routing; rule 8 checked again at each start).
+**Overrides:** under G1(a) only, a reading of ruling 4: `herdr` shows the agent's terminal rather than owning the
+process. Needs consent.
+**In scope:** one provider; the start, the confinement, the turn's confirmation, the first prompt, the exit; the
+record of what it started. **Out of scope:** a second provider (CR-MDB-148); spend, caps and session reports
+(CR-MDB-149); the skills' dispatch (CR-MDB-150); orchestrators through the dispatcher (stage two).
+**Points:** 13.
+
+**Choices for Genesis (Sandesh #3552):**
+
+- **G1, how the agent runs.** (a, recommended) The dispatcher runs the vendor's program in its non-interactive mode as
+  its own child: it reads the structured stream, sees the exit, and so can report and end the session itself (the
+  contract's open point D4 closes). Where `herdr` is installed it opens a pane that shows the agent's output as it
+  comes, read-only. (b) The agent runs interactively in a `herdr` terminal, as ruling 4 reads literally: the user can
+  type to it, but the dispatcher is not its parent, so following it, its tokens and its end need `herdr`'s own
+  reporting, and the lost-prompt risk returns.
+- **G2, the first provider.** (a) Claude Code: a first-party program on the user's plan; the trials measured its
+  structured tokens and its list-price cost. (b) Pi: today's role agents already run on it, so only the dispatch path
+  changes, and its session logs are proven; it is the harness Model B was built on, and ruling 3 makes it one vendor
+  among the others. No recommendation: it turns on which plan the user wants the role agents to draw on first.
+- **G3, counting breaches.** (a, recommended) After the agent ends, the dispatcher counts a write outside the root
+  (from git's view of both trees) and each command in the agent's stream that a hook would have blocked (a direct
+  test runner, raw `git flow`), and records the count; it blocks nothing in stage one. (b) Count only writes outside
+  the root.
+- **G4, an unconfirmed start.** (a, recommended) No first event within a stated time (60 s) ends the agent, reports
+  it *abandoned*, and is never retried by the dispatcher; the orchestrator decides. (b) One automatic retry.
+
 ## The need
 
 - **Who has it:** every orchestrator that starts a role agent, and the user, whose accounts and quotas pay for them.
