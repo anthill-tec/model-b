@@ -11,8 +11,26 @@ gap analysis writes the spec when this change request is taken up.
 ## Gap analysis
 
 **Analysed:** 2026-12-29, develop at 56e563e. **Goal:** 6, first stage (a change request's role agents run on a
-vendor's own program). **Choices G1 to G4 are with Mainline - Genesis, the user's delegate for design
-(Sandesh #3552).**
+vendor's own program). **G3 and G4 ruled by Mainline - Genesis, the
+user's delegate for design (Sandesh #3553); G1 and G2 are reserved for the user, as Genesis's Q15 and Q16.**
+
+**As ruled (G3, G4).**
+
+- **Breaches (G3(a), within decision 12):** two counts kept apart: writes observed outside the root, and commands
+  that would have broken a rule a hook enforces. What could not be observed reads unknown. The permission controls and
+  hooks stay as they are. No prompt and no command's payload is kept in telemetry.
+- **An unconfirmed start (G4(a)):** at 60 s with no verified acceptance of the turn (a program's start-up metadata
+  is not enough), the dispatcher asks only the child it owns to stop, verifies that it exited, and records the
+  time-out. Where the outcome is uncertain it stays uncertain: no absence of side effects is inferred. No automatic
+  retry. Ending the process is kept distinct from Crucible's provisional *abandoned* after silence, and an uncertain
+  report follows the contract's §6.
+- **The prompt** goes in by a protected input the program supports (standard input, or a file), never in the
+  process's arguments, where any user of the machine could read it.
+- **For CR-MDB-150:** only the duplicate session reporting is removed from the procedure; the agent's identity and
+  the project's chosen test-run writer are kept.
+
+**Genesis's advice on G1 and G2, for the user:** a supervised child with `herdr` as an observer, and Pi first, for
+continuity, provided its confinement and accounting are shown. Ruling 4 stands until the user consents otherwise.
 
 | Entry point | File and symbol | Today | Intended |
 |---|---|---|---|
@@ -42,13 +60,13 @@ vendor's own program). **Choices G1 to G4 are with Mainline - Genesis, the user'
 Model B's tree); the contract with Crucible (one writer per session, the launcher; test runs by the agent's own
 client); CR-MDB-146's ruling (refuse with no routing; rule 8 checked again at each start).
 **Overrides:** under G1(a) only, a reading of ruling 4: `herdr` shows the agent's terminal rather than owning the
-process. Needs consent.
+process. The user's (Q15).
 **In scope:** one provider; the start, the confinement, the turn's confirmation, the first prompt, the exit; the
 record of what it started. **Out of scope:** a second provider (CR-MDB-148); spend, caps and session reports
 (CR-MDB-149); the skills' dispatch (CR-MDB-150); orchestrators through the dispatcher (stage two).
 **Points:** 13.
 
-**Choices for Genesis (Sandesh #3552):**
+**The choices as they were put (Sandesh #3552):**
 
 - **G1, how the agent runs.** (a, recommended) The dispatcher runs the vendor's program in its non-interactive mode as
   its own child: it reads the structured stream, sees the exit, and so can report and end the session itself (the
