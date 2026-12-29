@@ -10,8 +10,21 @@ the spec when this CR starts.
 ## Gap analysis
 
 **Analysed:** 2026-12-29, develop at aa608b5. **Goal:** none of the six directly; upkeep of the release workflow
-Model B renders, approved as scope by the user on 2026-12-19. **Choice G1 is with Mainline - Genesis, the user's
-delegate for design (Sandesh #3520).**
+Model B renders, approved as scope by the user on 2026-12-19. **Ruled by Mainline - Genesis, the user's delegate
+for design: G1(a), no change to the shared workflow (Sandesh #3521).**
+
+**Rationale, as ruled.** npm documents OIDC before any token; GitHub documents that an unset secret's expression is an
+empty string
+([Using secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets)).
+This holds only while the secret is truly absent from the workflow's context. Model B's token publishing stays
+disabled, and no token is created again.
+
+**Verified at Model B's 1.1.0 release** (the release procedure, `skills-src/git-workflow/references/releases.md`; a
+release is a boundary event, not a change request): before the publish, the job's npm CLI is 11.5.1 or later, the
+trusted publisher is bound to this repository, `release.yml` and environment `npm` (created again if it expired,
+Sandesh #3519), and the job has `id-token: write`; after it, the token-free publish's evidence is kept. If it fails,
+the cause is found before this change request closes, or it is reopened. No release or credential change is
+authorized now.
 
 | Entry point | File and symbol | Today | Intended |
 |---|---|---|---|
@@ -43,7 +56,7 @@ publish by hand instead of the secret. **Out of scope:** detecting an expired tr
 state to a command); private registries.
 **Points:** 0 under G1(a); 5 under G1(b).
 
-**Choice for Genesis (Sandesh #3520):**
+**The choice as it was put (Sandesh #3520), ruled as above:**
 
 - **G1.** (a, recommended) **No change: close CR-MDB-143 as not needed.** The line is inert once the trusted
   publisher exists, and it still serves every project's first publish. The deletion test of the gap analysis

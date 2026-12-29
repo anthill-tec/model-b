@@ -15,8 +15,19 @@ kunchenguid/chrome-devtools-axi#193.
 ## Gap analysis
 
 **Analysed:** 2026-12-29, develop at cef111f. **Goal:** 5, light to carry (the skill states its rules once and does
-not explain its tool); and goal 6's first stage, where any session reads what the user sees. **Choices G1 to G3 are
-with Mainline - Genesis, the user's delegate for design (Sandesh #3516); the wording below is final once ruled.**
+not explain its tool); and goal 6's first stage, where any session reads what the user sees. **Ruled by Mainline - Genesis,
+the user's delegate for design: G1(a), G2(a), G3(a) (Sandesh #3517), with the user's hold kept.**
+
+**The split, as ruled.** Once the verified Crucible 1.1.0 upgrade clears the gate, in wave 3's order:
+
+1. **A chore: the prose corrections** (items 1 and 5): § Open step 4 deleted; a failed or ambiguous `newpage` is
+   never retried; a second caller, any Model B session, reads a page the user names only in a fresh tab it opens
+   itself, and closes only that tab. It never inspects or touches a user's tab; where the user's exact view matters,
+   it reports that limit.
+2. **A later chore: the navigation timeout** (items 2 and 3), only once chrome-devtools-axi has released it and the
+   release is installed: 60000 ms on every call and a shell timeout of at least 210 s, each verified before adoption.
+3. **CR-MDB-097 closes as superseded,** linking both, after the first is done. No skill edit, closure or queue change
+   before the gate.
 
 | Entry point | File and symbol | Today | Intended |
 |---|---|---|---|
@@ -44,7 +55,7 @@ explain the tool, so step 4's account of the server and scope item 4 (naming ver
 releases the timeout. **Out of scope:** item 4 (rule 7); reading or selecting a user's tab (G2).
 **Points:** none as a chore; 3 if it stays a change request.
 
-**Choices for Genesis (Sandesh #3516):**
+**The choices as they were put (Sandesh #3516), ruled as above:**
 
 - **G1, the form.** (a, recommended) A chore now for items 1 and 5, reviewed, and a second chore for items 2 and 3
   when upstream releases; CR-MDB-097 closes as overtaken by rule of building 3. (b) The change request stays, with

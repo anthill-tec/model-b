@@ -165,6 +165,13 @@ settles release scope (#3428):
 Crucible proposed the time indices for 1.1.0 (about 3 points) and the class and named numbers for 1.2.0 (about
 8 points) (#3424). Release scope and points are the user's.
 
+**Advised for planning** (Genesis Q05, #3512; no filing, scope or points authorized): nothing of the above in 1.1.0.
+A later release may take the time indices and named measurements, independent of the class. The class field, and any
+split of quality by model or effort, wait until the R3 trial has evidence; until then the class is posted as an
+event on the change request. Kept apart: session spend, billing and effort; class events; F2's gap-analysis start and
+spec approval; and Model B's local Q2, Q4 and exact Q3. Data that could not be captured, or that has expired, reads
+unknown, never 0.
+
 ### No decision is programmed from them
 
 The architecture document says so of the indices, and it holds. Crucible's note for later has a router that would
