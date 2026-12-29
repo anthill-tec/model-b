@@ -12,8 +12,10 @@ gap analysis writes the spec when this change request is taken up.
 
 **Analysed:** 2026-12-29, develop at 56e563e. **Goal:** 6, first stage (a change request's role agents run on a
 vendor's own program). **G3 and G4 ruled by Mainline - Genesis, the
-user's delegate for design (Sandesh #3553). G1 ruled by the user: (a) (Q15, Sandesh #3567). G2 is the user's, as
-Genesis's Q16, still open.**
+user's delegate for design (Sandesh #3553). G1 ruled by the user: (a) (Q15, Sandesh #3567). On G2 (Q16) the user
+has set the baseline (Sandesh #3577): Model B stays on Pi with Anthropic, the existing Pi setup is the baseline, and
+Model B owns the dispatcher and its pilot validation. Codex is not selected for the pilot, and no model is mandated for
+every dispatched child. Codex with an OpenAI model is for the separate Genesis Runtime project.**
 
 **G1, as ruled by the user.** The dispatcher owns and supervises the agent's program, run in its non-interactive mode
 as its child. Where `herdr` is installed it is a read-only display. This overrides ruling 4 of the dispatcher note for
