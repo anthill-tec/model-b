@@ -28,6 +28,9 @@ The words used here are defined in [the dictionary](../dictionary.md). The goals
    multi-track project. The harness on which Model B was built becomes one of its vendors, so there is one dispatch
    path.
 4. It uses `herdr`, where the machine has it, to open the terminal the agent runs in.
+   Overridden for delegated workflow agents (user, Q15, 2026-12-29; CR-MDB-147): the dispatcher runs the agent's
+   program non-interactively as its own child, and `herdr`, where present, only displays its output. A Mainline and
+   its Tracks start as before.
 5. The work is staged. Role agents come first: RED, GREEN, VERIFY, FIX and AUDIT. The orchestrator on other harnesses
    comes after. Whether Mainline starts Tracks through the dispatcher is decided after the first stage, with
    measurements; multi-track projects exist and must keep working.

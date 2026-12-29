@@ -12,7 +12,12 @@ gap analysis writes the spec when this change request is taken up.
 
 **Analysed:** 2026-12-29, develop at 56e563e. **Goal:** 6, first stage (a change request's role agents run on a
 vendor's own program). **G3 and G4 ruled by Mainline - Genesis, the
-user's delegate for design (Sandesh #3553); G1 and G2 are reserved for the user, as Genesis's Q15 and Q16.**
+user's delegate for design (Sandesh #3553). G1 ruled by the user: (a) (Q15, Sandesh #3567). G2 is the user's, as
+Genesis's Q16, still open.**
+
+**G1, as ruled by the user.** The dispatcher owns and supervises the agent's program, run in its non-interactive mode
+as its child. Where `herdr` is installed it is a read-only display. This overrides ruling 4 of the dispatcher note for
+delegated workflow agents only; how a Mainline and its Tracks are started is unchanged.
 
 **As ruled (G3, G4).**
 
@@ -59,8 +64,9 @@ continuity, provided its confinement and accounting are shown. Ruling 4 stands u
 **Kept:** the dispatcher note's rulings 1–8 and its Open points; decision 12; override O7 (`dispatch` may run in
 Model B's tree); the contract with Crucible (one writer per session, the launcher; test runs by the agent's own
 client); CR-MDB-146's ruling (refuse with no routing; rule 8 checked again at each start).
-**Overrides:** under G1(a) only, a reading of ruling 4: `herdr` shows the agent's terminal rather than owning the
-process. The user's (Q15).
+**Overrides:** Override / Rationale: ruling 4 of the dispatcher note, for delegated workflow agents only: `herdr`
+shows the agent's output and does not own its process / the dispatcher must see the agent's stream and its end to
+report and stop it, and a typed prompt can be lost. Consented by the user (Q15, Sandesh #3567).
 **In scope:** one provider; the start, the confinement, the turn's confirmation, the first prompt, the exit; the
 record of what it started. **Out of scope:** a second provider (CR-MDB-148); spend, caps and session reports
 (CR-MDB-149); the skills' dispatch (CR-MDB-150); orchestrators through the dispatcher (stage two).
