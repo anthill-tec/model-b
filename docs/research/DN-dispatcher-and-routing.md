@@ -140,8 +140,8 @@ form, the server and what it shows, and its tests with a stand-in dispatcher. Sa
      resume. Known already: in Claude Code's log one message can fill several rows and must be counted once.
 
 **By release.** Crucible 1.1.0 (target 2 January 2027, not shipped): the session, quota and event commands this
-note's CR-MDB-149 uses. Crucible 1.2.0, the user's full target (Q10, Genesis #3523; no date, points or
-release authorized): the whole event record, with report ids so that sending again is safe, sessions given their id
+note's CR-MDB-149 uses. Crucible 1.2.0, the user's full target (Q10, Genesis #3523), planned for
+16 January 2027 (Q13, #3544; a planning target, no release authorized): the whole event record, with report ids so that sending again is safe, sessions given their id
 by the dispatcher, the topology as data, any role name, agent-to-agent links, and the contract's cases 7 and 8.
 Retention limits stay as they are (Q11). Until that support is verified the conservative rules above hold
 (Genesis #3531). Approved for 1.1.0 by the user: a field telling a reporter whether to resend (Q08, #3488);

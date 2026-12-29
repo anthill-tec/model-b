@@ -10,8 +10,24 @@ gap analysis writes the spec when this change request is taken up.
 
 ## Gap analysis
 
-**Analysed:** 2026-12-29, develop at f1829df. **Goal:** 6 (the harness that suits the project). **Choices G1 to G3
-are with Mainline - Genesis, the user's delegate for design (Sandesh #3543).**
+**Analysed:** 2026-12-29, develop at f1829df. **Goal:** 6 (the harness that suits the project). **Ruled by Mainline - Genesis,
+the user's delegate for design: G1(a), G2(a), G3(a) (Sandesh #3546).**
+
+**As ruled.**
+
+- **One private, machine-local configuration per project under `MODELB_HOME`,** shared by all of that project's
+  worktrees and isolated from every other project's. Its key is a stable, non-secret project identifier; where a
+  project's `PROJECT_TOKEN` is sensitive, it appears in no path, event or error.
+- **A missing, ambiguous or invalid mapping refuses the dispatch** and names `modelb-axi routing`.
+- **One versioned writer,** shared by `init`, `migrate` and `modelb-axi routing`: atomic updates, a write made on a
+  stale version refused, and a minimal change event carrying no credentials.
+- **Rule 8 is checked again at each dispatch** against the model that actually built the work, aliases resolved. An
+  inequality of models says nothing of their strength: that judgment stays explicit, with the orchestrator.
+- The rule that `migrate` is not run on Model B stands.
+
+**To verify:** two projects on one machine never read each other's configuration; two Tracks of one project read the
+same one; a missing, ambiguous and invalid configuration each refuse; a stale write is refused; a model alias of the
+builder's model is refused for VERIFY and AUDIT.
 
 | Entry point | File and symbol | Today | Intended |
 |---|---|---|---|
@@ -47,7 +63,7 @@ the rule-8 refusal, the version and its event. **Out of scope:** starting an age
 beyond a harness's name (CR-MDB-148); measuring spend and holding a cap (CR-MDB-149); the wave's budget.
 **Points:** 5.
 
-**Choices for Genesis (Sandesh #3543):**
+**The choices as they were put (Sandesh #3543), ruled as above:**
 
 - **G1, where it lives.** (a, recommended) Under `MODELB_HOME`, one file per project, keyed by the project's
   `PROJECT_TOKEN`: per machine by construction, found from any worktree, untouched by a re-clone, never committed.
