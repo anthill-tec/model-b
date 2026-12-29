@@ -11,7 +11,22 @@ gap analysis writes the spec when this change request is taken up.
 ## Gap analysis
 
 **Analysed:** 2026-12-29, develop at ae3fea6. **Goal:** 6 (the harness that suits the project; its reasons 1, 3, 4
-and 5). **Choices G1 to G3 are with Mainline - Genesis, the user's delegate for design (Sandesh #3554).**
+and 5). **Ruled by Mainline - Genesis, the user's delegate for design (Sandesh #3555); the second program
+still turns on the user's Q16.**
+
+**As ruled.**
+
+- **G1(a):** versioned, declarative definitions: validated argument vectors and typed field mappings, no shell
+  evaluation and no code. Each capability rests on evidence: the interactive or non-interactive mode, the per-message
+  deduplication or the running total's baseline, observed or estimated cost, and the scope of a quota. A command that
+  exists does not prove a usable quota. What is unsupported or unmeasured reads unknown. A provider that cannot be
+  represented is raised with Genesis before any adapter in code.
+- **G2(a):** Model B ships the definitions it has measured. A machine-local replacement is used only when explicitly
+  selected and validated, and is shown with its source and version: no silent shadowing, no wider privileges, no
+  credentials in a definition.
+- **G3:** with Claude Code first, Codex before the untried agy, for independent review. With Pi first, the second is
+  recommended only after comparing the models Pi actually runs and the confinement each program supports: different
+  programs do not guarantee different models.
 
 | Entry point | File and symbol | Today | Intended |
 |---|---|---|---|
@@ -41,7 +56,7 @@ across providers; quota where a program reports it. **Out of scope:** spend repo
 interface over the network.
 **Points:** 8.
 
-**Choices for Genesis (Sandesh #3554):**
+**The choices as they were put (Sandesh #3554), ruled as above:**
 
 - **G1, the definition's form.** (a, recommended) Declarative: the start as a template of arguments; the stream as a
   mapping (which events carry usage, the field of each token kind, running total or per turn, the key that makes a

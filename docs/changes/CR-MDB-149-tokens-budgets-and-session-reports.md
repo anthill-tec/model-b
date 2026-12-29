@@ -10,8 +10,26 @@ gap analysis writes the spec when this change request is taken up.
 
 ## Gap analysis
 
-**Analysed:** 2026-12-29, develop at c893169. **Goal:** 6 (the plans' quotas used economically: its reason 5). **Choices
-G1 and G2 are with Mainline - Genesis, the user's delegate for design (Sandesh #3557).**
+**Analysed:** 2026-12-29, develop at c893169. **Goal:** 6 (the plans' quotas used economically: its reason 5). **Ruled by
+Mainline - Genesis, the user's delegate for design (Sandesh #3558).**
+
+**As ruled.**
+
+- **A required cap and an advisory budget are told apart** in the role's entry. A required cap that cannot be held in
+  its own unit and scope refuses the start, says which capability is missing and returns to the orchestrator: no
+  warning in its place, no automatic reroute, no waiver. An advisory budget may be reported as unenforced. Budgets
+  stay in cost and quota share; no token cap without the user.
+- **A reactive limit is labelled so.** Estimated prices, usage that arrives late and a quota shared by an account do not
+  prove a hard per-session ceiling; a strict ceiling needs a bound the program applies before it spends (measured:
+  Claude Code's `--max-budget-usd`, in its non-interactive mode only).
+- **G2(a), for limits that can be held:** one warning at 80%; at the limit, stopping comes first, even when a reading
+  jumps past it; the owned child's exit is verified; the reason and the final usage seen, or its uncertainty, are
+  recorded; no automatic restart. An explicit stop stays distinct from Crucible's provisional *abandoned* after
+  silence.
+- **Wave budgets stay with the orchestrator.**
+
+**To verify:** a missing or stale reading; a reading that jumps past the limit; overshoot; concurrent sessions; lost
+telemetry; a cancellation that is not confirmed.
 
 | Entry point | File and symbol | Today | Intended |
 |---|---|---|---|
@@ -41,7 +59,7 @@ failure test of the contract (§9). **Out of scope:** the orchestrator's own ses
 holding a wave's budget; any price table.
 **Points:** 8. It waits for Crucible 1.1.0.
 
-**Choices for Genesis (Sandesh #3557):**
+**The choices as they were put (Sandesh #3557), ruled as above:**
 
 - **G1, a cap the program cannot measure** (a cost cap on Codex, a quota cap on Claude Code or Codex). (a,
   recommended) The dispatcher says before it starts the agent that the cap is not held, records it as unenforced, and
