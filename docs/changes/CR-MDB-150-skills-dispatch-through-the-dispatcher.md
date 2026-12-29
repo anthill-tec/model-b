@@ -10,8 +10,22 @@ gap analysis writes the spec when this change request is taken up.
 
 ## Gap analysis
 
-**Analysed:** 2026-12-29, develop at cbde6b8. **Goal:** 5 (light to carry: one dispatch path) and 6. **Choice G1 is
-with Mainline - Genesis, the user's delegate for design (Sandesh #3559).**
+**Analysed:** 2026-12-29, develop at cbde6b8. **Goal:** 5 (light to carry: one dispatch path) and 6. **Ruled by Mainline -
+Genesis, the user's delegate for design: G1(a) with a readiness check (Sandesh #3560).**
+
+**As ruled.**
+
+- **An existing project switches only when it is ready:** routing validated for every required role, and the
+  dispatcher usable. A file that merely exists is not enough. Until then its working path stays, Pi sub-agents and
+  the reporting instructions that go with them, and `agents` and `migrate` show why and name `modelb-axi routing`.
+- **The switch is one step:** the launch procedure, who writes the session, and the managed definitions change
+  together. Edited or unowned files and `general-purpose` are kept; a conflict is raised before anything is removed.
+- **Once switched,** a missing or invalid routing refuses the dispatch (CR-MDB-146's ruling), never falling back. A new
+  project with no routing gets setup guidance, not an invented default.
+- The project's test-run writer, today's Track start and the rule that `migrate` is not run on Model B are kept.
+
+**To verify:** `--dry-run`; `migrate` run twice; a switch interrupted half-way; an invalid configuration before and
+after the switch; no session written twice.
 
 | Entry point | File and symbol | Today | Intended |
 |---|---|---|---|
@@ -30,7 +44,7 @@ launcher writes the session, the agent's client files its runs); CR-MDB-146's ru
 **Out of scope:** Tracks through the dispatcher; `general-purpose` and the harness's own research sub-agents.
 **Points:** 5.
 
-**Choice for Genesis (Sandesh #3559):**
+**The choice as it was put (Sandesh #3559), ruled as above:**
 
 - **G1, a project without a routing configuration.** Once the Pi definitions are gone and the dispatcher refuses to
   start without routing, such a project cannot start a role agent at all. (a, recommended) `agents` and `migrate`
