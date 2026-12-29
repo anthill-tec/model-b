@@ -28,7 +28,6 @@ guarantees a ceiling before it spends, so a role with a required cap is refused 
 | Codex | Tokens as a running total; no cost; quota not reported | No: a cost cap cannot even be measured |
 | agy | Quota through `agy usage --json`; reactive | No; never trialled |
 
-
 **As ruled.**
 
 - **A required cap that cannot be held** in its own unit and scope refuses the start, says which capability is
